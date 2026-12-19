@@ -1,0 +1,73 @@
+package com.drivemate.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.drivemate.app.location.GpsSource
+import com.drivemate.app.ui.theme.LocalDmColors
+import kotlin.math.roundToInt
+
+private const val MPH_PER_MPS = 2.236936
+
+private fun compass(deg: Double): String {
+    val names = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    return names[(((deg % 360) + 360) % 360 / 45.0).roundToInt() % 8]
+}
+
+/** Live check of DriveMate's own GPS: raw phone fix vs the engine's filtered estimate. */
+@Composable
+fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit) {
+    val c = LocalDmColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(c.surface, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("GPS", color = c.textMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        if (!hasPermission) {
+            Text("DriveMate needs your location to navigate. It stays on this phone.", color = c.text, fontSize = 15.sp)
+            Button(
+                onClick = onAllow,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+            ) { Text("Allow location", fontWeight = FontWeight.Bold) }
+            return@Column
+        }
+        val e = state.estimate
+        if (e == null) {
+            Text("Finding satellites… (${state.satellitesUsed} of ${state.satellitesSeen} in use)", color = c.text, fontSize = 16.sp)
+            Text("Go outside or near a window for the first fix.", color = c.textMuted, fontSize = 14.sp)
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("${(e.speedMps * MPH_PER_MPS).roundToInt()}", color = c.text, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+            Text("mph  ${compass(e.headingDeg)}", color = c.textMuted, fontSize = 18.sp, modifier = Modifier.padding(bottom = 6.dp))
+        }
+        val status = if (e.coasting) {
+            "No signal for ${state.secondsSinceFix?.roundToInt() ?: 0} s, estimating (±${e.accuracyM.roundToInt()} m)"
+        } else {
+            "Filtered ±${e.accuracyM.roundToInt()} m · phone said ±${state.rawAccuracyM?.roundToInt() ?: "?"} m"
+        }
+        Text(status, color = if (e.coasting) c.trafficSlow else c.ok, fontSize = 15.sp)
+        Text(
+            "${state.satellitesUsed} of ${state.satellitesSeen} satellites · %.5f, %.5f".format(e.lat, e.lon),
+            color = c.textMuted, fontSize = 13.sp,
+        )
+    }
+}

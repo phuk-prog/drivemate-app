@@ -1,17 +1,27 @@
 #!/usr/bin/env bash
-# Installs the test APK, opens the app and checks it is still running and
-# showed the engine line 15 s later. Fails on any crash.
+# Installs the test APK, opens the app, feeds it GPS fixes and checks it is
+# still running and shows the engine line and a GPS estimate. Fails on any crash.
 set -euo pipefail
 PKG=com.drivemate.app
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION
+adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION
 adb logcat -c
 adb shell am start -W -n "$PKG/.MainActivity"
-sleep 15
+sleep 5
+# Drive west along a Bristol street: 8 fixes, one a second.
+for i in 0 1 2 3 4 5 6 7; do
+  adb emu geo fix "$(awk -v i="$i" 'BEGIN { printf "%.4f", -2.5810 - i * 0.0002 }')" 51.4494
+  sleep 1
+done
+sleep 3
 adb logcat -d > logcat.txt || true
 if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError" logcat.txt; then
   echo "App crashed"; exit 1
 fi
 adb shell pidof "$PKG" > /dev/null || { echo "App is not running"; exit 1; }
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null
-adb shell cat /sdcard/ui.xml | grep -q "running offline" || { echo "Engine line not on screen"; exit 1; }
-echo "App started, engine loaded, still running."
+adb shell cat /sdcard/ui.xml > ui.xml
+grep -q "running offline" ui.xml || { echo "Engine line not on screen"; exit 1; }
+grep -q "mph" ui.xml || { echo "No GPS estimate on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
+echo "App started, engine loaded, GPS filter running, still running."
