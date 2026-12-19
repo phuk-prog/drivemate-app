@@ -192,10 +192,12 @@ class MapView(context: Context): View(context) {
             paint.textSize=12*density
             val label=scene.message
             val labelWidth=paint.measureText(label)
+            // Keep missing-coverage information below the driving turn card.
+            val top=if(driving) height*.45f else 8*density
             paint.color=color(0xf2ffffff,0xf20f1e33)
-            canvas.drawRoundRect(8*density,8*density,min(width-8*density,labelWidth+24*density),36*density,8*density,8*density,paint)
+            canvas.drawRoundRect(8*density,top,min(width-8*density,labelWidth+24*density),top+28*density,8*density,8*density,paint)
             paint.color=color(0xff29415d,0xffeaf1ff)
-            canvas.drawText(label,16*density,27*density,paint)
+            canvas.drawText(label,16*density,top+19*density,paint)
         }
     }
     private fun makePath(f: MapFeature,p: FloatArray,start: Int,area: Boolean): Boolean {

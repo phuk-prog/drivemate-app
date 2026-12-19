@@ -176,6 +176,9 @@ fun DriveScreen(ui: DriveController.Ui, destinationName: String, nowMs: Long, ma
             }
         }
         // ---- arrival bar
+        // The map's own footer is underneath the cards in this layout.
+        Text("© OpenStreetMap contributors · ODbL", color = c.textMuted, fontSize = 10.sp,
+            modifier = Modifier.background(c.surface, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
         Row(
             Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(20.dp)).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
