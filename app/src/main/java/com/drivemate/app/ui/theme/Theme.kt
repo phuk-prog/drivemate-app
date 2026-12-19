@@ -78,9 +78,9 @@ fun DriveMateTheme(choice: ThemeChoice = ThemeChoice.Auto, content: @Composable 
     }
     val c = if (night) NightBlue else Day
     val scheme = if (night) {
-        darkColorScheme(primary = c.brand, background = c.ground, surface = c.surface, onBackground = c.text, onSurface = c.text)
+        darkColorScheme(primary = c.brand, onPrimary = c.onBrand, background = c.ground, surface = c.surface, onBackground = c.text, onSurface = c.text)
     } else {
-        lightColorScheme(primary = c.brand, background = c.ground, surface = c.surface, onBackground = c.text, onSurface = c.text)
+        lightColorScheme(primary = c.brand, onPrimary = c.onBrand, background = c.ground, surface = c.surface, onBackground = c.text, onSurface = c.text)
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalDmColors provides c) {
         MaterialTheme(colorScheme = scheme, content = content)

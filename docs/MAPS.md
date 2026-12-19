@@ -31,14 +31,18 @@ route and vehicle. The routing engine remains independent of display tiles.
 ## Verification and remaining acceptance
 
 Native unit tests cover the camera's heading, projection/inverse, height,
-date-line wrap, invalid inputs, MVT parts/holes and malformed input. A standalone
-Java test covers PMTiles directory addressing, gzip, Hilbert IDs and corrupt
-section pointers. Existing routing and guidance regression checks remain required.
+date-line wrap, smoothing, invalid inputs, MVT parts/holes and malformed input.
+The real Bristol fixture exercises the published tile schema. A standalone Java
+test covers PMTiles directory addressing, gzip, Hilbert IDs, corrupt section
+pointers and real-tile readback. Android CI loads the fixture with networking
+disabled, captures Day/Night flat and perspective maps, and exercises zoom and
+re-centre. The debug-only perspective screen uses a display-test line, not a
+planned journey. Existing routing and guidance regressions also run.
 
 This does **not** mark Stage 5 complete. Before acceptance:
 
-- Check actual regional tiles and Day/Night screenshots on Android, including
-  missing regions, cross-border driving and download interruption/resume.
+- Extend the single-tile Android check to full installed regions, cross-border
+  driving and download interruption/resume.
 - Validate smooth following and pan/zoom/recentre on long drives; add route overview.
 - Measure frame time, peak memory and heat on the Pixel 8; decide whether to move
   the drawing backend to native OpenGL based on those measurements.
