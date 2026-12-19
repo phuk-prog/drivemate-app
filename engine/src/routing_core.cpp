@@ -1,0 +1,1011 @@
+#include "dm/routing_core.hpp"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <limits>
+#include <numbers>
+#include <queue>
+#include <unordered_set>
+
+namespace dm {
+namespace {
+
+constexpr int kSegmentBytes = 20;
+constexpr int kGate = 16;          // a gate: used only when there is no way without one
+constexpr int kPrivate = 32;       // private: to leave from or get to a place on it, never to pass through
+constexpr int kOwners = 64;        // private proper, as against "access only"
+constexpr int64_t kOwnersMs = 3'600'000;
+constexpr double kPrivateSlackM = 25.0;
+constexpr int kPrivateSettleLimit = 20000;
+constexpr double kSnapRadiusM = 350.0;
+constexpr double kHeadingSlackM = 40.0;
+constexpr int kNearerTries = 6;
+constexpr double kCutOffM[] = {1000.0, 5000.0, 25000.0};
+constexpr int kOutwardTries = 40;
+constexpr double kOutwardStepM = 300.0;
+constexpr double kAlternativeStretch = 1.25;
+constexpr double kAlternativeShared = 0.7;
+constexpr double kAlternativeSlackS = 60.0;  // a short trip's alternative may be a minute slower
+constexpr int kMainRoadPart = 1000;  // a network bigger than this many states is a real road network
+
+// The previous app's distance (haversine, R = 6371000 m). Kept identical so the
+// two engines snap and measure alike.
+double dist(LatLon a, LatLon b) {
+  constexpr double r = std::numbers::pi / 180.0;
+  const double lat1 = a.lat * r, lat2 = b.lat * r, dLat = lat2 - lat1, dLon = (b.lon - a.lon) * r;
+  const double v = std::sin(dLat / 2) * std::sin(dLat / 2) +
+                   std::cos(lat1) * std::cos(lat2) * std::sin(dLon / 2) * std::sin(dLon / 2);
+  return 2 * 6371000.0 * std::atan2(std::sqrt(v), std::sqrt(std::max(0.0, 1 - v)));
+}
+
+int64_t javaRound(double x) { return static_cast<int64_t>(std::floor(x + 0.5)); }
+
+template <class T>
+T load(const uint8_t* p) {
+  T v;
+  std::memcpy(&v, p, sizeof v);
+  return v;
+}
+
+}  // namespace
+
+struct RoutingCore::Impl {
+  // ---------------------------------------------------------------- the file
+  int fd = -1;
+  void* map = nullptr;
+  size_t size = 0;
+  bool packed = false;   // format 4
+  int pointBytes = 16, arcBytes = 16;
+  int32_t baseLat = 0, baseLon = 0;
+  bool mapOrderKnown = false;
+  int32_t segmentCount = 0, pointCount = 0, wayCount = 0, upCount = 0, downCount = 0;
+  int32_t cellCount = 0, cellEntries = 0, cellSize = 1, copyCount = 0, partCount = 0;
+  int64_t states = 0;
+  const uint8_t *segments = nullptr, *points = nullptr, *wayIds = nullptr, *copyBase = nullptr, *parts = nullptr,
+                *partSizes = nullptr, *upFirst = nullptr, *upArcs = nullptr, *downFirst = nullptr,
+                *downArcs = nullptr, *moveFirst = nullptr, *moveArcs = nullptr, *cellKeys = nullptr,
+                *cellFirst = nullptr, *cellSegments = nullptr;
+  std::unordered_map<int32_t, std::vector<int32_t>> copies;  // base state -> its copy states
+
+  ~Impl() {
+    if (map && map != MAP_FAILED) munmap(map, size);
+    if (fd >= 0) close(fd);
+  }
+
+  int32_t i32(const uint8_t* base, int64_t i) const { return load<int32_t>(base + i * 4); }
+
+  int32_t firstPoint(int32_t seg) const { return load<int32_t>(segments + int64_t(seg) * kSegmentBytes); }
+  int32_t length(int32_t seg) const { return firstPoint(seg + 1) - firstPoint(seg); }
+  int64_t way(int32_t seg) const {
+    return load<int64_t>(wayIds + int64_t(load<int32_t>(segments + int64_t(seg) * kSegmentBytes + 4)) * 8);
+  }
+  int32_t cost(int32_t seg) const { return load<int32_t>(segments + int64_t(seg) * kSegmentBytes + 8); }
+  int32_t realMs(int32_t seg) const { return load<int32_t>(segments + int64_t(seg) * kSegmentBytes + 12); }
+  int32_t segFlags(int32_t seg) const { return load<int32_t>(segments + int64_t(seg) * kSegmentBytes + 16); }
+  int32_t avoidFlags(int32_t seg) const { return static_cast<int32_t>(static_cast<uint32_t>(segFlags(seg)) >> 8); }
+  int32_t base(int32_t state) const {
+    return state < segmentCount * 2 ? state : i32(copyBase, state - int64_t(segmentCount) * 2);
+  }
+  int32_t segmentOf(int32_t state) const { return static_cast<int32_t>(static_cast<uint32_t>(base(state)) >> 1); }
+  bool open(int32_t state) const { return ((segFlags(state >> 1) >> (state & 1)) & 1) != 0; }
+  bool isPrivate(int32_t state) const { return (avoidFlags(segmentOf(state)) & kPrivate) != 0; }
+  bool isOwners(int32_t state) const { return (avoidFlags(segmentOf(state)) & kOwners) != 0; }
+  int32_t part(int32_t state) const { return i32(parts, state); }
+
+  int32_t pointLat(int32_t i) const {
+    if (pointBytes == 12) return baseLat + static_cast<int32_t>(load<uint64_t>(points + int64_t(i) * 12) & 0xFFFFFF);
+    return load<int32_t>(points + int64_t(i) * 16);
+  }
+  int32_t pointLon(int32_t i) const {
+    if (pointBytes == 12)
+      return baseLon + static_cast<int32_t>((load<uint64_t>(points + int64_t(i) * 12) >> 24) & 0xFFFFFF);
+    return load<int32_t>(points + int64_t(i) * 16 + 4);
+  }
+  int64_t nodeId(int32_t i) const {
+    if (pointBytes == 16) return load<int64_t>(points + int64_t(i) * 16 + 8);
+    const uint64_t lo = load<uint64_t>(points + int64_t(i) * 12) >> 48;
+    const uint64_t hi = static_cast<uint64_t>(load<uint32_t>(points + int64_t(i) * 12 + 8)) << 16;
+    return static_cast<int64_t>(lo | hi);
+  }
+  LatLon point(int32_t i) const { return {pointLat(i) / 1e6, pointLon(i) / 1e6}; }
+  int32_t pointOf(int32_t state, int32_t k) const {
+    const int32_t seg = segmentOf(state);
+    return firstPoint(seg) + ((base(state) & 1) != 0 ? length(seg) - 1 - k : k);
+  }
+
+  // Arcs.
+  int32_t arcTo(const uint8_t* a, int64_t i) const { return load<int32_t>(a + i * arcBytes); }
+  int32_t arcWeight(const uint8_t* a, int64_t i) const { return load<int32_t>(a + i * arcBytes + 4); }
+  int32_t arcMid(const uint8_t* a, int64_t i) const {
+    return packed ? (load<int32_t>(a + i * arcBytes + 8) & 0x1FFFFFF) - 1 : load<int32_t>(a + i * arcBytes + 8);
+  }
+  int32_t arcFlags(const uint8_t* a, int64_t i) const {
+    return packed ? static_cast<int32_t>(load<uint32_t>(a + i * arcBytes + 8) >> 25)
+                  : load<int32_t>(a + i * arcBytes + 12);
+  }
+  int32_t moveTo(int64_t i) const { return load<int32_t>(moveArcs + i * 8); }
+  int32_t moveMs(int64_t i) const { return load<int32_t>(moveArcs + i * 8 + 4); }
+
+  // ---------------------------------------------------------------- the grid
+  int32_t cell(int64_t key) const {
+    int32_t lo = 0, hi = cellCount - 1;
+    while (lo <= hi) {
+      const int32_t mid = static_cast<int32_t>((static_cast<uint32_t>(lo) + static_cast<uint32_t>(hi)) >> 1);
+      const int64_t k = load<int64_t>(cellKeys + int64_t(mid) * 8);
+      if (k < key) lo = mid + 1;
+      else if (k > key) hi = mid - 1;
+      else return mid;
+    }
+    return -1;
+  }
+
+  std::vector<double> along(int32_t seg) const {
+    const int32_t n = length(seg), first = firstPoint(seg);
+    std::vector<double> d(n, 0.0);
+    LatLon prev = point(first);
+    for (int32_t i = 1; i < n; ++i) {
+      const LatLon p = point(first + i);
+      d[i] = d[i - 1] + dist(prev, p);
+      prev = p;
+    }
+    return d;
+  }
+
+  // ---------------------------------------------------------------- ends
+  struct Snap {
+    int32_t state = 0, k = 0;
+    double metres = 0.0, done = 0.0;
+  };
+
+  std::vector<Snap> snaps(LatLon p, bool origin, int32_t avoid, double radius) const {
+    const int64_t y = (javaRound(p.lat * 1e6) + 90'000'000LL) / cellSize;
+    const int64_t x = (javaRound(p.lon * 1e6) + 180'000'000LL) / cellSize;
+    const int reachY = static_cast<int>(radius / (cellSize * .111)) + 1;
+    const int reachX = static_cast<int>(radius / (cellSize * .111 * std::cos(p.lat * std::numbers::pi / 180.0))) + 1;
+    std::unordered_set<int32_t> seen;
+    std::vector<Snap> out;
+    for (int64_t cy = y - reachY; cy <= y + reachY; ++cy)
+      for (int64_t cx = x - reachX; cx <= x + reachX; ++cx) {
+        const int32_t c = cell(cy << 32 | cx);
+        if (c < 0) continue;
+        for (int32_t i = i32(cellFirst, c), end = i32(cellFirst, int64_t(c) + 1); i < end; ++i) {
+          const int32_t seg = i32(cellSegments, i);
+          if (!seen.insert(seg).second || (avoidFlags(seg) & avoid) != 0) continue;
+          for (int direction = 0; direction < 2; ++direction) {
+            const int32_t state = seg * 2 + direction, n = length(seg);
+            if (!open(state)) continue;
+            int32_t best = -1;
+            double nearest = radius;
+            for (int32_t k = origin ? 0 : 1; k < (origin ? n - 1 : n); ++k) {
+              const double d = dist(p, point(pointOf(state, k)));
+              if (d < nearest) {
+                nearest = d;
+                best = k;
+              }
+            }
+            if (best < 0) continue;
+            const auto d = along(seg);
+            const double total = d[n - 1];
+            const double done = total <= 0 ? 0 : ((direction != 0 ? total - d[n - 1 - best] : d[best]) / total);
+            out.push_back({state, best, nearest, done});
+          }
+        }
+      }
+    std::stable_sort(out.begin(), out.end(), [](const Snap& a, const Snap& b) {
+      return a.metres != b.metres ? a.metres < b.metres : a.state < b.state;
+    });
+    if (out.empty()) throw RoutingError("No road within " + std::to_string(javaRound(radius)) + " m");
+    return out;
+  }
+
+  std::vector<Snap> within(LatLon p, bool origin, int32_t avoid, double radius) const {
+    try {
+      return snaps(p, origin, avoid, radius);
+    } catch (const RoutingError&) {
+      return {};
+    }
+  }
+
+  bool mainRoad(const Snap& s) const { return i32(partSizes, part(s.state)) > kMainRoadPart; }
+
+  std::vector<Snap> preferPublic(const std::vector<Snap>& all) const {
+    for (const Snap& s : all) {
+      if (s.metres > all[0].metres + kPrivateSlackM) break;
+      if (isPrivate(s.state) || !mainRoad(s)) continue;
+      std::vector<Snap> open;
+      for (const Snap& o : all)
+        if (!isPrivate(o.state)) open.push_back(o);
+      return open;
+    }
+    return all;
+  }
+
+  std::vector<Snap> ahead(const std::vector<Snap>& starts, double heading) const {
+    std::vector<Snap> out;
+    for (const Snap& s : starts) {
+      if (s.metres > starts[0].metres + kHeadingSlackM) break;
+      const double b = bearingDeg(point(pointOf(s.state, s.k)), point(pointOf(s.state, s.k + 1)));
+      if (std::fabs(std::fmod(b - heading + 540.0, 360.0) - 180.0) <= 80.0) out.push_back(s);
+    }
+    return out;
+  }
+
+  std::vector<Snap> at(const std::vector<Snap>& all, const Snap& chosen) const {
+    const int64_t id = nodeId(pointOf(chosen.state, chosen.k));
+    std::vector<Snap> out, openOnes;
+    bool leads = false;
+    for (const Snap& s : all)
+      if (nodeId(pointOf(s.state, s.k)) == id) {
+        out.push_back(s);
+        if (!isPrivate(s.state)) {
+          openOnes.push_back(s);
+          leads |= mainRoad(s);
+        }
+      }
+    return leads ? openOnes : out;
+  }
+
+  std::vector<Snap> nextNearest(const std::vector<Snap>& all, const std::vector<Snap>& mainRoads) const {
+    double limit = std::numeric_limits<double>::max();
+    for (const Snap& s : mainRoads) limit = std::min(limit, s.metres);
+    std::unordered_set<int64_t> nodes{nodeId(pointOf(all[0].state, all[0].k))};
+    std::vector<Snap> out;
+    for (const Snap& s : all) {
+      if (s.metres >= limit || static_cast<int>(out.size()) >= kNearerTries) break;
+      if (nodes.insert(nodeId(pointOf(s.state, s.k))).second) out.push_back(s);
+    }
+    return out;
+  }
+
+  std::vector<Snap> near(LatLon p, bool origin, int32_t avoid) const {
+    auto close = within(p, origin, avoid, kSnapRadiusM);
+    if (!close.empty()) return close;
+    for (double r : kCutOffM) {
+      auto wide = within(p, origin, avoid, r);
+      if (!wide.empty()) return wide;
+    }
+    return snaps(p, origin, avoid, kSnapRadiusM);
+  }
+
+  // ---------------------------------------------------------------- search
+  struct Label {
+    int64_t distance;
+    int32_t parent, arc;  // reached from; arc index used (-1: a start or end road)
+    bool settled = false;
+  };
+  using QItem = std::pair<int64_t, int32_t>;
+  struct Side {
+    std::unordered_map<int32_t, Label> labels;
+    std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> queue;
+    int64_t lowestSeed = 0;
+    Side() { labels.reserve(4096); }
+    bool offer(int32_t state, int64_t distance, int32_t parent, int32_t arc) {
+      auto it = labels.find(state);
+      if (it != labels.end() && it->second.distance <= distance) return false;
+      labels[state] = Label{distance, parent, arc, false};
+      queue.push({distance, state});
+      return true;
+    }
+  };
+  struct Found {
+    Side forward, backward;
+    std::unordered_map<int32_t, int64_t> meetings;
+    std::unordered_map<int32_t, Snap> starts, ends;
+    int64_t best = std::numeric_limits<int64_t>::max();
+    int32_t bestState = -1;
+    int settled = 0;
+    std::unordered_map<int32_t, std::vector<int32_t>> lead, tail;
+    std::vector<int32_t> direct;
+    bool hasDirect = false;
+  };
+
+  int64_t leftOf(const Snap& s) const { return javaRound(cost(segmentOf(s.state)) * (1 - s.done)); }
+
+  Found search(const std::vector<Snap>& starts, const std::vector<Snap>& ends, int32_t avoid, double stretch) const {
+    Found f;
+    std::vector<Snap> arrivals = ends;
+    for (const Snap& s : ends) {
+      auto it = copies.find(s.state);
+      if (it == copies.end()) continue;
+      for (int32_t copy : it->second) arrivals.push_back({copy, s.k, s.metres, s.done});
+    }
+    for (const Snap& s : arrivals) {
+      f.ends[s.state] = s;
+      if (!isPrivate(s.state)) f.backward.offer(s.state, -leftOf(s), -1, -1);
+    }
+    for (const Snap& s : starts) {
+      const int64_t left = leftOf(s);
+      auto endIt = f.ends.find(s.state);
+      f.starts[s.state] = s;
+      if (endIt != f.ends.end() && endIt->second.done < s.done) {
+        // The destination is behind the start on the same road: drive on and come round to it.
+        for (int32_t i = i32(moveFirst, s.state), e = i32(moveFirst, int64_t(s.state) + 1); i < e; ++i) {
+          const int32_t next = moveTo(i);
+          if ((avoidFlags(segmentOf(next)) & avoid) == 0) f.forward.offer(next, left + moveMs(i), -2 - s.state, -1);
+        }
+      } else if (!isPrivate(s.state)) {
+        f.forward.offer(s.state, left, -1, -1);
+      }
+    }
+    for (const Snap& s : starts)
+      if (isPrivate(s.state)) leave(f, s, avoid);
+    for (const Snap& s : arrivals)
+      if (isPrivate(s.state)) arrive(f, s, avoid);
+    for (Side* side : {&f.forward, &f.backward})
+      for (const auto& [state, l] : side->labels) side->lowestSeed = std::min(side->lowestSeed, l.distance);
+
+    bool live[2] = {true, true};
+    int turn = 0;
+    while (live[0] || live[1]) {
+      turn ^= 1;
+      if (!live[turn]) turn ^= 1;
+      const bool forwards = turn == 0;
+      Side& side = forwards ? f.forward : f.backward;
+      Side& other = forwards ? f.backward : f.forward;
+      if (side.queue.empty()) {
+        live[turn] = false;
+        continue;
+      }
+      const QItem head = side.queue.top();
+      if (f.best != std::numeric_limits<int64_t>::max() &&
+          head.first + other.lowestSeed >= static_cast<int64_t>(static_cast<double>(f.best) * stretch)) {
+        live[turn] = false;
+        continue;
+      }
+      side.queue.pop();
+      const int32_t state = head.second;
+      Label& label = side.labels[state];
+      if (label.settled || head.first > label.distance) continue;
+      label.settled = true;
+      ++f.settled;
+      auto backIt = other.labels.find(state);
+      if (backIt != other.labels.end()) {
+        const int64_t total = label.distance + backIt->second.distance;
+        if (total >= 0) {
+          auto m = f.meetings.find(state);
+          if (m == f.meetings.end() || total < m->second) f.meetings[state] = total;
+          if (total < f.best) {
+            f.best = total;
+            f.bestState = state;
+          }
+        }
+      }
+      // Stall: a higher road already reaches this one more cheaply.
+      const uint8_t* arcs = forwards ? downArcs : upArcs;
+      const uint8_t* first = forwards ? downFirst : upFirst;
+      bool stalled = false;
+      const int64_t dist0 = label.distance;
+      for (int32_t i = i32(first, state), e = i32(first, int64_t(state) + 1); i < e; ++i) {
+        if ((arcFlags(arcs, i) & avoid) != 0) continue;
+        auto h = side.labels.find(arcTo(arcs, i));
+        if (h != side.labels.end() && h->second.distance + arcWeight(arcs, i) < dist0) {
+          stalled = true;
+          break;
+        }
+      }
+      if (stalled) continue;
+      arcs = forwards ? upArcs : downArcs;
+      first = forwards ? upFirst : downFirst;
+      for (int32_t i = i32(first, state), e = i32(first, int64_t(state) + 1); i < e; ++i) {
+        if ((arcFlags(arcs, i) & avoid) != 0) continue;
+        side.offer(arcTo(arcs, i), dist0 + arcWeight(arcs, i), state, i);
+      }
+    }
+    return f;
+  }
+
+  static std::vector<int32_t> chain(const std::unordered_map<int32_t, int32_t>& from, int32_t first, int32_t last) {
+    std::vector<int32_t> out;
+    for (int32_t s = last; s != first; s = from.at(s)) out.push_back(s);
+    out.push_back(first);
+    std::reverse(out.begin(), out.end());
+    return out;
+  }
+
+  static void direct(Found& f, int64_t total, const std::vector<int32_t>& path) {
+    if (total < 0 || total >= f.best) return;
+    f.best = total;
+    f.bestState = path.back();
+    f.direct = path;
+    f.hasDirect = true;
+  }
+
+  // From a start on a private road: along private roads to the first public ones.
+  void leave(Found& f, const Snap& start, int32_t avoid) const {
+    std::unordered_map<int32_t, int64_t> distance;
+    std::unordered_map<int32_t, int32_t> from;
+    std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> queue;
+    const int64_t left = leftOf(start);
+    auto same = f.ends.find(start.state);
+    if (same != f.ends.end() && same->second.done >= start.done)
+      direct(f, left - javaRound(cost(segmentOf(start.state)) * (1 - same->second.done)), {start.state});
+    distance[start.state] = left;
+    queue.push({left, start.state});
+    for (int settled = 0; !queue.empty() && settled < kPrivateSettleLimit; ++settled) {
+      const QItem head = queue.top();
+      queue.pop();
+      const int32_t state = head.second;
+      if (head.first > distance[state]) continue;
+      for (int32_t i = i32(moveFirst, state), e = i32(moveFirst, int64_t(state) + 1); i < e; ++i) {
+        const int32_t next = moveTo(i);
+        if ((avoidFlags(segmentOf(next)) & avoid & ~kPrivate) != 0) continue;
+        int64_t d = head.first + moveMs(i);
+        if (isOwners(next) && !isOwners(state) && !isOwners(start.state)) d += kOwnersMs;
+        if (!isPrivate(next)) {
+          if (f.forward.offer(next, d, -1, -1)) f.lead[next] = chain(from, start.state, state);
+          continue;
+        }
+        auto end = f.ends.find(next);
+        if (end != f.ends.end()) {
+          auto path = chain(from, start.state, state);
+          path.push_back(next);
+          direct(f, d - javaRound(cost(segmentOf(next)) * (1 - end->second.done)), path);
+        }
+        auto dn = distance.find(next);
+        if (next != start.state && (dn == distance.end() || d < dn->second)) {
+          distance[next] = d;
+          from[next] = state;
+          queue.push({d, next});
+        }
+      }
+    }
+  }
+
+  // To an end on a private road: back along private roads to the public ones that lead in.
+  void arrive(Found& f, const Snap& end, int32_t avoid) const {
+    std::unordered_map<int32_t, int64_t> distance;
+    std::unordered_map<int32_t, int32_t> onward;
+    std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> queue;
+    const int64_t past = -leftOf(end);
+    distance[end.state] = past;
+    queue.push({past, end.state});
+    for (int settled = 0; !queue.empty() && settled < kPrivateSettleLimit; ++settled) {
+      const QItem head = queue.top();
+      queue.pop();
+      const int32_t state = head.second;
+      if (head.first > distance[state]) continue;
+      for (int32_t before : predecessors(state)) {
+        if ((avoidFlags(segmentOf(before)) & avoid & ~kPrivate) != 0) continue;
+        for (int32_t i = i32(moveFirst, before), e = i32(moveFirst, int64_t(before) + 1); i < e; ++i) {
+          if (moveTo(i) != state) continue;
+          int64_t d = head.first + moveMs(i);
+          if (isOwners(state) && !isOwners(before) && !isOwners(end.state)) d += kOwnersMs;
+          if (!isPrivate(before)) {
+            if (f.backward.offer(before, d, -1, -1)) {
+              std::vector<int32_t> path;
+              for (int32_t s = state;;) {
+                path.push_back(s);
+                auto o = onward.find(s);
+                if (o == onward.end()) break;
+                s = o->second;
+              }
+              f.tail[before] = path;
+            }
+          } else {
+            auto dn = distance.find(before);
+            if (before != end.state && (dn == distance.end() || d < dn->second)) {
+              distance[before] = d;
+              onward[before] = state;
+              queue.push({d, before});
+            }
+          }
+        }
+      }
+    }
+  }
+
+  std::vector<int32_t> predecessors(int32_t state) const {
+    const int32_t first = pointOf(state, 0);
+    const int64_t id = nodeId(first);
+    const int64_t y = (pointLat(first) + 90'000'000LL) / cellSize, x = (pointLon(first) + 180'000'000LL) / cellSize;
+    std::vector<int32_t> out;
+    const int32_t c = cell(y << 32 | x);
+    if (c < 0) return out;
+    std::unordered_set<int32_t> seen;
+    for (int32_t i = i32(cellFirst, c), end = i32(cellFirst, int64_t(c) + 1); i < end; ++i) {
+      const int32_t seg = i32(cellSegments, i);
+      if (!seen.insert(seg).second) continue;
+      for (int32_t before = seg * 2; before < seg * 2 + 2; ++before) {
+        if (!open(before) || nodeId(pointOf(before, length(seg) - 1)) != id) continue;
+        out.push_back(before);
+        auto it = copies.find(before);
+        if (it != copies.end()) out.insert(out.end(), it->second.begin(), it->second.end());
+      }
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- back to roads
+  int64_t arcBetween(const uint8_t* arcs, const uint8_t* first, int32_t state, int32_t target, int32_t weight,
+                     int32_t flags) const {
+    for (int32_t i = i32(first, state), e = i32(first, int64_t(state) + 1); i < e; ++i)
+      if (arcTo(arcs, i) == target && arcWeight(arcs, i) == weight && arcFlags(arcs, i) == flags) return i;
+    return -1;
+  }
+
+  void unpack(int32_t from, int32_t to, int32_t weight, int32_t middle, int32_t flags,
+              std::vector<int32_t>& out) const {
+    struct A { int32_t from, to, weight, mid, flags; };
+    std::vector<A> todo{{from, to, weight, middle, flags}};
+    while (!todo.empty()) {
+      const A a = todo.back();
+      todo.pop_back();
+      if (a.mid == -1) {
+        out.push_back(a.to);
+        continue;
+      }
+      const int32_t m = a.mid;
+      bool found = false;
+      A first{}, second{};
+      for (int32_t i = i32(downFirst, m), e = i32(downFirst, int64_t(m) + 1); i < e && !found; ++i) {
+        if (arcTo(downArcs, i) != a.from) continue;
+        const int32_t w = arcWeight(downArcs, i), fl = arcFlags(downArcs, i);
+        for (int32_t f2 = 0; f2 < 64; ++f2) {
+          if ((fl | f2) != a.flags) continue;
+          const int64_t j = arcBetween(upArcs, upFirst, m, a.to, a.weight - w, f2);
+          if (j < 0) continue;
+          first = {a.from, m, w, arcMid(downArcs, i), fl};
+          second = {m, a.to, a.weight - w, arcMid(upArcs, j), f2};
+          found = true;
+          break;
+        }
+      }
+      if (!found) throw RoutingError("Broken shortcut in routing core");
+      todo.push_back(second);
+      todo.push_back(first);
+    }
+  }
+
+  std::vector<int32_t> statesOf(const Found& f, int32_t meet) const {
+    if (f.hasDirect && meet == f.bestState) return f.direct;
+    std::vector<std::array<int32_t, 3>> up;
+    int32_t state = meet;
+    const Label* label = &f.forward.labels.at(state);
+    while (label->arc >= 0) {
+      up.push_back({label->parent, state, label->arc});
+      state = label->parent;
+      label = &f.forward.labels.at(state);
+    }
+    std::vector<int32_t> out;
+    if (label->parent <= -2) out.push_back(-2 - label->parent);
+    if (label->parent == -1) {
+      auto l = f.lead.find(state);
+      if (l != f.lead.end()) out.insert(out.end(), l->second.begin(), l->second.end());
+    }
+    out.push_back(state);
+    for (auto it = up.rbegin(); it != up.rend(); ++it) {
+      const int32_t i = (*it)[2];
+      unpack((*it)[0], (*it)[1], arcWeight(upArcs, i), arcMid(upArcs, i), arcFlags(upArcs, i), out);
+    }
+    state = meet;
+    label = &f.backward.labels.at(state);
+    while (label->arc >= 0) {
+      const int32_t i = label->arc;
+      unpack(state, label->parent, arcWeight(downArcs, i), arcMid(downArcs, i), arcFlags(downArcs, i), out);
+      state = label->parent;
+      label = &f.backward.labels.at(state);
+    }
+    auto t = f.tail.find(state);
+    if (t != f.tail.end()) out.insert(out.end(), t->second.begin(), t->second.end());
+    return out;
+  }
+
+  void junction(Route& route, int32_t from, int32_t taken, int at) const {
+    std::vector<int32_t> out;  // insertion-ordered set
+    auto add = [&](int32_t b) {
+      if (std::find(out.begin(), out.end(), b) == out.end()) out.push_back(b);
+    };
+    for (int32_t i = i32(moveFirst, from), e = i32(moveFirst, int64_t(from) + 1); i < e; ++i) {
+      const int32_t next = moveTo(i);
+      if (segmentOf(next) != segmentOf(from)) add(base(next));
+    }
+    add(base(taken));
+    std::vector<int32_t> accessOnly;
+    if (!isPrivate(from)) {
+      for (int32_t b : out)
+        if (b != base(taken) && isPrivate(b) && !isOwners(b)) accessOnly.push_back(b);
+      out.erase(std::remove_if(out.begin(), out.end(), [&](int32_t b) { return b != base(taken) && isPrivate(b); }),
+                out.end());
+    }
+    route.choices[at] = static_cast<int>(out.size());
+    std::vector<int32_t> shown = out;
+    shown.insert(shown.end(), accessOnly.begin(), accessOnly.end());
+    std::vector<RouteExit> others;
+    for (int32_t b : shown)
+      if (b != base(taken) && length(b >> 1) > 1)
+        others.push_back({way(b >> 1), bearingDeg(point(pointOf(b, 0)), point(pointOf(b, 1)))});
+    route.exits[at] = others;
+  }
+
+  Route build(const Found& f, const std::vector<int32_t>& states) const {
+    Route route;
+    route.settled = f.settled;
+    for (size_t i = 0; i < states.size(); ++i) {
+      const int32_t state = states[i], seg = segmentOf(state), n = length(seg);
+      const int32_t from = i == 0 ? f.starts.at(state).k : 0;
+      const int32_t to = i == states.size() - 1 ? f.ends.at(state).k : n - 1;
+      LatLon prev = point(pointOf(state, from));
+      if (i == 0) {
+        route.points.push_back(prev);
+        route.nodeIds.push_back(nodeId(pointOf(state, from)));
+        route.elapsedS.push_back(0.0);
+      } else {
+        junction(route, states[i - 1], state, static_cast<int>(route.points.size()) - 1);
+      }
+      double metres = 0.0;
+      const int64_t w = way(seg);
+      const auto whole = along(seg);
+      const double secondsPerMetre = whole[n - 1] > 0 ? realMs(seg) / 1000.0 / whole[n - 1] : 0.0;
+      for (int32_t k = from + 1; k <= to; ++k) {
+        const int32_t index = pointOf(state, k);
+        const LatLon p = point(index);
+        metres += dist(prev, p);
+        prev = p;
+        route.points.push_back(p);
+        route.nodeIds.push_back(nodeId(index));
+        route.ways.push_back(w);
+        route.elapsedS.push_back(route.seconds + secondsPerMetre * metres);
+      }
+      route.metres += metres;
+      route.seconds += secondsPerMetre * metres;
+    }
+    return route;
+  }
+
+  // ---------------------------------------------------------------- when the nearest road is cut off
+  const Snap* joined(const std::vector<Snap>& all, int32_t wantedPart) const {
+    const Snap* any = nullptr;
+    for (const Snap& s : all)
+      if (!isPrivate(s.state) && mainRoad(s)) {
+        if (wantedPart < 0 || part(s.state) == wantedPart) return &s;
+        if (!any) any = &s;
+      }
+    return any;
+  }
+
+  Found nearestJoined(LatLon from, LatLon to, const std::vector<Snap>& starts, const std::vector<Snap>& ends,
+                      int32_t avoid, double stretch) const {
+    for (double radius : kCutOffM) {
+      const auto wideStarts = within(from, true, avoid & ~kPrivate, radius);
+      const auto wideEnds = within(to, false, avoid & ~kPrivate, radius);
+      const Snap* a = joined(wideStarts, -1);
+      const Snap* b = joined(wideEnds, a ? part(a->state) : -1);
+      if (b) a = joined(wideStarts, part(b->state));
+      if (b) {
+        Found f = search(at(starts, starts[0]), at(wideEnds, *b), avoid, stretch);
+        if (f.bestState >= 0) return f;
+      }
+      if (a) {
+        Found f = search(at(wideStarts, *a), at(ends, ends[0]), avoid, stretch);
+        if (f.bestState >= 0) return f;
+      }
+      if (a && b) {
+        Found f = search(at(wideStarts, *a), at(wideEnds, *b), avoid, stretch);
+        if (f.bestState >= 0) return f;
+      }
+    }
+    Found f = outward(to, true, starts, ends, avoid, stretch);
+    return f.bestState >= 0 ? f : outward(from, false, starts, ends, avoid, stretch);
+  }
+
+  Found outward(LatLon p, bool toEnd, const std::vector<Snap>& starts, const std::vector<Snap>& ends, int32_t avoid,
+                double stretch) const {
+    const auto all = within(p, !toEnd, avoid & ~kPrivate, kCutOffM[2]);
+    std::vector<LatLon> tried;
+    for (const Snap& s : all) {
+      if (static_cast<int>(tried.size()) >= kOutwardTries) break;
+      if (isPrivate(s.state) || !mainRoad(s)) continue;
+      const LatLon here = point(pointOf(s.state, s.k));
+      bool close = false;
+      for (const LatLon& t : tried) close |= dist(t, here) < kOutwardStepM;
+      if (close) continue;
+      tried.push_back(here);
+      Found f = toEnd ? search(at(starts, starts[0]), at(all, s), avoid, stretch)
+                      : search(at(all, s), at(ends, ends[0]), avoid, stretch);
+      if (f.bestState >= 0) return f;
+    }
+    return Found();
+  }
+
+  // ---------------------------------------------------------------- alternatives
+  void alternatives(const Found& f, const std::vector<int32_t>& best, int wanted, std::vector<Route>& out) const {
+    std::vector<std::pair<int64_t, int32_t>> others;
+    for (const auto& [state, total] : f.meetings)
+      if (total <= f.best * kAlternativeStretch) others.push_back({total, state});
+    std::sort(others.begin(), others.end());
+    std::vector<std::unordered_set<int32_t>> taken{std::unordered_set<int32_t>(best.begin(), best.end())};
+    std::unordered_set<int32_t> covered(best.begin(), best.end());
+    int tried = 0;
+    for (const auto& [total, state] : others) {
+      if (static_cast<int>(out.size()) >= wanted || tried >= 40) return;
+      if (covered.count(state)) continue;
+      ++tried;
+      const auto states = statesOf(f, state);
+      covered.insert(states.begin(), states.end());
+      std::unordered_set<int32_t> segs;
+      bool loop = false;
+      for (int32_t s : states) loop |= !segs.insert(segmentOf(s)).second;
+      if (loop) continue;
+      bool different = true;
+      for (const auto& other : taken) {
+        int64_t shared = 0, all = 0;
+        for (int32_t s : states) {
+          all += cost(segmentOf(s));
+          if (other.count(s)) shared += cost(segmentOf(s));
+        }
+        different &= shared <= all * kAlternativeShared;
+      }
+      if (!different) continue;
+      // The search bounds alternatives by its own cost (which includes turn
+      // penalties); the driver sees real minutes, so bound those too.
+      Route r = build(f, states);
+      if (r.seconds > out.front().seconds * kAlternativeStretch + kAlternativeSlackS) continue;
+      taken.emplace_back(states.begin(), states.end());
+      out.push_back(std::move(r));
+    }
+  }
+
+  static int32_t avoidMask(const RouteOptions& o) {
+    return (o.avoidMotorways ? 1 : 0) | (o.avoidTolls ? 2 : 0) | (o.avoidFerries ? 4 : 0) | (o.avoidUnpaved ? 8 : 0);
+  }
+
+  std::vector<Route> routes(LatLon from, LatLon to, const RouteOptions& o) const {
+    int32_t avoid = avoidMask(o);
+    const auto starts = preferPublic(near(from, true, avoid));
+    const auto ends = preferPublic(near(to, false, avoid));
+    avoid |= kPrivate;
+    const double stretch = o.wanted > 1 ? kAlternativeStretch : 1.0;
+    Found f;
+    bool have = false;
+    if (std::isfinite(o.headingDeg)) {
+      const auto ah = ahead(starts, o.headingDeg);
+      if (!ah.empty()) {
+        f = search(at(ah, ah[0]), at(ends, ends[0]), avoid | kGate, stretch);
+        have = f.bestState >= 0;
+      }
+    }
+    if (!have) f = search(at(starts, starts[0]), at(ends, ends[0]), avoid | kGate, stretch);
+    if (f.bestState < 0) f = search(at(starts, starts[0]), at(ends, ends[0]), avoid, stretch);
+    if (f.bestState < 0) {
+      // The nearest road is cut off (a private yard, a one-way pocket): try nearby ends on one connected network.
+      std::vector<std::pair<int32_t, Snap>> endParts, startParts;  // first snap per part, in order
+      auto addPart = [](std::vector<std::pair<int32_t, Snap>>& v, int32_t p, const Snap& s) {
+        for (auto& e : v)
+          if (e.first == p) return;
+        v.push_back({p, s});
+      };
+      for (const Snap& s : ends)
+        if (mainRoad(s)) addPart(endParts, part(s.state), s);
+      for (const Snap& s : starts)
+        if (mainRoad(s)) addPart(startParts, part(s.state), s);
+      std::vector<Snap> endMain, startMain;
+      for (auto& e : endParts) endMain.push_back(e.second);
+      for (auto& e : startParts) startMain.push_back(e.second);
+      std::vector<std::pair<Snap, Snap>> single;
+      for (const Snap& e : nextNearest(ends, endMain)) single.push_back({starts[0], e});
+      for (const Snap& s : nextNearest(starts, startMain)) single.push_back({s, ends[0]});
+      int tries = 0;
+      for (const Snap& e : endMain)
+        if (tries++ < 3) single.push_back({starts[0], e});
+      tries = 0;
+      for (const Snap& s : startMain)
+        if (tries++ < 3) single.push_back({s, ends[0]});
+      std::stable_sort(single.begin(), single.end(), [](const auto& a, const auto& b) {
+        return 2 * a.first.metres + a.second.metres < 2 * b.first.metres + b.second.metres;
+      });
+      for (const auto& pr : single) {
+        f = search(at(starts, pr.first), at(ends, pr.second), avoid, stretch);
+        if (f.bestState >= 0) break;
+      }
+      const Snap* a = nullptr;
+      const Snap* b = nullptr;
+      double score = std::numeric_limits<double>::max();
+      for (const Snap& s : starts)
+        for (auto& e : endParts)
+          if (e.first == part(s.state) && 2 * s.metres + e.second.metres < score) {
+            score = 2 * s.metres + e.second.metres;
+            a = &s;
+            b = &e.second;
+          }
+      if (f.bestState < 0 && a) f = search(at(starts, *a), at(ends, *b), avoid, stretch);
+      if (f.bestState < 0) f = nearestJoined(from, to, starts, ends, avoid, stretch);
+      if (f.bestState < 0) throw RoutingError("No connected route");
+    }
+    std::vector<Route> out;
+    const auto bestStates = statesOf(f, f.bestState);
+    out.push_back(build(f, bestStates));
+    if (o.wanted > 1) alternatives(f, bestStates, o.wanted, out);
+    for (Route& r : out) {
+      r.startShortM = dist(from, r.points.front());
+      r.endShortM = dist(to, r.points.back());
+    }
+    return out;
+  }
+
+  Check check(LatLon from, LatLon to, const RouteOptions& o) const {
+    const int32_t avoid = avoidMask(o) | kPrivate;
+    auto starts = snaps(from, true, avoid, kSnapRadiusM);
+    auto ends = snaps(to, false, avoid, kSnapRadiusM);
+    starts = at(starts, starts[0]);
+    ends = at(ends, ends[0]);
+    Found f = search(starts, ends, avoid, 1.0);
+    Check r;
+    if (f.bestState >= 0) {
+      const auto st = statesOf(f, f.bestState);
+      const Snap& first = f.starts.at(st.front());
+      const Snap& last = f.ends.at(st.back());
+      r.unpacked = leftOf(first) - leftOf(last);
+      for (size_t i = 1; i < st.size(); ++i) {
+        bool move = false;
+        for (int32_t k = i32(moveFirst, st[i - 1]), e = i32(moveFirst, int64_t(st[i - 1]) + 1); k < e; ++k)
+          if (moveTo(k) == st[i]) {
+            move = true;
+            r.unpacked += moveMs(k);
+          }
+        if (!move || (avoidFlags(segmentOf(st[i])) & avoid) != 0) ++r.wrong;
+      }
+      r.hierarchy = f.best;
+    }
+    // Plain search over every move: label = cost to the end of a state.
+    std::unordered_map<int32_t, int64_t> distance;
+    std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> queue;
+    std::unordered_map<int32_t, Snap> goals;
+    for (const Snap& s : ends) {
+      goals[s.state] = s;
+      auto it = copies.find(s.state);
+      if (it != copies.end())
+        for (int32_t c : it->second) goals[c] = s;
+    }
+    int64_t plain = -1;
+    for (const Snap& s : starts) {
+      const int64_t left = leftOf(s);
+      auto g = goals.find(s.state);
+      if (g != goals.end() && g->second.done >= s.done) {
+        const int64_t d = left - javaRound(cost(segmentOf(s.state)) * (1 - g->second.done));
+        if (plain < 0 || d < plain) plain = d;
+      }
+      for (int32_t i = i32(moveFirst, s.state), e = i32(moveFirst, int64_t(s.state) + 1); i < e; ++i) {
+        const int32_t next = moveTo(i);
+        const int64_t d = left + moveMs(i);
+        auto dn = distance.find(next);
+        if ((avoidFlags(segmentOf(next)) & avoid) == 0 && (dn == distance.end() || d < dn->second)) {
+          distance[next] = d;
+          queue.push({d, next});
+        }
+      }
+    }
+    while (!queue.empty()) {
+      const QItem head = queue.top();
+      queue.pop();
+      const int32_t state = head.second;
+      if (head.first > distance[state]) continue;
+      if (plain >= 0 && head.first - 3'600'000 > plain) break;
+      auto g = goals.find(state);
+      if (g != goals.end()) {
+        const int64_t total = head.first - javaRound(cost(segmentOf(state)) * (1 - g->second.done));
+        if (plain < 0 || total < plain) plain = total;
+      }
+      for (int32_t i = i32(moveFirst, state), e = i32(moveFirst, int64_t(state) + 1); i < e; ++i) {
+        const int32_t next = moveTo(i);
+        const int64_t d = head.first + moveMs(i);
+        auto dn = distance.find(next);
+        if ((avoidFlags(segmentOf(next)) & avoid) == 0 && (dn == distance.end() || d < dn->second)) {
+          distance[next] = d;
+          queue.push({d, next});
+        }
+      }
+    }
+    r.plain = plain;
+    return r;
+  }
+};
+
+// ---------------------------------------------------------------- opening the file
+
+std::unique_ptr<RoutingCore> RoutingCore::open(const std::string& path) {
+  auto impl = std::make_unique<Impl>();
+  impl->fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (impl->fd < 0) throw RoutingError("Cannot open routing core: " + path);
+  struct stat st {};
+  if (fstat(impl->fd, &st) != 0 || st.st_size < 44) throw RoutingError("Routing core is incomplete");
+  impl->size = static_cast<size_t>(st.st_size);
+  impl->map = mmap(nullptr, impl->size, PROT_READ, MAP_SHARED, impl->fd, 0);
+  if (impl->map == MAP_FAILED) throw RoutingError("Cannot map routing core");
+  const uint8_t* base = static_cast<const uint8_t*>(impl->map);
+
+  const std::string magic(reinterpret_cast<const char*>(base), 8);
+  int format = 0;
+  if (magic == "DMCORE04") {
+    impl->packed = true;
+    impl->arcBytes = impl->pointBytes = 12;
+    format = 4;
+  } else if (magic == "DMCORE03") {
+    format = 3;
+  } else {
+    throw RoutingError("Unsupported routing core");
+  }
+  const uint8_t* h = base + 8;
+  Impl& m = *impl;
+  m.segmentCount = load<int32_t>(h);
+  m.pointCount = load<int32_t>(h + 4);
+  m.wayCount = load<int32_t>(h + 8);
+  m.upCount = load<int32_t>(h + 12);
+  m.downCount = load<int32_t>(h + 16);
+  m.cellCount = load<int32_t>(h + 20);
+  m.cellEntries = load<int32_t>(h + 24);
+  m.cellSize = load<int32_t>(h + 28);
+  m.copyCount = load<int32_t>(h + 32);
+  m.states = int64_t(m.segmentCount) * 2 + m.copyCount;
+  if (m.segmentCount <= 0 || m.cellSize <= 0 || m.copyCount < 0) throw RoutingError("Routing core is damaged");
+
+  uint64_t at = 44;
+  if (m.packed) {
+    if (m.size < 56) throw RoutingError("Routing core is incomplete");
+    m.baseLat = load<int32_t>(base + 44);
+    m.baseLon = load<int32_t>(base + 48);
+    m.mapOrderKnown = (load<int32_t>(base + 52) & 1) != 0;
+    at = 56;
+  }
+  auto take = [&](uint64_t bytes) {
+    if (at + bytes > m.size) throw RoutingError("Routing core is incomplete");
+    const uint8_t* p = base + at;
+    at += bytes;
+    return p;
+  };
+  m.segments = take((uint64_t(m.segmentCount) + 1) * kSegmentBytes);
+  m.points = take(uint64_t(m.pointCount) * m.pointBytes);
+  m.wayIds = take(uint64_t(m.wayCount) * 8);
+  m.copyBase = take(uint64_t(m.copyCount) * 4);
+  for (int32_t i = 0; i < m.copyCount; ++i) m.copies[m.i32(m.copyBase, i)].push_back(m.segmentCount * 2 + i);
+  m.parts = take(uint64_t(m.states) * 4);
+  m.partCount = load<int32_t>(take(4));
+  m.partSizes = take(uint64_t(m.partCount) * 4);
+  m.upFirst = take((uint64_t(m.states) + 1) * 4);
+  m.upArcs = take(uint64_t(m.upCount) * m.arcBytes);
+  m.downFirst = take((uint64_t(m.states) + 1) * 4);
+  m.downArcs = take(uint64_t(m.downCount) * m.arcBytes);
+  m.moveFirst = take((uint64_t(m.states) + 1) * 4);
+  m.moveArcs = take(uint64_t(static_cast<uint32_t>(m.i32(m.moveFirst, m.states))) * 8);
+  m.cellKeys = take(uint64_t(m.cellCount) * 8);
+  m.cellFirst = take((uint64_t(m.cellCount) + 1) * 4);
+  m.cellSegments = take(uint64_t(m.cellEntries) * 4);
+  if (at != m.size) throw RoutingError("Routing core is incomplete");
+  madvise(m.map, m.size, MADV_RANDOM);
+
+  auto core = std::unique_ptr<RoutingCore>(new RoutingCore(std::move(impl)));
+  core->format_ = format;
+  core->segmentCount_ = core->impl_->segmentCount;
+  return core;
+}
+
+RoutingCore::RoutingCore(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+RoutingCore::~RoutingCore() = default;
+
+std::vector<Route> RoutingCore::routes(LatLon from, LatLon to, const RouteOptions& options) const {
+  return impl_->routes(from, to, options);
+}
+
+RoutingCore::Check RoutingCore::check(LatLon from, LatLon to, const RouteOptions& options) const {
+  return impl_->check(from, to, options);
+}
+
+bool RoutingCore::roadPoint(int64_t segment, LatLon* out) const {
+  const Impl& m = *impl_;
+  if (segment < 0 || segment >= m.segmentCount) return false;
+  const int32_t seg = static_cast<int32_t>(segment);
+  if ((m.avoidFlags(seg) & (kPrivate | kGate)) != 0 || !m.open(seg * 2)) return false;
+  if (m.i32(m.partSizes, m.part(seg * 2)) <= kMainRoadPart || m.length(seg) < 2) return false;
+  *out = m.point(m.firstPoint(seg) + m.length(seg) / 2);
+  return true;
+}
+
+}  // namespace dm

@@ -26,6 +26,37 @@ jobs:
           cmake --build build/asan
           ctest --test-dir build/asan --output-on-failure
 
+  routing:
+    name: Routing on the UK core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - name: UK routing core (release 5), cached
+        uses: actions/cache@v4
+        with:
+          path: core
+          key: routing-core-5-20261202T105716Z-7d3fb1d7c0d7
+      - run: python3 tools/routing/fetch_core.py core
+      - run: |
+          cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/engine --target dm_route_eval
+      - name: 1,000 journeys, same routes as the previous app
+        run: |
+          build/engine/dm_route_eval core/uk.dmcore route tools/routing/reference/journeys.tsv routes.tsv
+          python3 tools/routing/compare.py routes.tsv --report routing-report.md
+      - name: Alternatives and heading-aware starts (100 journeys)
+        run: build/engine/dm_route_eval core/uk.dmcore extras tools/routing/reference/journeys.tsv
+      - name: Hierarchy equals a plain search (100 journeys x 4 avoid settings)
+        run: |
+          head -100 tools/routing/reference/journeys.tsv > check.tsv
+          build/engine/dm_route_eval core/uk.dmcore check check.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: routing-report
+          path: routing-report.md
+
   android:
     name: Android build + start check
     runs-on: ubuntu-latest

@@ -4,11 +4,13 @@
 #include <jni.h>
 
 #include <string>
+#include <vector>
 
 #include <cmath>
 
 #include "dm/geo.hpp"
 #include "dm/gps_filter.hpp"
+#include "dm/routing_core.hpp"
 #include "dm/uk_distance.hpp"
 
 namespace {
@@ -79,6 +81,67 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_GpsFilter_nativeUpd
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_GpsFilter_nativePredict(JNIEnv* env, jobject, jlong h,
                                                                                     jdouble t) {
   return toJava(env, filter(h)->predict(t));
+}
+
+// ---- Routing core (one per app; the Kotlin side owns the handle) ----
+
+namespace {
+dm::RoutingCore* core(jlong h) { return reinterpret_cast<dm::RoutingCore*>(h); }
+void throwIo(JNIEnv* env, const char* message) {
+  env->ThrowNew(env->FindClass("java/io/IOException"), message);
+}
+}  // namespace
+
+JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Engine_nativeOpenRoutingCore(JNIEnv* env, jobject, jstring path) {
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  std::string s(p);
+  env->ReleaseStringUTFChars(path, p);
+  try {
+    return reinterpret_cast<jlong>(dm::RoutingCore::open(s).release());
+  } catch (const std::exception& e) {
+    throwIo(env, e.what());
+    return 0;
+  }
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_RoutingCore_nativeClose(JNIEnv*, jobject, jlong h) {
+  delete core(h);
+}
+
+// Each route comes back as a double array:
+// [metres, seconds, settled, startShortM, endShortM, pointCount, lat0, lon0, lat1, lon1, ...]
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_RoutingCore_nativeRoutes(
+    JNIEnv* env, jobject, jlong h, jdouble fromLat, jdouble fromLon, jdouble toLat, jdouble toLon, jint avoid,
+    jdouble heading, jint wanted) {
+  dm::RouteOptions o;
+  o.avoidMotorways = (avoid & 1) != 0;
+  o.avoidTolls = (avoid & 2) != 0;
+  o.avoidFerries = (avoid & 4) != 0;
+  o.avoidUnpaved = (avoid & 8) != 0;
+  o.headingDeg = heading;
+  o.wanted = wanted;
+  std::vector<dm::Route> routes;
+  try {
+    routes = core(h)->routes({fromLat, fromLon}, {toLat, toLon}, o);
+  } catch (const std::exception& e) {
+    throwIo(env, e.what());
+    return nullptr;
+  }
+  jobjectArray out = env->NewObjectArray(static_cast<jsize>(routes.size()), env->FindClass("[D"), nullptr);
+  for (size_t i = 0; i < routes.size(); ++i) {
+    const dm::Route& r = routes[i];
+    std::vector<jdouble> v = {r.metres, r.seconds, static_cast<double>(r.settled), r.startShortM, r.endShortM,
+                              static_cast<double>(r.points.size())};
+    for (const dm::LatLon& p : r.points) {
+      v.push_back(p.lat);
+      v.push_back(p.lon);
+    }
+    jdoubleArray a = env->NewDoubleArray(static_cast<jsize>(v.size()));
+    env->SetDoubleArrayRegion(a, 0, static_cast<jsize>(v.size()), v.data());
+    env->SetObjectArrayElement(out, static_cast<jsize>(i), a);
+    env->DeleteLocalRef(a);
+  }
+  return out;
 }
 
 }  // extern "C"

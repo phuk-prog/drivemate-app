@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -28,7 +30,12 @@ import com.drivemate.app.ui.theme.RoadSign
  * filter work on the phone. Replaced by the Home screen in step 6.
  */
 @Composable
-fun StartScreen(gps: GpsSource.State, hasLocationPermission: Boolean, onAllowLocation: () -> Unit) {
+fun StartScreen(
+    gps: GpsSource.State,
+    hasLocationPermission: Boolean,
+    onAllowLocation: () -> Unit,
+    routing: @Composable () -> Unit,
+) {
     val c = LocalDmColors.current
     val sample = Engine.displayDistance(274.0)
     Column(
@@ -36,6 +43,7 @@ fun StartScreen(gps: GpsSource.State, hasLocationPermission: Boolean, onAllowLoc
             .fillMaxSize()
             .background(c.ground)
             .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -75,5 +83,6 @@ fun StartScreen(gps: GpsSource.State, hasLocationPermission: Boolean, onAllowLoc
             Text("Voice check: \"In ${Engine.spokenDistance(800.0)}\"", color = c.textMuted, fontSize = 15.sp)
         }
         GpsCard(gps, hasLocationPermission, onAllowLocation)
+        routing()
     }
 }

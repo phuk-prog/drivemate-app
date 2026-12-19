@@ -22,7 +22,12 @@ object Engine {
     fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double =
         nativeDistanceM(lat1, lon1, lat2, lon2)
 
+    /** Used by [RoutingCore.open]: maps the core file and returns its native handle. */
+    @Throws(java.io.IOException::class)
+    internal fun openRoutingCore(path: String): Long = nativeOpenRoutingCore(path)
+
     private external fun nativeVersion(): String
+    private external fun nativeOpenRoutingCore(path: String): Long
     private external fun nativeDisplayDistance(metres: Double): Array<String>
     private external fun nativeSpokenDistance(metres: Double): String
     private external fun nativeDistanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double
