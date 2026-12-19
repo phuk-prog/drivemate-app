@@ -97,6 +97,9 @@ extern "C" JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_map_MapEngine_p
     jint width,jint height,jdouble anchor,jdouble dx,jdouble dy) {
   try {
     dm::map::Camera c({lat,lon},zoom,bearing,pitch,width,height,anchor);
+    // A fling can deliver a large accumulated delta. Keep inverse projection below the horizon.
+    dx=std::clamp(double(dx),-width*.4,width*.4);
+    dy=std::clamp(double(dy),-height*.4,height*.4);
     auto p=dm::map::latLon(c.ground(width/2.0-dx,height*anchor-dy));
     p.lat=std::clamp(p.lat,-85.0,85.0);p.lon=std::remainder(p.lon,360.0);
     double v[]={p.lat,p.lon};auto out=e->NewDoubleArray(2);e->SetDoubleArrayRegion(out,0,2,v);return out;

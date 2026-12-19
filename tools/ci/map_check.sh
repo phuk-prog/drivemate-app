@@ -33,6 +33,23 @@ for mode in no yes; do
   adb logcat -d > map-evidence/logcat-"$mode".txt
   if grep -E 'FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError|NoSuchMethodError' map-evidence/logcat-"$mode".txt; then exit 1; fi
   adb shell pidof "$PKG" > /dev/null
+  adb shell am start -W -n "$PKG/.MapCheckActivity"
+  sleep 3
+  adb shell uiautomator dump /sdcard/perspective.xml > /dev/null
+  adb shell cat /sdcard/perspective.xml > map-evidence/perspective-"$mode".xml
+  grep -Eq 'content-desc="[^"]*; [1-9][0-9]* road shapes; ' map-evidence/perspective-"$mode".xml
+  adb exec-out screencap -p > map-evidence/perspective-"$mode".png
+  point=$(python3 tools/maps/ui_point.py map-evidence/perspective-"$mode".xml 'Zoom in')
+  adb shell input tap $point
+  sleep 1
+  adb shell uiautomator dump /sdcard/zoom.xml > /dev/null
+  adb shell cat /sdcard/zoom.xml > map-evidence/zoom-"$mode".xml
+  point=$(python3 tools/maps/ui_point.py map-evidence/zoom-"$mode".xml 'Re-centre')
+  adb shell input tap $point
+  sleep 1
+  adb shell uiautomator dump /sdcard/follow.xml > /dev/null
+  adb shell cat /sdcard/follow.xml > map-evidence/follow-"$mode".xml
+  if grep -q 'text="Re-centre"' map-evidence/follow-"$mode".xml; then echo 'Follow camera did not resume'; exit 1; fi
 done
 adb shell cmd uimode night auto
 echo "Real Bristol tile loaded on Android in Day and Night themes"

@@ -21,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -59,8 +61,8 @@ fun MapSurface(packs: MapPacks, lat: Double?, lon: Double?, bearing: Double = 0.
             it.update(scene,camera,route,night,lat,lon,bearing,driving,browse==null)
         })
         Column(Modifier.align(Alignment.CenterEnd).padding(8.dp)) {
-            Button(onClick={browse=camera.copy(zoom=(camera.zoom+1).coerceAtMost(21.0))}) {Text("+")}
-            Button(onClick={browse=camera.copy(zoom=(camera.zoom-1).coerceAtLeast(3.0))}) {Text("−")}
+            Button(onClick={browse=camera.copy(zoom=(camera.zoom+1).coerceAtMost(21.0))},modifier=Modifier.semantics { contentDescription="Zoom in" }) {Text("+")}
+            Button(onClick={browse=camera.copy(zoom=(camera.zoom-1).coerceAtLeast(3.0))},modifier=Modifier.semantics { contentDescription="Zoom out" }) {Text("−")}
             if(browse!=null) Button(onClick={browse=null}) {Text("Re-centre")}
         }
     }
@@ -87,6 +89,8 @@ class MapView(context: Context): View(context) {
     private var starts=intArrayOf()
     private var roofStarts=intArrayOf()
     private val density=resources.displayMetrics.density
+    private val diagnostics=context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+        java.io.File(context.filesDir,"map-ci.pmtiles").isFile
     var onCamera: (MapCamera)->Unit = {}
     private val scale=ScaleGestureDetector(context,object: ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -131,7 +135,8 @@ class MapView(context: Context): View(context) {
         scene=s;camera=c;route=r;night=dark;showCar=lat!=null&&lon!=null;driving=drive;following=follow
         vehicleLat=lat?:0.0;vehicleLon=lon?:0.0;vehicleHeading=heading
         if(!drive||!follow) pose=doubleArrayOf(c.lat,c.lon,c.bearing)
-        contentDescription="${s.message}; ${s.features.count { it.kind in 4..7 }} road shapes; ${if(dark) "Night" else "Day"} map"
+        val detail=if(diagnostics) "; ${s.features.count { it.kind in 4..7 }} road shapes" else ""
+        contentDescription="${s.message}$detail; ${if(dark) "Night" else "Day"} map"
         invalidate()
     }
     private fun color(day: Long,dark: Long)=(if(night) dark else day).toInt()
