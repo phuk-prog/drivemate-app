@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22)
+project(drivemate_jni LANGUAGES CXX)
+
+# The shared engine lives at the repo root; the app only adds the JNI bridge.
+set(DM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../engine ${CMAKE_CURRENT_BINARY_DIR}/engine)
+
+add_library(drivemate_jni SHARED jni_bridge.cpp)
+target_link_libraries(drivemate_jni PRIVATE dm_engine log)
+target_link_options(drivemate_jni PRIVATE "-Wl,-z,max-page-size=16384")

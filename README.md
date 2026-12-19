@@ -1,2 +1,19 @@
-# drivemate-app
-DriveMate: UK driving navigation app, full rebuild (Kotlin + C++ engine)
+# DriveMate
+
+A UK driving navigation app, rebuilt from scratch. Everything runs offline on the phone, on DriveMate's own engine. Online extras such as live traffic are optional add-ons that use your own keys.
+
+- **Android app:** Kotlin and Jetpack Compose, Android 14 and newer.
+- **Engine:** C++ that the app calls (and an iPhone version could reuse later). It handles GPS, routing, guidance and UK-style directions ("In 300 yards…").
+
+## Test builds
+Each pull request builds a test APK. Open the CI run, go to Artifacts, and download `drivemate-test-apk`. It installs next to the old DriveMate (`com.drivemate.app` vs `com.drivemate.android`), and every test build has the same signature, so it installs over the previous one.
+
+## Build
+```
+# engine tests
+cmake -S engine -B build/engine -G Ninja && cmake --build build/engine && ctest --test-dir build/engine
+# Android (needs the Android SDK with platform 37.2 and NDK 30.0.16248370)
+./gradlew assembleDebug
+```
+
+See `docs/ARCHITECTURE.md` for the plan.
