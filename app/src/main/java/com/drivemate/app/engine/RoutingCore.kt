@@ -4,6 +4,8 @@ import java.io.IOException
 
 /** The engine's offline route planner over the UK routing core file. */
 class RoutingCore private constructor(private var handle: Long) : AutoCloseable {
+    internal val nativeHandle: Long get() = handle
+
     data class Options(
         val avoidMotorways: Boolean = false,
         val avoidTolls: Boolean = false,

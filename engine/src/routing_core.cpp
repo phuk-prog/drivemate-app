@@ -998,6 +998,41 @@ RoutingCore::Check RoutingCore::check(LatLon from, LatLon to, const RouteOptions
   return impl_->check(from, to, options);
 }
 
+bool RoutingCore::nearestRoad(LatLon p, double headingDeg, double maxM, NearRoad* out) const {
+  const Impl& m = *impl_;
+  const int64_t y = (javaRound(p.lat * 1e6) + 90'000'000LL) / m.cellSize;
+  const int64_t x = (javaRound(p.lon * 1e6) + 180'000'000LL) / m.cellSize;
+  const int reachY = static_cast<int>(maxM / (m.cellSize * .111)) + 1;
+  const int reachX = static_cast<int>(maxM / (m.cellSize * .111 * std::cos(p.lat * std::numbers::pi / 180.0))) + 1;
+  bool found = false;
+  double best = maxM;
+  std::unordered_set<int32_t> seen;
+  for (int64_t cy = y - reachY; cy <= y + reachY; ++cy)
+    for (int64_t cx = x - reachX; cx <= x + reachX; ++cx) {
+      const int32_t c = m.cell(cy << 32 | cx);
+      if (c < 0) continue;
+      for (int32_t i = m.i32(m.cellFirst, c), end = m.i32(m.cellFirst, int64_t(c) + 1); i < end; ++i) {
+        const int32_t seg = m.i32(m.cellSegments, i);
+        if (!seen.insert(seg).second) continue;
+        const int32_t first = m.firstPoint(seg), n = m.length(seg);
+        for (int32_t k = 0; k + 1 < n; ++k) {
+          const LatLon a = m.point(first + k), b = m.point(first + k + 1);
+          const double d = projectOntoSegment(p, a, b).distanceM;
+          if (d >= best) continue;
+          const double along = bearingDeg(a, b);
+          const bool forward = m.open(seg * 2) && bearingDiffDeg(along, headingDeg) <= 30.0;
+          const bool back = m.open(seg * 2 + 1) && bearingDiffDeg(along + 180.0, headingDeg) <= 30.0;
+          if (!forward && !back) continue;
+          best = d;
+          out->way = m.way(seg);
+          out->distanceM = d;
+          found = true;
+        }
+      }
+    }
+  return found;
+}
+
 bool RoutingCore::roadPoint(int64_t segment, LatLon* out) const {
   const Impl& m = *impl_;
   if (segment < 0 || segment >= m.segmentCount) return false;

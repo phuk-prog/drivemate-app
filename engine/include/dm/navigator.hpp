@@ -1,0 +1,99 @@
+#pragma once
+// The navigator: follows the car along the route and says what to do, when.
+//
+// Each update takes the GPS filter's estimate and returns what the screen shows
+// (next step, distance to it, the step after, road, speed limit, arrival time)
+// and what the voice should say now. When the driver leaves the route it plans
+// a new one at once, offline, from where the car is and the way it points,
+// and carries on quietly (the screen shows "New route"; no extra voice).
+//
+// When it speaks, for each step (UK wording, yards and miles):
+//  - on fast roads (motorways, 60-70 mph limits): at about 1 mile and ½ mile;
+//  - elsewhere: about 25 s ahead ("In 300 yards, turn left onto ...");
+//  - then about 7 s before the junction ("Turn left onto ..."), joined to the
+//    step after it if that comes straight after ("..., then turn right").
+// Never after the junction, and never two prompts on top of each other.
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "dm/gps_filter.hpp"
+#include "dm/guidance.hpp"
+#include "dm/route_matcher.hpp"
+#include "dm/routing_core.hpp"
+#include "dm/way_tags.hpp"
+
+namespace dm {
+
+struct NavState {
+  bool active = false;
+  RouteMatch match;
+  int stepIndex = -1;          // the next step (into Guidance::steps), -1 when none
+  double toStepM = 0.0;        // distance to it along the route
+  int thenIndex = -1;          // the step after it, when close enough to show "Then"
+  int roundaboutExitsPassed = 0;  // on a roundabout: exits already passed
+  RoadPiece road;              // the road the car is on
+  int speedLimitMph = 0;
+  double remainingM = 0.0;
+  double remainingS = 0.0;
+  bool offRoute = false;
+  bool rerouted = false;       // true on the update that switched to a new route
+  bool arrived = false;
+  std::vector<std::string> say;  // speak these now, in order
+};
+
+struct NavigatorConfig {
+  double rerouteRetryS = 8.0;   // first wait before planning again if the car has not joined the new route
+  double rerouteMaxWaitS = 30.0;  // the wait doubles up to this
+  double arriveWithinM = 30.0;  // arrived when this close to the end of the route
+  double minPromptGapS = 3.0;   // between an early prompt and the one before it
+};
+
+class Navigator {
+ public:
+  Navigator(const RoutingCore& core, const TagSource& tags, RouteOptions options = {}, NavigatorConfig cfg = {});
+
+  // Plans from `from` (pointing `headingDeg`, or NaN) to `to`. Returns false with
+  // the reason if there is no route.
+  bool start(LatLon from, LatLon to, double headingDeg, std::string* error);
+
+  // One GPS estimate (about once a second, and between fixes from the filter's prediction).
+  NavState update(const GpsEstimate& est);
+
+  bool active() const { return active_; }
+  const Route& route() const { return route_; }
+  const Guidance& guidance() const { return guidance_; }
+  int reroutes() const { return reroutes_; }
+
+ private:
+  bool plan(LatLon from, double headingDeg, std::string* error);
+  void prompts(const GpsEstimate& est, NavState& s);
+  std::string spoken(int stepIndex, bool withChain, double speed) const;
+  int pieceAt(double alongM) const;
+  double elapsedAt(double alongM) const;
+  bool routeUsesWayNear(int64_t way, double alongM) const;
+
+  const RoutingCore& core_;
+  const TagSource& tags_;
+  RouteOptions options_;
+  NavigatorConfig cfg_;
+  LatLon to_;
+  Route route_;
+  Guidance guidance_;
+  std::unique_ptr<RouteLine> line_;
+  std::unique_ptr<RouteMatcher> matcher_;
+  bool active_ = false;
+  bool arrived_ = false;
+  bool departSaid_ = false;
+  int reroutes_ = 0;
+  int otherRoad_ = 0;  // fixes in a row that fit another road better than the route
+  bool joined_ = true;   // the car has been on the current route since it was planned
+  int misses_ = 0;       // reroutes in a row without the car joining the new route
+  int onIt_ = 0;         // fixes in a row on the route, going its way
+  double lastRerouteTry_ = -1e9;
+  double lastPromptT_ = -1e9;
+  std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 half mile, 2 prepare, 3 act
+};
+
+}  // namespace dm

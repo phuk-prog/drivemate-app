@@ -1,0 +1,251 @@
+#include "dm/navigator.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+
+#include "dm/uk_distance.hpp"
+
+namespace dm {
+namespace {
+
+constexpr int kFar = 1, kHalf = 2, kPrepare = 4, kAct = 8;
+
+std::string lowerFirst(std::string s) {
+  if (!s.empty()) s[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(s[0])));
+  return s;
+}
+
+bool fastRoad(const RoadPiece& r) { return r.motorway || r.speedLimitMph >= 60; }
+
+}  // namespace
+
+Navigator::Navigator(const RoutingCore& core, const TagSource& tags, RouteOptions options, NavigatorConfig cfg)
+    : core_(core), tags_(tags), options_(options), cfg_(cfg) {}
+
+bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
+  RouteOptions o = options_;
+  o.headingDeg = headingDeg;
+  o.wanted = 1;
+  try {
+    Route r = core_.routes(from, to_, o).front();
+    Guidance g = buildGuidance(r, tags_, to_);
+    route_ = std::move(r);
+    guidance_ = std::move(g);
+  } catch (const RoutingError& e) {
+    if (error) *error = e.what();
+    return false;
+  }
+  matcher_.reset();
+  line_ = std::make_unique<RouteLine>(route_.points);
+  matcher_ = std::make_unique<RouteMatcher>(*line_);
+  said_.assign(guidance_.steps.size(), 0);
+  return true;
+}
+
+bool Navigator::start(LatLon from, LatLon to, double headingDeg, std::string* error) {
+  to_ = to;
+  arrived_ = false;
+  departSaid_ = false;
+  reroutes_ = 0;
+  joined_ = true;
+  misses_ = 0;
+  active_ = plan(from, headingDeg, error);
+  return active_;
+}
+
+int Navigator::pieceAt(double alongM) const {
+  const auto& d = guidance_.pointAtM;
+  const auto it = std::upper_bound(d.begin(), d.end(), alongM);
+  int i = static_cast<int>(it - d.begin()) - 1;
+  return std::clamp(i, 0, static_cast<int>(guidance_.pieces.size()) - 1);
+}
+
+double Navigator::elapsedAt(double alongM) const {
+  const int i = pieceAt(alongM);
+  const auto& d = guidance_.pointAtM;
+  const double len = d[i + 1] - d[i];
+  const double f = len > 0 ? std::clamp((alongM - d[i]) / len, 0.0, 1.0) : 0.0;
+  return route_.elapsedS[i] + f * (route_.elapsedS[i + 1] - route_.elapsedS[i]);
+}
+
+bool Navigator::routeUsesWayNear(int64_t way, double alongM) const {
+  const int from = pieceAt(alongM - 300.0), to = pieceAt(alongM + 300.0);
+  for (int i = from; i <= to; ++i)
+    if (route_.ways[i] == way) return true;
+  return false;
+}
+
+std::string Navigator::spoken(int k, bool withChain, double speed) const {
+  const Step& s = guidance_.steps[k];
+  std::string text = s.text;
+  if (withChain && k + 1 < static_cast<int>(guidance_.steps.size())) {
+    const Step& n = guidance_.steps[k + 1];
+    const double end = std::max(s.atM, s.leaveAtM);
+    const double gap = n.atM - end;
+    // "..., then turn right" when the next step comes within about 10 s.
+    if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
+      text += ", then " + lowerFirst(n.text);
+    } else if (gap < std::max(120.0, speed * 10.0) && n.type == Maneuver::Arrive) {
+      text += ", then your destination is ahead";
+    }
+  }
+  return text;
+}
+
+NavState Navigator::update(const GpsEstimate& est) {
+  NavState s;
+  if (!active_ || !est.valid) return s;
+  s.active = true;
+
+  RouteMatch m = matcher_->update(est);
+  // With the road network: a few metres off the route but right on another road
+  // going the same way (a slip road running alongside) means the car is on that road.
+  if (m.onRoute && !m.coasting && est.speedMps >= 5.0 && m.offsetM >= 14.0) {
+    RoutingCore::NearRoad q;
+    const bool other = core_.nearestRoad(est.pos, est.headingDeg, 30.0, &q) && q.distanceM <= 5.0 &&
+                       q.distanceM + 8.0 <= m.offsetM && !routeUsesWayNear(q.way, m.alongM);
+    otherRoad_ = other ? otherRoad_ + 1 : 0;
+  } else {
+    otherRoad_ = 0;
+  }
+  if (otherRoad_ >= 4) {
+    otherRoad_ = 0;
+    m.onRoute = false;
+    m.leftRoute = true;
+  }
+  // Joined: on the route and going its way for a few fixes in a row.
+  const bool goingItsWay = m.onRoute && !m.coasting && m.offsetM < 15.0 && (est.speedMps < 3.0 || m.headingDiffDeg < 45.0);
+  onIt_ = goingItsWay ? onIt_ + 1 : 0;
+  if (onIt_ >= 3) {
+    joined_ = true;
+    misses_ = 0;
+  }
+  if (!m.onRoute && !arrived_) {
+    s.offRoute = true;
+    // Plan again at once if the car had joined this route and then left it. If it
+    // never joined (it is on a road the map does not route, a car park, a track),
+    // wait, longer each time, instead of planning every second.
+    const double wait = std::min(cfg_.rerouteMaxWaitS, cfg_.rerouteRetryS * std::pow(2.0, std::max(0, misses_ - 1)));
+    const bool due = (m.leftRoute && joined_) || est.t - lastRerouteTry_ >= wait;
+    if (due) {
+      if (!joined_) ++misses_;
+      joined_ = false;
+      onIt_ = 0;
+      lastRerouteTry_ = est.t;
+      const double heading = est.speedMps >= 3.0 ? est.headingDeg : std::nan("");
+      if (plan(est.pos, heading, nullptr)) {
+        ++reroutes_;
+        s.rerouted = true;
+        s.offRoute = false;
+        m = matcher_->update(est);
+        lastPromptT_ = est.t - cfg_.minPromptGapS;  // the next prompt may come at once
+      }
+    }
+  }
+  s.match = m;
+
+  const double along = m.alongM;
+  const int piece = pieceAt(along);
+  s.road = guidance_.pieces[piece];
+  s.speedLimitMph = s.road.speedLimitMph;
+  s.remainingM = std::max(0.0, line_->lengthM() - along);
+  s.remainingS = std::max(0.0, route_.seconds - elapsedAt(along));
+
+  // The next step: the first not yet passed. A roundabout stays current until it is left.
+  const auto& steps = guidance_.steps;
+  s.stepIndex = -1;
+  for (int k = 1; k < static_cast<int>(steps.size()); ++k) {
+    const double done = std::max(steps[k].atM, steps[k].leaveAtM) + 5.0;
+    if (along < done || steps[k].type == Maneuver::Arrive) {
+      s.stepIndex = k;
+      break;
+    }
+  }
+  if (s.stepIndex >= 0) {
+    const Step& st = steps[s.stepIndex];
+    s.toStepM = std::max(0.0, st.atM - along);
+    if (st.type == Maneuver::Roundabout)
+      for (double x : st.roundaboutExitsAtM) s.roundaboutExitsPassed += along > x ? 1 : 0;
+    if (s.stepIndex + 1 < static_cast<int>(steps.size())) {
+      const double gap = steps[s.stepIndex + 1].atM - std::max(st.atM, st.leaveAtM);
+      if (gap < 1000.0) s.thenIndex = s.stepIndex + 1;
+    }
+  }
+
+  // Arrived: at the end of the route, or at the place asked for by another way in.
+  const bool atEnd = m.onRoute && s.remainingM <= cfg_.arriveWithinM;
+  const bool atPlace = distanceM(est.pos, to_) <= cfg_.arriveWithinM + 10.0;
+  if (!arrived_ && (atEnd || atPlace)) {
+    arrived_ = true;
+    s.arrived = true;
+    s.say.push_back(steps.back().text);
+    lastPromptT_ = est.t;
+    return s;
+  }
+  s.arrived = arrived_;
+  if (!arrived_ && m.onRoute) prompts(est, s);
+  return s;
+}
+
+void Navigator::prompts(const GpsEstimate& est, NavState& s) {
+  const auto& steps = guidance_.steps;
+  if (!departSaid_) {
+    departSaid_ = true;
+    // Say the start only if the first instruction is a while away.
+    if (s.stepIndex < 0 || s.toStepM > 400.0) {
+      s.say.push_back(steps.front().text);
+      lastPromptT_ = est.t;
+    }
+  }
+  if (s.stepIndex < 0) return;
+  const int k = s.stepIndex;
+  const Step& st = steps[k];
+  const double d = s.toStepM;
+  if (d <= 5.0 && st.type != Maneuver::Arrive) return;  // at or past the junction: too late to speak
+  const double v = std::max(est.speedMps, 5.0);
+  const bool fast = fastRoad(s.road) || est.speedMps > 22.0;
+  int& said = said_[k];
+  const bool gapOk = est.t - lastPromptT_ >= cfg_.minPromptGapS;
+  auto speak = [&](int level, const std::string& text) {
+    said |= level;
+    // Saying an earlier level would now be stale: count them as said.
+    if (level >= kPrepare) said |= kFar | kHalf;
+    if (level == kAct) said |= kPrepare;
+    s.say.push_back(text);
+    lastPromptT_ = est.t;
+  };
+
+  if (st.type == Maneuver::Arrive) {
+    const double prepare = std::clamp(v * 25.0, 150.0, 800.0);
+    if (!(said & kPrepare) && d <= prepare && d >= 60.0 && gapOk) {
+      const std::string side = st.destinationSideKnown ? (st.destinationOnLeft ? " on the left" : " on the right") : "";
+      speak(kPrepare, "In " + ukSpokenDistance(d) + ", your destination is" + (side.empty() ? " ahead" : side));
+    }
+    return;
+  }
+
+  const double act = std::clamp(v * 7.0, 40.0, fast ? 300.0 : 150.0);
+  if (!(said & kAct) && d <= act) {
+    speak(kAct, spoken(k, true, v));
+    return;
+  }
+  if (fast) {
+    if (!(said & kFar) && d <= 1800.0 && d >= 1300.0 && gapOk) {
+      speak(kFar, "In 1 mile, " + lowerFirst(spoken(k, false, v)));
+      return;
+    }
+    if (!(said & kHalf) && d <= 900.0 && d >= std::max(act * 1.6, 500.0) && gapOk) {
+      speak(kHalf, "In half a mile, " + lowerFirst(spoken(k, false, v)));
+      said |= kPrepare;
+      return;
+    }
+    return;
+  }
+  const double prepare = std::clamp(v * 25.0, 150.0, 500.0);
+  if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && gapOk) {
+    speak(kPrepare, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
+  }
+}
+
+}  // namespace dm

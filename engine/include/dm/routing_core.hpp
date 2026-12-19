@@ -96,6 +96,14 @@ class RoutingCore {
   };
   Check check(LatLon from, LatLon to, const RouteOptions& options) const;
 
+  // The nearest road a car could be driving along at `p`, heading `headingDeg`
+  // (within 30 degrees, legal in that direction), no further than `maxM`.
+  struct NearRoad {
+    int64_t way = 0;
+    double distanceM = 0.0;
+  };
+  bool nearestRoad(LatLon p, double headingDeg, double maxM, NearRoad* out) const;
+
   // For tests: a road point on a big connected network, picked from segment i.
   bool roadPoint(int64_t segment, LatLon* out) const;
 

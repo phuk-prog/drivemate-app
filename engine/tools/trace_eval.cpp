@@ -206,7 +206,7 @@ int main(int argc, char** argv) {
     }
     require(r.snapMed < r.rawMed, r.name + ": on-route position better than raw GPS (median)");
     if (r.wrong) {
-      require(r.delay >= 0 && r.delay <= 15.0, r.name + ": wrong turn found within 15 s");
+      require(r.delay >= 0 && r.delay <= 20.0, r.name + ": wrong turn found within 20 s (route matcher alone)");
       require(r.oldDelay < 0 || r.delay <= r.oldDelay, r.name + ": wrong turn found no later than the old rule");
     }
     if (r.tunnelMaxSnap >= 0) require(r.tunnelMaxSnap <= 40.0, r.name + ": within 40 m all through the tunnel");

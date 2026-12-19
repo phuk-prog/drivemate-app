@@ -16,6 +16,9 @@ add_library(dm_engine STATIC
   src/gps_filter.cpp
   src/route_matcher.cpp
   src/routing_core.cpp
+  src/way_tags.cpp
+  src/guidance.cpp
+  src/navigator.cpp
 )
 target_include_directories(dm_engine PUBLIC include)
 target_compile_definitions(dm_engine PUBLIC DM_ENGINE_VERSION="${PROJECT_VERSION}")
@@ -32,6 +35,7 @@ if(DM_BUILD_TESTS)
     tests/test_uk_distance.cpp
     tests/test_gps.cpp
     tests/test_routing.cpp
+    tests/test_guidance.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)
   add_test(NAME dm_engine_tests COMMAND dm_engine_tests)
@@ -46,4 +50,8 @@ if(DM_BUILD_TESTS)
   # not by ctest, because the core is downloaded separately.
   add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_route_eval PRIVATE dm_engine)
+  add_executable(dm_drive_eval tools/drive_eval.cpp)
+  target_link_libraries(dm_drive_eval PRIVATE dm_engine)
+  add_executable(dm_guide_eval tools/guide_eval.cpp)
+  target_link_libraries(dm_guide_eval PRIVATE dm_engine)
 endif()

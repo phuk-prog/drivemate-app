@@ -2,7 +2,11 @@ package com.drivemate.app.routing
 
 import android.content.Context
 import android.os.SystemClock
+import com.drivemate.app.engine.Navigation
 import com.drivemate.app.engine.RoutingCore
+import com.drivemate.app.engine.WayDetails
+import com.drivemate.app.voice.Voice
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +35,9 @@ class RoutingController(context: Context, private val scope: CoroutineScope) {
     private val _planned = MutableStateFlow<Planned?>(null)
     val planned: StateFlow<Planned?> = _planned.asStateFlow()
     private var core: RoutingCore? = null
+    private var ways: WayDetails? = null
+    private val _drive = MutableStateFlow<DriveController?>(null)
+    val drive: StateFlow<DriveController?> = _drive.asStateFlow()
     private var job: Job? = null
 
     val testPlaces = listOf(
@@ -66,8 +73,36 @@ class RoutingController(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    /** Starts a drive to [to] from the car's position. Returns null, or why it could not start. */
+    fun startDrive(to: Place, fromLat: Double, fromLon: Double, headingDeg: Double?, voice: Voice): String? {
+        return try {
+            val c = core ?: RoutingCore.open(downloader.coreFile.path).also { core = it }
+            val w = ways ?: WayDetails.open(File(downloader.coreFile.parentFile, "uk.dmcore.ways").path).also { ways = it }
+            val nav = Navigation(c, w)
+            val error = nav.start(fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN)
+            if (error != null) {
+                nav.close()
+                error
+            } else {
+                _drive.value?.close()
+                _drive.value = DriveController(nav, voice, to.name)
+                null
+            }
+        } catch (e: IOException) {
+            e.message ?: "Could not start"
+        }
+    }
+
+    fun endDrive() {
+        _drive.value?.close()
+        _drive.value = null
+    }
+
     fun close() {
+        endDrive()
         core?.close()
         core = null
+        ways?.close()
+        ways = null
     }
 }
