@@ -1,0 +1,267 @@
+// drive_eval CORE WAYS synthetic JOURNEYS.tsv [--log OUT.txt]
+// drive_eval CORE WAYS traces TRACE_DIR ROUTES.tsv [--log OUT.txt]
+//
+// Drives the navigator (GPS filter + route matcher + guidance + voice prompts
+// + rerouting) and scores what a driver would hear.
+//
+// synthetic: for each journey (id, band, from, to) plans DriveMate's route and
+//   drives along it at the route's own speeds with phone-like GPS error (a
+//   slowly wandering offset, sigma 4 m, as in the scorecard). Every step must be
+//   spoken before the junction; nothing may reroute; arrival must be said.
+// traces: the scorecard's recorded drives (TRACE_DIR/<route>-<variant>.csv) to
+//   each route's destination (ROUTES.tsv: id, from lat, from lon, to lat, to lon).
+//   They follow another router's path and include wrong turns, so DriveMate
+//   reroutes each time the driver leaves its route: it must arrive, and must not
+//   plan again and again before the driver has done anything new.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <map>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "dm/gps_filter.hpp"
+#include "dm/navigator.hpp"
+
+namespace {
+
+std::vector<std::vector<std::string>> readTsv(const std::string& path, char sep = '\t') {
+  std::ifstream in(path);
+  std::vector<std::vector<std::string>> out;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    std::vector<std::string> f;
+    std::stringstream ss(line);
+    std::string c;
+    while (std::getline(ss, c, sep)) f.push_back(c);
+    out.push_back(f);
+  }
+  return out;
+}
+
+double pct(std::vector<double> v, double q) {
+  if (v.empty()) return 0;
+  std::sort(v.begin(), v.end());
+  return v[std::min(v.size() - 1, static_cast<size_t>(q * (v.size() - 1) + 0.5))];
+}
+
+// Position and speed along a route at time t (seconds from the start, at the route's own speeds).
+struct Driver {
+  const dm::Route& r;
+  std::vector<double> at;  // metres at each point
+  explicit Driver(const dm::Route& route) : r(route) {
+    at.assign(r.points.size(), 0);
+    for (size_t i = 1; i < r.points.size(); ++i) at[i] = at[i - 1] + dm::distanceM(r.points[i - 1], r.points[i]);
+  }
+  // Returns false past the end.
+  bool place(double t, dm::LatLon* p, double* speed, double* bearing, double* alongM) const {
+    const auto& e = r.elapsedS;
+    if (t >= e.back()) return false;
+    size_t i = static_cast<size_t>(std::upper_bound(e.begin(), e.end(), t) - e.begin());
+    i = std::clamp<size_t>(i, 1, e.size() - 1);
+    const double dt = e[i] - e[i - 1];
+    const double f = dt > 0 ? (t - e[i - 1]) / dt : 0;
+    const dm::LatLon a = r.points[i - 1], b = r.points[i];
+    *p = {a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f};
+    *speed = dt > 0 ? (at[i] - at[i - 1]) / dt : 0;
+    *bearing = dm::bearingDeg(a, b);
+    *alongM = at[i - 1] + f * (at[i] - at[i - 1]);
+    return true;
+  }
+  double timeAt(double m) const {
+    size_t i = static_cast<size_t>(std::lower_bound(at.begin(), at.end(), m) - at.begin());
+    i = std::clamp<size_t>(i, 1, at.size() - 1);
+    const double len = at[i] - at[i - 1];
+    const double f = len > 0 ? (m - at[i - 1]) / len : 0;
+    return r.elapsedS[i - 1] + f * (r.elapsedS[i] - r.elapsedS[i - 1]);
+  }
+};
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 5) {
+    std::fprintf(stderr, "usage: see the top of drive_eval.cpp\n");
+    return 2;
+  }
+  auto core = dm::RoutingCore::open(argv[1]);
+  auto ways = dm::WayTagsFile::open(argv[2]);
+  const std::string mode = argv[3];
+  std::ofstream log;
+  for (int i = 4; i + 1 < argc; ++i)
+    if (std::string(argv[i]) == "--log") log.open(argv[i + 1]);
+  int failed = 0;
+  auto require = [&](bool ok, const std::string& what) {
+    if (!ok) {
+      ++failed;
+      std::printf("TARGET MISSED: %s\n", what.c_str());
+    }
+  };
+
+  if (mode == "synthetic") {
+    const auto journeys = readTsv(argv[4]);
+    int steps = 0, actSaid = 0, prepareDue = 0, prepareSaid = 0, reroutes = 0, arrivals = 0, routes = 0, tooClose = 0;
+    std::vector<double> actLead, prepareLead, gaps;
+    for (const auto& j : journeys) {
+      if (j.size() < 6) continue;
+      const dm::LatLon from{std::stod(j[2]), std::stod(j[3])}, to{std::stod(j[4]), std::stod(j[5])};
+      dm::Navigator nav(*core, *ways);
+      std::string err;
+      if (!nav.start(from, to, std::nan(""), &err)) {
+        std::printf("%s: no route (%s)\n", j[0].c_str(), err.c_str());
+        continue;
+      }
+      ++routes;
+      const dm::Route route = nav.route();  // copy: the navigator may replace its route
+      const dm::Guidance guide = nav.guidance();
+      const Driver drv(route);
+      std::mt19937 rng(static_cast<unsigned>(std::hash<std::string>{}(j[0])));
+      std::normal_distribution<double> n01(0, 1);
+      double ex = 0, ey = 0;
+      const double sigma = 4.0, rho = 0.92;
+      dm::GpsFilter filter;
+      std::map<int, std::vector<std::pair<double, int>>> heard;  // step -> (time, kind 0 early 1 act)
+      double lastSay = -1e9;
+      bool arrived = false;
+      int rr = 0;
+      for (double t = 0;; t += 1.0) {
+        dm::LatLon p;
+        double v, b, along;
+        if (!drv.place(t, &p, &v, &b, &along)) {
+          // Stopped at the end: a few more fixes there.
+          p = route.points.back();
+          v = 0;
+          b = 0;
+          if (t > route.elapsedS.back() + 10) break;
+        }
+        ex = rho * ex + std::sqrt(1 - rho * rho) * n01(rng) * sigma;
+        ey = rho * ey + std::sqrt(1 - rho * rho) * n01(rng) * sigma;
+        dm::GpsFix f;
+        f.t = t;
+        f.pos = dm::destination(dm::destination(p, 90, ex), 0, ey);
+        f.accuracyM = 1.5 * sigma;
+        f.speedMps = std::max(0.0, v + n01(rng) * 0.3);
+        f.bearingDeg = v > 0.5 ? b + n01(rng) * 3.0 : dm::kNoValue;
+        const dm::NavState s = nav.update(filter.update(f));
+        if (s.rerouted) {
+          ++rr;
+          if (log.is_open())
+            log << j[0] << " t=" << t << " REROUTE at " << along << " m along the planned route, true speed " << v
+                << "\n";
+        }
+        arrived |= s.arrived;
+        if (nav.reroutes() > 0) break;  // the rest no longer matches this route
+        for (const std::string& say : s.say) {
+          if (t - lastSay < 1.5) ++tooClose;
+          gaps.push_back(t - lastSay);
+          lastSay = t;
+          const bool act = say.rfind("In ", 0) != 0;
+          if (s.stepIndex >= 0) heard[s.stepIndex].push_back({t, act ? 1 : 0});
+          // "..., then turn right": the step after is spoken too.
+          if (act && s.stepIndex >= 0 && say.find(", then ") != std::string::npos)
+            heard[s.stepIndex + 1].push_back({t, 1});
+          if (log.is_open()) log << j[0] << " t=" << t << " to step " << s.stepIndex << " (" << s.toStepM << " m): " << say << "\n";
+        }
+      }
+      reroutes += rr;
+      arrivals += arrived;
+      for (size_t k = 1; k + 1 < guide.steps.size(); ++k) {
+        ++steps;
+        const double reach = drv.timeAt(guide.steps[k].atM);
+        double act = -1, early = -1;
+        for (const auto& [t, kind] : heard[static_cast<int>(k)]) {
+          if (kind == 1 && act < 0) act = t;
+          if (kind == 0 && early < 0) early = t;
+        }
+        if (act >= 0 && act < reach) {
+          ++actSaid;
+          actLead.push_back(reach - act);
+        } else if (log.is_open()) {
+          log << j[0] << " MISSED step " << k << " @" << guide.steps[k].atM << ": " << guide.steps[k].text << "\n";
+        }
+        // An early prompt is due when the previous step is at least 40 s earlier.
+        const double prev = drv.timeAt(std::max(guide.steps[k - 1].atM, guide.steps[k - 1].leaveAtM));
+        if (reach - prev >= 40.0) {
+          ++prepareDue;
+          if (early >= 0 && early < reach) {
+            ++prepareSaid;
+            prepareLead.push_back(reach - early);
+          }
+        }
+      }
+    }
+    std::printf("synthetic drives: %d routes, %d steps\n", routes, steps);
+    std::printf("  spoken before the junction: %d/%d (%.1f%%); lead time median %.1f s, 5th percentile %.1f s\n", actSaid,
+                steps, 100.0 * actSaid / std::max(1, steps), pct(actLead, 0.5), pct(actLead, 0.05));
+    std::printf("  early warning where there was room (previous step 40 s+ before): %d/%d (%.1f%%); median %.0f s ahead\n",
+                prepareSaid, prepareDue, 100.0 * prepareSaid / std::max(1, prepareDue), pct(prepareLead, 0.5));
+    std::printf("  false reroutes: %d; arrivals said: %d/%d; prompts under 1.5 s apart: %d\n", reroutes, arrivals, routes,
+                tooClose);
+    require(actSaid >= 0.99 * steps, "at least 99% of steps spoken before the junction");
+    require(pct(actLead, 0.05) >= 2.0, "95% of final prompts at least 2 s before the junction");
+    require(prepareSaid >= 0.97 * prepareDue, "early warning on at least 97% of steps with room for one");
+    require(reroutes == 0, "no reroutes when driving the route");
+    require(arrivals == routes, "arrival said on every drive");
+  } else if (mode == "traces" && argc >= 6) {
+    const std::string dir = argv[4];
+    std::map<std::string, std::pair<dm::LatLon, dm::LatLon>> ends;
+    for (const auto& r : readTsv(argv[5]))
+      if (r.size() >= 5) ends[r[0]] = {{std::stod(r[1]), std::stod(r[2])}, {std::stod(r[3]), std::stod(r[4])}};
+    for (const auto& [id, fromTo] : ends)
+      for (const char* v : {"clean", "wrong1", "wrong2"}) {
+        const auto rows = readTsv(dir + "/" + id + "-" + v + ".csv", ',');
+        if (rows.size() < 3) continue;
+        dm::Navigator nav(*core, *ways);
+        dm::GpsFilter filter;
+        bool started = false, arrived = false;
+        int rapid = 0;
+        std::vector<double> rerouteTimes;
+        for (size_t i = 1; i < rows.size(); ++i) {  // row 0 is the header
+          const auto& x = rows[i];
+          const double t = std::stod(x[0]);
+          dm::GpsEstimate e;
+          if (x[6] == "1") {
+            dm::GpsFix f;
+            f.t = t;
+            f.pos = {std::stod(x[1]), std::stod(x[2])};
+            f.accuracyM = std::stod(x[3]);
+            f.speedMps = std::stod(x[4]);
+            f.bearingDeg = std::stod(x[5]);
+            e = filter.update(f);
+          } else {
+            e = filter.predict(t);
+          }
+          if (!started) {
+            std::string err;
+            started = nav.start(e.pos, fromTo.second, std::nan(""), &err);
+            if (!started) break;
+          }
+          const dm::NavState s = nav.update(e);
+          if (s.rerouted) {
+            rerouteTimes.push_back(t);
+            if (log.is_open()) log << id << "-" << v << " t=" << t << ": (new route)\n";
+          }
+          arrived |= s.arrived;
+          if (log.is_open())
+            for (const auto& say : s.say) log << id << "-" << v << " t=" << t << ": " << say << "\n";
+        }
+        // Each time the driver leaves the new route, planning again is right. Planning
+        // again within 8 s of the last time, before the driver could do anything new, is not.
+        for (size_t k = 1; k < rerouteTimes.size(); ++k) rapid += rerouteTimes[k] - rerouteTimes[k - 1] < 8.0;
+        std::printf("%-12s %-7s reroutes %2zu, within 8 s of the last %d, arrived %s\n", id.c_str(), v,
+                    rerouteTimes.size(), rapid, arrived ? "yes" : "NO");
+        require(arrived, id + "-" + v + ": arrival said");
+        require(rapid <= 1, id + "-" + v + ": at most one reroute within 8 s of another");
+      }
+  } else {
+    std::fprintf(stderr, "unknown mode\n");
+    return 2;
+  }
+  std::printf("%s\n", failed ? "FAIL" : "PASS");
+  return failed ? 1 : 0;
+}

@@ -28,6 +28,13 @@ object Engine {
 
     private external fun nativeVersion(): String
     private external fun nativeOpenRoutingCore(path: String): Long
+
+    /** Used by [WayDetails.open]: maps the road details file and returns its native handle. */
+    @Throws(java.io.IOException::class)
+    internal fun openWays(path: String): Long = nativeOpenWays(path)
+    internal fun closeWays(handle: Long) = nativeCloseWays(handle)
+    private external fun nativeOpenWays(path: String): Long
+    private external fun nativeCloseWays(handle: Long)
     private external fun nativeDisplayDistance(metres: Double): Array<String>
     private external fun nativeSpokenDistance(metres: Double): String
     private external fun nativeDistanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double

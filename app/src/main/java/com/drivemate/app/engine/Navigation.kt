@@ -1,0 +1,101 @@
+package com.drivemate.app.engine
+
+/**
+ * The engine's navigator: follows the car along the route, says what to do and when, and plans a new route
+ * at once, offline, when the driver leaves it. Not thread-safe: use from one thread.
+ */
+class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
+    enum class Maneuver {
+        Depart, Continue, SlightLeft, SlightRight, Left, Right, SharpLeft, SharpRight, UTurn,
+        KeepLeft, KeepRight, Roundabout, MiniRoundabout, ExitLeft, ExitRight, Join, Arrive,
+    }
+
+    /** How a road number is drawn, as on UK signs: motorway blue, primary green, others white. */
+    enum class RefStyle { None, Motorway, Primary, Other }
+
+    data class Step(
+        val type: Maneuver,
+        val roundaboutExit: Int,
+        val road: String,
+        val ref: String,
+        val refStyle: RefStyle,
+        val towards: String,
+        val text: String,
+        val laneArrows: List<String>,
+        val laneUse: List<Boolean>,
+        val turnDeg: Double,
+        val atM: Double,
+    )
+
+    data class State(
+        val active: Boolean,
+        val stepIndex: Int,
+        val toStepM: Double,
+        val thenIndex: Int,
+        val roundaboutExitsPassed: Int,
+        val speedLimitMph: Int,
+        val remainingM: Double,
+        val remainingS: Double,
+        val offRoute: Boolean,
+        val rerouted: Boolean,
+        val arrived: Boolean,
+        val roadName: String,
+        val roadRef: String,
+        val roadRefStyle: RefStyle,
+        val say: List<String>,
+    )
+
+    private var handle: Long = nativeCreate(core.nativeHandle, ways.nativeHandle)
+
+    /** The current route's steps. Read again after a start and after [State.rerouted]. */
+    var steps: List<Step> = emptyList()
+        private set
+
+    /** Returns null when started, else why there is no route. */
+    fun start(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, headingDeg: Double = Double.NaN): String? {
+        val error = nativeStart(handle, fromLat, fromLon, toLat, toLon, headingDeg)
+        if (error == null) steps = readSteps()
+        return error
+    }
+
+    fun update(e: GpsFilter.Estimate): State {
+        val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting)
+        val t = nativeTexts(handle)
+        val rerouted = v[9] != 0.0
+        if (rerouted) steps = readSteps()
+        return State(
+            active = v[0] != 0.0, stepIndex = v[1].toInt(), toStepM = v[2], thenIndex = v[3].toInt(),
+            roundaboutExitsPassed = v[4].toInt(), speedLimitMph = v[5].toInt(), remainingM = v[6], remainingS = v[7],
+            offRoute = v[8] != 0.0, rerouted = rerouted, arrived = v[10] != 0.0,
+            roadName = t[0], roadRef = t[1], roadRefStyle = RefStyle.entries[v[13].toInt()],
+            say = t.drop(2),
+        )
+    }
+
+    private fun readSteps(): List<Step> = nativeSteps(handle).map { line ->
+        val f = line.split('\t')
+        val arrows = if (f[7].isEmpty()) emptyList() else f[7].split('|')
+        val use = if (f[8].isEmpty()) emptyList() else f[8].split('|').map { it == "1" }
+        Step(
+            type = Maneuver.entries[f[0].toInt()], roundaboutExit = f[1].toInt(), road = f[2], ref = f[3],
+            refStyle = RefStyle.entries[f[4].toInt()], towards = f[5], text = f[6], laneArrows = arrows,
+            laneUse = use, turnDeg = f[9].toDouble(), atM = f[10].toDouble(),
+        )
+    }
+
+    override fun close() {
+        if (handle != 0L) {
+            nativeDestroy(handle)
+            handle = 0L
+        }
+    }
+
+    private external fun nativeCreate(core: Long, ways: Long): Long
+    private external fun nativeDestroy(handle: Long)
+    private external fun nativeStart(handle: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double): String?
+    private external fun nativeUpdate(
+        handle: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, acc: Double, coasting: Boolean,
+    ): DoubleArray
+    private external fun nativeTexts(handle: Long): Array<String>
+    private external fun nativeSteps(handle: Long): Array<String>
+}

@@ -1,0 +1,42 @@
+# Guidance (step 4)
+
+## What it does
+- **Road details** (`engine/src/way_tags.cpp`): reads `uk.dmcore.ways` (formats 1 and 2), which holds names, road numbers, lanes and speed limits per road, plus traffic lights, cameras and mini-roundabouts per point. Memory-mapped, with its own small JSON reader.
+- **Instructions** (`engine/src/guidance.cpp`), UK wording:
+  - **Only where there's a real choice.** Bends, name changes and side roads peeling off get no instruction when you simply follow the road. The exception is a forced turn onto a different road, such as a T-junction onto a dual carriageway, which is still said.
+  - **Roundabouts** are one instruction: "At the roundabout, take the 3rd exit onto the A509". Exits are counted clockwise over public roads only; car parks and tracks are not counted. If an exit can't be classified, or the number disagrees with the turn, no number is given. There's no separate "exit the roundabout" step, and the screen shows an exit counter.
+  - **Mini-roundabouts**: "At the mini-roundabout, turn right".
+  - **Motorways and dual carriageways**: "Take the exit towards A429 Chippenham, Malmesbury" using the signposted destinations, "Join the M4", and "Keep left" where the carriageway splits.
+  - **Two turns a few metres apart** (crossing a central reservation) become one instruction.
+  - **Lanes**, from the map's `turn:lanes`, only on one-way approaches, where the direction is known. They are shown only when they actually narrow the choice.
+  - **Arrival**: "Your destination is on the left/right".
+  - **Road numbers** are drawn in UK sign colours: motorway blue, primary route green, other roads white.
+- **Navigator** (`engine/src/navigator.cpp`): GPS filter → route matcher → next instruction and distance → voice prompts:
+  - **Fast roads:** at about 1 mile, ½ mile, then about 7 s before the junction.
+  - **Elsewhere:** about 25 s ahead ("In 300 yards, …"), then about 7 s before.
+  - **Close together:** instructions are chained ("…, then turn right").
+  - **Never** after the junction.
+  - **Rerouting** is instant, offline and quiet. If the car never joins a new route (a car park or a track the map doesn't route), it waits 8 s, then 16 s, then 30 s, instead of planning every second.
+  - **The road network** catches slip roads running alongside the route: if the car fits another road going the same way much better than the route, it has left the route.
+  - **Arrival** counts at the end of the route, or within 40 m of the place asked for.
+- **App:** "Drive there" from the test screen. Turn card with arrow, distance, road chip, lanes or roundabout exit counter; then-line; speed limit and speed (red, plus one soft chime, when over); arrival time; End. Voice is the phone's own British English text-to-speech, as navigation audio.
+
+## Scores (CI, on the UK core)
+| Check | Result |
+|---|---|
+| Roundabout exit numbers vs the previous app (1,332 roundabouts, 205 routes) | 100% the same |
+| Roundabout exits vs OSRM, Valhalla, GraphHopper where they enter and leave the same way (15) | 15/15 the same |
+| Turn side vs the previous app (1,910 junctions) | 99.0% the same |
+| Instructions per route | 21, against 45 before (mostly "Continue" with no choice) |
+| Simulated drives on 205 routes, phone-like GPS: spoken before the junction | 99.7%; median 6.6 s ahead, 95% at least 5.7 s |
+| Early warning where there was room | 99.4%; median 57 s ahead |
+| False reroutes while driving the route | 0 |
+| Arrival said | 205/205 |
+| Recorded scorecard drives (15, with wrong turns, following another router's path) | all arrive; no replanning within 8 s of the last |
+| Motorway slip road alongside the route (wrong turn) | new route 12 s after leaving (the old app never noticed) |
+
+## Known gaps
+- **No motorway junction numbers** ("J17") in the road details file yet: that needs the map build (`export.py`) to keep `motorway_junction` refs.
+- **Two-way roads' lanes** need the way's direction (routing core format 4 records it). With format 3 they are not shown, rather than shown wrong.
+- **Speed cameras, average-speed zones and arrival-time accuracy** need real drives and DMWAYS02. Cameras on the route are already collected (`Guidance::camerasAtM`) for the "Road ahead" rail in step 6.
+- **The 11 prompts under 1.5 s apart** (out of about 12,000) are final prompts that follow a chained one. They are harmless, but worth tidying.

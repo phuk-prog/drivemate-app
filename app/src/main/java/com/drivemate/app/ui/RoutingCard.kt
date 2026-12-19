@@ -37,6 +37,9 @@ fun RoutingCard(
     places: List<RoutingController.Place>,
     onDownload: (allowMobileData: Boolean) -> Unit,
     onPlan: (RoutingController.Place) -> Unit,
+    canDrive: Boolean = false,
+    driveError: String? = null,
+    onDrive: (RoutingController.Place) -> Unit = {},
 ) {
     val c = LocalDmColors.current
     Column(
@@ -90,6 +93,14 @@ fun RoutingCard(
                             "From ${r.fromName} · ${r.alternatives} other route${if (r.alternatives == 1) "" else "s"} · planned in ${r.planMs.roundToInt()} ms",
                             color = c.textMuted, fontSize = 13.sp,
                         )
+                        if (canDrive) {
+                            Button(onClick = { onDrive(r.to) }, colors = primary, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                Text("Drive there", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            }
+                        } else {
+                            Text("Driving needs a GPS fix: go outside first.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        driveError?.let { Text(it, color = c.trafficSlow, fontSize = 14.sp) }
                     }
                 }
             }

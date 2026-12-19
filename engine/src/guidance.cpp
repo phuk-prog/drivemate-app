@@ -1,0 +1,530 @@
+#include "dm/guidance.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+
+namespace dm {
+namespace {
+
+constexpr double kTurnWindowM = 25.0;
+
+double norm180(double a) {
+  a = std::fmod(a + 540.0, 360.0) - 180.0;
+  return a == -180.0 ? 180.0 : a;
+}
+
+const std::string& highway(const Tags& t) { return t.get("highway"); }
+bool isRoundabout(const Tags& t) {
+  const auto& j = t.get("junction");
+  return j == "roundabout" || j == "circular";
+}
+bool isLink(const Tags& t) {
+  const auto& h = highway(t);
+  return h.size() > 5 && h.compare(h.size() - 5, 5, "_link") == 0;
+}
+bool isMotorway(const Tags& t) { return highway(t) == "motorway"; }
+// Fast roads where exits are by slip road: motorways and trunk dual carriageways.
+bool isFast(const Tags& t) { return highway(t) == "motorway" || highway(t) == "trunk"; }
+// Roads a driver counts as roundabout exits; service roads, tracks and paths are not counted.
+bool countable(const Tags& t) {
+  static const char* roads[] = {"motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
+                                "secondary", "secondary_link", "tertiary", "tertiary_link", "unclassified",
+                                "residential", "living_street"};
+  for (const char* r : roads)
+    if (highway(t) == r) return true;
+  return false;
+}
+bool ignorable(const Tags& t) {
+  static const char* minor[] = {"service", "track", "path", "footway", "cycleway", "bridleway", "steps",
+                                "pedestrian", "busway", "bus_guideway", "construction", "proposed", "escape"};
+  for (const char* r : minor)
+    if (highway(t) == r) return true;
+  return false;
+}
+bool isOneway(const Tags& t) {
+  const auto& o = t.get("oneway");
+  return o == "yes" || o == "1" || o == "true" || isRoundabout(t) || isMotorway(t) || highway(t) == "motorway_link";
+}
+
+std::string trim(const std::string& s) {
+  const auto a = s.find_first_not_of(" \t");
+  if (a == std::string::npos) return "";
+  const auto b = s.find_last_not_of(" \t");
+  return s.substr(a, b - a + 1);
+}
+
+std::string nameOf(const Tags& t) {
+  std::string n = trim(t.get("name"));
+  return n.size() <= 120 ? n : "";
+}
+
+// The first road number, if it looks like one ("A38", "M4", "A1(M)", "B4034").
+std::string refOf(const Tags& t) {
+  std::string r = t.get("ref");
+  const auto semi = r.find(';');
+  if (semi != std::string::npos) r = r.substr(0, semi);
+  r = trim(r);
+  if (r.empty() || r.size() > 12) return "";
+  for (char c : r)
+    if (!(std::isalnum(static_cast<unsigned char>(c)) || c == ' ' || c == '(' || c == ')')) return "";
+  return r;
+}
+
+RefStyle styleOf(const Tags& t, const std::string& ref) {
+  if (ref.empty()) return RefStyle::None;
+  const auto& h = highway(t);
+  if (h == "motorway" || h == "motorway_link") return RefStyle::Motorway;
+  if (h == "trunk" || h == "trunk_link") return RefStyle::Primary;
+  return RefStyle::Other;
+}
+
+// How the road is said after "onto": numbered main roads by number ("the A38"),
+// streets by name.
+std::string ontoName(const Tags& t) {
+  const std::string ref = refOf(t), name = nameOf(t);
+  const auto& h = highway(t);
+  const bool numbered = h == "motorway" || h == "trunk" || h == "primary" || h == "secondary" ||
+                        h == "motorway_link" || h == "trunk_link";
+  if (!ref.empty() && (numbered || name.empty())) return "the " + ref;
+  return name;
+}
+
+std::string displayRoad(const Tags& t) {
+  const std::string name = nameOf(t);
+  return name.empty() ? refOf(t) : name;
+}
+
+// Signposted destinations on a slip road or fork: "A429 Chippenham, Malmesbury".
+std::string towardsOf(const Tags& t) {
+  std::string dref = t.get("destination:ref"), dest = t.get("destination");
+  auto tidy = [](std::string s) {
+    for (size_t p = s.find(';'); p != std::string::npos; p = s.find(';', p)) s.replace(p, 1, ", ");
+    return trim(s);
+  };
+  dref = tidy(dref);
+  dest = tidy(dest);
+  if (!dref.empty() && !dest.empty()) return dref + " " + dest;
+  return dref.empty() ? dest : dref;
+}
+
+std::string compass(double bearing) {
+  static const char* names[] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+  const int i = static_cast<int>(std::lround(std::fmod(bearing + 360.0, 360.0) / 45.0)) % 8;
+  return names[i];
+}
+
+struct Ctx {
+  const Route& r;
+  const TagSource& tags;
+  std::vector<double> d;  // distance at each point
+  std::vector<const Tags*> piece;
+
+  LatLon along(double m) const {
+    if (m <= 0) return r.points.front();
+    const auto it = std::lower_bound(d.begin(), d.end(), m);
+    if (it == d.end()) return r.points.back();
+    const size_t i = static_cast<size_t>(it - d.begin());
+    if (i == 0) return r.points.front();
+    const double len = d[i] - d[i - 1];
+    const double f = len > 0 ? (m - d[i - 1]) / len : 1.0;
+    const LatLon a = r.points[i - 1], b = r.points[i];
+    return {a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f};
+  }
+  // Bearing arriving at point i, measured over the last 25 m.
+  double inBearing(size_t i) const {
+    const LatLon before = along(std::max(0.0, d[i] - kTurnWindowM));
+    if (distanceM(before, r.points[i]) < 3.0) return bearingDeg(r.points[i - 1], r.points[i]);
+    return bearingDeg(before, r.points[i]);
+  }
+  // Bearing leaving point i, measured over the next 25 m.
+  double outBearing(size_t i) const {
+    const LatLon after = along(std::min(d.back(), d[i] + kTurnWindowM));
+    if (distanceM(r.points[i], after) < 3.0) return bearingDeg(r.points[i], r.points[i + 1]);
+    return bearingDeg(r.points[i], after);
+  }
+  const std::vector<RouteExit>& exitsAt(size_t i) const {
+    static const std::vector<RouteExit> none;
+    auto it = r.exits.find(static_cast<int>(i));
+    return it == r.exits.end() ? none : it->second;
+  }
+  int choicesAt(size_t i) const {
+    auto it = r.choices.find(static_cast<int>(i));
+    return it == r.choices.end() ? 1 : it->second;
+  }
+  const Tags& wayTags(int64_t id) const {
+    const Tags* t = tags.way(id);
+    if (!t) throw RoutingError("Road details do not match the routing core");
+    return *t;
+  }
+};
+
+// Lanes leading the route's way, from the approach road's turn:lanes. `dir` is
+// -1 left, 0 straight, +1 right. Empty when the map does not say, the road is
+// two-way (direction of tagging unknown), or every lane is fine anyway.
+LaneHint lanesFor(const Tags& approach, int dir, bool slight) {
+  LaneHint h;
+  if (!isOneway(approach)) return h;
+  const std::string& v = approach.get("turn:lanes");
+  if (v.empty()) return h;
+  size_t start = 0;
+  while (true) {
+    const size_t bar = v.find('|', start);
+    std::string lane = v.substr(start, bar == std::string::npos ? std::string::npos : bar - start);
+    if (lane.empty() || lane == "none") lane = "through";
+    h.arrows.push_back(lane);
+    if (bar == std::string::npos) break;
+    start = bar + 1;
+  }
+  auto has = [](const std::string& lane, const char* word) { return lane.find(word) != std::string::npos; };
+  h.use.assign(h.arrows.size(), false);
+  int count = 0;
+  for (size_t i = 0; i < h.arrows.size(); ++i) {
+    const std::string& a = h.arrows[i];
+    bool ok;
+    if (dir < 0) ok = has(a, "left") && !has(a, "merge_to_left");
+    else if (dir > 0) ok = has(a, "right") && !has(a, "merge_to_right");
+    else ok = has(a, "through");
+    h.use[i] = ok;
+    count += ok;
+  }
+  // A slight turn or fork often has no arrow of its own: the lanes on that side
+  // that are not marked the other way lead there.
+  if (count == 0 && slight && dir != 0) {
+    for (size_t i = 0; i < h.arrows.size(); ++i) {
+      const bool other = dir < 0 ? has(h.arrows[i], "right") : has(h.arrows[i], "left");
+      h.use[i] = !other;
+      count += !other;
+    }
+  }
+  if (count == 0 || count == static_cast<int>(h.arrows.size())) return LaneHint{};
+  return h;
+}
+
+int dirOf(double turn) { return turn < -20.0 ? -1 : turn > 20.0 ? 1 : 0; }
+
+void fillRoad(Step& s, const Tags& out) {
+  s.road = displayRoad(out);
+  s.ref = refOf(out);
+  s.refStyle = styleOf(out, s.ref);
+}
+
+std::string onto(const Tags& out) {
+  const std::string n = ontoName(out);
+  return n.empty() ? "" : " onto " + n;
+}
+
+}  // namespace
+
+std::string ordinal(int n) {
+  const int t = n % 100;
+  const char* suffix = (t >= 11 && t <= 13) ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th";
+  return std::to_string(n) + suffix;
+}
+
+Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destination) {
+  if (route.points.size() < 2 || route.ways.size() + 1 != route.points.size() ||
+      route.nodeIds.size() != route.points.size())
+    throw RoutingError("Route is incomplete");
+  Ctx c{route, tags, {}, {}};
+  const size_t n = route.points.size();
+  c.d.assign(n, 0.0);
+  for (size_t i = 1; i < n; ++i) c.d[i] = c.d[i - 1] + distanceM(route.points[i - 1], route.points[i]);
+  for (int64_t w : route.ways) c.piece.push_back(&c.wayTags(w));
+
+  Guidance g;
+  g.pointAtM = c.d;
+  for (const Tags* t : c.piece) {
+    RoadPiece p;
+    p.name = nameOf(*t);
+    p.ref = refOf(*t);
+    p.refStyle = styleOf(*t, p.ref);
+    p.speedLimitMph = speedLimitMph(*t);
+    p.motorway = isMotorway(*t) || highway(*t) == "motorway_link";
+    g.pieces.push_back(p);
+  }
+  for (size_t i = 0; i < n; ++i) {
+    const Tags* nt = tags.node(route.nodeIds[i]);
+    if (nt && nt->get("highway") == "speed_camera") g.camerasAtM.push_back(c.d[i]);
+  }
+
+  // Depart.
+  {
+    Step s;
+    s.type = Maneuver::Depart;
+    s.point = 0;
+    s.atM = 0;
+    fillRoad(s, *c.piece[0]);
+    s.turnDeg = 0;
+    const std::string on = s.road.empty() ? "" : " on " + (ontoName(*c.piece[0]).empty() ? s.road : ontoName(*c.piece[0]));
+    s.text = "Head " + compass(c.outBearing(0)) + on;
+    g.steps.push_back(s);
+  }
+
+  for (size_t i = 1; i + 1 < n; ++i) {
+    const Tags& in = *c.piece[i - 1];
+    const Tags& out = *c.piece[i];
+    const int choices = c.choicesAt(i);
+    const double inB = c.inBearing(i);
+    const double takenRel = norm180(bearingDeg(route.points[i], route.points[i + 1]) - inB);
+    const double turn = norm180(c.outBearing(i) - inB);
+    Step s;
+    s.point = static_cast<int>(i);
+    s.atM = c.d[i];
+    s.turnDeg = turn;
+
+    // ---- roundabouts
+    if (!isRoundabout(in) && isRoundabout(out)) {
+      size_t leave = i + 1;
+      while (leave < n - 1 && isRoundabout(*c.piece[leave])) ++leave;
+      const bool leaves = leave < n - 1;
+      int passed = 0;
+      bool unknown = false;  // an exit we cannot classify: no number then (a wrong number is worse than none)
+      auto consider = [&](const Tags& t, double at) {
+        if (isRoundabout(t)) return;
+        if (countable(t)) {
+          ++passed;
+          s.roundaboutExitsAtM.push_back(at);
+        } else if (!ignorable(t)) {
+          unknown = true;
+        }
+      };
+      for (size_t p = i + 1; p < leave; ++p)
+        for (const RouteExit& e : c.exitsAt(p)) consider(c.wayTags(e.way), c.d[p]);
+      const Tags& exitWay = leaves ? *c.piece[leave] : out;
+      double overall = 0.0;
+      if (leaves) {
+        // Exits leaving at the same point but before ours (further left, clockwise order).
+        const double atB = c.inBearing(leave);
+        const double ours = norm180(bearingDeg(route.points[leave], route.points[leave + 1]) - atB);
+        for (const RouteExit& e : c.exitsAt(leave))
+          if (norm180(e.bearingDeg - atB) < ours) consider(c.wayTags(e.way), c.d[leave]);
+        overall = norm180(c.outBearing(leave) - inB);
+        s.leaveAtM = c.d[leave];
+      }
+      int exitNo = leaves && !unknown ? passed + 1 : 0;
+      // An exit number that disagrees with the turn is not trusted: a 1st exit
+      // is never a right turn, a 3rd or later is never a sharp left, and nobody
+      // counts past 6.
+      if (exitNo > 6 || (exitNo == 1 && overall > 45.0) || (exitNo >= 3 && overall < -100.0)) exitNo = 0;
+      s.type = Maneuver::Roundabout;
+      s.roundaboutExit = exitNo;
+      s.turnDeg = overall;
+      fillRoad(s, exitWay);
+      // Roundabout lane arrows show the exit's general direction: within 45 degrees is "ahead".
+      // A 1st exit is the left lanes, all the way round the right lanes.
+      const int laneDir = exitNo == 1 ? -1
+                          : std::fabs(overall) >= 150.0 ? 1
+                          : overall < -45.0 ? -1
+                          : overall > 45.0 ? 1 : 0;
+      s.lanes = lanesFor(in, laneDir, false);
+      if (!leaves) {
+        s.text = "Enter the roundabout";
+      } else if (exitNo > 0) {
+        s.text = "At the roundabout, take the " + ordinal(exitNo) + " exit" + onto(exitWay);
+      } else if (std::fabs(overall) <= 35.0) {
+        s.text = "At the roundabout, go straight on" + onto(exitWay);
+      } else if (std::fabs(overall) >= 150.0) {
+        s.text = "At the roundabout, go all the way round" + onto(exitWay);
+      } else {
+        s.text = std::string("At the roundabout, take the exit on the ") + (overall < 0 ? "left" : "right") + onto(exitWay);
+      }
+      g.steps.push_back(s);
+      if (leaves) i = leave;  // the loop's ++ moves past the leaving point
+      continue;
+    }
+    if (isRoundabout(in) && !isRoundabout(out)) {
+      // The route started on the roundabout.
+      s.type = Maneuver::Roundabout;
+      fillRoad(s, out);
+      s.leaveAtM = c.d[i];
+      s.text = "Leave the roundabout" + onto(out);
+      g.steps.push_back(s);
+      continue;
+    }
+    if (isRoundabout(in) && isRoundabout(out)) continue;
+
+    const Tags* nodeTags = tags.node(route.nodeIds[i]);
+    if (nodeTags && nodeTags->get("highway") == "mini_roundabout" && choices > 1) {
+      s.type = Maneuver::MiniRoundabout;
+      fillRoad(s, out);
+      s.text = std::fabs(turn) <= 35.0 ? "At the mini-roundabout, go straight on" + onto(out)
+               : std::fabs(turn) >= 150.0 ? "At the mini-roundabout, turn back"
+               : std::string("At the mini-roundabout, turn ") + (turn < 0 ? "left" : "right") + onto(out);
+      g.steps.push_back(s);
+      continue;
+    }
+
+    // ---- joining a motorway (said even without a choice: the driver merges)
+    if (isLink(in) && isMotorway(out)) {
+      s.type = Maneuver::Join;
+      fillRoad(s, out);
+      const std::string ref = refOf(out);
+      s.text = ref.empty() ? "Join the motorway" : "Join the " + ref;
+      g.steps.push_back(s);
+      continue;
+    }
+
+    // No other legal way: a bend needs no word, but arriving at a different road
+    // (a T-junction onto a dual carriageway, where only one way is legal) does.
+    if (choices <= 1) {
+      const bool otherRoad = nameOf(in) != nameOf(out) || refOf(in) != refOf(out);
+      if (!otherRoad || std::fabs(turn) < 45.0) continue;
+    }
+
+    // The other ways out, relative to the way the car is heading.
+    std::vector<std::pair<double, const Tags*>> others;
+    for (const RouteExit& e : c.exitsAt(i)) others.push_back({norm180(e.bearingDeg - inB), &c.wayTags(e.way)});
+
+    // ---- leaving a fast road by a slip road (the fast road carries on beside it)
+    double mainRel = 0.0;
+    bool mainGoesOn = false;
+    for (const auto& [rel, t] : others)
+      if (isFast(*t) && std::fabs(rel) < 60.0) {
+        mainRel = rel;
+        mainGoesOn = true;
+      }
+    if (isFast(in) && isLink(out) && mainGoesOn) {
+      const bool left = takenRel < mainRel;
+      s.type = left ? Maneuver::ExitLeft : Maneuver::ExitRight;
+      fillRoad(s, out);
+      s.towards = towardsOf(out);
+      s.lanes = lanesFor(in, left ? -1 : 1, true);
+      s.text = std::string("Take the exit") + (left ? "" : " on the right") +
+               (s.towards.empty() ? "" : " towards " + s.towards);
+      g.steps.push_back(s);
+      continue;
+    }
+
+    // ---- following the road: same road, and it is the straightest way on.
+    // Other roads peeling off (a slip lane, a side street at a bend) need no word.
+    const bool sameRoad = (!nameOf(in).empty() && nameOf(in) == nameOf(out)) ||
+                          (!refOf(in).empty() && refOf(in) == refOf(out));
+    bool straightest = true;
+    for (const auto& o : others) straightest &= std::fabs(o.first) >= std::fabs(takenRel) - 10.0;
+    // A main road carrying on past a slip road or service road is also the obvious way.
+    bool overMinor = true;
+    for (const auto& o : others) overMinor &= isLink(*o.second) || highway(*o.second) == "service" ||
+                                             (isFast(in) && !isFast(*o.second));
+    if (straightest && std::fabs(turn) < 60.0 && (sameRoad || (overMinor && !isLink(out) && std::fabs(turn) < 30.0)))
+      continue;
+
+    // ---- forks: another way out close to ours, both roughly ahead
+    // Compared with the main road carrying on, if there is one; else with the nearest way.
+    const std::pair<double, const Tags*>* rival = nullptr;
+    auto main = [&](const Tags& t) {
+      return isFast(t) || (!refOf(in).empty() && refOf(t) == refOf(in)) || (!nameOf(in).empty() && nameOf(t) == nameOf(in));
+    };
+    for (const auto& o : others) {
+      if (std::fabs(o.first - takenRel) >= 45.0 || std::fabs(o.first) >= 60.0 || std::fabs(takenRel) >= 60.0) continue;
+      const bool better = !rival || (main(*o.second) && !main(*rival->second)) ||
+                          (main(*o.second) == main(*rival->second) &&
+                           std::fabs(o.first - takenRel) < std::fabs(rival->first - takenRel));
+      if (better) rival = &o;
+    }
+    if (rival) {
+      const bool left = takenRel < rival->first;
+      s.type = left ? Maneuver::KeepLeft : Maneuver::KeepRight;
+      fillRoad(s, out);
+      s.towards = towardsOf(out);
+      s.lanes = lanesFor(in, left ? -1 : 1, true);
+      const std::string where = onto(out);
+      s.text = std::string("Keep ") + (left ? "left" : "right") +
+               (!s.towards.empty() && (isFast(in) || isLink(out)) ? " towards " + s.towards : where);
+      g.steps.push_back(s);
+      continue;
+    }
+
+    // ---- ordinary junctions
+    const double a = std::fabs(turn);
+    const bool left = turn < 0;
+    if (a < 25.0) {
+      // Straight on: only worth saying if the road changes and another way also looks straight.
+      bool ambiguous = false;
+      for (const auto& o : others) ambiguous |= std::fabs(o.first) < 50.0;
+      const bool changes = nameOf(in) != nameOf(out) || refOf(in) != refOf(out);
+      if (!ambiguous || !changes) continue;
+      s.type = Maneuver::Continue;
+      fillRoad(s, out);
+      s.lanes = lanesFor(in, 0, false);
+      s.text = "Continue" + onto(out);
+      if (s.text == "Continue") s.text = "Continue straight on";
+      g.steps.push_back(s);
+      continue;
+    }
+    fillRoad(s, out);
+    if (a < 50.0) {
+      s.type = left ? Maneuver::SlightLeft : Maneuver::SlightRight;
+      s.text = std::string("Bear ") + (left ? "left" : "right") + onto(out);
+    } else if (a < 130.0) {
+      s.type = left ? Maneuver::Left : Maneuver::Right;
+      s.text = std::string("Turn ") + (left ? "left" : "right") + onto(out);
+    } else if (a < 165.0) {
+      s.type = left ? Maneuver::SharpLeft : Maneuver::SharpRight;
+      s.text = std::string("Take the sharp ") + (left ? "left" : "right") + onto(out);
+    } else {
+      s.type = Maneuver::UTurn;
+      s.text = "Make a U-turn";
+    }
+    s.lanes = lanesFor(in, s.type == Maneuver::UTurn ? -1 : dirOf(turn), a < 50.0);
+    g.steps.push_back(s);
+  }
+
+  // Two turns the same way a few metres apart are one turn to a driver
+  // (crossing a dual carriageway's central gap): say it once, onto the final road.
+  auto side = [](Maneuver m) {
+    switch (m) {
+      case Maneuver::Left: case Maneuver::SharpLeft: case Maneuver::SlightLeft: return -1;
+      case Maneuver::Right: case Maneuver::SharpRight: case Maneuver::SlightRight: return 1;
+      default: return 0;
+    }
+  };
+  for (size_t k = 1; k + 1 < g.steps.size();) {
+    Step& a = g.steps[k];
+    const Step& b = g.steps[k + 1];
+    if (side(a.type) != 0 && side(a.type) == side(b.type) && b.atM - a.atM < 40.0 &&
+        (a.road == b.road || a.road.empty() || b.road.empty())) {
+      a.road = b.road.empty() ? a.road : b.road;
+      a.ref = b.road.empty() ? a.ref : b.ref;
+      a.refStyle = b.road.empty() ? a.refStyle : b.refStyle;
+      a.turnDeg = a.turnDeg + b.turnDeg;
+      const bool left = side(a.type) < 0;
+      const double t = std::fabs(a.turnDeg);
+      a.type = t < 50 ? (left ? Maneuver::SlightLeft : Maneuver::SlightRight)
+               : t < 130 ? (left ? Maneuver::Left : Maneuver::Right)
+               : t < 165 ? (left ? Maneuver::SharpLeft : Maneuver::SharpRight)
+               : Maneuver::UTurn;
+      const std::string onto = b.text.find(" onto ") != std::string::npos ? b.text.substr(b.text.find(" onto ")) : "";
+      a.text = a.type == Maneuver::UTurn ? "Make a U-turn" + onto
+               : t < 50 ? std::string("Bear ") + (left ? "left" : "right") + onto
+               : t < 130 ? std::string("Turn ") + (left ? "left" : "right") + onto
+               : std::string("Take the sharp ") + (left ? "left" : "right") + onto;
+      g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
+      continue;
+    }
+    ++k;
+  }
+
+  // Arrive.
+  {
+    Step s;
+    s.type = Maneuver::Arrive;
+    s.point = static_cast<int>(n - 1);
+    s.atM = c.d[n - 1];
+    const LatLon end = route.points[n - 1];
+    if (distanceM(end, destination) > 5.0) {
+      const double rel = norm180(bearingDeg(end, destination) - c.inBearing(n - 1));
+      if (std::fabs(rel) > 20.0 && std::fabs(rel) < 160.0) {
+        s.destinationSideKnown = true;
+        s.destinationOnLeft = rel < 0;
+      }
+    }
+    s.text = s.destinationSideKnown
+                 ? std::string("You have arrived. Your destination is on the ") + (s.destinationOnLeft ? "left" : "right")
+                 : "You have arrived";
+    g.steps.push_back(s);
+  }
+  return g;
+}
+
+}  // namespace dm

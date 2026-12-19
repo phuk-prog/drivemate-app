@@ -1,0 +1,189 @@
+#include <map>
+
+#include "check.hpp"
+#include "dm/guidance.hpp"
+#include "dm/way_tags.hpp"
+
+namespace {
+
+// Tags held in a table, for tests.
+class FakeTags : public dm::TagSource {
+ public:
+  void way(int64_t id, std::vector<std::pair<std::string, std::string>> kv) { ways_[id] = dm::Tags(std::move(kv)); }
+  void node(int64_t id, std::vector<std::pair<std::string, std::string>> kv) { nodes_[id] = dm::Tags(std::move(kv)); }
+  const dm::Tags* way(int64_t id) const override {
+    auto it = ways_.find(id);
+    return it == ways_.end() ? nullptr : &it->second;
+  }
+  const dm::Tags* node(int64_t id) const override {
+    auto it = nodes_.find(id);
+    return it == nodes_.end() ? nullptr : &it->second;
+  }
+
+ private:
+  std::map<int64_t, dm::Tags> ways_, nodes_;
+};
+
+const dm::LatLon kC{51.5, -2.6};
+dm::LatLon at(double bearing, double metres) { return dm::destination(kC, bearing, metres); }
+
+// Builds a route from points with the way of each piece.
+dm::Route route(std::vector<dm::LatLon> pts, std::vector<int64_t> ways) {
+  dm::Route r;
+  r.points = std::move(pts);
+  r.ways = std::move(ways);
+  for (size_t i = 0; i < r.points.size(); ++i) r.nodeIds.push_back(1000 + static_cast<int64_t>(i));
+  r.elapsedS.assign(r.points.size(), 0.0);
+  return r;
+}
+
+const dm::Step* find(const dm::Guidance& g, dm::Maneuver m) {
+  for (const auto& s : g.steps)
+    if (s.type == m) return &s;
+  return nullptr;
+}
+
+}  // namespace
+
+TEST(guidance_roundabout_counts_public_roads_clockwise) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "South Road"}, {"ref", "A40"}});
+  t.way(10, {{"highway", "primary"}, {"junction", "roundabout"}});
+  t.way(2, {{"highway", "residential"}, {"name", "West Street"}});
+  t.way(3, {{"highway", "service"}});  // a car park: not counted
+  t.way(4, {{"highway", "secondary"}, {"name", "East Road"}, {"ref", "B4000"}});
+  // South in, round clockwise (west, north), out to the east.
+  auto r = route({at(180, 300), at(180, 20), at(270, 20), at(0, 20), at(90, 20), at(90, 300)}, {1, 10, 10, 10, 4});
+  r.exits[2] = {{2, 270.0}};
+  r.exits[3] = {{3, 0.0}};
+  r.choices[2] = 2;
+  r.choices[3] = 2;
+  r.choices[4] = 2;
+  const auto g = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* s = find(g, dm::Maneuver::Roundabout);
+  CHECK(s != nullptr);
+  if (!s) return;
+  CHECK_EQ(s->roundaboutExit, 2);
+  CHECK_EQ(s->text, std::string("At the roundabout, take the 2nd exit onto the B4000"));
+  CHECK_EQ(s->roundaboutExitsAtM.size(), static_cast<size_t>(1));
+  CHECK_EQ(s->ref, std::string("B4000"));
+  CHECK(s->refStyle == dm::RefStyle::Other);
+  // One step for the roundabout: none for leaving it.
+  int roundabouts = 0;
+  for (const auto& x : g.steps) roundabouts += x.type == dm::Maneuver::Roundabout;
+  CHECK_EQ(roundabouts, 1);
+}
+
+TEST(guidance_turn_right_onto_new_road) {
+  FakeTags t;
+  t.way(1, {{"highway", "residential"}, {"name", "High Street"}});
+  t.way(2, {{"highway", "residential"}, {"name", "Mill Lane"}});
+  // North along High Street, then right (east) into Mill Lane; High Street goes on north.
+  auto r = route({at(180, 300), kC, at(90, 300)}, {1, 2});
+  r.exits[1] = {{1, 0.0}};
+  r.choices[1] = 2;
+  const auto g = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* s = find(g, dm::Maneuver::Right);
+  CHECK(s != nullptr);
+  if (s) CHECK_EQ(s->text, std::string("Turn right onto Mill Lane"));
+  CHECK_EQ(g.steps.front().text, std::string("Head north on High Street"));
+}
+
+TEST(guidance_no_word_for_a_bend) {
+  FakeTags t;
+  t.way(1, {{"highway", "tertiary"}, {"name", "Hill Road"}});
+  t.way(2, {{"highway", "tertiary"}, {"name", "Hill Road"}});
+  auto r = route({at(180, 300), kC, at(90, 300)}, {1, 2});  // no other way: choices 1
+  const auto g = dm::buildGuidance(r, t, at(90, 300));
+  CHECK_EQ(g.steps.size(), static_cast<size_t>(2));  // depart and arrive only
+}
+
+TEST(guidance_forced_turn_onto_dual_carriageway_is_said) {
+  FakeTags t;
+  t.way(1, {{"highway", "secondary"}, {"ref", "B974"}});
+  t.way(2, {{"highway", "trunk"}, {"ref", "A90"}, {"oneway", "yes"}});
+  auto r = route({at(180, 300), kC, at(90, 300)}, {1, 2});  // only one legal way
+  const auto g = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* s = find(g, dm::Maneuver::Right);
+  CHECK(s != nullptr);
+  if (s) {
+    CHECK_EQ(s->text, std::string("Turn right onto the A90"));
+    CHECK(s->refStyle == dm::RefStyle::Primary);
+  }
+}
+
+TEST(guidance_two_rights_across_a_central_gap_are_one) {
+  FakeTags t;
+  t.way(1, {{"highway", "residential"}, {"name", "Station Road"}});
+  t.way(2, {{"highway", "primary"}, {"name", "Granby Hill"}, {"oneway", "yes"}});
+  t.way(3, {{"highway", "residential"}, {"name", "Granby Hill"}});
+  const dm::LatLon a = kC, b = dm::destination(a, 90, 15);
+  // North, right across the gap (east), right again (south) onto the far carriageway.
+  auto r = route({dm::destination(a, 180, 300), a, b, dm::destination(b, 180, 300)}, {1, 2, 3});
+  r.exits[1] = {{1, 0.0}};
+  r.exits[2] = {{2, 90.0}};
+  r.choices[1] = 2;
+  r.choices[2] = 2;
+  const auto g = dm::buildGuidance(r, t, dm::destination(b, 180, 300));
+  int turns = 0;
+  for (const auto& s : g.steps) turns += s.type != dm::Maneuver::Depart && s.type != dm::Maneuver::Arrive;
+  CHECK_EQ(turns, 1);
+  const dm::Step* s = find(g, dm::Maneuver::UTurn);
+  CHECK(s != nullptr);  // two rights of about 90 degrees: back the other way
+  if (s) CHECK_EQ(s->text, std::string("Make a U-turn onto Granby Hill"));
+}
+
+TEST(guidance_lanes_from_turn_lanes) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "Bath Road"}, {"oneway", "yes"}, {"turn:lanes", "left|through|through;right"}});
+  t.way(2, {{"highway", "residential"}, {"name", "Kings Road"}});
+  auto r = route({at(180, 300), kC, at(90, 300)}, {1, 2});
+  r.exits[1] = {{1, 0.0}};
+  r.choices[1] = 2;
+  const auto g = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* s = find(g, dm::Maneuver::Right);
+  CHECK(s != nullptr);
+  if (!s) return;
+  CHECK_EQ(s->lanes.arrows.size(), static_cast<size_t>(3));
+  if (s->lanes.use.size() == 3) {
+    CHECK(!s->lanes.use[0]);
+    CHECK(!s->lanes.use[1]);
+    CHECK(s->lanes.use[2]);
+  }
+}
+
+TEST(guidance_arrival_side) {
+  FakeTags t;
+  t.way(1, {{"highway", "residential"}, {"name", "Elm Close"}});
+  const dm::LatLon end = at(0, 300);
+  auto r = route({kC, end}, {1});
+  const auto g = dm::buildGuidance(r, t, dm::destination(end, 270, 15));  // just to the west, heading north
+  CHECK_EQ(g.steps.back().text, std::string("You have arrived. Your destination is on the left"));
+}
+
+TEST(speed_limits_uk) {
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "30 mph"}})), 30);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "national"}, {"highway", "primary"}})), 60);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"highway", "motorway"}})), 70);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "GB:nsl_dual"}})), 70);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "50"}})), 31);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"highway", "residential"}})), 0);
+}
+
+TEST(flat_json) {
+  std::vector<std::pair<std::string, std::string>> kv;
+  CHECK(dm::parseFlatJson(R"({"name":"Caf\u00e9 \"Row\"","ref":"A1"})", &kv));
+  CHECK_EQ(kv.size(), static_cast<size_t>(2));
+  if (kv.size() == 2) CHECK_EQ(kv[0].second, std::string("Caf\xc3\xa9 \"Row\""));
+  CHECK(!dm::parseFlatJson(R"({"lanes":2})", &kv));
+  CHECK(!dm::parseFlatJson(R"({"a":"b")", &kv));
+  CHECK(dm::parseFlatJson("{}", &kv));
+}
+
+TEST(ordinals) {
+  CHECK_EQ(dm::ordinal(1), std::string("1st"));
+  CHECK_EQ(dm::ordinal(2), std::string("2nd"));
+  CHECK_EQ(dm::ordinal(3), std::string("3rd"));
+  CHECK_EQ(dm::ordinal(4), std::string("4th"));
+  CHECK_EQ(dm::ordinal(11), std::string("11th"));
+}

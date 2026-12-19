@@ -38,6 +38,9 @@ struct GpsFilterConfig {
   int maxRejectsBeforeReset = 3; // then trust the receiver again
   double coastAfterS = 1.5;      // no fix for this long = coasting
   double recentreM = 10000.0;    // move the flat frame's origin after this distance
+  // Phone GPS error drifts slowly, so averaging fixes does not remove it: the
+  // estimate claims no better than this share of the phone's own accuracy.
+  double accuracyFloorShare = 0.8;
 };
 
 class GpsFilter {
@@ -75,6 +78,7 @@ class GpsFilter {
   Mat4 P_{};
   double t_ = 0.0;
   double lastFixT_ = 0.0;
+  double lastRawAccuracy_ = 0.0;
   double heading_ = 0.0;
   int rejectsInRow_ = 0;
   int rejectedTotal_ = 0;

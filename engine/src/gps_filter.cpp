@@ -59,6 +59,7 @@ void GpsFilter::start(const GpsFix& fix) {
   P_[0] = P_[5] = sp * sp;
   P_[10] = P_[15] = sv * sv;
   t_ = lastFixT_ = fix.t;
+  lastRawAccuracy_ = fix.accuracyM;
   rejectsInRow_ = 0;
   started_ = true;
 }
@@ -146,7 +147,8 @@ GpsEstimate GpsFilter::makeEstimate(double t, bool coasting) {
     heading_ = h < 0 ? h + 360.0 : h;
   }
   e.headingDeg = heading_;
-  e.accuracyM = 1.5 * std::sqrt(std::max(0.0, (P_[0] + P_[5]) / 2.0));
+  e.accuracyM = std::max(1.5 * std::sqrt(std::max(0.0, (P_[0] + P_[5]) / 2.0)),
+                         coasting ? 0.0 : cfg_.accuracyFloorShare * lastRawAccuracy_);
   e.coasting = coasting;
   e.valid = true;
   est_ = e;
@@ -159,6 +161,7 @@ GpsEstimate GpsFilter::update(const GpsFix& fix) {
     return makeEstimate(fix.t, false);
   }
   propagate(fix.t);
+  lastRawAccuracy_ = fix.accuracyM;
   const auto z = toLocal(fix.pos);
   const double sigma = std::max(1.0, fix.accuracyM / 1.5);
   const bool accepted = updatePosition(z[0], z[1], sigma);

@@ -27,7 +27,7 @@ jobs:
           ctest --test-dir build/asan --output-on-failure
 
   routing:
-    name: Routing on the UK core
+    name: Routing and guidance on the UK core
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,7 @@ jobs:
       - run: python3 tools/routing/fetch_core.py core
       - run: |
           cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/engine --target dm_route_eval
+          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval
       - name: 1,000 journeys, same routes as the previous app
         run: |
           build/engine/dm_route_eval core/uk.dmcore route tools/routing/reference/journeys.tsv routes.tsv
@@ -51,11 +51,23 @@ jobs:
         run: |
           head -100 tools/routing/reference/journeys.tsv > check.tsv
           build/engine/dm_route_eval core/uk.dmcore check check.tsv
+      - name: Guidance against the previous app (205 routes)
+        run: |
+          build/engine/dm_guide_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/journeys.tsv steps.tsv
+          python3 tools/guidance/compare_old.py steps.tsv
+      - name: Simulated drives (205 routes) - every step spoken in time, no false reroutes
+        run: build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways synthetic tools/guidance/reference/journeys.tsv --log drives.log
+      - name: Recorded drives with wrong turns (15) - reroutes and arrival
+        run: build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways traces engine/tests/data/traces tools/guidance/reference/scorecard-routes.tsv --log traces.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: routing-report
-          path: routing-report.md
+          path: |
+            routing-report.md
+            steps.tsv
+            drives.log
+            traces.log
 
   android:
     name: Android build + start check

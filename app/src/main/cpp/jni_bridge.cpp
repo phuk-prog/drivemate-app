@@ -10,7 +10,9 @@
 
 #include "dm/geo.hpp"
 #include "dm/gps_filter.hpp"
+#include "dm/navigator.hpp"
 #include "dm/routing_core.hpp"
+#include "dm/way_tags.hpp"
 #include "dm/uk_distance.hpp"
 
 namespace {
@@ -49,9 +51,9 @@ JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Engine_nativeDistanceM(J
 
 namespace {
 jdoubleArray toJava(JNIEnv* env, const dm::GpsEstimate& e) {
-  const jdouble v[6] = {e.pos.lat, e.pos.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting ? 1.0 : 0.0};
-  jdoubleArray out = env->NewDoubleArray(6);
-  env->SetDoubleArrayRegion(out, 0, 6, v);
+  const jdouble v[7] = {e.pos.lat, e.pos.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting ? 1.0 : 0.0, e.t};
+  jdoubleArray out = env->NewDoubleArray(7);
+  env->SetDoubleArrayRegion(out, 0, 7, v);
   return out;
 }
 dm::GpsFilter* filter(jlong h) { return reinterpret_cast<dm::GpsFilter*>(h); }
@@ -142,6 +144,131 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_RoutingCore_nativeR
     env->DeleteLocalRef(a);
   }
   return out;
+}
+
+// ---- Road details and the navigator ----
+
+JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Engine_nativeOpenWays(JNIEnv* env, jobject, jstring path) {
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  std::string s(p);
+  env->ReleaseStringUTFChars(path, p);
+  try {
+    return reinterpret_cast<jlong>(dm::WayTagsFile::open(s).release());
+  } catch (const std::exception& e) {
+    throwIo(env, e.what());
+    return 0;
+  }
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Engine_nativeCloseWays(JNIEnv*, jobject, jlong h) {
+  delete reinterpret_cast<dm::WayTagsFile*>(h);
+}
+
+namespace {
+// The navigator and the state of its last update, so Kotlin can read the texts.
+struct NavHolder {
+  dm::Navigator nav;
+  dm::NavState last;
+  NavHolder(const dm::RoutingCore& c, const dm::TagSource& t) : nav(c, t) {}
+};
+NavHolder* holder(jlong h) { return reinterpret_cast<NavHolder*>(h); }
+
+jobjectArray strings(JNIEnv* env, const std::vector<std::string>& v) {
+  jobjectArray out = env->NewObjectArray(static_cast<jsize>(v.size()), env->FindClass("java/lang/String"), nullptr);
+  for (size_t i = 0; i < v.size(); ++i) {
+    jstring s = env->NewStringUTF(v[i].c_str());
+    env->SetObjectArrayElement(out, static_cast<jsize>(i), s);
+    env->DeleteLocalRef(s);
+  }
+  return out;
+}
+
+int refStyle(dm::RefStyle r) {
+  switch (r) {
+    case dm::RefStyle::Motorway: return 1;
+    case dm::RefStyle::Primary: return 2;
+    case dm::RefStyle::Other: return 3;
+    default: return 0;
+  }
+}
+}  // namespace
+
+JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Navigation_nativeCreate(JNIEnv*, jobject, jlong core, jlong ways) {
+  return reinterpret_cast<jlong>(
+      new NavHolder(*reinterpret_cast<dm::RoutingCore*>(core), *reinterpret_cast<dm::WayTagsFile*>(ways)));
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeDestroy(JNIEnv*, jobject, jlong h) {
+  delete holder(h);
+}
+
+// Returns null when started, else the reason there is no route.
+JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeStart(JNIEnv* env, jobject, jlong h,
+                                                                             jdouble fromLat, jdouble fromLon,
+                                                                             jdouble toLat, jdouble toLon,
+                                                                             jdouble heading) {
+  std::string error;
+  try {
+    if (holder(h)->nav.start({fromLat, fromLon}, {toLat, toLon}, heading, &error)) return nullptr;
+  } catch (const std::exception& e) {
+    error = e.what();
+  }
+  return env->NewStringUTF(error.c_str());
+}
+
+// [active, stepIndex, toStepM, thenIndex, exitsPassed, speedLimitMph, remainingM, remainingS,
+//  offRoute, rerouted, arrived, onRouteLat, onRouteLon, roadRefStyle, motorway]
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUpdate(
+    JNIEnv* env, jobject, jlong h, jdouble t, jdouble lat, jdouble lon, jdouble speed, jdouble heading, jdouble acc,
+    jboolean coasting) {
+  dm::GpsEstimate e;
+  e.t = t;
+  e.pos = {lat, lon};
+  e.speedMps = speed;
+  e.headingDeg = heading;
+  e.accuracyM = acc;
+  e.coasting = coasting;
+  e.valid = true;
+  NavHolder* n = holder(h);
+  try {
+    n->last = n->nav.update(e);
+  } catch (const std::exception&) {
+    n->last = dm::NavState{};
+  }
+  const dm::NavState& s = n->last;
+  const jdouble v[15] = {s.active ? 1.0 : 0.0, double(s.stepIndex), s.toStepM, double(s.thenIndex),
+                         double(s.roundaboutExitsPassed), double(s.speedLimitMph), s.remainingM, s.remainingS,
+                         s.offRoute ? 1.0 : 0.0, s.rerouted ? 1.0 : 0.0, s.arrived ? 1.0 : 0.0,
+                         s.match.snapped.lat, s.match.snapped.lon, double(refStyle(s.road.refStyle)),
+                         s.road.motorway ? 1.0 : 0.0};
+  jdoubleArray out = env->NewDoubleArray(15);
+  env->SetDoubleArrayRegion(out, 0, 15, v);
+  return out;
+}
+
+// From the last update: [road name, road number, then what to say, one entry each].
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeTexts(JNIEnv* env, jobject, jlong h) {
+  const dm::NavState& s = holder(h)->last;
+  std::vector<std::string> v = {s.road.name, s.road.ref};
+  v.insert(v.end(), s.say.begin(), s.say.end());
+  return strings(env, v);
+}
+
+// The current route's steps, one string each, fields separated by tabs:
+// type, roundabout exit, road, ref, ref style, towards, text, lane arrows (|), lanes to use (1/0, |), turn degrees, at metres.
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSteps(JNIEnv* env, jobject, jlong h) {
+  std::vector<std::string> v;
+  for (const dm::Step& st : holder(h)->nav.guidance().steps) {
+    std::string arrows, use;
+    for (size_t k = 0; k < st.lanes.arrows.size(); ++k) {
+      arrows += (k ? "|" : "") + st.lanes.arrows[k];
+      use += std::string(k ? "|" : "") + (st.lanes.use[k] ? "1" : "0");
+    }
+    v.push_back(std::to_string(static_cast<int>(st.type)) + "\t" + std::to_string(st.roundaboutExit) + "\t" + st.road +
+                "\t" + st.ref + "\t" + std::to_string(refStyle(st.refStyle)) + "\t" + st.towards + "\t" + st.text +
+                "\t" + arrows + "\t" + use + "\t" + std::to_string(st.turnDeg) + "\t" + std::to_string(st.atM));
+  }
+  return strings(env, v);
 }
 
 }  // extern "C"

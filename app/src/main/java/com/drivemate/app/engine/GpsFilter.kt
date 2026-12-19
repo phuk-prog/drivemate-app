@@ -9,6 +9,7 @@ class GpsFilter : AutoCloseable {
         val headingDeg: Double,
         val accuracyM: Double,
         val coasting: Boolean,
+        val tSeconds: Double,
     )
 
     private var handle: Long
@@ -31,7 +32,7 @@ class GpsFilter : AutoCloseable {
         }
     }
 
-    private fun toEstimate(v: DoubleArray) = Estimate(v[0], v[1], v[2], v[3], v[4], v[5] != 0.0)
+    private fun toEstimate(v: DoubleArray) = Estimate(v[0], v[1], v[2], v[3], v[4], v[5] != 0.0, v[6])
 
     private external fun nativeCreate(): Long
     private external fun nativeDestroy(handle: Long)
