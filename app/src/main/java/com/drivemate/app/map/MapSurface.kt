@@ -7,10 +7,20 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
+import android.view.MotionEvent
+import android.view.GestureDetector
+import android.view.ScaleGestureDetector
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -29,12 +39,14 @@ fun MapSurface(packs: MapPacks, lat: Double?, lon: Double?, bearing: Double = 0.
     val packState by packs.state.collectAsState()
     val loader=remember { OfflineMap(context) }
     var width by remember { mutableIntStateOf(1) };var height by remember { mutableIntStateOf(1) }
-    val camera=MapCamera(lat?:51.4491,lon?:-2.5813,16.0+log2(density.toDouble()),
+    val followCamera=MapCamera(lat?:51.4491,lon?:-2.5813,16.0+log2(density.toDouble()),
                          if(driving) bearing else 0.0,if(driving) 45.0 else 0.0,width,height,if(driving) .68 else .5)
+    var browse by remember(driving) { mutableStateOf<MapCamera?>(null) }
+    val camera=(browse?:followCamera).copy(width=width,height=height)
     var scene by remember { mutableStateOf(MapScene()) }
     // GPS moves the camera every update; tile requests are coalesced to the nearest ~100m cell.
     val cell=world(camera.lat,camera.lon).let { (it.first*262144).toInt() to (it.second*262144).toInt() }
-    LaunchedEffect(cell,width,height,packState.revision,driving,(bearing/15).toInt()) {
+    LaunchedEffect(cell,width,height,packState.revision,driving,(camera.bearing/15).toInt(),(camera.zoom*2).toInt()) {
         if(width>1&&height>1) {
             delay(80)
             scene=loader.load(packs.files(),camera,density)
@@ -43,8 +55,14 @@ fun MapSurface(packs: MapPacks, lat: Double?, lon: Double?, bearing: Double = 0.
     val night=colors.ground.toArgb()==com.drivemate.app.ui.theme.NightBlue.ground.toArgb()
     Box(modifier.onSizeChanged {width=it.width;height=it.height}) {
         AndroidView(factory={MapView(it)},modifier=Modifier.fillMaxSize(),update={
-            it.update(scene,camera,route,night,lat!=null&&lon!=null,driving)
+            it.onCamera={c -> browse=c}
+            it.update(scene,camera,route,night,lat,lon,bearing,driving,browse==null)
         })
+        Column(Modifier.align(Alignment.CenterEnd).padding(8.dp)) {
+            Button(onClick={browse=camera.copy(zoom=(camera.zoom+1).coerceAtMost(21.0))}) {Text("+")}
+            Button(onClick={browse=camera.copy(zoom=(camera.zoom-1).coerceAtLeast(3.0))}) {Text("−")}
+            if(browse!=null) Button(onClick={browse=null}) {Text("Re-centre")}
+        }
     }
 }
 
@@ -57,12 +75,45 @@ class MapView(context: Context): View(context) {
     private var route=doubleArrayOf()
     private var night=true
     private var showCar=false
+    private var vehicleLat=0.0
+    private var vehicleLon=0.0
+    private var vehicleHeading=0.0
     private var driving=false
+    private var following=true
+    private var renderCamera=camera
+    private var pose: DoubleArray?=null
+    private var lastFrame=0L
     private var xyz=doubleArrayOf()
     private var starts=intArrayOf()
     private var roofStarts=intArrayOf()
     private val density=resources.displayMetrics.density
-    fun update(s: MapScene,c: MapCamera,r: DoubleArray,dark: Boolean,car: Boolean,drive: Boolean) {
+    var onCamera: (MapCamera)->Unit = {}
+    private val scale=ScaleGestureDetector(context,object: ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            onCamera(camera.copy(zoom=(camera.zoom+log2(detector.scaleFactor.toDouble())).coerceIn(3.0,21.0)))
+            return true
+        }
+    })
+    private val gestures=GestureDetector(context,object: GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent)=true
+        override fun onScroll(e1: MotionEvent?,e2: MotionEvent,dx: Float,dy: Float): Boolean {
+            if(scale.isInProgress) return true
+            val p=MapEngine.pan(camera.lat,camera.lon,camera.zoom,camera.bearing,camera.pitch,width,height,camera.anchor,-dx.toDouble(),-dy.toDouble())
+            onCamera(camera.copy(lat=p[0],lon=p[1]));return true
+        }
+        override fun onDoubleTap(e: MotionEvent): Boolean {onCamera(camera.copy(zoom=(camera.zoom+1).coerceAtMost(21.0)));return true}
+    })
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if(event.actionMasked==MotionEvent.ACTION_DOWN) parent?.requestDisallowInterceptTouchEvent(true)
+        scale.onTouchEvent(event);gestures.onTouchEvent(event)
+        if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL) {
+            parent?.requestDisallowInterceptTouchEvent(false)
+            if(event.actionMasked==MotionEvent.ACTION_UP) performClick()
+        }
+        return true
+    }
+    override fun performClick(): Boolean {super.performClick();return true}
+    fun update(s: MapScene,c: MapCamera,r: DoubleArray,dark: Boolean,lat: Double?,lon: Double?,heading: Double,drive: Boolean,follow: Boolean) {
         if(s!==scene) {
             scene=s
             starts=IntArray(s.features.size);roofStarts=IntArray(s.features.size){-1}
@@ -77,17 +128,26 @@ class MapView(context: Context): View(context) {
             }
             xyz=all.toDoubleArray()
         }
-        scene=s;camera=c;route=r;night=dark;showCar=car;driving=drive
+        scene=s;camera=c;route=r;night=dark;showCar=lat!=null&&lon!=null;driving=drive;following=follow
+        vehicleLat=lat?:0.0;vehicleLon=lon?:0.0;vehicleHeading=heading
+        if(!drive||!follow) pose=doubleArrayOf(c.lat,c.lon,c.bearing)
         contentDescription="${s.message}; ${s.features.count { it.kind in 4..7 }} road shapes; ${if(dark) "Night" else "Day"} map"
         invalidate()
     }
     private fun color(day: Long,dark: Long)=(if(night) dark else day).toInt()
-    private fun project(data: DoubleArray)=MapEngine.project(data,camera.lat,camera.lon,camera.zoom,camera.bearing,
-                                                    camera.pitch,width,height,camera.anchor)
+    private fun project(data: DoubleArray)=MapEngine.project(data,renderCamera.lat,renderCamera.lon,renderCamera.zoom,renderCamera.bearing,
+                                                    renderCamera.pitch,width,height,renderCamera.anchor)
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(color(0xffdce6f1,0xff0d1b2e))
         if(width<2||height<2) return
+        val now=SystemClock.elapsedRealtime()
+        val target=doubleArrayOf(camera.lat,camera.lon,camera.bearing)
+        val previous=pose?:target
+        val next=if(driving&&following) MapEngine.smooth(previous,target,if(lastFrame==0L) 0.0 else (now-lastFrame).coerceAtMost(1000)/1000.0) else target
+        pose=next;lastFrame=now
+        renderCamera=camera.copy(lat=next[0],lon=next[1],bearing=next[2])
+        if(abs(next[0]-target[0])>1e-9||abs(next[1]-target[1])>1e-9||abs(next[2]-target[2])>.01) postInvalidateDelayed(33)
         val screen=project(xyz)
         paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND
         scene.features.forEachIndexed { i,f ->
@@ -198,9 +258,15 @@ class MapView(context: Context): View(context) {
         paint.typeface=android.graphics.Typeface.DEFAULT
     }
     private fun drawCar(canvas: Canvas) {
-        val x=width/2f;val y=(height*camera.anchor).toFloat();val d=density
+        // The car is the real target, not the smoothed camera centre (also correct while browsing away).
+        val w=world(vehicleLat,vehicleLon)
+        val projected=project(doubleArrayOf(w.first,w.second,0.0))
+        val x=projected[0];val y=projected[1];val d=density
+        if(!x.isFinite()||!y.isFinite()) return
+        canvas.save();canvas.rotate((vehicleHeading-renderCamera.bearing).toFloat(),x,y)
         path.rewind();path.moveTo(x,y-17*d);path.lineTo(x-11*d,y+12*d);path.lineTo(x,y+7*d);path.lineTo(x+11*d,y+12*d);path.close()
         paint.style=Paint.Style.STROKE;paint.color=Color.WHITE;paint.strokeWidth=4*d;canvas.drawPath(path,paint)
         paint.style=Paint.Style.FILL;paint.color=0xff3d8bff.toInt();canvas.drawPath(path,paint)
+        canvas.restore()
     }
 }

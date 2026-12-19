@@ -19,6 +19,8 @@ route and vehicle. The routing engine remains independent of display tiles.
   polygon holes. Unsupported compression and damaged data fail explicitly.
 - Native camera: 45-degree pitch and heading up while driving; north-up flat
   preview. Day/Night palettes follow the existing app theme and screen concepts.
+- Following eases position corrections and the shortest heading change in C++.
+  Pan, pinch/double-tap zoom, accessible zoom buttons and re-centre are available.
 - Buildings with supplied heights have raised roofs. Courtyards remain holes.
   Route coordinates come directly from the navigator and refresh on reroutes.
 - Tile IO and decoding stay off the main thread. Decoded tiles have bounded
@@ -37,7 +39,7 @@ This does **not** mark Stage 5 complete. Before acceptance:
 
 - Check actual regional tiles and Day/Night screenshots on Android, including
   missing regions, cross-border driving and download interruption/resume.
-- Add smooth following between GPS updates, pan/zoom/recentre and a route overview.
+- Validate smooth following and pan/zoom/recentre on long drives; add route overview.
 - Measure frame time, peak memory and heat on the Pixel 8; decide whether to move
   the drawing backend to native OpenGL based on those measurements.
 - Check scene clipping and tile coverage at junctions, high pitch, landscape,

@@ -133,7 +133,8 @@ void layer(Wire w,int z,int tx,int ty,std::vector<Feature>& out,size_t& count,si
         }
         auto dx=zig(geom.var()),dy=zig(geom.var());
         // Buffered tile geometry is allowed; bound cursor accumulation before adding.
-        if(std::abs(dx)>int64_t(extent)*16||std::abs(dy)>int64_t(extent)*16) bad();
+        const auto limit=int64_t(extent)*16;
+        if(dx < -limit || dx > limit || dy < -limit || dy > limit) bad();
         x+=dx;y+=dy;
         if(std::abs(x)>int64_t(extent)*16||std::abs(y)>int64_t(extent)*16||++vertices>maxVertices) bad();
         s.points.push_back({(tx+double(x)/extent)/n,(ty+double(y)/extent)/n});

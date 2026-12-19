@@ -20,9 +20,9 @@ fun MapsCard(packs: MapPacks,lat: Double?,lon: Double?) {
         Text("Offline maps",fontWeight=FontWeight.Bold,color=colors.text)
         MapSurface(packs,lat,lon,modifier=Modifier.fillMaxWidth().height(260.dp))
         Text(state.message,color=colors.textMuted)
-        val suggestion=packs.suggested(lat,lon)
-        if(suggestion!=null) Text("Suggested for your location: ${suggestion.name}",color=colors.textMuted)
-        MapPacks.packs.sortedBy {if(it==suggestion) 0 else 1}.forEach { p ->
+        val nearby=packs.nearby(lat,lon)
+        if(nearby.isNotEmpty()) Text("Regions near your location: ${nearby.joinToString { it.name }}",color=colors.textMuted)
+        MapPacks.packs.sortedBy {if(it in nearby) 0 else 1}.forEach { p ->
             OutlinedButton(onClick={scope.launch { packs.download(p) }},enabled=!state.downloading&&p.id !in state.installed,
                            modifier=Modifier.fillMaxWidth()) {
                 Text(if(p.id in state.installed) "${p.name} · ready offline" else "Download ${p.name} · ${p.bytes/1_000_000} MB")

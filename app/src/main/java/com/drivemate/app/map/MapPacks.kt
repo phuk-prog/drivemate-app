@@ -48,8 +48,9 @@ class MapPacks(private val context: Context) {
         return if(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
                   fixture.isFile && fixture.length() in 127..1_000_000) installed+fixture else installed
     }
-    fun suggested(lat: Double?, lon: Double?): Pack? = if (lat == null || lon == null) null else
-        packs.filter { it.id != "world-z0-6" && it.covers(lat, lon) }.minByOrNull { it.bytes }
+    // Bounding boxes overlap near country borders. Offer candidates rather than infer a country from a rectangle.
+    fun nearby(lat: Double?, lon: Double?): List<Pack> = if (lat == null || lon == null) emptyList() else
+        packs.filter { it.id != "world-z0-6" && it.covers(lat, lon) }
     private fun unmetered(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false

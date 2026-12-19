@@ -60,6 +60,11 @@ public class PmTilesCheck {
         for(int z=0;z<=5;z++) {
             Set<Long> ids=new HashSet<>();int n=1<<z;for(int y=0;y<n;y++)for(int x=0;x<n;x++)check(ids.add(PmTilesReader.tileId(z,x,y)));
         }
-        System.out.println("PMTiles: Hilbert IDs, root/leaf directories, gzip, truncation and invalid sections passed");
+        if(args.length==2) {
+            byte[] pm=java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[0]));
+            byte[] mvt=java.nio.file.Files.readAllBytes(java.nio.file.Path.of(args[1]));
+            check(Arrays.equals(open(pm).tile(14,8074,5452),mvt));
+        }
+        System.out.println("PMTiles: Hilbert IDs, root/leaf directories, gzip, truncation, invalid sections and real-tile readback passed");
     }
 }

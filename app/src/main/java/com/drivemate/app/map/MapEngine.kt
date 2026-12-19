@@ -16,4 +16,7 @@ object MapEngine {
                          pitch: Double, width: Int, height: Int, anchor: Double): FloatArray
     external fun cover(lat: Double, lon: Double, zoom: Double, bearing: Double, pitch: Double,
                        width: Int, height: Int, anchor: Double, sourceZoom: Int): IntArray
+    external fun smooth(previous: DoubleArray, target: DoubleArray, dt: Double): DoubleArray
+    external fun pan(lat: Double, lon: Double, zoom: Double, bearing: Double, pitch: Double,
+                     width: Int, height: Int, anchor: Double, dx: Double, dy: Double): DoubleArray
 }

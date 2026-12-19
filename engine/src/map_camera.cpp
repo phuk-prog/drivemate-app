@@ -13,6 +13,19 @@ XY mercator(LatLon p) {
   return {(p.lon+180)/360, (1-std::asinh(std::tan(r))/pi)/2};
 }
 LatLon latLon(XY p) { return {std::atan(std::sinh(pi*(1-2*p.y)))*180/pi, p.x*360-180}; }
+Pose smoothPose(Pose previous, Pose target, double dt) {
+  auto a=mercator(previous.centre),b=mercator(target.centre);
+  if(!std::isfinite(previous.bearing)||!std::isfinite(target.bearing)||!std::isfinite(dt)||dt<0)
+    throw std::invalid_argument("Invalid follow camera");
+  if(distanceM(previous.centre,target.centre)>1000) return target;
+  const double alpha=1-std::exp(-std::min(dt,1.0)/.14);
+  double dx=b.x-a.x;dx-=std::round(dx);
+  a.x+=dx*alpha;a.y+=(b.y-a.y)*alpha;
+  a.x-=std::floor(a.x);
+  const double turn=std::remainder(target.bearing-previous.bearing,360);
+  double heading=std::fmod(previous.bearing+turn*alpha+720,360);
+  return {latLon(a),heading};
+}
 Camera::Camera(LatLon centre, double zoom, double bearing, double pitch, double width, double height, double anchor)
     : centre_(mercator(centre)) {
   if (!std::isfinite(zoom)||!std::isfinite(bearing)||!std::isfinite(pitch)||!std::isfinite(width)||

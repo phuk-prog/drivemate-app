@@ -82,3 +82,23 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_drivemate_app_map_MapEngine_cove
     e->SetIntArrayRegion(out,0,static_cast<jsize>(result.size()),result.data());return out;
   }catch(const std::exception& ex) {io(e,ex.what());return nullptr;}
 }
+extern "C" JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_map_MapEngine_smooth(
+    JNIEnv* e,jobject,jdoubleArray previous,jdoubleArray target,jdouble dt) {
+  try {
+    if(e->GetArrayLength(previous)!=3||e->GetArrayLength(target)!=3) {io(e,"Invalid map pose");return nullptr;}
+    double a[3],b[3];e->GetDoubleArrayRegion(previous,0,3,a);e->GetDoubleArrayRegion(target,0,3,b);
+    auto p=dm::map::smoothPose({{a[0],a[1]},a[2]},{{b[0],b[1]},b[2]},dt);
+    double v[]={p.centre.lat,p.centre.lon,p.bearing};
+    auto out=e->NewDoubleArray(3);e->SetDoubleArrayRegion(out,0,3,v);return out;
+  }catch(const std::exception& ex) {io(e,ex.what());return nullptr;}
+}
+extern "C" JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_map_MapEngine_pan(
+    JNIEnv* e,jobject,jdouble lat,jdouble lon,jdouble zoom,jdouble bearing,jdouble pitch,
+    jint width,jint height,jdouble anchor,jdouble dx,jdouble dy) {
+  try {
+    dm::map::Camera c({lat,lon},zoom,bearing,pitch,width,height,anchor);
+    auto p=dm::map::latLon(c.ground(width/2.0-dx,height*anchor-dy));
+    p.lat=std::clamp(p.lat,-85.0,85.0);p.lon=std::remainder(p.lon,360.0);
+    double v[]={p.lat,p.lon};auto out=e->NewDoubleArray(2);e->SetDoubleArrayRegion(out,0,2,v);return out;
+  }catch(const std::exception& ex) {io(e,ex.what());return nullptr;}
+}

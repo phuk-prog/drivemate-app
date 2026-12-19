@@ -44,6 +44,15 @@ TEST(map_camera_wrap_and_reject_nonfinite) {
   CHECK(rejected);
   CHECK_NEAR(latLon(mercator({51.5,-.12})).lat,51.5,1e-9);
 }
+TEST(map_follow_heading_wrap_and_position_correction) {
+  Pose initial{{51.45,-2.58},359},target{{51.4501,-2.5801},1};
+  auto next=smoothPose(initial,target,.1);
+  CHECK(next.centre.lat>initial.centre.lat&&next.centre.lat<target.centre.lat);
+  CHECK(next.bearing>359||next.bearing<1); // shortest turn crosses north
+  for(int i=0;i<120;++i) next=smoothPose(next,target,1./60);
+  CHECK_NEAR(next.centre.lat,target.centre.lat,1e-8);CHECK_NEAR(next.bearing,target.bearing,.01);
+  CHECK_NEAR(smoothPose(initial,{{55,-3},100},.01).centre.lat,55,1e-10);
+}
 TEST(map_mvt_line_and_polygon_hole) {
   auto roads=decodeTile(tile(),0,0,0);
   CHECK_EQ(roads.size(),size_t(1));CHECK_EQ(roads[0].kind,Kind::Street);
@@ -60,6 +69,10 @@ TEST(map_mvt_rejects_truncation_overflow_and_bad_commands) {
   Bytes f;var(f,24);var(f,3);field(f,34,{9,0,0,18,2,0,0,2});
   Bytes l;field(l,10,text("water"));field(l,18,f);Bytes bad;field(bad,26,l);CHECK(rejects(bad));
   CHECK(decodeTile({},0,0,0).empty());
+  Bytes hugeGeometry;var(hugeGeometry,9);var(hugeGeometry,UINT64_MAX);var(hugeGeometry,0);
+  Bytes feature;var(feature,24);var(feature,2);field(feature,34,hugeGeometry);
+  Bytes layer;field(layer,10,text("streets"));field(layer,18,feature);Bytes extreme;field(extreme,26,layer);
+  CHECK(rejects(extreme)); // signed-minimum delta must reject without overflowing abs()
 }
 TEST(map_real_bristol_tile) {
   std::ifstream input(DM_MAP_SAMPLE,std::ios::binary);

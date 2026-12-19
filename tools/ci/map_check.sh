@@ -2,9 +2,14 @@
 # Same installed APK as start_check, with a small real Bristol tile in private debug-app storage.
 set -euo pipefail
 PKG=com.drivemate.app
+size=$(adb shell wm size | tr -d '\r' | awk '/Physical size/{print $3}')
+width=${size%x*}; height=${size#*x}
 mkdir -p map-evidence
 adb push engine/tests/data/map/bristol.pmtiles /data/local/tmp/map-ci.pmtiles
 adb shell run-as "$PKG" sh -c '"cat /data/local/tmp/map-ci.pmtiles > files/map-ci.pmtiles"'
+adb shell svc wifi disable
+adb shell svc data disable
+trap 'adb shell svc wifi enable; adb shell svc data enable; adb shell cmd uimode night auto' EXIT
 for mode in no yes; do
   adb shell cmd uimode night "$mode"
   adb shell am force-stop "$PKG"
@@ -18,7 +23,7 @@ for mode in no yes; do
     if grep -Eq 'content-desc="[^"]*; [1-9][0-9]* road shapes; (Day|Night) map' map-evidence/map-"$mode".xml; then
       found=1; break
     fi
-    adb shell input swipe 500 1500 500 500 400
+    adb shell input swipe "$((width/40))" "$((height*4/5))" "$((width/40))" "$((height/4))" 400
     sleep 1
   done
   test "$found" = 1 || { echo "No real map roads rendered"; cat map-evidence/map-"$mode".xml; exit 1; }
