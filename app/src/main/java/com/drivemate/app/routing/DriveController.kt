@@ -16,9 +16,13 @@ class DriveController(private val navigation: Navigation, private val voice: Voi
         val overLimit: Boolean = false,
         val newRouteUntil: Long = 0L,
         val gpsLost: Boolean = false,
+        val lat: Double? = null,
+        val lon: Double? = null,
+        val heading: Double = 0.0,
+        val route: DoubleArray = doubleArrayOf(),
     )
 
-    private val _ui = MutableStateFlow(Ui(steps = navigation.steps))
+    private val _ui = MutableStateFlow(Ui(steps = navigation.steps,route = navigation.route))
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var wasOver = false
 
@@ -38,6 +42,10 @@ class DriveController(private val navigation: Navigation, private val voice: Voi
             overLimit = over,
             newRouteUntil = if (s.rerouted) nowMs + 4000 else prev.newRouteUntil,
             gpsLost = e.coasting,
+            lat = if(s.active&&!s.offRoute) s.snappedLat else e.lat,
+            lon = if(s.active&&!s.offRoute) s.snappedLon else e.lon,
+            heading = if(e.speedMps>1.5&&e.headingDeg.isFinite()) e.headingDeg else prev.heading,
+            route = navigation.route,
         )
     }
 

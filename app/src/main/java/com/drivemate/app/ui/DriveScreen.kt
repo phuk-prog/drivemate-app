@@ -64,15 +64,16 @@ fun LimitSign(mph: Int, size: Int = 70) {
 }
 
 @Composable
-fun DriveScreen(ui: DriveController.Ui, destinationName: String, nowMs: Long, onEnd: () -> Unit) {
+fun DriveScreen(ui: DriveController.Ui, destinationName: String, nowMs: Long, map: @Composable () -> Unit = {}, onEnd: () -> Unit) {
     val c = LocalDmColors.current
     val s = ui.state
     val step = s?.stepIndex?.takeIf { it >= 0 && it < ui.steps.size }?.let { ui.steps[it] }
     val then = s?.thenIndex?.takeIf { it >= 0 && it < ui.steps.size }?.let { ui.steps[it] }
+    Box(Modifier.fillMaxSize().background(c.ground)) {
+    map()
     Column(
         Modifier
             .fillMaxSize()
-            .background(c.ground)
             .safeDrawingPadding()
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -195,6 +196,7 @@ fun DriveScreen(ui: DriveController.Ui, destinationName: String, nowMs: Long, on
                 Text("End", fontWeight = FontWeight.Bold)
             }
         }
+    }
     }
 }
 

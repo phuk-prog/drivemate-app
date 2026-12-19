@@ -19,6 +19,8 @@ add_library(dm_engine STATIC
   src/way_tags.cpp
   src/guidance.cpp
   src/navigator.cpp
+  src/map_camera.cpp
+  src/map_tile.cpp
 )
 target_include_directories(dm_engine PUBLIC include)
 target_compile_definitions(dm_engine PUBLIC DM_ENGINE_VERSION="${PROJECT_VERSION}")
@@ -36,6 +38,7 @@ if(DM_BUILD_TESTS)
     tests/test_gps.cpp
     tests/test_routing.cpp
     tests/test_guidance.cpp
+    tests/test_map.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)
   add_test(NAME dm_engine_tests COMMAND dm_engine_tests)

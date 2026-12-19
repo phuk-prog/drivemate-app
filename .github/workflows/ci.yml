@@ -20,6 +20,15 @@ jobs:
       - run: cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Debug
       - run: cmake --build build/engine
       - run: ctest --test-dir build/engine --output-on-failure
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: PMTiles archive contract
+        run: |
+          mkdir -p build/map-java
+          javac -d build/map-java app/src/main/java/com/drivemate/app/map/PmTilesReader.java tools/maps/PmTilesCheck.java
+          java -cp build/map-java com.drivemate.app.map.PmTilesCheck
       - name: Same tests with memory and undefined-behaviour checks
         run: |
           cmake -S engine -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"

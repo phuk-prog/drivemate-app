@@ -271,4 +271,13 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSt
   return strings(env, v);
 }
 
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRoute(JNIEnv* env,jobject,jlong h) {
+  const auto& route=holder(h)->nav.route();
+  std::vector<double> points;
+  points.reserve(route.points.size()*2);
+  for(auto p:route.points) {points.push_back(p.lat);points.push_back(p.lon);}
+  auto out=env->NewDoubleArray(static_cast<jsize>(points.size()));
+  env->SetDoubleArrayRegion(out,0,static_cast<jsize>(points.size()),points.data());return out;
+}
+
 }  // extern "C"

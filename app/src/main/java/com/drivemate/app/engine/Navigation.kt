@@ -43,6 +43,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val roadRef: String,
         val roadRefStyle: RefStyle,
         val say: List<String>,
+        val snappedLat: Double,
+        val snappedLon: Double,
     )
 
     private var handle: Long = nativeCreate(core.nativeHandle, ways.nativeHandle)
@@ -50,11 +52,13 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** The current route's steps. Read again after a start and after [State.rerouted]. */
     var steps: List<Step> = emptyList()
         private set
+    var route: DoubleArray = doubleArrayOf()
+        private set
 
     /** Returns null when started, else why there is no route. */
     fun start(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, headingDeg: Double = Double.NaN): String? {
         val error = nativeStart(handle, fromLat, fromLon, toLat, toLon, headingDeg)
-        if (error == null) steps = readSteps()
+        if (error == null) { steps = readSteps(); route = nativeRoute(handle) }
         return error
     }
 
@@ -62,13 +66,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting)
         val t = nativeTexts(handle)
         val rerouted = v[9] != 0.0
-        if (rerouted) steps = readSteps()
+        if (rerouted) { steps = readSteps(); route = nativeRoute(handle) }
         return State(
             active = v[0] != 0.0, stepIndex = v[1].toInt(), toStepM = v[2], thenIndex = v[3].toInt(),
             roundaboutExitsPassed = v[4].toInt(), speedLimitMph = v[5].toInt(), remainingM = v[6], remainingS = v[7],
             offRoute = v[8] != 0.0, rerouted = rerouted, arrived = v[10] != 0.0,
             roadName = t[0], roadRef = t[1], roadRefStyle = RefStyle.entries[v[13].toInt()],
             say = t.drop(2),
+            snappedLat = v[11], snappedLon = v[12],
         )
     }
 
@@ -98,4 +103,5 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     ): DoubleArray
     private external fun nativeTexts(handle: Long): Array<String>
     private external fun nativeSteps(handle: Long): Array<String>
+    private external fun nativeRoute(handle: Long): DoubleArray
 }

@@ -1,0 +1,61 @@
+#include "check.hpp"
+#include "dm/map_camera.hpp"
+#include "dm/map_tile.hpp"
+#include <limits>
+#include <stdexcept>
+using namespace dm::map;
+namespace {
+using Bytes=std::vector<uint8_t>;
+void var(Bytes& b,uint64_t n) {while(n>=128) {b.push_back(uint8_t(n)|128);n>>=7;}b.push_back(uint8_t(n));}
+void field(Bytes& b,int key,const Bytes& value) {var(b,key);var(b,value.size());b.insert(b.end(),value.begin(),value.end());}
+Bytes text(const char* s) {std::string t(s);return {t.begin(),t.end()};}
+Bytes tile(bool polygon=false,bool hole=false) {
+  Bytes g;for(auto n: {9,0,0,18,8192,0,0,8192}) var(g,n);
+  if(polygon) var(g,15);
+  if(hole) for(auto n:{9,2047,2047,18,0,2048,2048,0,15}) var(g,n);
+  Bytes f;var(f,24);var(f,polygon?3:2);field(f,34,g);
+  Bytes l;field(l,10,text(polygon?"water":"streets"));field(l,18,f);var(l,40);var(l,4096);var(l,120);var(l,2);
+  Bytes t;field(t,26,l);return t;
+}
+bool rejects(const Bytes& b) {try {decodeTile(b,0,0,0);return false;}catch(const std::runtime_error&) {return true;}}
+}
+TEST(map_camera_heading_and_perspective) {
+  dm::LatLon at{51.45,-2.58};
+  auto p=mercator(at);Camera c(at,17,90,45,1080,1920);
+  auto car=c.project(p);CHECK_NEAR(car.x,540,1e-7);CHECK_NEAR(car.y,1920*.72,1e-7);
+  auto ahead=c.project(mercator(dm::destination(at,90,100)));
+  CHECK(ahead.visible);CHECK(ahead.y<car.y);CHECK_NEAR(ahead.x,car.x,.1);
+  CHECK(c.project(p,20).y<car.y);
+  for(auto bearing:{0.,90.,179.,270.}) for(auto pitch:{0.,45.,60.}) {
+    Camera camera(at,16,bearing,pitch,1080,1920);
+    for(auto screen: {XY{100,400},XY{700,1400},XY{540,900}}) {
+      auto result=camera.project(camera.ground(screen.x,screen.y));
+      CHECK(result.visible);CHECK_NEAR(result.x,screen.x,1e-6);CHECK_NEAR(result.y,screen.y,1e-6);
+    }
+  }
+}
+TEST(map_camera_wrap_and_reject_nonfinite) {
+  Camera c({0,179.999},18,0,0,1000,1000);
+  CHECK(std::abs(c.project(mercator({0,-179.999})).x-500)<1000);
+  bool rejected=false;
+  try {Camera bad({51,0},std::numeric_limits<double>::quiet_NaN(),0,0,100,100);}catch(const std::invalid_argument&) {rejected=true;}
+  CHECK(rejected);
+  CHECK_NEAR(latLon(mercator({51.5,-.12})).lat,51.5,1e-9);
+}
+TEST(map_mvt_line_and_polygon_hole) {
+  auto roads=decodeTile(tile(),0,0,0);
+  CHECK_EQ(roads.size(),size_t(1));CHECK_EQ(roads[0].kind,Kind::Street);
+  CHECK_EQ(roads[0].points.size(),size_t(3));CHECK_NEAR(roads[0].points[1].x,1,1e-9);
+  auto water=decodeTile(tile(true,true),1,1,0);
+  CHECK_EQ(water.size(),size_t(1));CHECK_EQ(water[0].parts.size(),size_t(2));
+  CHECK_EQ(water[0].parts[1],3);CHECK_EQ(water[0].type,3);
+}
+TEST(map_mvt_rejects_truncation_overflow_and_bad_commands) {
+  auto t=tile();t.pop_back();CHECK(rejects(t));
+  CHECK(rejects({26,255,255,255,255,127}));
+  CHECK(rejects(Bytes(11,255)));
+  // A polygon must end with ClosePath.
+  Bytes f;var(f,24);var(f,3);field(f,34,{9,0,0,18,2,0,0,2});
+  Bytes l;field(l,10,text("water"));field(l,18,f);Bytes bad;field(bad,26,l);CHECK(rejects(bad));
+  CHECK(decodeTile({},0,0,0).empty());
+}
