@@ -19,15 +19,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.engine.Engine
+import com.drivemate.app.location.GpsSource
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.RoadSign
 
 /**
- * Step 1 placeholder: proves the app, theme and C++ engine are wired up.
- * Replaced by the Home screen in step 6.
+ * Test screen: proves the app, theme, C++ engine and DriveMate's own GPS
+ * filter work on the phone. Replaced by the Home screen in step 6.
  */
 @Composable
-fun StartScreen() {
+fun StartScreen(gps: GpsSource.State, hasLocationPermission: Boolean, onAllowLocation: () -> Unit) {
     val c = LocalDmColors.current
     val sample = Engine.displayDistance(274.0)
     Column(
@@ -73,5 +74,6 @@ fun StartScreen() {
             Text("Engine ${Engine.version} running offline", color = c.ok, fontSize = 15.sp)
             Text("Voice check: \"In ${Engine.spokenDistance(800.0)}\"", color = c.textMuted, fontSize = 15.sp)
         }
+        GpsCard(gps, hasLocationPermission, onAllowLocation)
     }
 }

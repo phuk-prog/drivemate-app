@@ -1,0 +1,85 @@
+#pragma once
+// GPS filter: turns raw phone fixes into a smooth position, speed and
+// heading. A constant-velocity Kalman filter in a local flat frame (metres).
+// Rejects jumps it cannot believe, and keeps predicting through gaps such as
+// tunnels so the app always has a position.
+
+#include <array>
+#include <cmath>
+#include <limits>
+
+#include "dm/geo.hpp"
+
+namespace dm {
+
+inline constexpr double kNoValue = std::numeric_limits<double>::quiet_NaN();
+
+struct GpsFix {
+  double t = 0.0;            // seconds
+  LatLon pos;
+  double accuracyM = 10.0;   // phone's horizontal accuracy (68% radius)
+  double speedMps = kNoValue;
+  double bearingDeg = kNoValue;
+};
+
+struct GpsEstimate {
+  double t = 0.0;
+  LatLon pos;
+  double speedMps = 0.0;
+  double headingDeg = 0.0;   // direction of travel; held when stopped
+  double accuracyM = 0.0;    // 68% radius of the estimate
+  bool coasting = false;     // no usable fix recently (tunnel, outage)
+  bool valid = false;        // false until the first fix
+};
+
+struct GpsFilterConfig {
+  double accelSigma = 3.0;       // m/s², how hard a car may change speed or turn
+  double gateSigma2 = 25.0;      // reject fixes beyond 5 sigma
+  int maxRejectsBeforeReset = 3; // then trust the receiver again
+  double coastAfterS = 1.5;      // no fix for this long = coasting
+  double recentreM = 10000.0;    // move the flat frame's origin after this distance
+};
+
+class GpsFilter {
+ public:
+  explicit GpsFilter(GpsFilterConfig cfg = {}) : cfg_(cfg) {}
+
+  void reset() { *this = GpsFilter(cfg_); }
+
+  // Feed one fix. Returns the new estimate.
+  GpsEstimate update(const GpsFix& fix);
+
+  // Estimate at time t with no new fix (prediction only).
+  GpsEstimate predict(double t);
+
+  const GpsEstimate& last() const { return est_; }
+  int rejectedCount() const { return rejectedTotal_; }
+
+ private:
+  using Vec4 = std::array<double, 4>;
+  using Mat4 = std::array<double, 16>;
+
+  void start(const GpsFix& fix);
+  void propagate(double t);
+  bool updatePosition(double x, double y, double sigma);
+  void updateVelocity(double vx, double vy, const std::array<double, 4>& r);
+  void recentreIfFar();
+  GpsEstimate makeEstimate(double t, bool coasting);
+  std::array<double, 2> toLocal(LatLon p) const;
+  LatLon toLatLon(double x, double y) const;
+
+  GpsFilterConfig cfg_;
+  LatLon origin_;
+  double mPerDegLat_ = 0.0, mPerDegLon_ = 0.0;
+  Vec4 x_{};   // x, y, vx, vy (east, north)
+  Mat4 P_{};
+  double t_ = 0.0;
+  double lastFixT_ = 0.0;
+  double heading_ = 0.0;
+  int rejectsInRow_ = 0;
+  int rejectedTotal_ = 0;
+  bool started_ = false;
+  GpsEstimate est_;
+};
+
+}  // namespace dm

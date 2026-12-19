@@ -13,6 +13,8 @@ option(DM_BUILD_TESTS "Build the engine's unit tests" ${PROJECT_IS_TOP_LEVEL})
 add_library(dm_engine STATIC
   src/geo.cpp
   src/uk_distance.cpp
+  src/gps_filter.cpp
+  src/route_matcher.cpp
 )
 target_include_directories(dm_engine PUBLIC include)
 target_compile_definitions(dm_engine PUBLIC DM_ENGINE_VERSION="${PROJECT_VERSION}")
@@ -27,7 +29,14 @@ if(DM_BUILD_TESTS)
     tests/test_main.cpp
     tests/test_geo.cpp
     tests/test_uk_distance.cpp
+    tests/test_gps.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)
   add_test(NAME dm_engine_tests COMMAND dm_engine_tests)
+
+  # Replays the scorecard's 15 recorded drives through the GPS filter and the
+  # route matcher, prints the scores and fails if any target is missed.
+  add_executable(dm_trace_eval tools/trace_eval.cpp)
+  target_link_libraries(dm_trace_eval PRIVATE dm_engine)
+  add_test(NAME dm_trace_eval COMMAND dm_trace_eval ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/traces)
 endif()

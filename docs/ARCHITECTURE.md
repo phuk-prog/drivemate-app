@@ -13,8 +13,8 @@ Online providers                        TomTom, HERE, Google, Mapbox · parking 
 ## Build order
 Each step is finished and tested before the next one starts.
 
-1. **Skeleton** (done in this PR): repo, engine library and tests, app shell, JNI bridge, CI that builds a test APK and opens it on an emulator.
-2. **GPS:** filter noisy fixes, coast through tunnels, match the car to the road. Tested on the scorecard's recorded traces.
+1. **Skeleton** (done, PR #1): repo, engine library and tests, app shell, JNI bridge, CI that builds a test APK and opens it on an emulator.
+2. **GPS** (done, see `GPS.md`): own filter on raw GPS, route matching, tunnel coasting, quick off-route without false alarms. Scored on the scorecard's 15 recorded drives in CI.
 3. **Routing:** read the UK routing core and plan routes offline. Results checked against the old app's routes.
 4. **Guidance:** turns, lanes, roundabout exits, UK wording, quiet instant rerouting. → First test build for a real drive (voice only).
 5. **Map display:** new 3D, heading-up renderer for the existing map data, with Day and Night themes.
