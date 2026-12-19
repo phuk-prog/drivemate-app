@@ -15,6 +15,7 @@ add_library(dm_engine STATIC
   src/uk_distance.cpp
   src/gps_filter.cpp
   src/route_matcher.cpp
+  src/routing_core.cpp
 )
 target_include_directories(dm_engine PUBLIC include)
 target_compile_definitions(dm_engine PUBLIC DM_ENGINE_VERSION="${PROJECT_VERSION}")
@@ -30,6 +31,7 @@ if(DM_BUILD_TESTS)
     tests/test_geo.cpp
     tests/test_uk_distance.cpp
     tests/test_gps.cpp
+    tests/test_routing.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)
   add_test(NAME dm_engine_tests COMMAND dm_engine_tests)
@@ -39,4 +41,9 @@ if(DM_BUILD_TESTS)
   add_executable(dm_trace_eval tools/trace_eval.cpp)
   target_link_libraries(dm_trace_eval PRIVATE dm_engine)
   add_test(NAME dm_trace_eval COMMAND dm_trace_eval ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/traces)
+
+  # Routing on the real UK core (2 GB): run by tools/routing/compare.py in CI,
+  # not by ctest, because the core is downloaded separately.
+  add_executable(dm_route_eval tools/route_eval.cpp)
+  target_link_libraries(dm_route_eval PRIVATE dm_engine)
 endif()

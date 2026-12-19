@@ -1,0 +1,110 @@
+#pragma once
+// Offline route planning on DriveMate's UK routing core (uk.dmcore, built by
+// drivemate-improvements/tools/routing_core/build_core.cpp).
+//
+// The core is a contraction hierarchy over road segments. A search visits a
+// few thousand states whatever the distance. A state is one direction of one
+// segment between junctions, so turn bans and the no-U-turn rule hold exactly;
+// a ban that runs through connecting roads is followed in "copy" states. The
+// file is memory-mapped, so only the pages a search touches are read.
+//
+// File (little endian): "DMCORE03" or "DMCORE04", then 9 int32 counts
+// (segments, points, ways, up arcs, down arcs, grid cells, grid entries,
+// cell size, copies). Format 4 then has the base lat, base lon and a flags
+// int. Then, in order:
+//   segment table, (segments + 1) x 20 bytes: first point, way, search ms,
+//     real ms, flags (bit 0/1: open forward/back, bit 2: stored against the
+//     way's order (format 4), bits 8+: avoid flags);
+//   points: 16 bytes (lat e6, lon e6, node id) or 12 bytes in format 4
+//     (24-bit lat and lon offsets from the base, 48-bit node id);
+//   way ids (int64); copy states' base state (int32);
+//   strongly connected part of each state (int32), part count, part sizes;
+//   up arcs: first-arc index per state (states + 1), then arcs;
+//   down arcs: the same;
+//     arc = target, ms, middle state, flags: 16 bytes, or 12 in format 4
+//     where (middle + 1) is the low 25 bits and the flags the top 7;
+//   moves: first index per state (states + 1), then (target, ms) pairs;
+//   grid: cell keys (int64, y << 32 | x), first entry per cell, segments.
+// states = segments * 2 + copies. This is a port of the previous app's
+// DmCoreEngine.java; the results are checked against it.
+
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "dm/geo.hpp"
+
+namespace dm {
+
+class RoutingError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+struct RouteOptions {
+  bool avoidMotorways = false;
+  bool avoidTolls = false;
+  bool avoidFerries = false;
+  bool avoidUnpaved = false;
+  double headingDeg = std::nan("");  // the way the car points: the route sets off that way if it can
+  int wanted = 1;                    // the best route plus up to wanted-1 clearly different ones
+};
+
+struct RouteExit {
+  int64_t way = 0;
+  double bearingDeg = 0.0;
+};
+
+struct Route {
+  std::vector<LatLon> points;
+  std::vector<int64_t> nodeIds;           // one per point
+  std::vector<int64_t> ways;              // one per piece between points (points - 1)
+  std::vector<double> elapsedS;           // time from the start at each point
+  // Other ways out at a junction, keyed by the index of the junction's point.
+  std::unordered_map<int, std::vector<RouteExit>> exits;
+  // Legal moves at each junction point, the one taken included.
+  std::unordered_map<int, int> choices;
+  double metres = 0.0;
+  double seconds = 0.0;
+  int settled = 0;
+  double startShortM = 0.0;  // how far the route starts and stops from the places asked for
+  double endShortM = 0.0;
+};
+
+class RoutingCore {
+ public:
+  // Opens and maps the file. Throws RoutingError if it is missing or damaged.
+  static std::unique_ptr<RoutingCore> open(const std::string& path);
+  ~RoutingCore();
+  RoutingCore(const RoutingCore&) = delete;
+  RoutingCore& operator=(const RoutingCore&) = delete;
+
+  int format() const { return format_; }
+  int segmentCount() const { return segmentCount_; }
+
+  // The best route first, then alternatives. Throws RoutingError if there is no route.
+  std::vector<Route> routes(LatLon from, LatLon to, const RouteOptions& options) const;
+
+  // For tests: {hierarchy answer, plain search of every move, cost of the
+  // unpacked states, steps that are not legal moves}, in search ms; -1 = none.
+  struct Check {
+    int64_t hierarchy = -1, plain = -1, unpacked = -1, wrong = 0;
+  };
+  Check check(LatLon from, LatLon to, const RouteOptions& options) const;
+
+  // For tests: a road point on a big connected network, picked from segment i.
+  bool roadPoint(int64_t segment, LatLon* out) const;
+
+ private:
+  struct Impl;
+  explicit RoutingCore(std::unique_ptr<Impl> impl);
+  std::unique_ptr<Impl> impl_;
+  int format_ = 0;
+  int segmentCount_ = 0;
+};
+
+}  // namespace dm
