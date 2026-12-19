@@ -92,8 +92,8 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "ndk;30.0.16248370" "cmake;4.1.2" > /dev/null
-      - name: Build test APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Build test APK and check the release shrinker
+        run: ./gradlew assembleDebug assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: drivemate-test-apk
