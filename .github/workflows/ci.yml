@@ -109,4 +109,9 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: tools/ci/start_check.sh
+          script: bash tools/ci/start_check.sh && bash tools/ci/map_check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-evidence
+          path: map-evidence/

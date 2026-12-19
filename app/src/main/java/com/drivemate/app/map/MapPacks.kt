@@ -40,7 +40,14 @@ class MapPacks(private val context: Context) {
     fun file(p: Pack) = File(root, "${p.id}.pmtiles")
     private fun installed(p: Pack) = file(p).length() == p.bytes &&
         File(root, "${p.id}.checked").let { it.isFile && it.readText() == p.sha }
-    fun files(): List<File> = packs.filter { it.id in _state.value.installed }.map(::file)
+    fun files(): List<File> {
+        val installed = packs.filter { it.id in _state.value.installed }.map(::file)
+        // Test runner may supply a small real-data fixture through run-as into private app storage.
+        // Release builds never load it, and it never marks a downloadable region as installed.
+        val fixture = File(context.filesDir,"map-ci.pmtiles")
+        return if(context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+                  fixture.isFile && fixture.length() in 127..1_000_000) installed+fixture else installed
+    }
     fun suggested(lat: Double?, lon: Double?): Pack? = if (lat == null || lon == null) null else
         packs.filter { it.id != "world-z0-6" && it.covers(lat, lon) }.minByOrNull { it.bytes }
     private fun unmetered(): Boolean {

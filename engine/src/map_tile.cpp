@@ -118,7 +118,9 @@ void layer(Wire w,int z,int tx,int ty,std::vector<Feature>& out,size_t& count,si
       auto command=geom.var(), id=command&7, times=command>>3;
       if(times<1||times>maxVertices) bad();
       if(id==7) {
-        if(times!=1||type!=3||!open||closed||s.points.size()-start<3) bad(); closed=true;continue;
+        if(times!=1||type!=3||!open||closed||s.points.size()-start<3) bad();
+        closed=true;
+        continue;
       }
       if(id!=1&&id!=2) bad();
       if(id==2&&(!open||closed||type==1)) bad();

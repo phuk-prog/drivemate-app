@@ -3,6 +3,8 @@
 #include "dm/map_tile.hpp"
 #include <limits>
 #include <stdexcept>
+#include <fstream>
+#include <iterator>
 using namespace dm::map;
 namespace {
 using Bytes=std::vector<uint8_t>;
@@ -58,4 +60,20 @@ TEST(map_mvt_rejects_truncation_overflow_and_bad_commands) {
   Bytes f;var(f,24);var(f,3);field(f,34,{9,0,0,18,2,0,0,2});
   Bytes l;field(l,10,text("water"));field(l,18,f);Bytes bad;field(bad,26,l);CHECK(rejects(bad));
   CHECK(decodeTile({},0,0,0).empty());
+}
+TEST(map_real_bristol_tile) {
+  std::ifstream input(DM_MAP_SAMPLE,std::ios::binary);
+  CHECK(input.good());
+  Bytes bytes((std::istreambuf_iterator<char>(input)),{});
+  auto features=decodeTile(bytes,14,8074,5452);
+  size_t roads=0,buildings=0,water=0,labels=0,points=0;
+  Camera c({51.4491,-2.5813},17.5,270,45,1080,1920);
+  for(const auto& f:features) {
+    roads+=f.kind>=Kind::Path&&f.kind<=Kind::Motorway;
+    buildings+=f.kind==Kind::Building;water+=f.kind==Kind::Water;
+    labels+=f.kind==Kind::Label||f.kind==Kind::RoadLabel;
+    for(auto p:f.points) {auto s=c.project(p);if(s.visible) {CHECK(std::isfinite(s.x));CHECK(std::isfinite(s.y));}++points;}
+  }
+  CHECK(roads>10);CHECK(buildings>10);CHECK(water>0);CHECK(labels>0);CHECK(points>1000);
+  std::cout<<"Bristol real tile: "<<roads<<" roads, "<<buildings<<" buildings, "<<labels<<" labels, "<<points<<" vertices\n";
 }

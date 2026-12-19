@@ -23,6 +23,7 @@ add_library(dm_engine STATIC
   src/map_tile.cpp
 )
 target_include_directories(dm_engine PUBLIC include)
+target_compile_features(dm_engine PUBLIC cxx_std_20)
 target_compile_definitions(dm_engine PUBLIC DM_ENGINE_VERSION="${PROJECT_VERSION}")
 set_target_properties(dm_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
@@ -41,6 +42,7 @@ if(DM_BUILD_TESTS)
     tests/test_map.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)
+  target_compile_definitions(dm_engine_tests PRIVATE DM_MAP_SAMPLE="${CMAKE_CURRENT_SOURCE_DIR}/tests/data/map/bristol.mvt")
   add_test(NAME dm_engine_tests COMMAND dm_engine_tests)
 
   # Replays the scorecard's 15 recorded drives through the GPS filter and the
