@@ -47,6 +47,7 @@ void Navigator::use(Route r) {
   line_ = std::make_unique<RouteLine>(route_.points);
   matcher_ = std::make_unique<RouteMatcher>(*line_);
   said_.assign(guidance_.steps.size(), 0);
+  cameraSaid_.assign(guidance_.camerasAtM.size(), 0);
 }
 
 void Navigator::startWith(Route route, LatLon to) {
@@ -230,8 +231,33 @@ NavState Navigator::update(const GpsEstimate& est) {
     return s;
   }
   s.arrived = arrived_;
-  if (!arrived_ && m.onRoute) prompts(est, s);
+  if (!arrived_ && m.onRoute) {
+    prompts(est, s);
+    cameras(est, s, along);
+  }
   return s;
+}
+
+// A speed camera on the route: warned once, about 15 s ahead (150 to 400 m), and only
+// when the prompt gap allows. A camera that is passed without a warning is marked done.
+void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
+  const auto& cams = guidance_.camerasAtM;  // along the route, in order
+  if (cameraSaid_.size() != cams.size()) cameraSaid_.assign(cams.size(), 0);
+  const double reach = std::clamp(std::max(est.speedMps, 8.0) * 15.0, 150.0, 400.0);
+  for (size_t i = 0; i < cams.size(); ++i) {
+    if (cameraSaid_[i]) continue;
+    const double d = cams[i] - alongM;
+    if (d < 0.0) {
+      cameraSaid_[i] = 1;
+      continue;
+    }
+    if (d > reach) return;  // the rest are further on
+    if (est.t - lastPromptT_ < cfg_.minPromptGapS) return;
+    cameraSaid_[i] = 1;
+    s.say.push_back("Speed camera ahead");
+    lastPromptT_ = est.t;
+    return;
+  }
 }
 
 void Navigator::prompts(const GpsEstimate& est, NavState& s) {
