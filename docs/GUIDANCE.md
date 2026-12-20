@@ -3,7 +3,7 @@
 ## What it does
 - **Road details** (`engine/src/way_tags.cpp`): reads `uk.dmcore.ways` (formats 1 and 2), which holds names, road numbers, lanes and speed limits per road, plus traffic lights, cameras and mini-roundabouts per point. Memory-mapped, with its own small JSON reader.
 - **Instructions** (`engine/src/guidance.cpp`), UK wording:
-  - **Only where there's a real choice.** Bends, name changes and side roads peeling off get no instruction when you simply follow the road. The exception is a forced turn onto a different road, such as a T-junction onto a dual carriageway, which is still said.
+  - **Only where there's a real choice.** Bends, name changes and side roads peeling off get no instruction when you simply follow the road. Exceptions include a forced turn, a mapped through-lane decision and an earlier fast-road split before the intended exit.
   - **Roundabouts** are one instruction: "At the roundabout, take the 3rd exit onto the A509". Exits are counted clockwise over public roads only; car parks and tracks are not counted. If an exit can't be classified, or the number disagrees with the turn, no number is given. There's no separate "exit the roundabout" step, and the screen shows an exit counter.
   - **Mini-roundabouts**: "At the mini-roundabout, turn right".
   - **Motorways and dual carriageways**: "Take the exit towards A429 Chippenham, Malmesbury" using the signposted destinations, "Join the M4", and "Keep left" where the carriageway splits.
@@ -11,8 +11,9 @@
   - **Lanes**, from the map's `turn:lanes`, only on one-way approaches, where the direction is known. They are shown only when they actually narrow the choice.
   - **Arrival**: "Your destination is on the left/right".
   - **Road numbers** are drawn in UK sign colours: motorway blue, primary route green, other roads white.
+- **Distances** use yards below one mile, then miles. This includes Android Auto and speech.
 - **Navigator** (`engine/src/navigator.cpp`): GPS filter → route matcher → next instruction and distance → voice prompts:
-  - **Fast roads:** at about 1 mile, ½ mile, then about 7 s before the junction.
+  - **Fast roads:** at about 1 mile, 880 yards, then about 7 s before the junction.
   - **Elsewhere:** about 25 s ahead ("In 300 yards, …"), then about 7 s before.
   - **Close together:** instructions are chained ("…, then turn right").
   - **Never** after the junction.

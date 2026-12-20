@@ -2,7 +2,7 @@
 
 Read this first. It says what DriveMate is, how the owner wants you to work, and where things stand. Update the "Where we are" and "Open items" sections whenever a pull request is merged.
 
-State as of 20 December 2026, 17:00 UK time.
+Updated 20 December 2026 for PR #18.
 
 ## The project
 
@@ -49,7 +49,7 @@ State as of 20 December 2026, 17:00 UK time.
 
 - **Android:** Kotlin 2.5.0, Jetpack Compose (BOM 2026.12.00), AGP 9.5.3, Gradle 9.9.4, compileSdk 37.2, targetSdk 36, minSdk 34, NDK 30.0.16248370. The app id is `com.drivemate.app`.
 - **Local build:** `./gradlew assembleDebug lintDebug` (with `ANDROID_HOME` set).
-- **Engine build:** `cmake -S engine -B build/engine -G Ninja && cmake --build build/engine && ctest --test-dir build/engine`. There are 52 tests, all passing.
+- **Engine build:** `cmake -S engine -B build/engine -G Ninja && cmake --build build/engine && ctest --test-dir build/engine`. See the latest CI run for the current test count.
 - **Engine tools** (in `engine/tools/`):
   - `dm_map_snapshot`: draws map pictures, with options including `--core`, `--to`, `--drive`, `--arrow-at` and `--arrow-len`;
   - `dm_guide_eval`: lists turn-by-turn steps for test journeys;
@@ -90,11 +90,17 @@ Build steps 1 to 8 are all done and merged (PRs #1–#15):
 - **Home:** flat, zoomed-out view with + and − buttons, slim chips, a sliders Settings icon, and a strip with the current road and the sunset time.
 - **Search:** postcodes are named by their nearest town.
 
-Peter has the step 9 test APK and hasn't reported on it yet.
+**Step 10 (PR #18, 20 December):** Peter reported taking an earlier turn when a lane panel appeared 18 miles before the decision. Screenshots are independent and may include deliberate detours. Do not infer a continuous trip or traffic delays from them.
+
+- Phone lane arrows appear within 1 mile on motorways, 880 yards on other roads limited to at least 50 mph, and 300 yards elsewhere. Earlier fast splits and mapped through lanes get their own steps. Never invent lane numbers or an uncertain roundabout exit.
+- All distances below one mile use yards on phone, Android Auto and in speech. Test exact mile boundaries.
+- Compact motorway cards distinguish the motorway being left from the target. Improved roundabout destinations, map contrast, camera tilt and zoom, status bar, mute and temporary overview.
+- Advance notice of a mapped lower limit within 200 metres. This is offline data and cannot verify a live gantry. Missing traffic is labelled unavailable.
+- In-drive ETA uses a separate timeline with provisional speed and turn allowances. Do not modify the route's original elapsed times for this. Doing so caused 3 false reroutes in 205 simulations. The route preview still uses the planner's timings.
 
 ## Open items and next steps
 
-1. **Wait for Peter's next drive** with the step 9 APK, and fix what he reports. Ask him for screenshots.
+1. **Next drive on the Pixel 8.** Check the earlier exit, through lanes, M65 J2, Bamber Bridge and Carrs Road. Compare voice, map and arrows on the actual approach. Validate timing on continuous drives, check the preview-to-drive ETA difference and check contrast in both themes. Generated previews are illustrative. No field verification yet.
 2. **Lane arrows on two-way roads.** These need a routing core in format 4, which records which way each road was drawn. The tools exist in `phuk-prog/drivemate-improvements/tools/routing_core`, but only format 3 is published. Building and publishing one needs Peter's go-ahead. Note: an earlier format-4 build was missing 619 roads, mostly in York city centre, cause not yet found.
 3. **Not yet tested:** Android Auto on a real car or the Desktop Head Unit; a TomTom key test on the phone.
 4. **Later polish:**
