@@ -19,6 +19,7 @@ add_library(dm_engine STATIC
   src/way_tags.cpp
   src/guidance.cpp
   src/navigator.cpp
+  src/route_summary.cpp
   src/map/pmtiles.cpp
   src/map/mvt.cpp
   src/map/tessellate.cpp

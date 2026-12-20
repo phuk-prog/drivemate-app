@@ -57,6 +57,10 @@ class Navigator {
   // Plans from `from` (pointing `headingDeg`, or NaN) to `to`. Returns false with
   // the reason if there is no route.
   bool start(LatLon from, LatLon to, double headingDeg, std::string* error);
+  // Starts on a route already planned (the one the driver picked in the preview).
+  void startWith(Route route, LatLon to);
+  // Avoid settings for this and later plans (reroutes).
+  void setOptions(const RouteOptions& o) { options_ = o; }
 
   // One GPS estimate (about once a second, and between fixes from the filter's prediction).
   NavState update(const GpsEstimate& est);
@@ -68,6 +72,7 @@ class Navigator {
 
  private:
   bool plan(LatLon from, double headingDeg, std::string* error);
+  void use(Route r);
   void prompts(const GpsEstimate& est, NavState& s);
   std::string spoken(int stepIndex, bool withChain, double speed) const;
   int pieceAt(double alongM) const;

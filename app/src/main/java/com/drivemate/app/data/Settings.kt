@@ -1,0 +1,74 @@
+package com.drivemate.app.data
+
+import android.content.Context
+import com.drivemate.app.ui.theme.ThemeChoice
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A place the driver can go to again: Home, Work, or a recent destination. */
+data class SavedPlace(val name: String, val area: String, val lat: Double, val lon: Double) {
+    fun toJson(): JSONObject = JSONObject().put("name", name).put("area", area).put("lat", lat).put("lon", lon)
+
+    companion object {
+        fun fromJson(o: JSONObject) = SavedPlace(o.getString("name"), o.optString("area"), o.getDouble("lat"), o.getDouble("lon"))
+    }
+}
+
+/** The driver's settings and places, kept on the phone only. */
+class Settings(context: Context) {
+    data class Values(
+        val theme: ThemeChoice = ThemeChoice.Auto,
+        val voice: Boolean = true,
+        val avoidMotorways: Boolean = false,
+        val avoidTolls: Boolean = false,
+        val avoidFerries: Boolean = false,
+        val home: SavedPlace? = null,
+        val work: SavedPlace? = null,
+        val recents: List<SavedPlace> = emptyList(),
+    ) {
+        /** Avoid flags for the engine: 1 motorways, 2 tolls, 4 ferries. */
+        val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0)
+    }
+
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val _values = MutableStateFlow(load())
+    val values: StateFlow<Values> = _values.asStateFlow()
+
+    private fun load(): Values {
+        fun place(key: String) = prefs.getString(key, null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }
+        val recents = prefs.getString("recents", null)?.let { s ->
+            runCatching { JSONArray(s).let { a -> (0 until a.length()).map { SavedPlace.fromJson(a.getJSONObject(it)) } } }.getOrNull()
+        }.orEmpty()
+        return Values(
+            theme = runCatching { ThemeChoice.valueOf(prefs.getString("theme", "Auto")!!) }.getOrDefault(ThemeChoice.Auto),
+            voice = prefs.getBoolean("voice", true),
+            avoidMotorways = prefs.getBoolean("avoidMotorways", false),
+            avoidTolls = prefs.getBoolean("avoidTolls", false),
+            avoidFerries = prefs.getBoolean("avoidFerries", false),
+            home = place("home"), work = place("work"), recents = recents,
+        )
+    }
+
+    fun update(change: (Values) -> Values) {
+        val v = change(_values.value)
+        _values.value = v
+        prefs.edit()
+            .putString("theme", v.theme.name)
+            .putBoolean("voice", v.voice)
+            .putBoolean("avoidMotorways", v.avoidMotorways)
+            .putBoolean("avoidTolls", v.avoidTolls)
+            .putBoolean("avoidFerries", v.avoidFerries)
+            .putString("home", v.home?.toJson()?.toString())
+            .putString("work", v.work?.toJson()?.toString())
+            .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
+            .apply()
+    }
+
+    /** Puts [p] first in the recent destinations (at most 12, no repeats). */
+    fun addRecent(p: SavedPlace) = update { v ->
+        v.copy(recents = (listOf(p) + v.recents.filterNot { it.name == p.name && it.area == p.area }).take(12))
+    }
+}

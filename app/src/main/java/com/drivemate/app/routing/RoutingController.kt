@@ -1,12 +1,14 @@
 package com.drivemate.app.routing
 
 import android.content.Context
-import android.os.SystemClock
+import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.Navigation
+import com.drivemate.app.engine.Planner
 import com.drivemate.app.engine.RoutingCore
+import com.drivemate.app.engine.Search
 import com.drivemate.app.engine.WayDetails
+import com.drivemate.app.search.SearchData
 import com.drivemate.app.voice.Voice
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,81 +17,105 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.IOException
 
-/** Owns the routing core download and the open core, and plans test routes for the test screen. */
+/**
+ * The offline data (routing core + search file), search, the route preview
+ * and starting a drive. Everything here runs without the internet once the
+ * data is on the phone.
+ */
 class RoutingController(context: Context, private val scope: CoroutineScope) {
-    data class Place(val name: String, val lat: Double, val lon: Double)
-
-    data class Planned(
-        val to: Place,
-        val fromName: String,
-        val miles: Double,
-        val minutes: Double,
-        val alternatives: Int,
-        val planMs: Double,
+    /** The route preview: up to three routes to [to], one [selected]. */
+    data class Preview(
+        val to: SavedPlace,
+        val plan: Planner? = null,
+        val selected: Int = 0,
         val error: String? = null,
+        val planning: Boolean = true,
     )
 
-    val downloader = CoreDownloader(context)
-    private val _planned = MutableStateFlow<Planned?>(null)
-    val planned: StateFlow<Planned?> = _planned.asStateFlow()
-    private var core: RoutingCore? = null
+    val core = CoreDownloader(context)
+    val searchData = SearchData(context)
+    private var routingCore: RoutingCore? = null
     private var ways: WayDetails? = null
+    private val search = Search()
+    private val _preview = MutableStateFlow<Preview?>(null)
+    val preview: StateFlow<Preview?> = _preview.asStateFlow()
     private val _drive = MutableStateFlow<DriveController?>(null)
     val drive: StateFlow<DriveController?> = _drive.asStateFlow()
     private var job: Job? = null
+    private var planJob: Job? = null
 
-    val testPlaces = listOf(
-        Place("Cardiff Castle", 51.4822, -3.1812),
-        Place("London Paddington", 51.5154, -0.1755),
-        Place("Edinburgh Castle", 55.9486, -3.1999),
-        Place("Bristol Temple Meads", 51.4491, -2.5813),
-    )
-
+    /** Downloads the routing core, then the search file. */
     fun download(allowMobileData: Boolean) {
         if (job?.isActive == true) return
-        job = scope.launch { downloader.download(allowMobileData) }
-    }
-
-    /** Plans from [fromLat]/[fromLon] (the car), or from Bristol when there is no GPS fix yet. */
-    fun plan(to: Place, fromLat: Double?, fromLon: Double?, headingDeg: Double?) {
-        scope.launch {
-            val fromName = if (fromLat != null) "your location" else "Bristol Temple Meads"
-            val lat = fromLat ?: 51.4491
-            val lon = fromLon ?: -2.5813
-            _planned.value = withContext(Dispatchers.Default) {
-                try {
-                    val c = core ?: RoutingCore.open(downloader.coreFile.path).also { core = it }
-                    val t0 = SystemClock.elapsedRealtimeNanos()
-                    val routes = c.routes(lat, lon, to.lat, to.lon, RoutingCore.Options(headingDeg = headingDeg ?: Double.NaN, wanted = 3))
-                    val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
-                    val best = routes.first()
-                    Planned(to, fromName, best.metres / 1609.344, best.seconds / 60.0, routes.size - 1, ms)
-                } catch (e: IOException) {
-                    Planned(to, fromName, 0.0, 0.0, 0, 0.0, error = e.message ?: "No route")
-                }
-            }
+        job = scope.launch {
+            core.download(allowMobileData)
+            if (core.installed() && (allowMobileData || core.onWifi())) searchData.download()
         }
     }
 
-    /** Starts a drive to [to] from the car's position. Returns null, or why it could not start. */
-    fun startDrive(
-        to: Place, fromLat: Double, fromLon: Double, headingDeg: Double?, voice: Voice, onRoute: (DoubleArray) -> Unit,
-    ): String? {
-        return try {
-            val c = core ?: RoutingCore.open(downloader.coreFile.path).also { core = it }
-            val w = ways ?: WayDetails.open(File(downloader.coreFile.parentFile, "uk.dmcore.ways").path).also { ways = it }
-            val nav = Navigation(c, w)
-            val error = nav.start(fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN)
-            if (error != null) {
-                nav.close()
-                error
-            } else {
-                _drive.value?.close()
-                _drive.value = DriveController(nav, voice, to.name, onRoute)
-                null
+    fun ready() = core.installed() && searchData.installed()
+
+    /** Offline search near the car (or the last place known). Call off the main thread. */
+    fun search(text: String, nearLat: Double?, nearLon: Double?): List<Search.Result> {
+        if (search.isEmpty() && searchData.installed()) {
+            try {
+                search.add(searchData.file.path)
+            } catch (_: IOException) {
+                return emptyList()
             }
+        }
+        return search.query(text, nearLat, nearLon, 25)
+    }
+
+    private fun openRouting(): Pair<RoutingCore, WayDetails> {
+        val c = routingCore ?: RoutingCore.open(core.coreFile.path).also { routingCore = it }
+        val w = ways ?: WayDetails.open(File(core.coreFile.parentFile, "uk.dmcore.ways").path).also { ways = it }
+        return c to w
+    }
+
+    /** Plans up to three routes from the car to [to] for the preview. */
+    fun showPreview(to: SavedPlace, fromLat: Double, fromLon: Double, headingDeg: Double?, avoid: Int) {
+        planJob?.cancel()
+        _preview.value?.plan?.close()
+        _preview.value = Preview(to)
+        planJob = scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                try {
+                    val (c, w) = openRouting()
+                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid), planning = false)
+                } catch (e: IOException) {
+                    Preview(to, error = e.message ?: "No route", planning = false)
+                }
+            }
+            if (_preview.value?.to == to) _preview.value = result else result.plan?.close()
+        }
+    }
+
+    fun select(index: Int) {
+        _preview.value = _preview.value?.copy(selected = index)
+    }
+
+    fun closePreview() {
+        planJob?.cancel()
+        _preview.value?.plan?.close()
+        _preview.value = null
+    }
+
+    /** Drives the selected route of the preview. Returns null, or why it could not start. */
+    fun startDrive(voice: Voice, avoid: Int, onRoute: (DoubleArray) -> Unit): String? {
+        val p = _preview.value ?: return "No route"
+        val plan = p.plan ?: return p.error ?: "Still planning"
+        return try {
+            val (c, w) = openRouting()
+            val nav = Navigation(c, w)
+            nav.startWith(plan, p.selected, avoid)
+            _drive.value?.close()
+            _drive.value = DriveController(nav, voice, p.to.name, onRoute)
+            closePreview()
+            null
         } catch (e: IOException) {
             e.message ?: "Could not start"
         }
@@ -102,8 +128,10 @@ class RoutingController(context: Context, private val scope: CoroutineScope) {
 
     fun close() {
         endDrive()
-        core?.close()
-        core = null
+        closePreview()
+        search.close()
+        routingCore?.close()
+        routingCore = null
         ways?.close()
         ways = null
     }

@@ -237,4 +237,18 @@ std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double far
   return hull;
 }
 
+void fitBox(Camera& cam, double south, double west, double north, double east, double topPx, double bottomPx,
+            double sidePx) {
+  const double x0 = Camera::mercX(west), x1 = Camera::mercX(east);
+  const double y0 = Camera::mercY(north), y1 = Camera::mercY(south);
+  const double availW = std::max(cam.width - 2 * sidePx, 50.0), availH = std::max(cam.height - topPx - bottomPx, 50.0);
+  const double spanX = std::max(x1 - x0, 1e-9) * 512, spanY = std::max(y1 - y0, 1e-9) * 512;
+  cam.zoom = std::clamp(std::log2(std::min(availW / spanX, availH / spanY)), 2.0, 17.0);
+  cam.lon = Camera::lonOf((x0 + x1) / 2);
+  cam.lat = Camera::latOf((y0 + y1) / 2);
+  cam.bearingDeg = 0;
+  cam.pitchDeg = 0;
+  cam.centerY = (topPx + (cam.height - bottomPx)) / 2.0 / cam.height;
+}
+
 }  // namespace dm::map

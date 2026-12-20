@@ -58,6 +58,11 @@ struct Camera {
   double tilePixels(int z) const;
 };
 
+// A flat, north-up view showing the box south..north, west..east inside the
+// screen less the given margins (pixels), e.g. above a list of routes.
+void fitBox(Camera& cam, double south, double west, double north, double east, double topPx, double bottomPx,
+            double sidePx);
+
 // Tiles covering the view: nearer tiles at higher zoom, farther ones lower.
 // `maxZoomAt(z, x, y)` returns the deepest zoom any map file has there.
 struct CoverOptions {

@@ -5,33 +5,42 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.drivemate.app.data.SavedPlace
+import com.drivemate.app.data.Settings
+import com.drivemate.app.location.GpsSource
 import com.drivemate.app.map.DriveMap
 import com.drivemate.app.map.MapEngine
 import com.drivemate.app.map.MapPacks
 import com.drivemate.app.routing.RoutingController
+import com.drivemate.app.ui.DriveScreen
+import com.drivemate.app.ui.GpsCard
+import com.drivemate.app.ui.HomeScreen
 import com.drivemate.app.ui.MapsCard
+import com.drivemate.app.ui.OfflineDataCard
+import com.drivemate.app.ui.PreviewScreen
+import com.drivemate.app.ui.SearchScreen
+import com.drivemate.app.ui.SettingsScreen
+import com.drivemate.app.ui.theme.DriveMateTheme
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.NightBlue
-import kotlinx.coroutines.Dispatchers
-import com.drivemate.app.ui.DriveScreen
-import com.drivemate.app.ui.RoutingCard
 import com.drivemate.app.voice.Voice
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import com.drivemate.app.location.GpsSource
-import com.drivemate.app.ui.StartScreen
-import com.drivemate.app.ui.theme.DriveMateTheme
 
 class MainActivity : ComponentActivity() {
     private lateinit var gps: GpsSource
@@ -39,6 +48,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var voice: Voice
     private lateinit var map: MapEngine
     private lateinit var mapPacks: MapPacks
+    private lateinit var settings: Settings
+
+    /** Which screen shows when not driving. */
+    private enum class Screen { Home, Search, SetHome, SetWork, Preview, Settings }
 
     private fun hasLocation() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -50,9 +63,11 @@ class MainActivity : ComponentActivity() {
         gps = GpsSource(this)
         routing = RoutingController(this, lifecycleScope)
         voice = Voice(this)
+        settings = Settings(this)
         map = MapEngine(this)
         mapPacks = MapPacks(this, lifecycleScope) { reloadMaps() }
         reloadMaps()
+        lifecycleScope.launch { settings.values.collect { voice.muted = !it.voice } }
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the map.
         lifecycleScope.launch {
             gps.state.collect { st ->
@@ -75,52 +90,130 @@ class MainActivity : ComponentActivity() {
                 allowed = hasLocation()
             }
             LaunchedEffect(allowed) { if (allowed) gps.start() }
-            val state by gps.state.collectAsState()
-            val core by routing.downloader.state.collectAsState()
-            val planned by routing.planned.collectAsState()
+            val gpsState by gps.state.collectAsState()
+            val coreState by routing.core.state.collectAsState()
+            val searchState by routing.searchData.state.collectAsState()
+            val preview by routing.preview.collectAsState()
             val drive by routing.drive.collectAsState()
-            var driveError by remember { mutableStateOf<String?>(null) }
-            DriveMateTheme {
+            val v by settings.values.collectAsState()
+            var screen by remember { mutableStateOf(Screen.Home) }
+            var startError by remember { mutableStateOf<String?>(null) }
+            val dataReady = coreState is com.drivemate.app.routing.CoreDownloader.State.Ready &&
+                searchState is com.drivemate.app.search.SearchData.State.Ready
+
+            fun goHome() {
+                routing.closePreview()
+                map.setRoute(null)
+                map.setAlternatives(null)
+                map.follow()
+                startError = null
+                screen = Screen.Home
+            }
+
+            fun preview(p: SavedPlace) {
+                val e = gps.state.value.estimate
+                startError = null
+                screen = Screen.Preview
+                if (e == null) {
+                    routing.closePreview()
+                    startError = "Waiting for your position"
+                    return
+                }
+                routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, v.avoid)
+            }
+
+            // The preview's routes on the map: the selected one blue, the others grey, all in view.
+            LaunchedEffect(preview?.plan, preview?.selected) {
+                val p = preview ?: return@LaunchedEffect
+                val plan = p.plan ?: return@LaunchedEffect
+                val sel = plan.options.getOrNull(p.selected) ?: return@LaunchedEffect
+                map.setRoute(sel.points)
+                map.setAlternatives(plan.options.filter { it.index != p.selected }.map { it.points })
+                map.showRoutes(plan.options.map { it.points }, topFrac = 0.14f, bottomFrac = 0.52f)
+            }
+
+            DriveMateTheme(choice = v.theme) {
+                val night = LocalDmColors.current == NightBlue
+                val mapView: @Composable (Modifier, Float) -> Unit = { m, cy -> DriveMap(map, night = night, centerY = cy, modifier = m) }
+                val offline: @Composable () -> Unit = { OfflineDataCard(coreState, searchState, routing::download) }
                 val d = drive
                 if (d != null) {
                     val ui by d.ui.collectAsState()
                     DriveScreen(ui, d.destinationName, System.currentTimeMillis(), map) {
                         routing.endDrive()
-                        map.setRoute(null)
+                        goHome()
                     }
                     return@DriveMateTheme
                 }
-                StartScreen(
-                    state, allowed,
-                    onAllowLocation = {
-                        ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                    },
-                    map = { m -> DriveMap(map, night = LocalDmColors.current == NightBlue, centerY = 0.6f, modifier = m) },
-                    routing = {
-                        val e = state.estimate
-                        RoutingCard(
-                            core, planned, routing.testPlaces, onDownload = routing::download,
-                            onPlan = { place -> routing.plan(place, e?.lat, e?.lon, e?.headingDeg?.takeIf { e.speedMps > 3.0 }) },
-                            canDrive = e != null && !e.coasting,
-                            driveError = driveError,
-                            onDrive = { place ->
-                                if (e != null) {
-                                    driveError = routing.startDrive(place, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, voice) { pts ->
-                                        map.setRoute(pts)
-                                    }
+                BackHandler(enabled = screen != Screen.Home) { goHome() }
+                when (screen) {
+                    Screen.Home -> HomeScreen(
+                        map = { m -> mapView(m, 0.62f) },
+                        home = v.home, work = v.work, recents = v.recents, estimate = gpsState.estimate,
+                        hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
+                        onAllowLocation = {
+                            ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        },
+                        onSearch = { screen = Screen.Search },
+                        onSetHome = { screen = Screen.SetHome },
+                        onSetWork = { screen = Screen.SetWork },
+                        onGo = ::preview,
+                        onSettings = { screen = Screen.Settings },
+                    )
+                    Screen.Search, Screen.SetHome, Screen.SetWork -> {
+                        val mode = screen
+                        SearchScreen(
+                            title = when (mode) { Screen.SetHome -> "Search for your home"; Screen.SetWork -> "Search for work"; else -> "Where to?" },
+                            recents = v.recents,
+                            search = { q ->
+                                val e = gps.state.value.estimate
+                                routing.search(q, e?.lat, e?.lon)
+                            },
+                            onBack = { goHome() },
+                            onPick = { p ->
+                                when (mode) {
+                                    Screen.SetHome -> { settings.update { it.copy(home = p) }; goHome() }
+                                    Screen.SetWork -> { settings.update { it.copy(work = p) }; goHome() }
+                                    else -> preview(p)
                                 }
                             },
                         )
-                    },
-                    maps = {
-                        val packs by mapPacks.ui.collectAsState()
-                        val e = state.estimate
-                        MapsCard(
-                            packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh,
-                            onDownload = mapPacks::download, onDelete = mapPacks::delete,
+                    }
+                    Screen.Preview -> {
+                        val p = preview
+                        PreviewScreen(
+                            map = { m -> mapView(m, 0.5f) },
+                            preview = p ?: RoutingController.Preview(SavedPlace("", "", 0.0, 0.0), planning = false, error = startError),
+                            startError = startError,
+                            onSelect = routing::select,
+                            onGo = {
+                                val to = p?.to
+                                startError = routing.startDrive(voice, v.avoid) { pts -> map.setRoute(pts) }
+                                if (startError == null) {
+                                    to?.let(settings::addRecent)
+                                    map.setAlternatives(null)
+                                    map.follow()
+                                    screen = Screen.Home
+                                }
+                            },
+                            onBack = { goHome() },
                         )
-                    },
-                )
+                    }
+                    Screen.Settings -> SettingsScreen(
+                        v = v, onChange = settings::update, offlineCard = offline,
+                        mapsCard = {
+                            val packs by mapPacks.ui.collectAsState()
+                            val e = gpsState.estimate
+                            MapsCard(packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh, onDownload = mapPacks::download, onDelete = mapPacks::delete)
+                        },
+                        gpsCard = {
+                            GpsCard(gpsState, allowed) {
+                                ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            }
+                        },
+                        onBack = { goHome() },
+                    )
+                }
             }
         }
     }

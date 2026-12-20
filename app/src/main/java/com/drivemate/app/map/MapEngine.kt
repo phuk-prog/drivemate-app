@@ -50,6 +50,25 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** Route points as lat, lon, lat, lon, ...; null clears the route. */
     fun setRoute(latLon: DoubleArray?) = nativeSetRoute(handle, latLon)
 
+    /** Other routes, drawn grey under the route (route preview); null clears them. */
+    fun setAlternatives(routes: List<DoubleArray>?) = nativeSetAlternatives(handle, routes?.toTypedArray())
+
+    /** Shows these routes' area flat between the given margins (fractions of the screen height). */
+    fun showRoutes(routes: List<DoubleArray>, topFrac: Float, bottomFrac: Float) {
+        var s = 90.0
+        var w = 180.0
+        var n = -90.0
+        var e = -180.0
+        for (r in routes) for (i in 0 until r.size / 2) {
+            s = minOf(s, r[2 * i]); n = maxOf(n, r[2 * i])
+            w = minOf(w, r[2 * i + 1]); e = maxOf(e, r[2 * i + 1])
+        }
+        if (s <= n) nativeShowBox(handle, s, w, n, e, topFrac, bottomFrac)
+    }
+
+    /** Back to following the car. */
+    fun follow() = nativeFollow(handle)
+
     /** A position for the car. [onRoute]: [lat]/[lon] is its place on the route, [alongM] along it. */
     fun updateCar(tSeconds: Double, lat: Double, lon: Double, speedMps: Double, headingDeg: Double, onRoute: Boolean, alongM: Double) {
         // Below walking pace the GPS heading wanders: keep the last good one.
@@ -115,6 +134,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
             h: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, onRoute: Boolean, along: Double,
         )
         @JvmStatic private external fun nativeSetZoom(h: Long, zoom: Double)
+        @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)
+        @JvmStatic private external fun nativeShowBox(h: Long, s: Double, w: Double, n: Double, e: Double, top: Float, bottom: Float)
+        @JvmStatic private external fun nativeFollow(h: Long)
         @JvmStatic private external fun nativeContextLost(h: Long)
         @JvmStatic private external fun nativeRender(
             h: Long, t: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray,

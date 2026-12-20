@@ -28,19 +28,33 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
   o.headingDeg = headingDeg;
   o.wanted = 1;
   try {
-    Route r = core_.routes(from, to_, o).front();
-    Guidance g = buildGuidance(r, tags_, to_);
-    route_ = std::move(r);
-    guidance_ = std::move(g);
+    use(core_.routes(from, to_, o).front());
   } catch (const RoutingError& e) {
     if (error) *error = e.what();
     return false;
   }
+  return true;
+}
+
+void Navigator::use(Route r) {
+  Guidance g = buildGuidance(r, tags_, to_);
+  route_ = std::move(r);
+  guidance_ = std::move(g);
   matcher_.reset();
   line_ = std::make_unique<RouteLine>(route_.points);
   matcher_ = std::make_unique<RouteMatcher>(*line_);
   said_.assign(guidance_.steps.size(), 0);
-  return true;
+}
+
+void Navigator::startWith(Route route, LatLon to) {
+  to_ = to;
+  arrived_ = false;
+  departSaid_ = false;
+  reroutes_ = 0;
+  joined_ = true;
+  misses_ = 0;
+  use(std::move(route));
+  active_ = true;
 }
 
 bool Navigator::start(LatLon from, LatLon to, double headingDeg, std::string* error) {
