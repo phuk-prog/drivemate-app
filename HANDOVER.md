@@ -202,3 +202,11 @@ Still open in bundle 2: speed limit changes (no alert when the limit drops); a s
 - Item 23: GPS updates now use the LocationRequest API with a main-thread executor (no deprecated time/distance form).
 - Item 32 (battery), simulated only: the 205 simulated routes (about 204 simulated drive hours, about 1 fix per second) ran in about 4 s of CPU in total, including route planning. So the engine's share of the drain per one-hour drive is at most about 20 ms of CPU. This is an upper bound, not a battery figure.
 - The real drain is the GPS chip and the screen, and needs a real one-hour drive with the battery level noted before and after. That is still open for Peter.
+
+### Bundle 4 (map and display): items 18–22 and 33
+- Item 18 (frame rate): Settings → Drive logs shows the map's frames per second and slowest frame over the last 5 s. Target: no frame over 33 ms (30 fps or better) on a Pixel 8 while driving. Not yet measured on a phone.
+- Item 19 (labels readable day and night): checked by WCAG contrast, passes. Day road names 12.8:1 on land and 14.9:1 on the halo; day place labels 8.3:1 and 9.6:1. Night road names 15.4:1 and 16.7:1; night place labels 10.9:1 and 11.8:1. All above the 4.5:1 AA minimum.
+- Item 20 (offline with no signal): routing and search run offline already. Outside a downloaded region the map shows only main roads. Needs map data, so it waits for bundle 9.
+- Item 21 (dark mode): Night Blue theme and the sunrise/sunset Auto theme already exist.
+- Item 22 (battery of the map): open. The GL view redraws continuously (RENDERMODE_CONTINUOUSLY), even when the map is still. Best candidate: redraw only when something moves. Not changed yet, because it can't be tested without a phone.
+- Item 33 (pan and pinch-zoom): already in the map (detectTransformGestures).
