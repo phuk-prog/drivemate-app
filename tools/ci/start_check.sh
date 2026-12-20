@@ -27,10 +27,16 @@ adb shell uiautomator dump /sdcard/ui.xml > /dev/null
 adb shell cat /sdcard/ui.xml > ui.xml
 grep -q "running offline" ui.xml || { echo "Engine line not on screen"; exit 1; }
 # The routing card may be below the fold: scroll down and look again.
-adb shell input swipe 500 1500 500 400 300
+# Swipe up by most of the screen height (the emulator's screen is small).
+read -r W H < <(adb shell wm size | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
+adb shell input swipe $((W / 2)) $((H * 85 / 100)) $((W / 2)) $((H * 15 / 100)) 400
 sleep 2
 adb shell uiautomator dump /sdcard/ui2.xml > /dev/null
 adb shell cat /sdcard/ui2.xml > ui2.xml
+adb shell input swipe $((W / 2)) $((H * 85 / 100)) $((W / 2)) $((H * 15 / 100)) 400
+sleep 2
+adb shell uiautomator dump /sdcard/ui3.xml > /dev/null
+adb shell cat /sdcard/ui3.xml >> ui2.xml
 # The map sits above the GPS card, so the estimate may be below the fold too.
 grep -q "mph" ui.xml ui2.xml || { echo "No GPS estimate on screen"; grep -o 'text="[^"]*"' ui2.xml; exit 1; }
 grep -q "UK routing" ui.xml ui2.xml || { echo "Routing card not on screen"; grep -o 'text="[^"]*"' ui2.xml; exit 1; }
