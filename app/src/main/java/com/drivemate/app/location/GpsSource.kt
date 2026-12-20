@@ -34,6 +34,9 @@ class GpsSource(context: Context) {
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /** Set before [start] to keep a raw-fix log (testing). Null: nothing is written. */
+    var recorder: TraceRecorder? = null
+
     private var filter: GpsFilter? = null
     private var lastFixT: Double? = null
 
@@ -41,6 +44,7 @@ class GpsSource(context: Context) {
 
     private val listener = LocationListener { loc: Location ->
         val f = filter ?: return@LocationListener
+        recorder?.fix(loc)
         val t = loc.elapsedRealtimeNanos / 1e9
         val est = f.update(
             t, loc.latitude, loc.longitude,
@@ -82,6 +86,7 @@ class GpsSource(context: Context) {
     fun start() {
         if (filter != null) return
         filter = GpsFilter()
+        recorder?.start()
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
         lm.registerGnssStatusCallback(gnss, main)
         main.postDelayed(tick, 1000)
@@ -92,6 +97,7 @@ class GpsSource(context: Context) {
         main.removeCallbacks(tick)
         lm.removeUpdates(listener)
         lm.unregisterGnssStatusCallback(gnss)
+        recorder?.stop()
         filter?.close()
         filter = null
         lastFixT = null
