@@ -184,6 +184,13 @@ NavState Navigator::update(const GpsEstimate& est) {
   s.sectionActive = section_.active;
   s.remainingM = std::max(0.0, line_->lengthM() - along);
   s.remainingS = std::max(0.0, etaElapsedS_.back() - elapsedAt(along));
+  for (double c : guidance_.camerasAtM) {
+    const double d = c - along;
+    if (d < 0.0) continue;
+    if (d > 2000.0) break;
+    if (s.nextCameraM < 0.0) s.nextCameraM = d;
+    ++s.camerasAhead;
+  }
 
   // The next step: the first not yet passed. A roundabout stays current until it is left.
   const auto& steps = guidance_.steps;
@@ -344,7 +351,13 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   // so close that waiting would leave too little time to say it.
   const bool urgent = d <= v * 2.0;
   if (!(said & kAct) && d <= act && (gapOk || urgent)) {  // avoid a late lane change on a very short approach
-    const auto action = spoken(k, true, v);
+    std::string action = spoken(k, true, v);
+    // A lower limit just after this junction is said with it (once), not in a separate prompt.
+    if (s.lowerLimitMph > 0 && s.speedLimitMph >= 40 && s.lowerLimitInM >= 10.0 && s.lowerLimitInM <= 200.0 &&
+        std::fabs(s.match.alongM + s.lowerLimitInM - limitWarnedAtM_) >= 1.0) {
+      action += ". Speed limit " + std::to_string(s.lowerLimitMph) + " miles per hour ahead";
+      limitWarnedAtM_ = s.match.alongM + s.lowerLimitInM;
+    }
     if (!lanes.empty() && !(said & kPrepare) && d >= v * 5.0 && action == st.text)
       speak(kAct, lanes + ". " + action);
     else
