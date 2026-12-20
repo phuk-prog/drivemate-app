@@ -197,3 +197,8 @@ Still open in bundle 2: speed limit changes (no alert when the limit drops); a s
 - Permission taken away during a drive: "Location permission is off: allow it in Settings", said once.
 - These replace the generic "No GPS signal" line while they apply. Not yet shown on the Android Auto screen.
 - Built in Kotlin only: CI builds it; not yet run on a phone.
+
+### Bundle 3 (GPS): item 23 and item 32 (simulated)
+- Item 23: GPS updates now use the LocationRequest API with a main-thread executor (no deprecated time/distance form).
+- Item 32 (battery), simulated only: the 205 simulated routes (about 204 simulated drive hours, about 1 fix per second) ran in about 4 s of CPU in total, including route planning. So the engine's share of the drain per one-hour drive is at most about 20 ms of CPU. This is an upper bound, not a battery figure.
+- The real drain is the GPS chip and the screen, and needs a real one-hour drive with the battery level noted before and after. That is still open for Peter.
