@@ -1,0 +1,43 @@
+#pragma once
+// One map tile, ready for the GPU: triangles grouped by style bucket, in tile
+// coordinates 0..1 (x east, y south), plus label candidates.
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "dm/map/mvt.hpp"
+#include "dm/map/style.hpp"
+#include "dm/map/tessellate.hpp"
+
+namespace dm::map {
+
+struct TileLabel {
+  enum class Kind : uint8_t { Place, Road, RoadRef } kind = Kind::Place;
+  std::string text;
+  float x = 0, y = 0;    // anchor in tile coordinates (0..1)
+  float angle = 0;       // road direction, radians from east (clockwise, y down)
+  float rank = 0;        // higher shows first
+  float minZoom = 0;     // hidden below this zoom
+};
+
+struct TileGeometry {
+  struct Range {
+    uint32_t first = 0, count = 0;  // into fillIdx or lineIdx
+  };
+  std::vector<Vec2> fill;
+  std::vector<uint32_t> fillIdx;
+  std::vector<LineVertex> line;
+  std::vector<uint32_t> lineIdx;
+  Range ranges[kBucketCount];
+  std::vector<TileLabel> labels;
+
+  size_t bytes() const {
+    return fill.size() * sizeof(Vec2) + fillIdx.size() * 4 + line.size() * sizeof(LineVertex) + lineIdx.size() * 4;
+  }
+};
+
+// `tileZoom`: the tile's zoom level (decides which labels it offers).
+TileGeometry buildTile(const Tile& tile, int tileZoom);
+
+}  // namespace dm::map

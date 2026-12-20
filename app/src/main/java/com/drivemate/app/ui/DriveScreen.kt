@@ -28,8 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.engine.Engine
 import com.drivemate.app.engine.Navigation
+import com.drivemate.app.map.DriveMap
+import com.drivemate.app.map.MapEngine
 import com.drivemate.app.routing.DriveController
 import com.drivemate.app.ui.theme.LocalDmColors
+import com.drivemate.app.ui.theme.NightBlue
 import com.drivemate.app.ui.theme.RoadSign
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -64,15 +67,33 @@ fun LimitSign(mph: Int, size: Int = 70) {
 }
 
 @Composable
-fun DriveScreen(ui: DriveController.Ui, destinationName: String, nowMs: Long, onEnd: () -> Unit) {
+fun DriveScreen(ui: DriveController.Ui, destinationName: String, nowMs: Long, map: MapEngine, onEnd: () -> Unit) {
     val c = LocalDmColors.current
     val s = ui.state
     val step = s?.stepIndex?.takeIf { it >= 0 && it < ui.steps.size }?.let { ui.steps[it] }
     val then = s?.thenIndex?.takeIf { it >= 0 && it < ui.steps.size }?.let { ui.steps[it] }
+    // The map fills the screen; the cards sit on top of it. The car is drawn
+    // two-thirds of the way down, above the speed and arrival bars.
+    Box(Modifier.fillMaxSize().background(c.ground)) {
+        DriveMap(map, night = c == NightBlue, centerY = 0.66f, modifier = Modifier.fillMaxSize())
+        DriveCards(ui, s, step, then, destinationName, nowMs, onEnd)
+    }
+}
+
+@Composable
+private fun DriveCards(
+    ui: DriveController.Ui,
+    s: Navigation.State?,
+    step: Navigation.Step?,
+    then: Navigation.Step?,
+    destinationName: String,
+    nowMs: Long,
+    onEnd: () -> Unit,
+) {
+    val c = LocalDmColors.current
     Column(
         Modifier
             .fillMaxSize()
-            .background(c.ground)
             .safeDrawingPadding()
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -167,8 +188,11 @@ fun DriveScreen(ui: DriveController.Ui, destinationName: String, nowMs: Long, on
                 }
             }
             Spacer(Modifier.weight(1f))
-            if (s != null) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (s != null && (s.roadRef.isNotEmpty() || s.roadName.isNotEmpty())) {
+                Row(
+                    Modifier.background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     RoadChip(s.roadRef, s.roadRefStyle, 15)
                     Text(s.roadName, color = c.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

@@ -15,8 +15,11 @@ for i in 0 1 2 3 4 5 6 7; do
   sleep 1
 done
 sleep 3
+# The map (DriveMate's own GL renderer) should be drawing Bristol by now.
+adb exec-out screencap -p > map-screen.png
+python3 tools/ci/check_map_shot.py map-screen.png
 adb logcat -d > logcat.txt || true
-if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError" logcat.txt; then
+if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal" logcat.txt; then
   echo "App crashed"; exit 1
 fi
 adb shell pidof "$PKG" > /dev/null || { echo "App is not running"; exit 1; }
@@ -30,4 +33,4 @@ sleep 2
 adb shell uiautomator dump /sdcard/ui2.xml > /dev/null
 adb shell cat /sdcard/ui2.xml > ui2.xml
 grep -q "UK routing" ui.xml ui2.xml || { echo "Routing card not on screen"; grep -o 'text="[^"]*"' ui2.xml; exit 1; }
-echo "App started, engine loaded, GPS filter running, routing card shown, still running."
+echo "App started, engine loaded, GPS filter running, map drawn, routing card shown, still running."

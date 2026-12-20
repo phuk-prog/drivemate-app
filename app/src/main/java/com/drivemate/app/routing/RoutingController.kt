@@ -74,7 +74,9 @@ class RoutingController(context: Context, private val scope: CoroutineScope) {
     }
 
     /** Starts a drive to [to] from the car's position. Returns null, or why it could not start. */
-    fun startDrive(to: Place, fromLat: Double, fromLon: Double, headingDeg: Double?, voice: Voice): String? {
+    fun startDrive(
+        to: Place, fromLat: Double, fromLon: Double, headingDeg: Double?, voice: Voice, onRoute: (DoubleArray) -> Unit,
+    ): String? {
         return try {
             val c = core ?: RoutingCore.open(downloader.coreFile.path).also { core = it }
             val w = ways ?: WayDetails.open(File(downloader.coreFile.parentFile, "uk.dmcore.ways").path).also { ways = it }
@@ -85,7 +87,7 @@ class RoutingController(context: Context, private val scope: CoroutineScope) {
                 error
             } else {
                 _drive.value?.close()
-                _drive.value = DriveController(nav, voice, to.name)
+                _drive.value = DriveController(nav, voice, to.name, onRoute)
                 null
             }
         } catch (e: IOException) {

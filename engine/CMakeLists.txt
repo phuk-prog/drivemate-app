@@ -19,12 +19,53 @@ add_library(dm_engine STATIC
   src/way_tags.cpp
   src/guidance.cpp
   src/navigator.cpp
+  src/map/pmtiles.cpp
+  src/map/mvt.cpp
+  src/map/tessellate.cpp
+  src/map/style.cpp
+  src/map/tile_geometry.cpp
+  src/map/camera.cpp
+  src/map/labels.cpp
+  src/map/follow.cpp
 )
 target_include_directories(dm_engine PUBLIC include)
+# Map files are gzip-compressed: the system zlib (part of Android and every
+# desktop OS) unpacks them.
+find_package(ZLIB REQUIRED)
+target_link_libraries(dm_engine PUBLIC ZLIB::ZLIB)
 target_compile_definitions(dm_engine PUBLIC DM_ENGINE_VERSION="${PROJECT_VERSION}")
 set_target_properties(dm_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(dm_engine PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+# The map renderer (OpenGL ES 3). Android links it in the app; on a desktop
+# it builds when GLES 3 and EGL are found, for the headless snapshot tool.
+option(DM_BUILD_MAP_GL "Build the OpenGL ES map renderer" ${PROJECT_IS_TOP_LEVEL})
+if(DM_BUILD_MAP_GL)
+  find_path(DM_GLES3_INCLUDE GLES3/gl3.h)
+  find_library(DM_GLES_LIB NAMES GLESv3 GLESv2)
+  find_library(DM_EGL_LIB NAMES EGL)
+  if(ANDROID OR (DM_GLES3_INCLUDE AND DM_GLES_LIB AND DM_EGL_LIB))
+    add_library(dm_map_gl STATIC src/map/map_view.cpp)
+    target_link_libraries(dm_map_gl PUBLIC dm_engine)
+    set_target_properties(dm_map_gl PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+      target_compile_options(dm_map_gl PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    find_package(Threads REQUIRED)
+    if(ANDROID)
+      target_link_libraries(dm_map_gl PUBLIC GLESv3 Threads::Threads)
+    else()
+      target_include_directories(dm_map_gl PUBLIC ${DM_GLES3_INCLUDE})
+      target_link_libraries(dm_map_gl PUBLIC ${DM_GLES_LIB} Threads::Threads)
+      # Draws the map without a screen (Mesa's software GL) to a PNG.
+      add_executable(dm_map_snapshot tools/map_snapshot.cpp)
+      target_link_libraries(dm_map_snapshot PRIVATE dm_map_gl ${DM_EGL_LIB})
+    endif()
+  else()
+    message(STATUS "OpenGL ES 3 / EGL not found: skipping the map renderer")
+  endif()
 endif()
 
 if(DM_BUILD_TESTS)
@@ -36,6 +77,7 @@ if(DM_BUILD_TESTS)
     tests/test_gps.cpp
     tests/test_routing.cpp
     tests/test_guidance.cpp
+    tests/test_map.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)
   add_test(NAME dm_engine_tests COMMAND dm_engine_tests)

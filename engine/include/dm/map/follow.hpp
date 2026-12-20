@@ -1,0 +1,70 @@
+#pragma once
+// Follows the car smoothly between GPS updates (which come about once a
+// second): every frame it moves the car on along the route at its speed, and
+// eases the view's position, heading and zoom, so the map glides instead of
+// jumping.
+
+#include <cmath>
+#include <vector>
+
+#include "dm/geo.hpp"
+
+namespace dm::map {
+
+struct FollowInput {
+  double t = 0;           // seconds (the same clock as frames)
+  LatLon pos;             // the car (on the route when onRoute)
+  double speedMps = 0;
+  double headingDeg = 0;  // direction of travel
+  bool onRoute = false;   // pos is the car's place on the route...
+  double alongM = 0;      // ...this far along it
+};
+
+struct FollowPose {
+  bool valid = false;
+  LatLon pos;
+  double headingDeg = 0;  // the car's
+  double bearingDeg = 0;  // the view's (heading-up)
+  double zoom = 17;
+  double pitchDeg = 56;
+  double alongM = 0;      // route progress, for greying the part driven
+};
+
+struct FollowConfig {
+  double maxPredictS = 1.6;  // move on at most this long past the last update
+  double posTimeS = 0.18;    // easing time constants
+  double headingTimeS = 0.45;
+  double zoomTimeS = 1.8;
+  double snapM = 250;        // jump straight there when further than this (a new fix after a tunnel)
+  double pitchDeg = 56;
+};
+
+// Zoom for a speed: close in town, further out on fast roads.
+double zoomForSpeed(double speedMps);
+
+class FollowCamera {
+ public:
+  explicit FollowCamera(FollowConfig cfg = {}) : cfg_(cfg) {}
+
+  void setRoute(const std::vector<LatLon>& points);
+  void update(const FollowInput& in);
+  FollowPose frame(double t);
+  // Freezes zoom at this level (the driver pinched), or NaN for automatic.
+  void setZoomOverride(double zoom) { zoomOverride_ = zoom; }
+
+ private:
+  LatLon routeAt(double alongM, double* headingDeg) const;
+
+  FollowConfig cfg_;
+  std::vector<LatLon> route_;
+  std::vector<double> cum_;
+  bool have_ = false;
+  FollowInput in_;
+  FollowPose pose_;
+  double lastT_ = 0;
+  double seenT_ = -1;  // the update the offset was taken for
+  double offLat_ = 0, offLon_ = 0, offAlong_ = 0;
+  double zoomOverride_ = std::nan("");
+};
+
+}  // namespace dm::map

@@ -8,7 +8,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** One drive: feeds GPS estimates to the navigator, speaks its prompts, and chimes once when over the limit. */
-class DriveController(private val navigation: Navigation, private val voice: Voice, val destinationName: String) {
+class DriveController(
+    private val navigation: Navigation,
+    private val voice: Voice,
+    val destinationName: String,
+    /** Called with the route's points (lat, lon, ...) at the start and after every new route. */
+    private val onRoute: (DoubleArray) -> Unit = {},
+) {
     data class Ui(
         val state: Navigation.State? = null,
         val steps: List<Navigation.Step> = emptyList(),
@@ -22,8 +28,13 @@ class DriveController(private val navigation: Navigation, private val voice: Voi
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var wasOver = false
 
+    init {
+        onRoute(navigation.routePoints())
+    }
+
     fun onEstimate(e: GpsFilter.Estimate, nowMs: Long) {
         val s = navigation.update(e)
+        if (s.rerouted) onRoute(navigation.routePoints())
         s.say.forEach(voice::say)
         val mph = (e.speedMps * 2.236936).toInt()
         // Over the limit: speed shown red, one soft chime when it starts. Allow for speedometer error (+1 mph).

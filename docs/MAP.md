@@ -1,0 +1,49 @@
+# Map display (step 5)
+
+DriveMate draws its own map: OpenGL ES 3 code in `engine/src/map/`, no map
+library. Same map data as before (Drivemate-map), new renderer.
+
+## Data
+- **UK overview** (`uk-base.pmtiles`, zoom 0–10, 74 MB) is built into the APK,
+  stored uncompressed and memory-mapped in place. Gradle fetches it, pinned by
+  SHA-256 (`fetchMapBase` in `app/build.gradle.kts`); it is not in git.
+- **Detailed regions** (zoom 14, every street and building) download from the
+  `map-packs-latest` catalogue on the Start screen (Wi-Fi only unless the driver
+  says otherwise; resumes; SHA-256 checked). Stored in `files/maps/`.
+- Optional world outline (`world-z0-6.pmtiles`, Protomaps schema) is supported
+  by the renderer but not shipped.
+
+Files are PMTiles v3 with Mapbox Vector Tiles. UK files use the Shortbread
+schema, the world outline Protomaps; `style.cpp` reads both.
+
+## Pipeline
+| Part | File | What it does |
+|---|---|---|
+| File reader | `pmtiles.cpp` | Hilbert tile ids, directories, leaf cache, zlib |
+| Tile decoder | `mvt.cpp` | Own protobuf reader, lines/polygons/properties |
+| Triangles | `tessellate.cpp` | Ear clipping with holes (earcut method), line quads with joins and square caps |
+| Style | `style.cpp` | Draw order buckets, Day / Night Blue colours, widths by zoom |
+| Tile build | `tile_geometry.cpp` | One tile → triangles per bucket + label candidates (background thread) |
+| Camera | `camera.cpp` | Web Mercator, 3D heading-up, car low on screen, tile cover (near tiles detailed, far tiles coarse) |
+| Renderer | `map_view.cpp` | GL buffers, stencil clipping per tile, parent tile stands in while loading, route line (driven part greyed), car arrow, horizon haze |
+| Labels | `labels.cpp` | Picks road names, road numbers and places without overlaps; the app draws the text (Android fonts) |
+| Follow | `follow.cpp` | Glides the car along the route between GPS fixes; zoom by speed; eases corrections, never lags |
+
+Choosing a file for a tile: the deepest data wins (region z14, else UK overview
+overzoomed); the world outline wins at its own zooms (0–6). A tile missing from a
+region falls back to the next file.
+
+## Checks
+- `dm_engine_tests`: file reading, decoding, triangle areas, style, camera
+  round trips, tile cover, labels, follow camera.
+- `dm_map_snapshot`: draws a picture without a screen (Mesa EGL), e.g. a route in
+  Bristol by night and day. CI uploads them with the routing report.
+- Start check on the emulator: screenshot must show the map.
+
+Measured: tiles build in ~1–3 ms each (London z14), ~1.5 MB per detailed tile on
+the GPU; CPU copies are dropped after upload.
+
+## Known gaps
+- Outside downloaded regions the street detail is the UK overview's (main roads only).
+- Zoomed right out, the sea is only drawn inside the UK file's outline.
+- Labels: straight road names (no curved text yet); no motorway junction numbers.

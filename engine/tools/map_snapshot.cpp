@@ -1,0 +1,239 @@
+// Draws the map without a screen (EGL, no window) and saves a PNG, plus the
+// labels the app would draw as JSON. Used to check the renderer by eye and in
+// CI.
+//
+//   dm_map_snapshot --map uk-base.pmtiles --map london.pmtiles \
+//     --at 51.5080,-0.1281 --zoom 16 --bearing 30 --pitch 55 --theme night \
+//     [--core uk.dmcore --to 51.5154,-0.1755 [--drive 600]] --out out.png
+//
+// With --core and --to, a route is planned from --at; the car is placed
+// --drive metres along it, heading its way, and the camera follows it.
+
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES3/gl3.h>
+#include <zlib.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "dm/map/map_view.hpp"
+#include "dm/routing_core.hpp"
+
+namespace {
+
+void fail(const std::string& m) { throw std::runtime_error(m); }
+
+void writePng(const std::string& path, int w, int h, const std::vector<uint8_t>& rgba) {
+  auto crc = [](const std::string& type, const std::string& data) {
+    uLong c = crc32(0, reinterpret_cast<const Bytef*>(type.data()), static_cast<uInt>(type.size()));
+    return crc32(c, reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size()));
+  };
+  auto be32 = [](uint32_t v) {
+    std::string s(4, '\0');
+    s[0] = static_cast<char>(v >> 24);
+    s[1] = static_cast<char>(v >> 16);
+    s[2] = static_cast<char>(v >> 8);
+    s[3] = static_cast<char>(v);
+    return s;
+  };
+  std::string raw;
+  raw.reserve(static_cast<size_t>(h) * (w * 4 + 1));
+  for (int y = h - 1; y >= 0; --y) {  // GL rows run bottom to top
+    raw.push_back('\0');
+    raw.append(reinterpret_cast<const char*>(&rgba[static_cast<size_t>(y) * w * 4]), static_cast<size_t>(w) * 4);
+  }
+  uLongf len = compressBound(static_cast<uLong>(raw.size()));
+  std::string z(len, '\0');
+  compress2(reinterpret_cast<Bytef*>(z.data()), &len, reinterpret_cast<const Bytef*>(raw.data()),
+            static_cast<uLong>(raw.size()), 6);
+  z.resize(len);
+  std::string ihdr = be32(static_cast<uint32_t>(w)) + be32(static_cast<uint32_t>(h)) + std::string("\x08\x06\x00\x00\x00", 5);
+  std::ofstream f(path, std::ios::binary);
+  f << "\x89PNG\r\n\x1a\n";
+  for (const auto& [type, data] : {std::pair<std::string, std::string>{"IHDR", ihdr}, {"IDAT", z}, {"IEND", ""}}) {
+    f << be32(static_cast<uint32_t>(data.size())) << type << data << be32(static_cast<uint32_t>(crc(type, data)));
+  }
+}
+
+std::string jsonEscape(const std::string& s) {
+  std::string o;
+  for (char c : s) {
+    if (c == '"' || c == '\\') o.push_back('\\');
+    o.push_back(c);
+  }
+  return o;
+}
+
+bool parsePair(const char* s, double* a, double* b) { return std::sscanf(s, "%lf,%lf", a, b) == 2; }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    std::vector<std::string> maps;
+    std::string out = "map.png", theme = "night", core;
+    dm::map::Camera cam;
+    cam.width = 1080;
+    cam.height = 2160;
+    double toLat = NAN, toLon = NAN, drive = 0;
+    bool car = false;
+    for (int i = 1; i < argc; ++i) {
+      const std::string a = argv[i];
+      auto next = [&]() -> const char* {
+        if (i + 1 >= argc) fail("Missing value after " + a);
+        return argv[++i];
+      };
+      if (a == "--map") maps.push_back(next());
+      else if (a == "--at") parsePair(next(), &cam.lat, &cam.lon);
+      else if (a == "--zoom") cam.zoom = std::atof(next());
+      else if (a == "--bearing") cam.bearingDeg = std::atof(next());
+      else if (a == "--pitch") cam.pitchDeg = std::atof(next());
+      else if (a == "--theme") theme = next();
+      else if (a == "--size") std::sscanf(next(), "%dx%d", &cam.width, &cam.height);
+      else if (a == "--center-y") cam.centerY = std::atof(next());
+      else if (a == "--core") core = next();
+      else if (a == "--to") parsePair(next(), &toLat, &toLon);
+      else if (a == "--drive") drive = std::atof(next());
+      else if (a == "--car") car = true;
+      else if (a == "--out") out = next();
+      else fail("Unknown option " + a);
+    }
+    if (maps.empty()) fail("Give at least one --map");
+
+    // --- EGL without a window: a context and an off-screen framebuffer.
+    auto getPlatformDisplay =
+        reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC>(eglGetProcAddress("eglGetPlatformDisplayEXT"));
+    EGLDisplay dpy = getPlatformDisplay ? getPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr)
+                                        : eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (dpy == EGL_NO_DISPLAY || !eglInitialize(dpy, nullptr, nullptr)) fail("No EGL display");
+    const EGLint cfgAttr[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, 0, EGL_NONE};
+    EGLConfig cfg;
+    EGLint n = 0;
+    if (!eglChooseConfig(dpy, cfgAttr, &cfg, 1, &n) || n < 1) fail("No EGL config for OpenGL ES 3");
+    eglBindAPI(EGL_OPENGL_ES_API);
+    const EGLint ctxAttr[] = {EGL_CONTEXT_MAJOR_VERSION, 3, EGL_NONE};
+    EGLContext ctx = eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, ctxAttr);
+    if (ctx == EGL_NO_CONTEXT || !eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx)) fail("No GL context");
+
+    const int w = cam.width, h = cam.height;
+    GLuint msFbo, msColor, msStencil, fbo, color;
+    glGenFramebuffers(1, &msFbo);
+    glGenRenderbuffers(1, &msColor);
+    glGenRenderbuffers(1, &msStencil);
+    glBindRenderbuffer(GL_RENDERBUFFER, msColor);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, w, h);
+    glBindRenderbuffer(GL_RENDERBUFFER, msStencil);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH24_STENCIL8, w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, msFbo);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msColor);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, msStencil);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fail("Framebuffer incomplete");
+    glGenFramebuffers(1, &fbo);
+    glGenRenderbuffers(1, &color);
+    glBindRenderbuffer(GL_RENDERBUFFER, color);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color);
+
+    dm::map::MapView view;
+    for (const auto& m : maps) view.addSource(m);
+    view.setTheme(theme == "day" ? dm::map::Theme::Day : dm::map::Theme::Night);
+
+    if (!core.empty() && !std::isnan(toLat)) {
+      auto rc = dm::RoutingCore::open(core);
+      const auto routes = rc->routes({cam.lat, cam.lon}, {toLat, toLon}, dm::RouteOptions{});
+      const auto& pts = routes.front().points;
+      view.setRoute(pts);
+      // Walk `drive` metres along the route for the car.
+      double done = 0;
+      size_t i = 0;
+      for (; i + 1 < pts.size(); ++i) {
+        const double seg = dm::distanceM(pts[i], pts[i + 1]);
+        if (done + seg >= drive) break;
+        done += seg;
+      }
+      if (i + 1 >= pts.size()) i = pts.size() - 2;
+      const double seg = std::max(dm::distanceM(pts[i], pts[i + 1]), 1e-6);
+      const double f = std::clamp((drive - done) / seg, 0.0, 1.0);
+      cam.lat = pts[i].lat + (pts[i + 1].lat - pts[i].lat) * f;
+      cam.lon = pts[i].lon + (pts[i + 1].lon - pts[i].lon) * f;
+      // Heading: towards a point ~40 m ahead, for a steadier picture.
+      size_t j = i + 1;
+      double ahead = dm::distanceM({cam.lat, cam.lon}, pts[j]);
+      while (j + 1 < pts.size() && ahead < 40) {
+        ahead += dm::distanceM(pts[j], pts[j + 1]);
+        ++j;
+      }
+      cam.bearingDeg = dm::bearingDeg({cam.lat, cam.lon}, pts[j]);
+      view.setRouteProgress(drive);
+      car = true;
+      std::printf("route %.0f m, %.0f s; car at %.5f,%.5f heading %.0f\n", routes.front().metres,
+                  routes.front().seconds, cam.lat, cam.lon, cam.bearingDeg);
+    }
+    view.setCar(car, cam.lat, cam.lon, cam.bearingDeg);
+    dm::map::LabelOptions lo;
+    lo.density = static_cast<float>(w) / 412.0f;  // a Pixel 8 is ~412 dp wide
+    view.setLabelOptions(lo);
+
+    cam.update();
+    glBindFramebuffer(GL_FRAMEBUFFER, msFbo);
+    // Render until every tile is loaded and uploaded.
+    bool done = false;
+    for (int pass = 0; pass < 50 && !done; ++pass) {
+      done = view.render(cam);
+      if (!done) view.waitIdle();
+    }
+    // Time one frame with everything ready.
+    const auto t0 = std::chrono::steady_clock::now();
+    view.render(cam);
+    glFinish();
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, msFbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+    std::vector<uint8_t> px(static_cast<size_t>(w) * h * 4);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    writePng(out, w, h, px);
+    // A blank or one-colour picture means nothing was drawn.
+    std::vector<uint32_t> colours;
+    for (size_t i = 0; i < px.size(); i += 4 * 97) colours.push_back(px[i] << 16 | px[i + 1] << 8 | px[i + 2]);
+    std::sort(colours.begin(), colours.end());
+    const size_t distinct = static_cast<size_t>(std::unique(colours.begin(), colours.end()) - colours.begin());
+
+    const auto st = view.stats();
+    std::printf("%s: %d tiles (%d stand-ins), %.1f MB geometry, frame %.0f ms (software GL), %zu labels, complete=%d\n",
+                out.c_str(), st.tilesDrawn, st.tilesFallback, st.geometryMb, ms, view.labels().size(), done);
+
+    std::ofstream lj(out + ".labels.json");
+    lj << "[\n";
+    const auto& labels = view.labels();
+    for (size_t i = 0; i < labels.size(); ++i) {
+      const auto& l = labels[i];
+      lj << "  {\"kind\": " << static_cast<int>(l.kind) << ", \"text\": \"" << jsonEscape(l.text) << "\", \"x\": " << l.x
+         << ", \"y\": " << l.y << ", \"angle\": " << l.angle << ", \"size\": " << l.size << ", \"alpha\": " << l.alpha
+         << "}" << (i + 1 < labels.size() ? "," : "") << "\n";
+    }
+    lj << "]\n";
+    eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroyContext(dpy, ctx);
+    eglTerminate(dpy);
+    if (distinct < 4) {
+      std::fprintf(stderr, "dm_map_snapshot: the picture is nearly blank (%zu colours)\n", distinct);
+      return 3;
+    }
+    return done ? 0 : 2;
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "dm_map_snapshot: %s\n", e.what());
+    return 1;
+  }
+}
