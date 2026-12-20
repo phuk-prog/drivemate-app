@@ -63,6 +63,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val lowerLimitInM: Double = 0.0,
         val sectionMph: Double = 0.0,
         val sectionActive: Boolean = false,
+        /** The nearest speed camera ahead (metres), or -1; and how many are ahead within 2 km. */
+        val nextCameraM: Double = -1.0,
+        val camerasAhead: Int = 0,
     ) {
         val laneRangeM: Double get() = when {
             roadRefStyle == RefStyle.Motorway -> 1609.344
@@ -100,6 +103,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             snappedLat = v[11], snappedLon = v[12], alongM = v[15], onRoute = v[16] != 0.0,
             thenGapM = v.getOrElse(17) { 0.0 },
             lowerLimitMph = v[18].toInt(), lowerLimitInM = v[19], sectionMph = v[20], sectionActive = v[21] != 0.0,
+            nextCameraM = v.getOrElse(22) { -1.0 }, camerasAhead = v.getOrElse(23) { 0.0 }.toInt(),
         )
     }
 

@@ -178,3 +178,10 @@ Still open in bundle 2: speed limit changes (no alert when the limit drops); a s
 - Driving screen: a status line says "Live traffic on" or "Offline: maps and guidance on the phone" (`DriveScreen`; the Android side is checked by CI only, no SDK here).
 - Item 12 (road-ahead rail with distances to cameras and limits) is still open: the card shows the next two steps only. It needs the upcoming cameras and limits passed to the UI.
 - Limit warnings average about 5 per route in the test set, all 40 mph+ drops; small urban steps (30 to 20) are on screen only.
+
+### Bundle 2: finished (`feature/road-ahead`)
+- Road-ahead: the driving screen shows the nearest speed camera ahead with its distance, and how many are ahead within 2 km ("Speed camera in 400 yds (3 ahead)"). Engine fields `nextCameraM` and `camerasAhead` are appended to the state array (indices 22 and 23).
+- A lower limit just after a junction is said in the junction prompt ("…, speed limit 30 miles per hour ahead"), once.
+- Simulated drives, 205 routes: lower limits announced 1331 of 1527 drops (87%, was 1037); cameras 233/233; spoken before the junction 6941/6941; prompts under 1.5 s apart: 1; 0 false reroutes; 205/205 arrivals.
+- Left open (low value): the remaining 13% of drops are short approaches where the 10 to 200 m window closes before a prompt is free. Tighter gaps would cost prompt spacing.
+- The Android side (road-ahead text, state fields) is checked by CI build only.
