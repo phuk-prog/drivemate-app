@@ -44,38 +44,60 @@ Row row(const uint8_t* base, uint32_t i) {
   return {load<int32_t>(p), load<int32_t>(p + 4), load<uint32_t>(p + 8), load<uint32_t>(p + 12), p[16], p[17]};
 }
 
-// Do these words (a name's, maybe with its area's) cover every query word?
-// Each query word must start one of them; the last may also be a short form.
-bool covers(const std::vector<std::vector<std::string>>& query, const std::vector<std::string>& have) {
-  std::vector<bool> used(have.size(), false);
-  for (const auto& alts : query) {
-    bool found = false;
-    for (size_t i = 0; i < have.size() && !found; ++i) {
-      if (used[i]) continue;
-      for (const auto& a : alts)
-        if (have[i].compare(0, a.size(), a) == 0) {
-          used[i] = true;
-          found = true;
-          break;
-        }
+// Does word `w` match query word `alts`? Words already typed must match whole
+// (short forms count); the last word, maybe still being typed, may be the
+// start of a word. Sets *exact when it matched a whole word.
+bool wordMatches(const std::string& w, const std::vector<std::string>& alts, bool last, bool* exact) {
+  for (const auto& a : alts) {
+    if (w == a) {
+      *exact = true;
+      return true;
     }
-    if (!found) return false;
+  }
+  if (!last) return false;
+  for (const auto& a : alts)
+    if (w.compare(0, a.size(), a) == 0) {
+      *exact = false;
+      return true;
+    }
+  return false;
+}
+
+// Do these words cover every query word (each a different word)? Sets
+// *lastExact when the last query word matched a whole word.
+bool covers(const std::vector<std::vector<std::string>>& query, const std::vector<std::string>& have, bool* lastExact) {
+  std::vector<bool> used(have.size(), false);
+  *lastExact = true;
+  for (size_t k = 0; k < query.size(); ++k) {
+    const bool last = k + 1 == query.size();
+    // Prefer a whole-word match for the last word.
+    int pick = -1;
+    bool pickExact = false;
+    for (size_t i = 0; i < have.size(); ++i) {
+      if (used[i]) continue;
+      bool exact = false;
+      if (wordMatches(have[i], query[k], last, &exact) && (pick < 0 || (exact && !pickExact))) {
+        pick = static_cast<int>(i);
+        pickExact = exact;
+      }
+    }
+    if (pick < 0) return false;
+    used[static_cast<size_t>(pick)] = true;
+    if (last) *lastExact = pickExact;
   }
   return true;
 }
 
-// How well the name alone matches: 0 starts with the query words in order,
-// 1 has them in order, 2 has them in any order, -1 not all in the name.
-int nameTier(const std::vector<std::vector<std::string>>& q, const std::vector<std::string>& name) {
-  if (!covers(q, name)) return -1;
-  auto starts = [](const std::string& w, const std::vector<std::string>& alts) {
-    for (const auto& a : alts)
-      if (w.compare(0, a.size(), a) == 0) return true;
-    return false;
-  };
+// How well the name matches: 0 starts with the query words in order, 1 has
+// them in order, 2 in any order, -1 not all in it.
+int nameTier(const std::vector<std::vector<std::string>>& q, const std::vector<std::string>& name, bool* lastExact) {
+  if (!covers(q, name, lastExact)) return -1;
   for (size_t s = 0; s + q.size() <= name.size(); ++s) {
     bool ok = true;
-    for (size_t k = 0; k < q.size() && ok; ++k) ok = starts(name[s + k], q[k]);
+    for (size_t k = 0; k < q.size() && ok; ++k) {
+      bool e;
+      ok = wordMatches(name[s + k], q[k], k + 1 == q.size(), &e);
+    }
     if (ok) return s == 0 ? 0 : 1;
   }
   return 2;
@@ -98,9 +120,10 @@ double kindWeight(Kind k) {
 
 void scoreResult(Result& r, std::optional<LatLon> near, uint8_t importance) {
   if (near) r.distanceM = distanceM(*near, r.pos);
-  // Tier first; then nearness (log scale: 1 km vs 2 km matters, 300 vs 310 km not) and kind.
+  // How well it matched (set by the caller in r.score), then nearness (log
+  // scale: 1 km vs 2 km matters, 300 vs 310 km not), kind and importance.
   const double km = r.distanceM < 0 ? 50.0 : r.distanceM / 1000.0;
-  r.score = r.tier * 100.0 + std::log2(1.0 + km) * 2.0 + kindWeight(r.kind) * 2.0 - importance / 64.0;
+  r.score += std::log2(1.0 + km) * 2.0 + kindWeight(r.kind) * 2.0 - importance / 32.0;
 }
 
 }  // namespace
@@ -208,24 +231,50 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
         if (e >= entries_ || !seen.insert(e).second) continue;
         const Row rw = row(entryBase_, e);
         const std::vector<std::string> nameWords = words(str(rw.name));
-        int tier = nameTier(q, nameWords);
-        if (tier < 0) {
-          // Not all in the name: the rest may name the area ("high st bristol").
+        const std::string_view context = str(rw.context);
+        // A place to go has what it is first in its area line ("Station · Paddington, London").
+        std::string_view what, area = context;
+        if (static_cast<Kind>(rw.kind) == Kind::Poi) {
+          const auto dot = context.find(" \xC2\xB7 ");
+          what = context.substr(0, dot);
+          area = dot == std::string_view::npos ? std::string_view() : context.substr(dot + 4);
+        }
+        const std::vector<std::string> areaWords = words(area);
+        bool lastExact = true;
+        int tier = nameTier(q, nameWords, &lastExact);
+        if (tier < 0 && !what.empty()) {
+          // "paddington station": the name and what it is.
           std::vector<std::string> both = nameWords;
-          const auto ctx = words(str(rw.context));
-          both.insert(both.end(), ctx.begin(), ctx.end());
-          if (!covers(q, both)) continue;
+          const auto w = words(what);
+          both.insert(both.end(), w.begin(), w.end());
+          if (covers(q, both, &lastExact)) tier = 2;
+        }
+        if (tier < 0) {
+          // The rest may name the area ("high st bath").
+          std::vector<std::string> both = nameWords;
+          both.insert(both.end(), areaWords.begin(), areaWords.end());
+          if (!covers(q, both, &lastExact)) continue;
           tier = 3;
         }
         Result res;
         res.name = str(rw.name);
-        res.context = str(rw.context);
+        res.context = std::string(context);
         res.kind = static_cast<Kind>(rw.kind);
         res.pos = {rw.lat / 1e6, rw.lon / 1e6};
         res.tier = tier;
-        scoreResult(res, near, rw.importance);
+        static constexpr double kTierCost[] = {0, 4, 8, 14};
+        res.score = kTierCost[tier];
+        // Only the start of a word matched ("bath" in "Bathurst"): weaker than a whole-word match anywhere.
+        if (!lastExact) res.score += 12;
         // The whole name typed ("bedminster"): the place itself before streets named after it.
-        if (tier == 0 && nameWords.size() == qw.size()) res.score -= 4;
+        if (tier == 0 && nameWords.size() == qw.size() && lastExact) res.score -= 4;
+        // A typed word names its area too ("edinburgh castle" -> the one in Edinburgh).
+        if (tier < 3) {
+          for (const auto& aw : areaWords)
+            for (const auto& qword : qw)
+              if (aw == qword) res.score -= 3;
+        }
+        scoreResult(res, near, rw.importance);
         out.push_back(std::move(res));
       }
     }
