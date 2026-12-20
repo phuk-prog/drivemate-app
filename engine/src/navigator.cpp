@@ -38,7 +38,7 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
 
 void Navigator::use(Route r) {
   Guidance g = buildGuidance(r, tags_, to_, junctions_);
-  applyDriveTiming(r, g);
+  etaElapsedS_ = driveTiming(r, g);
   route_ = std::move(r);
   guidance_ = std::move(g);
   matcher_.reset();
@@ -81,7 +81,7 @@ double Navigator::elapsedAt(double alongM) const {
   const auto& d = guidance_.pointAtM;
   const double len = d[i + 1] - d[i];
   const double f = len > 0 ? std::clamp((alongM - d[i]) / len, 0.0, 1.0) : 0.0;
-  return route_.elapsedS[i] + f * (route_.elapsedS[i + 1] - route_.elapsedS[i]);
+  return etaElapsedS_[i] + f * (etaElapsedS_[i + 1] - etaElapsedS_[i]);
 }
 
 bool Navigator::routeUsesWayNear(int64_t way, double alongM) const {
@@ -168,7 +168,7 @@ NavState Navigator::update(const GpsEstimate& est) {
     s.lowerLimitMph = lowerLimitAhead(guidance_, piece, along, s.lowerLimitInM);
   }
   s.remainingM = std::max(0.0, line_->lengthM() - along);
-  s.remainingS = std::max(0.0, route_.seconds - elapsedAt(along));
+  s.remainingS = std::max(0.0, etaElapsedS_.back() - elapsedAt(along));
 
   // The next step: the first not yet passed. A roundabout stays current until it is left.
   const auto& steps = guidance_.steps;

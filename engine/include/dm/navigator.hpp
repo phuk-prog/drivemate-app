@@ -91,6 +91,7 @@ class Navigator {
   NavigatorConfig cfg_;
   LatLon to_;
   Route route_;
+  std::vector<double> etaElapsedS_;
   Guidance guidance_;
   std::unique_ptr<RouteLine> line_;
   std::unique_ptr<RouteMatcher> matcher_;

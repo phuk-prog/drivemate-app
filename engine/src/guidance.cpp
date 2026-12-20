@@ -248,7 +248,8 @@ std::string exitDetails(const Ctx& c, Step& s, size_t i, const Tags& in, const J
 
 }  // namespace
 
-void applyDriveTiming(Route& r, const Guidance& g) {
+std::vector<double> driveTiming(const Route& r, const Guidance& g) {
+  auto elapsed = r.elapsedS;
   // Keep the router's slower estimates. Cap optimistic segment speeds and
   // account for slowing at turns. These planning assumptions are not speed limits.
   if (r.elapsedS.size() == g.pointAtM.size() && !g.pieces.empty()) {
@@ -263,17 +264,15 @@ void applyDriveTiming(Route& r, const Guidance& g) {
         default: break;
       }
     }
-    double previous = r.elapsedS.front();
     for (size_t i = 1; i < r.elapsedS.size(); ++i) {
       const RoadPiece& road = g.pieces[i - 1];
       const double metres = g.pointAtM[i] - g.pointAtM[i - 1];
       const double capMph = road.speedLimitMph > 0 ? road.speedLimitMph * 0.90 : 63.0;
-      const double original = r.elapsedS[i] - previous;
-      previous = r.elapsedS[i];
-      r.elapsedS[i] = r.elapsedS[i - 1] + std::max(original, metres / (capMph * 0.44704)) + pause[i];
+      const double original = r.elapsedS[i] - r.elapsedS[i - 1];
+      elapsed[i] = elapsed[i - 1] + std::max(original, metres / (capMph * 0.44704)) + pause[i];
     }
-    r.seconds = r.elapsedS.back();
   }
+  return elapsed;
 }
 
 int lowerLimitAhead(const Guidance& g, size_t piece, double alongM, double& distanceM) {

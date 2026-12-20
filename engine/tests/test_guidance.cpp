@@ -221,9 +221,10 @@ TEST(drive_timing_and_lower_limit_lookahead) {
   r.choices[1] = 2;
   r.elapsedS = {0, 5, 45};
   auto g = dm::buildGuidance(r, t, r.points.back());
-  dm::applyDriveTiming(r, g);
-  CHECK_NEAR(r.elapsedS[1], 300.0 / (45 * 0.44704) + 5, 0.1);
-  CHECK_NEAR(r.seconds - r.elapsedS[1], 40, 0.1);
+  const auto eta = dm::driveTiming(r, g);
+  CHECK_EQ(r.elapsedS[1], 5.0);
+  CHECK_NEAR(eta[1], 300.0 / (45 * 0.44704) + 5, 0.1);
+  CHECK_NEAR(eta.back() - eta[1], 40, 0.1);
   double gap = 0;
   CHECK_EQ(dm::lowerLimitAhead(g, 0, 0, gap), 0);
   CHECK_EQ(dm::lowerLimitAhead(g, 0, 150, gap), 30);

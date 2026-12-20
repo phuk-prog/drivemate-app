@@ -89,8 +89,8 @@ struct Guidance {
   std::vector<double> camerasAtM;     // speed cameras on the route
 };
 
-// Apply once to the navigator's private copy of a planned route.
-void applyDriveTiming(Route& r, const Guidance& g);
+// Cumulative ETA estimates kept separate from the original route timing.
+std::vector<double> driveTiming(const Route& r, const Guidance& g);
 // Only the first transition within 200 m, never across an unknown section.
 int lowerLimitAhead(const Guidance& g, size_t piece, double alongM, double& distanceM);
 
