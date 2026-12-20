@@ -740,6 +740,15 @@ void MapView::clearSources() {
   ++d_->sourcesVersion;
 }
 
+int MapView::dataZoomAt(double lat, double lon) const {
+  const double mx = Camera::mercX(lon), my = Camera::mercY(lat);
+  std::lock_guard<std::mutex> l(d_->mutex);
+  int z = 0;
+  for (const auto& s : d_->sources)
+    if (mx >= s->mx0 && mx <= s->mx1 && my >= s->my0 && my <= s->my1) z = std::max(z, s->file->maxZoom());
+  return z;
+}
+
 void MapView::setTheme(Theme t) {
   std::lock_guard<std::mutex> l(d_->stateMutex);
   d_->theme = t;

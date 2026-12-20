@@ -84,7 +84,7 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text("DriveMate needs your location to guide you.", color = c.text, fontSize = 16.sp)
-                    Button(onClick = onAllowLocation, colors = ButtonDefaults.buttonColors(containerColor = c.brand)) { Text("Allow location") }
+                    Button(onClick = onAllowLocation, colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) { Text("Allow location") }
                 }
             } else if (estimate == null) {
                 Text(

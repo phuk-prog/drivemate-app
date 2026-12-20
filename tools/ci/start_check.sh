@@ -3,6 +3,8 @@
 # still running and shows the engine line and a GPS estimate. Fails on any crash.
 set -euo pipefail
 PKG=com.drivemate.app
+# Keep the phone's log whatever happens, for the artifact.
+trap 'adb logcat -d > logcat.txt 2>/dev/null || true' EXIT
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION
 adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION

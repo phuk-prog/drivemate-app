@@ -153,7 +153,7 @@ fun OfflineDataCard(core: CoreDownloader.State, search: SearchData.State, onDown
         if (!ready && !busy) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { onDownload(false) }, modifier = Modifier.heightIn(min = 48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = c.brand)) { Text("Download on Wi-Fi") }
+                    colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) { Text("Download on Wi-Fi") }
                 if (core is CoreDownloader.State.WaitingForWifi) {
                     Button(onClick = { onDownload(true) }, modifier = Modifier.heightIn(min = 48.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine)) { Text("Use mobile data", color = c.text) }
