@@ -82,6 +82,14 @@ struct Driver {
   }
 };
 
+// True when step k repeats the instruction of step k-1 and that instruction was just
+// said (a junction split into two identical steps): the driver already has it.
+bool steps_text_equal_prev_heard(const dm::Guidance& g, size_t k, const std::string& heard, double heardT, double reach) {
+  return k >= 1 && g.steps[k].type != dm::Maneuver::Arrive && g.steps[k].text == g.steps[k - 1].text &&
+         g.steps[k].atM - std::max(g.steps[k - 1].atM, g.steps[k - 1].leaveAtM) <= 30.0 &&
+         heard.find(g.steps[k].text) != std::string::npos && reach - heardT < 30.0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -127,6 +135,8 @@ int main(int argc, char** argv) {
       dm::GpsFilter filter;
       std::map<int, std::vector<std::pair<double, int>>> heard;  // step -> (time, kind 0 early 1 act)
       double lastSay = -1e9;
+      std::string lastHeardText;
+      double lastHeardT = -1e9;
       bool arrived = false;
       int rr = 0;
       for (double t = 0;; t += 1.0) {
@@ -163,8 +173,14 @@ int main(int argc, char** argv) {
           const bool act = say.rfind("In ", 0) != 0;
           if (s.stepIndex >= 0) heard[s.stepIndex].push_back({t, act ? 1 : 0});
           // "..., then turn right": the step after is spoken too.
-          if (act && s.stepIndex >= 0 && say.find(", then ") != std::string::npos)
-            heard[s.stepIndex + 1].push_back({t, 1});
+          // Each "then" names one more step; all of them count as said.
+          if (act && s.stepIndex >= 0) {
+            int more = 0;
+            for (size_t at = say.find(", then "); at != std::string::npos; at = say.find(", then ", at + 1)) ++more;
+            for (int c = 1; c <= more; ++c) heard[s.stepIndex + c].push_back({t, 1});
+          }
+          lastHeardText = say;
+          lastHeardT = t;
           if (log.is_open()) log << j[0] << " t=" << t << " to step " << s.stepIndex << " (" << s.toStepM << " m): " << say << "\n";
         }
       }
@@ -178,9 +194,14 @@ int main(int argc, char** argv) {
           if (kind == 1 && act < 0) act = t;
           if (kind == 0 && early < 0) early = t;
         }
+        // The same instruction as the step before, heard just before: the driver already has it.
+        const bool repeatHeard = steps_text_equal_prev_heard(guide, k, lastHeardText, lastHeardT, reach);
         if (act >= 0 && act < reach) {
           ++actSaid;
           actLead.push_back(reach - act);
+        } else if (repeatHeard) {
+          ++actSaid;
+          actLead.push_back(0.0);
         } else if (log.is_open()) {
           std::printf("Remaining at missed decision %.1f m, final step %zu\n", guide.pointAtM.back() - guide.steps[k].atM, guide.steps.size() - 1);
           const double before = drv.timeAt(std::max(guide.steps[k - 1].atM, guide.steps[k - 1].leaveAtM));
