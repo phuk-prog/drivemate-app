@@ -20,18 +20,25 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.data.Settings
 import com.drivemate.app.engine.Engine
+import com.drivemate.app.location.TraceRecorder
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.ThemeChoice
 import kotlinx.coroutines.launch
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.FileProvider
+import java.io.File
 
 /** Settings: look, voice, routes to avoid, saved places, offline data, maps, GPS check, about. */
 @Composable
@@ -73,6 +80,17 @@ fun SettingsScreen(
             }
             Section("Voice") {
                 Toggle("Spoken directions", v.voice) { on -> onChange { it.copy(voice = on) } }
+            }
+            Section("Drive logs (for testing)") {
+                Toggle("Record GPS while the app runs", v.recordDrives) { on -> onChange { it.copy(recordDrives = on) } }
+                val ctx = LocalContext.current
+                val latest = remember { TraceRecorder.latest(File(ctx.filesDir, TraceRecorder.DIR)) }
+                Text(if (latest == null) "No drive log yet." else "Latest: ${latest.name}", color = c.textMuted, fontSize = 13.sp)
+                if (latest != null) Box(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.brand, RoundedCornerShape(12.dp))
+                        .clickable { shareTrace(ctx, latest) },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Share latest drive log", color = c.onBrand, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             }
             Section("Routes") {
                 Toggle("Avoid motorways", v.avoidMotorways) { on -> onChange { it.copy(avoidMotorways = on) } }
@@ -201,4 +219,12 @@ private fun KeyRow(label: String, key: String, onSet: (String) -> Unit, test: su
             }
         }
     }
+}
+
+/** Sends one drive log out through the system share sheet. */
+private fun shareTrace(context: Context, file: File) {
+    val uri = FileProvider.getUriForFile(context, TraceRecorder.AUTHORITY, file)
+    val send = Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(send, "Share drive log"))
 }

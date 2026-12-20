@@ -185,3 +185,9 @@ Still open in bundle 2: speed limit changes (no alert when the limit drops); a s
 - Simulated drives, 205 routes: lower limits announced 1331 of 1527 drops (87%, was 1037); cameras 233/233; spoken before the junction 6941/6941; prompts under 1.5 s apart: 1; 0 false reroutes; 205/205 arrivals.
 - Left open (low value): the remaining 13% of drops are short approaches where the 10 to 200 m window closes before a prompt is free. Tighter gaps would cost prompt spacing.
 - The Android side (road-ahead text, state fields) is checked by CI build only.
+
+### Bundle 3 (GPS): trace recording (`feature/gps-trace`, item 24)
+- Settings → Drive logs (for testing): "Record GPS while the app runs" (off by default). While on, every raw GPS fix goes to a CSV in the app's private storage (`traces/drive-<time>.csv`), with the same first seven columns as the scorecard's recorded drives (`t,lat,lon,acc,speed,bearing,fix`).
+- "Share latest drive log" sends the newest file through the system share sheet (FileProvider, authority `com.drivemate.app.traces`).
+- To replay a real drive: copy the file into `engine/tests/data/traces/` with an endpoint line in the scorecard table, then run `dm_drive_eval … traces`. The replay checks reroutes and arrival; it has no true path, so it cannot score position error.
+- The recorder is Kotlin: CI builds it, but nothing has been run on a phone yet.

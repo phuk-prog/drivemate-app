@@ -1,5 +1,6 @@
 package com.drivemate.app
 
+import java.io.File
 import android.Manifest
 import android.app.Application
 import android.content.Intent
@@ -9,6 +10,7 @@ import androidx.core.content.ContextCompat
 import com.drivemate.app.data.Settings
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.location.GpsSource
+import com.drivemate.app.location.TraceRecorder
 import com.drivemate.app.map.MapEngine
 import com.drivemate.app.map.MapFeed
 import com.drivemate.app.map.MapPacks
@@ -99,7 +101,9 @@ class DriveMateApp : Application() {
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     fun startGpsIfAllowed() {
-        if (hasLocation()) gps.start()
+        if (!hasLocation()) return
+        gps.recorder = if (settings.values.value.recordDrives) TraceRecorder(File(filesDir, TraceRecorder.DIR)) else null
+        gps.start()
     }
 
     fun reloadMaps() {

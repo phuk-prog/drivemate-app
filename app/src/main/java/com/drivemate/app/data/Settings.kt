@@ -22,6 +22,8 @@ class Settings(context: Context) {
     data class Values(
         val theme: ThemeChoice = ThemeChoice.Auto,
         val voice: Boolean = true,
+        /** Testing: keep a CSV of raw GPS fixes while the app runs (see TraceRecorder). Off by default. */
+        val recordDrives: Boolean = false,
         val setupDone: Boolean = false,
         val addresses: List<SavedPlace> = emptyList(),
         val sectionFrom: SavedPlace? = null,
@@ -57,6 +59,7 @@ class Settings(context: Context) {
             }.getOrDefault(emptyList()),
             setupDone = prefs.getBoolean("setupDone", prefs.contains("voice")),
             voice = prefs.getBoolean("voice", true),
+            recordDrives = prefs.getBoolean("recordDrives", false),
             avoidMotorways = prefs.getBoolean("avoidMotorways", false),
             avoidTolls = prefs.getBoolean("avoidTolls", false),
             avoidFerries = prefs.getBoolean("avoidFerries", false),
@@ -72,6 +75,7 @@ class Settings(context: Context) {
         prefs.edit()
             .putString("theme", v.theme.name)
             .putBoolean("voice", v.voice)
+            .putBoolean("recordDrives", v.recordDrives)
             .putBoolean("setupDone", v.setupDone)
             .putString("addresses", JSONArray(v.addresses.map { it.toJson() }).toString())
             .putBoolean("avoidMotorways", v.avoidMotorways)
