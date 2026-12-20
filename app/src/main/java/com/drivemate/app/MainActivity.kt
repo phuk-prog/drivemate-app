@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
             DriveMateTheme(choice = v.theme) {
                 val night = LocalDmColors.current == NightBlue
                 val mapView: @Composable (Modifier, Float) -> Unit = { m, cy -> DriveMap(map, night = night, centerY = cy, modifier = m) }
-                val offline: @Composable () -> Unit = { OfflineDataCard(coreState, searchState, routing::download) }
+                val offline: @Composable () -> Unit = { OfflineDataCard(coreState, searchState, routing.core.onWifi(), routing::download) }
                 val d = drive
                 if (d != null) {
                     val ui by d.ui.collectAsState()

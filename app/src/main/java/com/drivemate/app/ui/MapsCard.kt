@@ -38,7 +38,7 @@ fun MapsCard(
     ) {
         Text("Detailed maps", color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(
-            "The UK overview is built in. Add a region for every street and building there. Works offline once downloaded.",
+            "The UK overview is built in. Add a region for every street and building there. Works offline once downloaded. Wi-Fi is cheaper, but mobile data works too.",
             color = c.textMuted, fontSize = 14.sp,
         )
         if (ui.packs.isEmpty()) {
@@ -73,7 +73,7 @@ fun MapsCard(
                         colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
                     ) { Text("Use mobile data") }
                     else -> Button(
-                        onClick = { onDownload(p, false) }, modifier = Modifier.heightIn(min = 44.dp),
+                        onClick = { onDownload(p, true) }, modifier = Modifier.heightIn(min = 44.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
                     ) { Text("Download") }
                 }
