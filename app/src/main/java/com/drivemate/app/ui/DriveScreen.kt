@@ -160,6 +160,8 @@ private fun DriveCards(
         ) {
             if (s == null || step == null) {
                 Text(if (s?.arrived == true) "You have arrived" else "Finding your position…", color = c.onBrand, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            } else if (s.offRoute && !s.arrived) {
+                Text("Finding a new route…", color = c.onBrand, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             } else if (s.arrived) {
                 Text("You have arrived", color = c.onBrand, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 Text(destinationName, color = c.onBrand, fontSize = 18.sp)
@@ -258,7 +260,7 @@ private fun DriveCards(
         // ---- then / status line
         when {
             s != null && nowMs < ui.newRouteUntil -> StatusLine("New route", c.text)
-            s?.offRoute == true -> StatusLine("Finding a new route…", c.trafficSlow)
+            s?.offRoute == true -> Unit
             then != null && s?.arrived != true -> {
                 val d = Engine.displayDistance(s!!.thenGapM)
                 val what = when {
@@ -285,6 +287,12 @@ private fun DriveCards(
         }
 
         Spacer(Modifier.weight(1f))
+        if (s != null && s.lowerLimitMph > 0 && !ui.gpsLost && !s.arrived) {
+            val ahead = Engine.displayDistance(s.lowerLimitInM)
+            Text("${s.lowerLimitMph} mph in ${ahead.value} ${ahead.unit}",
+                Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
+                color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
         // ---- speed and limit
         Row(Modifier.reportBox("speed", report), verticalAlignment = Alignment.CenterVertically) {
             val limit = if (ui.gpsLost) 0 else s?.speedLimitMph ?: 0

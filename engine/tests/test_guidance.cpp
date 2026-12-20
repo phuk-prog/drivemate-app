@@ -212,6 +212,26 @@ TEST(guidance_unnamed_roundabout_link_resolves_road_without_guessing_exit) {
   CHECK(fork.steps[1].ref.empty());
 }
 
+TEST(drive_timing_and_lower_limit_lookahead) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"maxspeed", "50 mph"}});
+  t.way(2, {{"highway", "residential"}, {"name", "Side Road"}, {"maxspeed", "30 mph"}});
+  auto r = route({at(180, 300), kC, at(90, 200)}, {1, 2});
+  r.exits[1] = {{1, 0.0}};
+  r.choices[1] = 2;
+  r.elapsedS = {0, 5, 45};
+  auto g = dm::buildGuidance(r, t, r.points.back());
+  dm::applyDriveTiming(r, g);
+  CHECK_NEAR(r.elapsedS[1], 300.0 / (45 * 0.44704) + 5, 0.1);
+  CHECK_NEAR(r.seconds - r.elapsedS[1], 40, 0.1);
+  double gap = 0;
+  CHECK_EQ(dm::lowerLimitAhead(g, 0, 0, gap), 0);
+  CHECK_EQ(dm::lowerLimitAhead(g, 0, 150, gap), 30);
+  CHECK_NEAR(gap, 150, 0.1);
+  g.pieces[1].speedLimitMph = 0;
+  CHECK_EQ(dm::lowerLimitAhead(g, 0, 150, gap), 0);
+}
+
 TEST(speed_limits_uk) {
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "70 mph"}, {"maxspeed:variable", "yes"}})), 0);
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "30 mph;50 mph"}})), 0);

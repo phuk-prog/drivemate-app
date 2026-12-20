@@ -248,6 +248,49 @@ std::string exitDetails(const Ctx& c, Step& s, size_t i, const Tags& in, const J
 
 }  // namespace
 
+void applyDriveTiming(Route& r, const Guidance& g) {
+  // Keep the router's slower estimates. Cap optimistic segment speeds and
+  // account for slowing at turns. These planning assumptions are not speed limits.
+  if (r.elapsedS.size() == g.pointAtM.size() && !g.pieces.empty()) {
+    std::vector<double> pause(r.elapsedS.size(), 0.0);
+    for (const Step& step : g.steps) {
+      switch (step.type) {
+        case Maneuver::Roundabout: pause[step.point] = 8.0; break;
+        case Maneuver::MiniRoundabout:
+        case Maneuver::Left: case Maneuver::Right:
+        case Maneuver::SharpLeft: case Maneuver::SharpRight:
+        case Maneuver::UTurn: pause[step.point] = 5.0; break;
+        default: break;
+      }
+    }
+    double previous = r.elapsedS.front();
+    for (size_t i = 1; i < r.elapsedS.size(); ++i) {
+      const RoadPiece& road = g.pieces[i - 1];
+      const double metres = g.pointAtM[i] - g.pointAtM[i - 1];
+      const double capMph = road.speedLimitMph > 0 ? road.speedLimitMph * 0.90 : 63.0;
+      const double original = r.elapsedS[i] - previous;
+      previous = r.elapsedS[i];
+      r.elapsedS[i] = r.elapsedS[i - 1] + std::max(original, metres / (capMph * 0.44704)) + pause[i];
+    }
+    r.seconds = r.elapsedS.back();
+  }
+}
+
+int lowerLimitAhead(const Guidance& g, size_t piece, double alongM, double& distanceM) {
+  distanceM = 0;
+  const int current = g.pieces.at(piece).speedLimitMph;
+  for (size_t i = piece + 1; i < g.pieces.size(); ++i) {
+    const double gap = g.pointAtM.at(i) - alongM;
+    if (gap > 200.0) break;
+    const int next = g.pieces[i].speedLimitMph;
+    if (next == current) continue;
+    if (gap <= 0 || next <= 0 || next > current) break;
+    distanceM = gap;
+    return next;
+  }
+  return 0;
+}
+
 std::string ordinal(int n) {
   const int t = n % 100;
   const char* suffix = (t >= 11 && t <= 13) ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th";

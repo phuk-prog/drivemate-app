@@ -36,6 +36,8 @@ struct NavState {
   int roundaboutExitsPassed = 0;  // on a roundabout: exits already passed
   RoadPiece road;              // the road the car is on
   int speedLimitMph = 0;
+  int lowerLimitMph = 0;
+  double lowerLimitInM = 0;
   double remainingM = 0.0;
   double remainingS = 0.0;
   bool offRoute = false;

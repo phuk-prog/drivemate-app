@@ -291,7 +291,7 @@ JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeStart(J
 }
 
 // [active, stepIndex, toStepM, thenIndex, exitsPassed, speedLimitMph, remainingM, remainingS,
-//  offRoute, rerouted, arrived, onRouteLat, onRouteLon, roadRefStyle, motorway, alongM, onRoute, thenGapM]
+//  offRoute, rerouted, arrived, onRouteLat, onRouteLon, roadRefStyle, motorway, alongM, onRoute, thenGapM, lowerLimitMph, lowerLimitInM]
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUpdate(
     JNIEnv* env, jobject, jlong h, jdouble t, jdouble lat, jdouble lon, jdouble speed, jdouble heading, jdouble acc,
     jboolean coasting) {
@@ -315,7 +315,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.offRoute ? 1.0 : 0.0, s.rerouted ? 1.0 : 0.0, s.arrived ? 1.0 : 0.0,
                          s.match.snapped.lat, s.match.snapped.lon, double(refStyle(s.road.refStyle)),
                          s.road.motorway ? 1.0 : 0.0, s.match.alongM,
-                         (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0, s.thenGapM};
+                         (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0, s.thenGapM, double(s.lowerLimitMph), s.lowerLimitInM};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
