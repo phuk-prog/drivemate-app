@@ -1,0 +1,84 @@
+name: Search data
+
+# Builds the UK offline search file (places, streets, postcodes) from open
+# data and publishes it as a release. Run by hand when the map or the
+# routing core changes, or monthly for new postcodes. The app pins a release
+# by SHA-256.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev
+      - name: UK routing core (release 5), cached
+        uses: actions/cache@v4
+        with:
+          path: core
+          key: routing-core-5-20261202T105716Z-7d3fb1d7c0d7
+      - run: python3 tools/routing/fetch_core.py core
+      - name: UK overview map, cached
+        uses: actions/cache@v4
+        with:
+          path: maps
+          key: map-uk-base-5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a
+      - name: Inputs
+        run: |
+          mkdir -p maps input
+          if [ ! -f maps/uk-base.pmtiles ]; then
+            curl -sSL -o maps/uk-base.pmtiles https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-20261204/uk-base.pmtiles
+          fi
+          echo "5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a  maps/uk-base.pmtiles" | sha256sum -c
+          # OS Code-Point Open (Open Government Licence)
+          curl -sSL -o input/codepo.zip "https://api.os.uk/downloads/v1/products/CodePointOpen/downloads?area=GB&format=CSV&redirect"
+          python3 - <<'EOF'
+          import zipfile
+          z = zipfile.ZipFile("input/codepo.zip")
+          names = sorted(n for n in z.namelist() if n.endswith(".csv") and "/CSV/" in n)
+          with open("input/codepo.csv", "wb") as f:
+              for n in names:
+                  f.write(z.read(n))
+          EOF
+      - name: Build
+        run: |
+          cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDM_BUILD_MAP_GL=OFF
+          cmake --build build --target dm_search_build dm_search
+          build/dm_search_build --places maps/uk-base.pmtiles --core core/uk.dmcore --ways core/uk.dmcore.ways \
+            --postcodes input/codepo.csv --out uk.dmsearch
+          for q in "high street" "bs1 6qf" "bedminster" "kings cross" "cardiff"; do build/dm_search uk.dmsearch "$q" 51.4545,-2.5879 | head -3; done
+          gzip -9 -k uk.dmsearch
+          python3 - <<'EOF'
+          import hashlib, json, os, time
+          def sha(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for b in iter(lambda: f.read(1 << 20), b""):
+                      h.update(b)
+              return h.hexdigest()
+          m = {
+              "format": "DMSRCH01",
+              "file": "uk.dmsearch.gz",
+              "bytes": os.path.getsize("uk.dmsearch.gz"),
+              "sha256": sha("uk.dmsearch.gz"),
+              "raw_bytes": os.path.getsize("uk.dmsearch"),
+              "raw_sha256": sha("uk.dmsearch"),
+              "codepoint_md5": hashlib.md5(open("input/codepo.zip", "rb").read()).hexdigest(),
+              "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "attribution": "Contains OS data (c) Crown copyright and database right. Map data (c) OpenStreetMap contributors.",
+          }
+          json.dump(m, open("search.json", "w"), indent=1)
+          print(json.dumps(m, indent=1))
+          EOF
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="search-uk-$(date -u +%Y%m%dT%H%M%SZ)"
+          gh release create "$tag" uk.dmsearch.gz search.json --title "UK search data $tag" \
+            --notes "Offline search: places and streets (OpenStreetMap), postcodes (OS Code-Point Open). Contains OS data (c) Crown copyright and database right."

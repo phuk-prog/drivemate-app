@@ -27,6 +27,8 @@ add_library(dm_engine STATIC
   src/map/camera.cpp
   src/map/labels.cpp
   src/map/follow.cpp
+  src/search/text.cpp
+  src/search/search_index.cpp
 )
 target_include_directories(dm_engine PUBLIC include)
 # Map files are gzip-compressed: the system zlib (part of Android and every
@@ -78,6 +80,7 @@ if(DM_BUILD_TESTS)
     tests/test_routing.cpp
     tests/test_guidance.cpp
     tests/test_map.cpp
+    tests/test_search.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)
   add_test(NAME dm_engine_tests COMMAND dm_engine_tests)
@@ -90,7 +93,13 @@ if(DM_BUILD_TESTS)
 
   # Routing on the real UK core (2 GB): run by tools/routing/compare.py in CI,
   # not by ctest, because the core is downloaded separately.
-  add_executable(dm_route_eval tools/route_eval.cpp)
+  # Offline search: build the UK file from open data, and query it.
+add_executable(dm_search_build tools/search_build.cpp)
+target_link_libraries(dm_search_build PRIVATE dm_engine)
+add_executable(dm_search tools/search_query.cpp)
+target_link_libraries(dm_search PRIVATE dm_engine)
+
+add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_route_eval PRIVATE dm_engine)
   add_executable(dm_drive_eval tools/drive_eval.cpp)
   target_link_libraries(dm_drive_eval PRIVATE dm_engine)
