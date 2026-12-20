@@ -73,8 +73,10 @@ class MapFeed {
     fun updateCar(
         tSeconds: Double, lat: Double, lon: Double, speedMps: Double, headingDeg: Double, onRoute: Boolean, alongM: Double,
         nextTurnAtM: Double = -1.0,
+        nextTurnEndM: Double = -1.0,
+        closeUp: Boolean = false,
     ) {
-        car = { it.updateCar(tSeconds, lat, lon, speedMps, headingDeg, onRoute, alongM, nextTurnAtM) }
+        car = { it.updateCar(tSeconds, lat, lon, speedMps, headingDeg, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp) }
         maps.forEach(car)
     }
 }

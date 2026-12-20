@@ -129,10 +129,15 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
     }
 
     private fun carStep(st: Navigation.Step): Step {
-        val m = Maneuver.Builder(CarIcons.type(st.type)).setIcon(CarIcons.maneuver(st.type, st.turnDeg, st.roundaboutExit))
+        val ring = st.type == Navigation.Maneuver.Roundabout && st.ringExitDeg >= 0
+        val type = if (ring) Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW_WITH_ANGLE else CarIcons.type(st.type)
+        val icon = CarIcons.maneuver(st.type, if (ring) st.ringExitDeg else st.turnDeg, st.roundaboutExit, st.ringArmsDeg)
+        val m = Maneuver.Builder(type).setIcon(icon)
         if ((st.type == Navigation.Maneuver.Roundabout || st.type == Navigation.Maneuver.MiniRoundabout) && st.roundaboutExit > 0) {
             m.setRoundaboutExitNumber(st.roundaboutExit)
         }
+        // Measured clockwise from the way in (at the bottom, 180) to the way out.
+        if (ring) m.setRoundaboutExitAngle((((st.ringExitDeg - 180.0) % 360 + 360) % 360).toInt().coerceIn(1, 360))
         val cue = st.text.ifEmpty { st.road }
         val b = Step.Builder(SpannableString(cue)).setManeuver(m.build())
         if (st.road.isNotEmpty()) b.setRoad(st.road)

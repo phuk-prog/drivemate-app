@@ -37,7 +37,7 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
 }
 
 void Navigator::use(Route r) {
-  Guidance g = buildGuidance(r, tags_, to_);
+  Guidance g = buildGuidance(r, tags_, to_, junctions_);
   route_ = std::move(r);
   guidance_ = std::move(g);
   matcher_.reset();
@@ -181,9 +181,16 @@ NavState Navigator::update(const GpsEstimate& est) {
     s.toStepM = std::max(0.0, st.atM - along);
     if (st.type == Maneuver::Roundabout)
       for (double x : st.roundaboutExitsAtM) s.roundaboutExitsPassed += along > x ? 1 : 0;
+    // "Then" only when it helps: the next step is close and the one after follows
+    // within about 12 s of it (a driver plans two moves, not a list).
     if (s.stepIndex + 1 < static_cast<int>(steps.size())) {
+      const double v = std::max(est.speedMps, 8.0);
       const double gap = steps[s.stepIndex + 1].atM - std::max(st.atM, st.leaveAtM);
-      if (gap < 1000.0) s.thenIndex = s.stepIndex + 1;
+      const double near = std::clamp(v * 20.0, 250.0, 1200.0);
+      if (gap < std::max(150.0, v * 12.0) && s.toStepM < near) {
+        s.thenIndex = s.stepIndex + 1;
+        s.thenGapM = std::max(0.0, gap);
+      }
     }
   }
 
@@ -216,6 +223,15 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const int k = s.stepIndex;
   const Step& st = steps[k];
   const double d = s.toStepM;
+  // On a roundabout whose instruction was never heard (a late GPS fix, prompts
+  // close together): say the exit while there is still time.
+  if (d <= 5.0 && st.type == Maneuver::Roundabout && !(said_[k] & kAct) && st.roundaboutExit > 0 &&
+      s.roundaboutExitsPassed < st.roundaboutExit) {
+    said_[k] |= kFar | kHalf | kPrepare | kAct;
+    s.say.push_back("Take the " + ordinal(st.roundaboutExit) + " exit");
+    lastPromptT_ = est.t;
+    return;
+  }
   if (d <= 5.0 && st.type != Maneuver::Arrive) return;  // at or past the junction: too late to speak
   const double v = std::max(est.speedMps, 5.0);
   const bool fast = fastRoad(s.road) || est.speedMps > 22.0;

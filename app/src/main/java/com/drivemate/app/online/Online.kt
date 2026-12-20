@@ -31,7 +31,7 @@ data class ChargingNow(val available: Int, val total: Int, val kinds: List<Strin
 enum class NearbyKind(val label: String, val offlineKinds: List<String>, val tomtomCategories: String, val hereCategories: String) {
     Fuel("Fuel", listOf("Petrol station"), "7311", "700-7600-0116"),
     Parking("Parking", listOf("Car park"), "7369,7313", "800-8500-0000"),
-    Charging("EV charging", listOf("EV charging"), "7309", "700-7600-0322"),
+    Charging("Charging", listOf("EV charging"), "7309", "700-7600-0322"),
 }
 
 /** The online extras with whichever keys the driver gave: TomTom first, HERE for search if that is the only key. */

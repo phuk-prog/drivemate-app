@@ -61,6 +61,11 @@ class Search : AutoCloseable {
         }
     }
 
+    /** The town or village a point is in or near, "" if none (call off the main thread). */
+    @Synchronized
+    fun nearestPlace(lat: Double, lon: Double): String =
+        if (files.isEmpty()) "" else String(nativeNearestPlace(files.toLongArray(), lat, lon), Charsets.UTF_8)
+
     private fun split(b: ByteArray): List<String> {
         val out = ArrayList<String>()
         var start = 0
@@ -78,6 +83,7 @@ class Search : AutoCloseable {
     }
 
     private companion object {
+        @JvmStatic external fun nativeNearestPlace(files: LongArray, lat: Double, lon: Double): ByteArray
         @JvmStatic external fun nativeOpen(path: String): Long
         @JvmStatic external fun nativeClose(h: Long)
         @JvmStatic external fun nativeNearby(

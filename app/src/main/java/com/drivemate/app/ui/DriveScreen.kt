@@ -19,6 +19,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -77,11 +82,17 @@ fun DriveScreen(
     val then = s?.thenIndex?.takeIf { it >= 0 && it < ui.steps.size }?.let { ui.steps[it] }
     // The map fills the screen; the cards sit on top of it. The car is drawn
     // two-thirds of the way down, above the speed and arrival bars.
+    // Cards report where they are, so map labels are not hidden under them.
+    val boxes = remember { mutableStateMapOf<String, Rect>() }
+    val keep = boxes.values.flatMap { listOf(it.left, it.top, it.right, it.bottom) }.toFloatArray()
     Box(Modifier.fillMaxSize().background(c.ground)) {
-        DriveMap(map, night = c == NightBlue, centerY = 0.66f, modifier = Modifier.fillMaxSize())
-        DriveCards(ui, s, step, then, destinationName, nowMs, onEnd, onParking)
+        DriveMap(map, night = c == NightBlue, centerY = 0.66f, modifier = Modifier.fillMaxSize(), keepClear = keep)
+        DriveCards(ui, s, step, then, destinationName, nowMs, onEnd, onParking) { key, r -> boxes[key] = r }
     }
 }
+
+private fun Modifier.reportBox(key: String, report: (String, Rect) -> Unit) =
+    onGloballyPositioned { report(key, it.boundsInRoot()) }
 
 @Composable
 private fun DriveCards(
@@ -93,6 +104,7 @@ private fun DriveCards(
     nowMs: Long,
     onEnd: () -> Unit,
     onParking: (() -> Unit)?,
+    report: (String, Rect) -> Unit,
 ) {
     val c = LocalDmColors.current
     Column(
@@ -106,6 +118,7 @@ private fun DriveCards(
         Column(
             Modifier
                 .fillMaxWidth()
+                .reportBox("turn", report)
                 .background(c.brand, RoundedCornerShape(22.dp))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -117,7 +130,7 @@ private fun DriveCards(
                 Text(destinationName, color = c.onBrand, fontSize = 18.sp)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    ManeuverIcon(step.type, step.turnDeg, c.onBrand, 68.dp, step.text)
+                    ManeuverIcon(step.type, step.turnDeg, c.onBrand, 68.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val d = Engine.displayDistance(s.toStepM)
                         Row(verticalAlignment = Alignment.Bottom) {
@@ -126,8 +139,11 @@ private fun DriveCards(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             RoadChip(step.ref, step.refStyle)
+                            val exit = step.type == Navigation.Maneuver.ExitLeft || step.type == Navigation.Maneuver.ExitRight
                             val label = when {
                                 step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0 -> "${ordinal(step.roundaboutExit)} exit"
+                                exit && step.junction.isNotEmpty() -> "Exit at junction ${step.junction}"
+                                exit -> "Take the exit"
                                 step.towards.isNotEmpty() -> step.towards
                                 step.road != step.ref -> step.road
                                 else -> ""
@@ -136,7 +152,29 @@ private fun DriveCards(
                         }
                     }
                 }
-                if (step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0) {
+                val fastExit = step.type == Navigation.Maneuver.ExitLeft || step.type == Navigation.Maneuver.ExitRight ||
+                    ((step.type == Navigation.Maneuver.KeepLeft || step.type == Navigation.Maneuver.KeepRight) && step.junction.isNotEmpty())
+                if (fastExit && (step.towards.isNotEmpty() || step.junction.isNotEmpty())) {
+                    // As on the blue (motorway) or green (primary) sign: junction number, then where it goes.
+                    val signBg = if (s.roadRefStyle == Navigation.RefStyle.Motorway) RoadSign.motorway else RoadSign.primaryGreen
+                    Row(
+                        Modifier.fillMaxWidth().background(signBg, RoundedCornerShape(10.dp)).border(2.dp, Color.White, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (step.junction.isNotEmpty()) {
+                            Box(Modifier.background(Color.Black, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 2.dp)) {
+                                Text(step.junction, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(
+                            step.towards.ifEmpty { step.road }, color = if (signBg == RoadSign.primaryGreen) RoadSign.primaryYellow else Color.White,
+                            fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                // The exit counter only at the roundabout itself (on it, or about to enter).
+                if (step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0 && s.toStepM <= 150.0) {
                     Row(
                         Modifier.fillMaxWidth().background(Color(0x5904122A), RoundedCornerShape(12.dp)).padding(8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -172,7 +210,22 @@ private fun DriveCards(
         when {
             s != null && nowMs < ui.newRouteUntil -> StatusLine("New route", c.text)
             s?.offRoute == true -> StatusLine("Finding a new route…", c.trafficSlow)
-            then != null && s?.arrived != true -> StatusLine("Then: ${then.text}", c.text)
+            then != null && s?.arrived != true -> {
+                val d = Engine.displayDistance(s!!.thenGapM)
+                val what = when {
+                    then.type == Navigation.Maneuver.Roundabout && then.roundaboutExit > 0 ->
+                        "${ordinal(then.roundaboutExit)} exit" + (then.ref.ifEmpty { then.road }.let { if (it.isEmpty()) "" else " \u00B7 $it" })
+                    else -> then.text
+                }
+                Row(
+                    Modifier.reportBox("then", report).background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Then in ${d.value} ${d.unit}", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    ManeuverIcon(then.type, then.turnDeg, c.text, 30.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
+                    Text(what, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
         if (ui.gpsLost) StatusLine("No GPS signal: estimating your position", c.trafficSlow)
         if (s?.arrived == true && onParking != null) {
@@ -210,7 +263,7 @@ private fun DriveCards(
         }
         // ---- arrival bar
         Row(
-            Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(20.dp)).padding(14.dp),
+            Modifier.fillMaxWidth().reportBox("arrival", report).background(c.surface, RoundedCornerShape(20.dp)).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // With live traffic (online), the delay ahead is added.

@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <mutex>
 #include <string_view>
 #include <vector>
 
@@ -53,6 +54,10 @@ class SearchIndex {
   // charging"), nearest first.
   std::vector<Result> nearby(const std::vector<std::string>& kinds, LatLon near, double radiusM, size_t limit = 20) const;
 
+  // The town (or village) a point is in or near, for naming postcodes: "Chorley".
+  // "" when nothing is within a few miles.
+  std::string nearestPlace(LatLon at) const;
+
   uint32_t entryCount() const { return entries_; }
   uint32_t postcodeCount() const { return postcodes_; }
 
@@ -74,6 +79,9 @@ class SearchIndex {
   const char* strings_ = nullptr;
   const uint8_t* postcodeBase_ = nullptr;
   uint32_t entries_ = 0, words_ = 0, stringBytes_ = 0, postcodes_ = 0;
+  // Towns and villages (entry numbers), gathered the first time a postcode needs one.
+  mutable std::once_flag placesOnce_;
+  mutable std::vector<uint32_t> places_;
 };
 
 // Several index files (UK-wide plus detailed regions) searched as one.

@@ -319,6 +319,7 @@ void SearchIndex::searchPostcodes(std::string_view compact, std::optional<LatLon
       r.kind = Kind::Postcode;
       r.pos = {load<int32_t>(p + 8) / 1e6, load<int32_t>(p + 12) / 1e6};
       r.tier = full ? 0 : 1;
+      r.context = nearestPlace(r.pos);
       scoreResult(r, near, 128);
       if (!full) r.score = 50 + n;  // keep postcode order
       out.push_back(std::move(r));
@@ -326,6 +327,36 @@ void SearchIndex::searchPostcodes(std::string_view compact, std::optional<LatLon
     }
     if (n > 0 || full) break;
   }
+}
+
+std::string SearchIndex::nearestPlace(LatLon at) const {
+  std::call_once(placesOnce_, [this] {
+    for (uint32_t i = 0; i < entries_; ++i) {
+      const uint8_t k = entryBase_[size_t(i) * kEntry + 16];
+      if (k <= static_cast<uint8_t>(Kind::Village)) places_.push_back(i);
+    }
+  });
+  // A town or city counts from further away than a village or suburb: a
+  // postcode on the edge of Chorley is "Chorley", not the hamlet next door.
+  const double lat6 = at.lat * 1e6, lon6 = at.lon * 1e6;
+  const double box = 0.09 * 1e6;  // about 6 miles
+  double best = 1e18;
+  uint32_t bestI = UINT32_MAX;
+  for (uint32_t i : places_) {
+    const uint8_t* p = entryBase_ + size_t(i) * kEntry;
+    const int32_t lat = load<int32_t>(p), lon = load<int32_t>(p + 4);
+    if (std::fabs(lat - lat6) > box || std::fabs(lon - lon6) > box * 1.7) continue;
+    const double d = distanceM(at, {lat / 1e6, lon / 1e6});
+    const uint8_t k = p[16];
+    const double reach = k == static_cast<uint8_t>(Kind::City) ? 9000 : k == static_cast<uint8_t>(Kind::Town) ? 5000 : 2000;
+    if (d > reach) continue;
+    const double cost = d / reach;
+    if (cost < best) {
+      best = cost;
+      bestI = i;
+    }
+  }
+  return bestI == UINT32_MAX ? "" : str(load<uint32_t>(entryBase_ + size_t(bestI) * kEntry + 8));
 }
 
 std::vector<Result> SearchIndex::nearby(const std::vector<std::string>& kinds, LatLon near, double radiusM,

@@ -68,7 +68,7 @@ fun SearchScreen(
     }
     Column(Modifier.fillMaxSize().background(c.ground).safeDrawingPadding()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RoundButton(Glyph.Back, "Back", onBack)
+            RoundButton(Glyph.Back, "Back", onClick = onBack)
             OutlinedTextField(
                 value = text, onValueChange = { text = it }, singleLine = true,
                 placeholder = { Text(title) },

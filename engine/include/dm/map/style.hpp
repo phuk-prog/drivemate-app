@@ -24,6 +24,7 @@ enum Bucket : uint8_t {
   kRiver,        // rivers and canals (line)
   kStreetArea,   // pedestrian squares (fill)
   kBuilding,     // buildings (fill)
+  kBuildingEdge, // building outlines (line), so blocks read as separate buildings
   kRail,         // railways (line)
   // Roads: all casings first, then all fills, minor to major.
   kCaseService, kCaseMinor, kCaseTertiary, kCaseSecondary, kCasePrimary, kCaseTrunk, kCaseMotorway,
@@ -32,7 +33,7 @@ enum Bucket : uint8_t {
   kNone = 255,
 };
 
-constexpr bool isLineBucket(int b) { return b == kRiver || b >= kRail; }
+constexpr bool isLineBucket(int b) { return b == kRiver || b == kBuildingEdge || b >= kRail; }
 constexpr int kFirstCasing = kCaseService, kFirstRoad = kService, kRoadClasses = 7;
 
 struct Rgba {

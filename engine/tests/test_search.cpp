@@ -51,6 +51,7 @@ TEST(search_index_round_trip_and_ranking) {
       {"Edinburgh Castle", "Pub \xC2\xB7 Ancoats, Manchester", Kind::Poi, 110, {53.485, -2.226}},
       {"Edinburgh Castle", "Castle \xC2\xB7 Old Town, Edinburgh", Kind::Poi, 200, {55.9486, -3.1999}},
       {"Penzance", "", Kind::Town, 130, {50.1186, -5.5371}},
+      {"Bristol", "", Kind::City, 250, {51.4545, -2.5879}},
       {"Penzance", "Station \xC2\xB7 Treneere, Penzance", Kind::Poi, 180, {50.1217, -5.5328}},
   };
   std::vector<PostcodeIn> p = {{"BS16QF", {51.4497, -2.5806}}, {"BS11AA", {51.458, -2.574}},
@@ -61,7 +62,7 @@ TEST(search_index_round_trip_and_ranking) {
   close(fd);
   writeIndex(path, e, p);
   auto ix = SearchIndex::open(path);
-  CHECK_EQ(ix->entryCount(), 14u);
+  CHECK_EQ(ix->entryCount(), 15u);
   CHECK_EQ(ix->postcodeCount(), 4u);
   const dm::LatLon bristol{51.4545, -2.5879};
   // Nearest High Street first.
@@ -93,6 +94,9 @@ TEST(search_index_round_trip_and_ranking) {
   r = ix->search("bs1 6qf", bristol);
   CHECK_EQ(r.size(), 1u);
   CHECK_EQ(r[0].name, std::string("BS1 6QF"));
+  CHECK_EQ(r[0].context, std::string("Bristol"));  // named by the nearest town
+  CHECK_EQ(ix->nearestPlace({50.12, -5.54}), std::string("Penzance"));
+  CHECK_EQ(ix->nearestPlace({57.0, -4.0}), std::string(""));
   r = ix->search("BS1", bristol);
   CHECK_EQ(r.size(), 3u);
   for (const auto& x : r) CHECK(x.name.rfind("BS1 ", 0) == 0);

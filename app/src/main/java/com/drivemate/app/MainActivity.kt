@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.drivemate.app.data.SavedPlace
+import com.drivemate.app.engine.Engine
 import com.drivemate.app.data.Settings
 import com.drivemate.app.location.GpsSource
 import com.drivemate.app.map.DriveMap
@@ -49,6 +50,17 @@ import com.drivemate.app.ui.NearbyScreen
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+
+/** "Day map until 15:54 (sunset)" for the Auto theme; "" for a fixed theme. */
+private fun lightLine(choice: com.drivemate.app.ui.theme.ThemeChoice, sun: Engine.Sun, nowMs: Long): String {
+    if (choice != com.drivemate.app.ui.theme.ThemeChoice.Auto || sun.alwaysUp || sun.alwaysDown) return ""
+    val fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault())
+    return when {
+        nowMs < sun.riseMs -> "Night map until ${fmt.format(java.time.Instant.ofEpochMilli(sun.riseMs))} (sunrise)"
+        nowMs < sun.setMs -> "Day map until ${fmt.format(java.time.Instant.ofEpochMilli(sun.setMs))} (sunset)"
+        else -> "Night map (after sunset)"
+    }
+}
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as DriveMateApp
@@ -90,6 +102,38 @@ class MainActivity : ComponentActivity() {
             val dataReady = coreState is com.drivemate.app.routing.CoreDownloader.State.Ready &&
                 searchState is com.drivemate.app.search.SearchData.State.Ready
 
+            // Auto theme: Day map from sunrise to sunset where the car is (offline), checked every half minute.
+            var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); nowMs = System.currentTimeMillis() } }
+            val sunLat = gpsState.estimate?.lat ?: 53.5
+            val sunLon = gpsState.estimate?.lon ?: -2.0
+            val sun = remember(Math.round(sunLat * 4), Math.round(sunLon * 4), nowMs / 3_600_000) { Engine.sunTimes(sunLat, sunLon, nowMs) }
+            val daylight = sun.isDay(nowMs)
+
+            // Home: the road you are on, looked up now and then (offline).
+            var roadHere by remember { mutableStateOf("") }
+            LaunchedEffect(dataReady) {
+                while (dataReady) {
+                    val e = gps.state.value.estimate
+                    if (e != null && routing.drive.value == null) {
+                        roadHere = withContext(Dispatchers.IO) {
+                            routing.roadAt(e.lat, e.lon, if (e.speedMps > 3.0) e.headingDeg else Double.NaN)
+                        }
+                    }
+                    kotlinx.coroutines.delay(5_000)
+                }
+            }
+            // Recent places saved before postcodes had a town: add it once.
+            LaunchedEffect(dataReady, v.recents) {
+                if (!dataReady || v.recents.none { it.area.isBlank() }) return@LaunchedEffect
+                val fixed = withContext(Dispatchers.IO) {
+                    v.recents.map { p -> if (p.area.isBlank()) p.copy(area = routing.placeName(p.lat, p.lon)) else p }
+                }
+                if (fixed.any { it.area.isNotBlank() } && fixed != v.recents) settings.update { it.copy(recents = fixed) }
+            }
+            // Home looks around (flat, zoomed out, zoom buttons); everything else follows the car.
+            var homeZoom by remember { mutableStateOf(15.8) }
+
             fun goHome() {
                 routing.closePreview()
                 feed.setRoute(null)
@@ -126,7 +170,10 @@ class MainActivity : ComponentActivity() {
                 val t = p.traffic[p.selected]
                 feed.setTraffic(if (t != null) TrafficLayer.lay(sel.points, t) else DoubleArray(0))
             }
-            DriveMateTheme(choice = v.theme) {
+            LaunchedEffect(screen, drive, homeZoom) {
+                if (screen == Screen.Home && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
+            }
+            DriveMateTheme(choice = v.theme, daylight = daylight) {
                 val night = LocalDmColors.current == NightBlue
                 val mapView: @Composable (Modifier, Float) -> Unit = { m, cy -> DriveMap(app.phoneMap, night = night, centerY = cy, modifier = m) }
                 val offline: @Composable () -> Unit = { OfflineDataCard(coreState, searchState, routing.core.onWifi(), routing::download) }
@@ -151,9 +198,11 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen != Screen.Home) { goHome() }
                 when (screen) {
                     Screen.Home -> HomeScreen(
-                        map = { m -> mapView(m, 0.62f) },
-                        home = v.home, work = v.work, recents = v.recents, estimate = gpsState.estimate,
+                        map = { m -> mapView(m, 0.55f) },
+                        home = v.home, work = v.work, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
+                        whereLine = listOf(roadHere, lightLine(v.theme, sun, nowMs)).filter { it.isNotEmpty() }.joinToString(" \u00B7 "),
+                        onZoom = { d -> homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
                             ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
                         },

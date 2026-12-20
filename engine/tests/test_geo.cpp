@@ -1,3 +1,4 @@
+#include <cmath>
 #include "check.hpp"
 #include "dm/geo.hpp"
 
@@ -56,4 +57,22 @@ TEST(project_onto_segment) {
 
   const auto degenerate = dm::projectOntoSegment(off, a, a);
   CHECK_NEAR(degenerate.fraction, 0.0, 1e-12);
+}
+
+#include "dm/sun.hpp"
+
+TEST(sun_times_london) {
+  // London, 21 June 2026: sunrise about 03:43 UTC, sunset about 20:21 UTC.
+  const int64_t day = 1781913600000LL;  // 2026-06-20T00:00Z
+  const dm::SunTimes s = dm::sunTimes(51.5074, -0.1278, day + 86400000LL + 12 * 3600000LL);
+  const double rise = (s.riseMs - (day + 86400000LL)) / 60000.0, set = (s.setMs - (day + 86400000LL)) / 60000.0;
+  CHECK(std::fabs(rise - (3 * 60 + 43)) < 5);
+  CHECK(std::fabs(set - (20 * 60 + 21)) < 5);
+  // Winter, Edinburgh, 21 December 2026: about 08:42 and 15:40 UTC.
+  const int64_t dec = 1797811200000LL;  // 2026-12-21T00:00Z
+  const dm::SunTimes w = dm::sunTimes(55.9533, -3.1883, dec + 12 * 3600000LL);
+  CHECK(std::fabs((w.riseMs - dec) / 60000.0 - (8 * 60 + 42)) < 6);
+  CHECK(std::fabs((w.setMs - dec) / 60000.0 - (15 * 60 + 40)) < 6);
+  CHECK(dm::isDaylight(51.5, -0.13, dec + 12 * 3600000LL));
+  CHECK(!dm::isDaylight(51.5, -0.13, dec + 20 * 3600000LL));
 }

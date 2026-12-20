@@ -19,6 +19,8 @@ struct FollowInput {
   bool onRoute = false;   // pos is the car's place on the route...
   double alongM = 0;      // ...this far along it
   double nextTurnAtM = -1;  // where the next turn is along the route, or -1
+  double nextTurnEndM = -1; // where it is finished (a roundabout's exit), or -1 = the same place
+  bool closeUp = false;     // a slip-road exit or fork on a fast road: zoom in further, like a junction view
 };
 
 struct FollowPose {
@@ -30,6 +32,7 @@ struct FollowPose {
   double pitchDeg = 56;
   double alongM = 0;      // route progress, for greying the part driven
   double toTurnM = -1;    // to the next turn, or -1
+  double turnLengthM = 0; // from the turn's start to its end (round a roundabout)
 };
 
 struct FollowConfig {
@@ -40,6 +43,7 @@ struct FollowConfig {
   double snapM = 250;        // jump straight there when further than this (a new fix after a tunnel)
   double turnZoomM = 300;    // start zooming in this far before a turn...
   double turnZoomMax = 1.1;  // ...by up to this many zoom levels at the turn
+  double closeUpZoomMax = 1.6;  // at a fast-road exit
   double pitchDeg = 56;
 };
 
@@ -57,6 +61,8 @@ class FollowCamera {
   FollowPose frame(double t);
   // Freezes zoom at this level (the driver pinched), or NaN for automatic.
   void setZoomOverride(double zoom) { zoomOverride_ = zoom; }
+  // Tilt of the view (eased): 56 while driving, flatter for looking around.
+  void setPitch(double deg) { cfg_.pitchDeg = deg; }
 
  private:
   LatLon routeAt(double alongM, double* headingDeg) const;

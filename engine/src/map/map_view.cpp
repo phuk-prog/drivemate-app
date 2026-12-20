@@ -666,7 +666,7 @@ struct MapView::Impl {
     if (arrowCount) {
       // White with a dark edge, on top of the route.
       const Rgba edge = rgb(day ? 0x10306E : 0x061A40), white = rgb(0xFFFFFF);
-      drawLine(cam, arrowVao, arrowCount, tx, ty, -1, fillPx * 1.15, edge, white, edge, white);
+      drawLine(cam, arrowVao, arrowCount, tx, ty, -1, fillPx * 1.35, edge, white, edge, white);
     }
   }
 
@@ -792,9 +792,25 @@ void MapView::setTheme(Theme t) {
 
 namespace {
 // A route as quads in route units from (ox, oy), appended to verts/idx.
+// Pieces end exactly at the points; every bend and both ends get a round fan
+// (normals round a unit circle), so the line is smooth at any angle instead
+// of the jagged square corners that overlapping square ends leave at tight bends.
 void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::vector<RouteVertex>& verts,
                     std::vector<uint32_t>& idx, double startDist = 0) {
+  constexpr int kFan = 12;
+  auto fan = [&](float x, float y, float d) {
+    const uint32_t c = static_cast<uint32_t>(verts.size());
+    verts.push_back({x, y, 0, 0, d});
+    for (int k = 0; k < kFan; ++k) {
+      const float a = static_cast<float>(2 * kPi * k / kFan);
+      verts.push_back({x, y, std::cos(a), std::sin(a), d});
+    }
+    for (int k = 0; k < kFan; ++k)
+      idx.insert(idx.end(), {c, c + 1 + static_cast<uint32_t>(k), c + 1 + static_cast<uint32_t>((k + 1) % kFan)});
+  };
   double dist = startDist;
+  float lastTx = 0, lastTy = 0;
+  bool any = false;
   for (size_t i = 0; i + 1 < pts.size(); ++i) {
     const float ax = static_cast<float>((Camera::mercX(pts[i].lon) - ox) * kRouteUnits);
     const float ay = static_cast<float>((Camera::mercY(pts[i].lat) - oy) * kRouteUnits);
@@ -803,17 +819,25 @@ void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::v
     const double seg = haversine(pts[i].lat, pts[i].lon, pts[i + 1].lat, pts[i + 1].lon);
     const float dx = bx - ax, dy = by - ay, l = std::hypot(dx, dy);
     if (l <= 0) continue;
-    // Each piece is a quad with square ends half a width long, so pieces
-    // overlap at bends and the line has no gaps.
     const float tx = dx / l, ty = dy / l, nx = -ty, ny = tx;
     const float d0 = static_cast<float>(dist), d1 = static_cast<float>(dist + seg);
+    // A round join where the line bends more than a few degrees (and a round start).
+    if (!any || lastTx * tx + lastTy * ty < 0.9986f) fan(ax, ay, d0);
     const uint32_t v = static_cast<uint32_t>(verts.size());
-    verts.push_back({ax, ay, nx - tx, ny - ty, d0});
-    verts.push_back({ax, ay, -nx - tx, -ny - ty, d0});
-    verts.push_back({bx, by, nx + tx, ny + ty, d1});
-    verts.push_back({bx, by, -nx + tx, -ny + ty, d1});
+    verts.push_back({ax, ay, nx, ny, d0});
+    verts.push_back({ax, ay, -nx, -ny, d0});
+    verts.push_back({bx, by, nx, ny, d1});
+    verts.push_back({bx, by, -nx, -ny, d1});
     idx.insert(idx.end(), {v, v + 1, v + 2, v + 1, v + 3, v + 2});
     dist += seg;
+    lastTx = tx;
+    lastTy = ty;
+    any = true;
+  }
+  if (any) {
+    const auto& b = pts.back();
+    fan(static_cast<float>((Camera::mercX(b.lon) - ox) * kRouteUnits),
+        static_cast<float>((Camera::mercY(b.lat) - oy) * kRouteUnits), static_cast<float>(dist));
   }
 }
 }  // namespace

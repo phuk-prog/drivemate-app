@@ -214,6 +214,38 @@ std::string onto(const Tags& out) {
   return n.empty() ? "" : " onto " + n;
 }
 
+// A slip road off a fast road: the junction number, the signposted places
+// (from any piece of the slip road), and the road it leads to, as the driver
+// reads them on the signs. Not the road being left: a slip road numbered
+// "M61" off the M61 says nothing. Returns " onto ..." when no sign is known.
+std::string exitDetails(const Ctx& c, Step& s, size_t i, const Tags& in, const JunctionSource* junctions) {
+  const size_t n = c.r.points.size();
+  size_t q = i;
+  while (q < n - 1 && isLink(*c.piece[q]) && c.d[q] - c.d[i] < 3000.0) {
+    if (s.towards.empty()) s.towards = towardsOf(*c.piece[q]);
+    ++q;
+  }
+  const Tags& out = *c.piece[i];
+  const std::string leaving = refOf(in);
+  std::string said;
+  if (!refOf(out).empty() && refOf(out) != leaving) {
+    fillRoad(s, out);
+    said = ontoName(out);
+  } else if (q < n - 1 && !isLink(*c.piece[q])) {
+    const Tags& next = *c.piece[q];
+    fillRoad(s, next);
+    if (!isRoundabout(next)) said = ontoName(next);
+  }
+  if (!leaving.empty() && s.ref == leaving) {
+    if (s.road == s.ref) s.road.clear();
+    s.ref.clear();
+    s.refStyle = RefStyle::None;
+  }
+  if (junctions) s.junction = junctions->junctionNear(c.r.points[i], 250.0);
+  if (s.towards.empty() && s.road.empty() && !s.junction.empty()) s.road = "Junction " + s.junction;
+  return said.empty() || s.road.rfind("Junction ", 0) == 0 ? "" : " onto " + said;
+}
+
 }  // namespace
 
 std::string ordinal(int n) {
@@ -222,7 +254,8 @@ std::string ordinal(int n) {
   return std::to_string(n) + suffix;
 }
 
-Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destination) {
+Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destination,
+                       const JunctionSource* junctions) {
   if (route.points.size() < 2 || route.ways.size() + 1 != route.points.size() ||
       route.nodeIds.size() != route.points.size())
     throw RoutingError("Route is incomplete");
@@ -280,17 +313,41 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       const bool leaves = leave < n - 1;
       int passed = 0;
       bool unknown = false;  // an exit we cannot classify: no number then (a wrong number is worse than none)
-      auto consider = [&](const Tags& t, double at) {
+      // Where each point of the ring sits, as a clock bearing with the entry at the
+      // bottom: going round clockwise the car's heading turns as far as its place
+      // on the ring does, so the sum of the turns gives the place without a centre.
+      std::vector<double> ringAt(leave + 1 - i, 180.0);
+      {
+        // turnAt[k]: the turn at ring point i + k between the pieces either side;
+        // each piece's arc is the mean of the turns at its ends (the first and
+        // last borrow their neighbour's, as the entry and exit turns are not the ring's).
+        const size_t m = leave - i;  // ring pieces
+        std::vector<double> turnAt(m + 1, 0.0);
+        for (size_t k = 1; k < m; ++k)
+          turnAt[k] = norm180(bearingDeg(route.points[i + k], route.points[i + k + 1]) -
+                              bearingDeg(route.points[i + k - 1], route.points[i + k]));
+        if (m >= 2) {
+          turnAt[0] = turnAt[1];
+          turnAt[m] = turnAt[m - 1];
+        }
+        double sum = 0.0;
+        for (size_t k = 0; k < m; ++k) {
+          sum += std::max(0.0, 0.5 * (turnAt[k] + turnAt[k + 1]));
+          ringAt[k + 1] = std::fmod(180.0 + sum, 360.0);
+        }
+      }
+      auto consider = [&](const Tags& t, size_t p, double nudge) {
         if (isRoundabout(t)) return;
         if (countable(t)) {
           ++passed;
-          s.roundaboutExitsAtM.push_back(at);
+          s.roundaboutExitsAtM.push_back(c.d[p]);
+          s.ringArmsDeg.push_back(std::fmod(ringAt[p - i] + nudge + 360.0, 360.0));
         } else if (!ignorable(t)) {
           unknown = true;
         }
       };
       for (size_t p = i + 1; p < leave; ++p)
-        for (const RouteExit& e : c.exitsAt(p)) consider(c.wayTags(e.way), c.d[p]);
+        for (const RouteExit& e : c.exitsAt(p)) consider(c.wayTags(e.way), p, 0.0);
       const Tags& exitWay = leaves ? *c.piece[leave] : out;
       double overall = 0.0;
       if (leaves) {
@@ -298,9 +355,11 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         const double atB = c.inBearing(leave);
         const double ours = norm180(bearingDeg(route.points[leave], route.points[leave + 1]) - atB);
         for (const RouteExit& e : c.exitsAt(leave))
-          if (norm180(e.bearingDeg - atB) < ours) consider(c.wayTags(e.way), c.d[leave]);
+          if (norm180(e.bearingDeg - atB) < ours) consider(c.wayTags(e.way), leave, -12.0);
         overall = norm180(c.outBearing(leave) - inB);
         s.leaveAtM = c.d[leave];
+        s.ringExitDeg = leave - i >= 2 ? ringAt[leave - i] : std::fmod(overall + 360.0, 360.0);
+        s.ringArmsDeg.push_back(s.ringExitDeg);
       }
       int exitNo = leaves && !unknown ? passed + 1 : 0;
       // An exit number that disagrees with the turn is not trusted: a 1st exit
@@ -387,11 +446,10 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     if (isFast(in) && isLink(out) && mainGoesOn) {
       const bool left = takenRel < mainRel;
       s.type = left ? Maneuver::ExitLeft : Maneuver::ExitRight;
-      fillRoad(s, out);
-      s.towards = towardsOf(out);
+      const std::string ontoText = exitDetails(c, s, i, in, junctions);
       s.lanes = lanesFor(in, left ? -1 : 1, true);
-      s.text = std::string("Take the exit") + (left ? "" : " on the right") +
-               (s.towards.empty() ? "" : " towards " + s.towards);
+      s.text = (s.junction.empty() ? std::string("Take the exit") : "At junction " + s.junction + ", take the exit") +
+               (left ? "" : " on the right") + (s.towards.empty() ? ontoText : " towards " + s.towards);
       g.steps.push_back(s);
       continue;
     }
@@ -425,11 +483,16 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     if (rival) {
       const bool left = takenRel < rival->first;
       s.type = left ? Maneuver::KeepLeft : Maneuver::KeepRight;
-      fillRoad(s, out);
-      s.towards = towardsOf(out);
+      std::string where;
+      if (isFast(in) && isLink(out)) {
+        where = exitDetails(c, s, i, in, junctions);
+      } else {
+        fillRoad(s, out);
+        s.towards = towardsOf(out);
+        where = onto(out);
+      }
       s.lanes = lanesFor(in, left ? -1 : 1, true);
-      const std::string where = onto(out);
-      s.text = std::string("Keep ") + (left ? "left" : "right") +
+      s.text = (s.junction.empty() ? std::string("Keep ") : "At junction " + s.junction + ", keep ") + (left ? "left" : "right") +
                (!s.towards.empty() && (isFast(in) || isLink(out)) ? " towards " + s.towards : where);
       g.steps.push_back(s);
       continue;

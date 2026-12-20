@@ -54,7 +54,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging }
 
 @Composable
 fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
@@ -76,15 +76,39 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                 drawLine(color, Offset(w * 0.78f, w * 0.22f), Offset(w * 0.22f, w * 0.78f), st.width, StrokeCap.Round)
             }
             Glyph.Gear -> {
-                val c = Offset(w / 2, w / 2)
-                drawCircle(color, radius = w * 0.22f, center = c, style = st)
-                for (k in 0 until 8) {
-                    val a = k * Math.PI / 4
-                    drawLine(
-                        color, Offset(c.x + (w * 0.3f * cos(a)).toFloat(), c.y + (w * 0.3f * sin(a)).toFloat()),
-                        Offset(c.x + (w * 0.43f * cos(a)).toFloat(), c.y + (w * 0.43f * sin(a)).toFloat()), st.width, StrokeCap.Round,
-                    )
+                // Settings as sliders (a cog drawn this small reads as a sun).
+                for ((y, knob) in listOf(0.26f to 0.66f, 0.5f to 0.34f, 0.74f to 0.58f)) {
+                    drawLine(color, Offset(w * 0.12f, w * y), Offset(w * 0.88f, w * y), st.width, StrokeCap.Round)
+                    drawCircle(color, radius = w * 0.1f, center = Offset(w * knob, w * y))
                 }
+            }
+            Glyph.Plus -> {
+                drawLine(color, Offset(w * 0.5f, w * 0.18f), Offset(w * 0.5f, w * 0.82f), st.width * 1.3f, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.18f, w * 0.5f), Offset(w * 0.82f, w * 0.5f), st.width * 1.3f, StrokeCap.Round)
+            }
+            Glyph.Minus -> drawLine(color, Offset(w * 0.18f, w * 0.5f), Offset(w * 0.82f, w * 0.5f), st.width * 1.3f, StrokeCap.Round)
+            Glyph.Fuel -> {
+                drawRoundRect(color, Offset(w * 0.16f, w * 0.14f), androidx.compose.ui.geometry.Size(w * 0.42f, w * 0.72f),
+                    androidx.compose.ui.geometry.CornerRadius(w * 0.06f), style = st)
+                drawLine(color, Offset(w * 0.24f, w * 0.36f), Offset(w * 0.5f, w * 0.36f), st.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.58f, w * 0.3f), Offset(w * 0.78f, w * 0.44f), st.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.78f, w * 0.44f), Offset(w * 0.78f, w * 0.74f), st.width, StrokeCap.Round)
+            }
+            Glyph.Parking -> {
+                drawRoundRect(color, Offset(w * 0.12f, w * 0.12f), androidx.compose.ui.geometry.Size(w * 0.76f, w * 0.76f),
+                    androidx.compose.ui.geometry.CornerRadius(w * 0.14f), style = st)
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.4f, w * 0.72f); lineTo(w * 0.4f, w * 0.28f); lineTo(w * 0.56f, w * 0.28f)
+                    cubicTo(w * 0.72f, w * 0.28f, w * 0.72f, w * 0.52f, w * 0.56f, w * 0.52f); lineTo(w * 0.4f, w * 0.52f)
+                }
+                drawPath(p, color, style = st)
+            }
+            Glyph.Charging -> {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.58f, w * 0.1f); lineTo(w * 0.28f, w * 0.56f); lineTo(w * 0.5f, w * 0.56f)
+                    lineTo(w * 0.42f, w * 0.9f); lineTo(w * 0.72f, w * 0.44f); lineTo(w * 0.5f, w * 0.44f); close()
+                }
+                drawPath(p, color, style = Stroke(width = st.width, join = androidx.compose.ui.graphics.StrokeJoin.Round))
             }
             Glyph.Home -> {
                 drawLine(color, Offset(w * 0.12f, w * 0.48f), Offset(w * 0.5f, w * 0.14f), st.width, StrokeCap.Round)
@@ -116,10 +140,10 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
 
 /** A round button with an icon, at least 48 dp for gloves and bumps. */
 @Composable
-fun RoundButton(g: Glyph, description: String, onClick: () -> Unit) {
+fun RoundButton(g: Glyph, description: String, size: Dp = 52.dp, onClick: () -> Unit) {
     val c = LocalDmColors.current
     Box(
-        Modifier.size(52.dp).clip(CircleShape).background(c.surface).clickable(onClick = onClick)
+        Modifier.size(size).clip(CircleShape).background(c.surface).clickable(onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) { GlyphIcon(g, c.text) }

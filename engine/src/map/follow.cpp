@@ -117,14 +117,17 @@ FollowPose FollowCamera::frame(double t) {
   pose_.bearingDeg = pose_.headingDeg;
   // Closer in as a turn comes up, like a junction close-up; back out after it.
   pose_.toTurnM = in_.nextTurnAtM >= 0 && in_.onRoute ? in_.nextTurnAtM - along : -1;
-  // Faster: start sooner (about 14 s before the turn).
+  pose_.turnLengthM = in_.nextTurnEndM > in_.nextTurnAtM ? in_.nextTurnEndM - in_.nextTurnAtM : 0.0;
+  // Faster: start sooner (about 14 s before the turn). Stay in until the turn
+  // is done (round a roundabout to its exit).
   const double reach = std::max(cfg_.turnZoomM, in_.speedMps * 14);
+  const double maxBoost = in_.closeUp ? cfg_.closeUpZoomMax : cfg_.turnZoomMax;
   double boost = 0;
-  if (pose_.toTurnM >= -15 && pose_.toTurnM < reach)
-    boost = cfg_.turnZoomMax * std::clamp((reach - pose_.toTurnM) / (reach - 60), 0.0, 1.0);
+  if (pose_.toTurnM >= -15 - pose_.turnLengthM && pose_.toTurnM < reach)
+    boost = maxBoost * std::clamp((reach - pose_.toTurnM) / (reach - 60), 0.0, 1.0);
   const double zt = std::isnan(zoomOverride_) ? std::min(zoomForSpeed(in_.speedMps) + boost, 18.4) : zoomOverride_;
   pose_.zoom += (zt - pose_.zoom) * ease(dt, std::isnan(zoomOverride_) ? (boost > 0 ? 0.9 : cfg_.zoomTimeS) : 0.05);
-  pose_.pitchDeg = cfg_.pitchDeg;
+  pose_.pitchDeg += (cfg_.pitchDeg - pose_.pitchDeg) * ease(dt, 0.5);
   return pose_;
 }
 

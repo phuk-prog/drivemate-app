@@ -32,9 +32,14 @@ import kotlin.math.max
  * the height (low, so more road ahead shows).
  */
 @Composable
-fun DriveMap(engine: MapEngine, night: Boolean, centerY: Float, modifier: Modifier = Modifier) {
+fun DriveMap(
+    engine: MapEngine, night: Boolean, centerY: Float, modifier: Modifier = Modifier,
+    /** Screen boxes (x0, y0, x1, y1 in pixels, ...) covered by cards: no labels there. */
+    keepClear: FloatArray = FloatArray(0),
+) {
     val context = LocalContext.current
     val holder = remember { MapViews(context, engine) }
+    holder.renderer.keepClear = keepClear
     holder.renderer.night = night
     holder.renderer.centerY = centerY
     holder.labels.night = night
@@ -81,6 +86,7 @@ private class MapRenderer(
 ) : GLSurfaceView.Renderer {
     @Volatile var night = true
     @Volatile var centerY = 0.68f
+    @Volatile var keepClear = FloatArray(0)
     private var width = 1
     private var height = 1
     private var lastNight: Boolean? = null
@@ -104,7 +110,7 @@ private class MapRenderer(
         val cx = width / 2f
         val cy = height * centerY
         val r = 56 * density
-        val keep = floatArrayOf(cx - r, cy - r, cx + r, cy + r)
+        val keep = floatArrayOf(cx - r, cy - r, cx + r, cy + r) + keepClear
         val l = engine.render(this, SystemClock.elapsedRealtimeNanos() / 1e9, width, height, density, centerY, keep) ?: return
         overlay.post { overlay.show(l) }
     }
