@@ -29,6 +29,10 @@ class DriveController(
         val overLimit: Boolean = false,
         val newRouteUntil: Long = 0L,
         val gpsLost: Boolean = false,
+        /** Location services are off: no GPS at all until the driver turns them on. */
+        val gpsOff: Boolean = false,
+        /** Location permission was taken away during the drive. */
+        val gpsDenied: Boolean = false,
         /** Live traffic delay on the rest of the route (online, with a TomTom key), or null. */
         val trafficDelayS: Double? = null,
         /** Where the driver was going (for parking near it on arrival). */
@@ -84,6 +88,13 @@ class DriveController(
             trafficDelayS = trafficDelay,
             toLat = toLat, toLon = toLon,
         )
+    }
+
+    /** Location status from the GPS source. Called every second, and when it changes. */
+    fun gpsStatus(providerOn: Boolean, permitted: Boolean) {
+        val cur = _ui.value
+        if (cur.gpsOff == !providerOn && cur.gpsDenied == !permitted) return
+        _ui.value = cur.copy(gpsOff = !providerOn, gpsDenied = !permitted)
     }
 
     fun close() = navigation.close()

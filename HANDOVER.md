@@ -191,3 +191,9 @@ Still open in bundle 2: speed limit changes (no alert when the limit drops); a s
 - "Share latest drive log" sends the newest file through the system share sheet (FileProvider, authority `com.drivemate.app.traces`).
 - To replay a real drive: copy the file into `engine/tests/data/traces/` with an endpoint line in the scorecard table, then run `dm_drive_eval … traces`. The replay checks reroutes and arrival; it has no true path, so it cannot score position error.
 - The recorder is Kotlin: CI builds it, but nothing has been run on a phone yet.
+
+### Bundle 3 (GPS): off-route and GPS warnings (item 13)
+- Location switched off during a drive: the driving screen shows "Location is off: turn it on to keep your place" and the app says it once (GPS source watches PROVIDERS_CHANGED and checks `isProviderEnabled` every second).
+- Permission taken away during a drive: "Location permission is off: allow it in Settings", said once.
+- These replace the generic "No GPS signal" line while they apply. Not yet shown on the Android Auto screen.
+- Built in Kotlin only: CI builds it; not yet run on a phone.

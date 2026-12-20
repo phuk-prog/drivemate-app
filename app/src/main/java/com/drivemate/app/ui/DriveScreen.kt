@@ -303,9 +303,13 @@ private fun DriveCards(
                 JunctionInset(step)
             }
         }
-        if (ui.gpsLost) StatusLine("No GPS signal: estimating your position", c.trafficSlow)
+        when {
+            ui.gpsOff -> StatusLine("Location is off: turn it on to keep your place", c.trafficSlow)
+            ui.gpsDenied -> StatusLine("Location permission is off: allow it in Settings", c.trafficSlow)
+            ui.gpsLost -> StatusLine("No GPS signal: estimating your position", c.trafficSlow)
+        }
         // What is live and what is offline, always visible (bundle 2, item 14).
-        if (!ui.gpsLost) StatusLine(
+        if (!ui.gpsLost && !ui.gpsOff && !ui.gpsDenied) StatusLine(
             if (ui.trafficDelayS != null) "Live traffic on" else "Offline: maps and guidance on the phone",
             c.textMuted,
         )
