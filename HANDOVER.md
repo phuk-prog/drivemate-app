@@ -160,3 +160,13 @@ Open in this bundle: the four remaining missed decisions (two at the start of a 
 Blocked, need Peter's go-ahead (handover rule: no new routing data without it):
 - Lanes on two-way roads: needs routing core format 4 published.
 - Junction numbers in the guidance road-details file: needs the map build. (The app already shows junction numbers from the map packs; step 9.)
+
+## Bundle 1: complete (PR #25). Bundle 2: started (`feature/warnings`)
+
+Bundle 1 is complete. Items that needed new routing data are in bundle 9, blocked until Peter's go-ahead. GPS and off-route warnings are in bundle 3.
+
+Bundle 2 (warnings), first change: speed camera warnings.
+- Each speed camera on the route is announced once, "Speed camera ahead", about 15 s ahead (150 to 400 m), and only when the prompt gap allows (`Navigator::cameras`).
+- Simulated drives, 205 routes: 233 of 233 cameras warned. Junction prompts unchanged: spoken before the junction 6941/6941; 0 false reroutes; 205/205 arrivals.
+
+Still open in bundle 2: speed limit changes (no alert when the limit drops); a status chip on the driving screen for offline or live data (only GPS-lost is shown today); a limit on alerts per drive (camera warnings average about 1 per route in the test set). Average-speed zones already show on the driving screen.
