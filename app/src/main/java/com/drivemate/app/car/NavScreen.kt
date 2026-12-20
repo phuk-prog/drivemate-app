@@ -166,9 +166,8 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
 
     /** UK distances: yards close up, miles further out. */
     private fun distance(m: Double): Distance {
-        val yards = m / 0.9144
         return when {
-            yards < 1000 -> Distance.create((Math.round(yards / 10) * 10).toDouble(), Distance.UNIT_YARDS)
+            m < 1609.344 -> Distance.create(com.drivemate.app.engine.Engine.displayDistance(m).value.toDouble(), Distance.UNIT_YARDS)
             m < 16_093 -> Distance.create(Math.round(m / 1609.344 * 10) / 10.0, Distance.UNIT_MILES_P1)
             else -> Distance.create(Math.round(m / 1609.344).toDouble(), Distance.UNIT_MILES)
         }

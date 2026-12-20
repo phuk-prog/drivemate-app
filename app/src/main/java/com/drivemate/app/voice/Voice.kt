@@ -17,6 +17,13 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     private val pending = ArrayDeque<String>()
     private val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
     var muted = false
+        set(value) {
+            field = value
+            if (value) {
+                pending.clear()
+                if (ready) tts.stop()
+            }
+        }
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return

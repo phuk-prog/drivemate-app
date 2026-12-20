@@ -192,7 +192,52 @@ TEST(guidance_arrival_side) {
   CHECK_EQ(g.steps.back().text, std::string("You have arrived. Your destination is on the left"));
 }
 
+TEST(guidance_unnamed_roundabout_link_resolves_road_without_guessing_exit) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}});
+  t.way(2, {{"highway", "trunk"}, {"junction", "roundabout"}});
+  t.way(3, {{"highway", "motorway_link"}});
+  t.way(4, {{"highway", "motorway"}, {"ref", "M61"}});
+  auto r = route({at(180, 300), at(180, 20), at(270, 20), at(0, 20), at(90, 20), at(90, 200), at(90, 400)},
+                 {1, 2, 2, 2, 3, 4});
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  const auto* s = find(g, dm::Maneuver::Roundabout);
+  CHECK(s != nullptr);
+  if (!s) return;
+  CHECK_EQ(s->roundaboutExit, 0);
+  CHECK_EQ(s->ref, std::string("M61"));
+  CHECK(s->text.find("M61") != std::string::npos);
+  r.choices[5] = 2;
+  const auto fork = dm::buildGuidance(r, t, r.points.back());
+  CHECK(fork.steps[1].ref.empty());
+}
+
+TEST(drive_timing_and_lower_limit_lookahead) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"maxspeed", "50 mph"}});
+  t.way(2, {{"highway", "residential"}, {"name", "Side Road"}, {"maxspeed", "30 mph"}});
+  auto r = route({at(180, 300), kC, at(90, 200)}, {1, 2});
+  r.exits[1] = {{1, 0.0}};
+  r.choices[1] = 2;
+  r.elapsedS = {0, 5, 45};
+  auto g = dm::buildGuidance(r, t, r.points.back());
+  const auto eta = dm::driveTiming(r, g);
+  CHECK_EQ(r.elapsedS[1], 5.0);
+  CHECK_NEAR(eta[1], 300.0 / (45 * 0.44704) + 5, 0.1);
+  CHECK_NEAR(eta.back() - eta[1], 40, 0.1);
+  double gap = 0;
+  CHECK_EQ(dm::lowerLimitAhead(g, 0, 0, gap), 0);
+  CHECK_EQ(dm::lowerLimitAhead(g, 0, 150, gap), 30);
+  CHECK_NEAR(gap, 150, 0.1);
+  g.pieces[1].speedLimitMph = 0;
+  CHECK_EQ(dm::lowerLimitAhead(g, 0, 150, gap), 0);
+}
+
 TEST(speed_limits_uk) {
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "70 mph"}, {"maxspeed:variable", "yes"}})), 0);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "30 mph;50 mph"}})), 0);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"highway", "motorway"}, {"junction", "roundabout"}})), 0);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"highway", "motorway_link"}, {"maxspeed", "none"}})), 0);
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "30 mph"}})), 30);
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "national"}, {"highway", "primary"}})), 60);
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"highway", "motorway"}})), 70);
@@ -217,4 +262,51 @@ TEST(ordinals) {
   CHECK_EQ(dm::ordinal(3), std::string("3rd"));
   CHECK_EQ(dm::ordinal(4), std::string("4th"));
   CHECK_EQ(dm::ordinal(11), std::string("11th"));
+}
+
+TEST(guidance_earlier_split_precedes_actual_exit) {
+  FakeTags t;
+  t.way(1, {{"highway", "motorway"}, {"ref", "M61"}, {"turn:lanes", "slight_left|through|through"}});
+  t.way(2, {{"highway", "motorway"}, {"ref", "M61"}, {"turn:lanes", "slight_left|through"}});
+  t.way(3, {{"highway", "motorway_link"}});
+  auto r = route({at(180, 900), kC, at(0, 500), at(350, 900)}, {1, 2, 3});
+  r.exits[1] = {{3, 340.0}};
+  r.exits[2] = {{2, 0.0}};
+  r.choices[1] = r.choices[2] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK(g.steps.size() >= 4);
+  if (g.steps.size() < 4) return;
+  CHECK(g.steps[1].type == dm::Maneuver::Continue);
+  CHECK(g.steps[1].lanes.use == std::vector<bool>({false, true, true}));
+  CHECK(g.steps[2].type == dm::Maneuver::ExitLeft);
+  CHECK(g.steps[2].lanes.use == std::vector<bool>({true, false}));
+
+  t.way(1, {{"highway", "motorway"}, {"ref", "M61"}});
+  const auto missing = dm::buildGuidance(r, t, r.points.back());
+  CHECK(missing.steps[1].type == dm::Maneuver::Continue);
+  CHECK(missing.steps[1].lanes.use.empty());
+
+  t.way(1, {{"highway", "motorway"}, {"ref", "M61"}, {"turn:lanes", "slight_left|slight_right|slight_right"}});
+  const auto fork = dm::buildGuidance(r, t, r.points.back());
+  CHECK(fork.steps[1].type == dm::Maneuver::KeepRight);
+  CHECK(fork.steps[1].lanes.use == std::vector<bool>({false, true, true}));
+  r.exits[1] = {{3, 20.0}};
+  const auto other = dm::buildGuidance(r, t, r.points.back());
+  CHECK(other.steps[1].type == dm::Maneuver::KeepLeft);
+  CHECK(other.steps[1].lanes.use == std::vector<bool>({true, false, false}));
+}
+
+TEST(guidance_straight_middle_lanes_only_when_needed) {
+  FakeTags t;
+  auto r = route({at(180, 500), kC, at(0, 500)}, {1, 1});
+  r.exits[1] = {{2, 270.0}, {3, 90.0}};
+  r.choices[1] = 3;
+  t.way(2, {{"highway", "secondary"}});
+  t.way(3, {{"highway", "secondary"}});
+  t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "left|through|through;right|right"}});
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK(g.steps[1].type == dm::Maneuver::Continue);
+  CHECK(g.steps[1].lanes.use == std::vector<bool>({false, true, true, false}));
+  t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "through|through"}});
+  CHECK(!find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::Continue));
 }

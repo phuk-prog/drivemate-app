@@ -7,13 +7,12 @@
 namespace dm {
 namespace {
 
-// Under a quarter mile we use yards. Rounded to 10 yd below 100 yd and to
-// 50 yd above, so the number on screen does not flicker while driving.
-constexpr double kQuarterMileYards = 440.0;
-
+// Preserve the existing short-range cadence. Beyond 400 yards use tens
+// so familiar distances such as 440, 880 and 1320 are represented exactly.
 long roundYards(double yards) {
-  const double step = yards < 100.0 ? 10.0 : 50.0;
-  return std::max(10L, static_cast<long>(std::lround(yards / step) * step));
+  if (yards == 0) return 0;
+  const double step = yards >= 100.0 && yards < 400.0 ? 50.0 : 10.0;
+  return std::clamp(static_cast<long>(std::lround(yards / step) * step), 10L, 1750L);
 }
 
 }  // namespace
@@ -23,14 +22,7 @@ DisplayDistance ukDisplayDistance(double metres) {
   const double yards = metres / kMetresPerYard;
   const double miles = metres / kMetresPerMile;
 
-  if (yards < kQuarterMileYards - 25.0) {
-    return {std::to_string(roundYards(yards)), "yds"};
-  }
-  if (miles < 0.875) {
-    const long quarters = std::clamp(std::lround(miles * 4.0), 1L, 3L);
-    static constexpr const char* kFractions[] = {"", "¼", "½", "¾"};
-    return {kFractions[quarters], "mi"};
-  }
+  if (metres < kMetresPerMile) return {std::to_string(roundYards(yards)), "yds"};
   if (miles < 9.95) {
     char buf[16];
     std::snprintf(buf, sizeof buf, "%.1f", std::round(miles * 10.0) / 10.0);
@@ -46,16 +38,7 @@ std::string ukSpokenDistance(double metres) {
   const double yards = metres / kMetresPerYard;
   const double miles = metres / kMetresPerMile;
 
-  if (yards < kQuarterMileYards - 25.0) {
-    return std::to_string(roundYards(yards)) + " yards";
-  }
-  if (miles < 0.875) {
-    switch (std::clamp(std::lround(miles * 4.0), 1L, 3L)) {
-      case 1: return "a quarter of a mile";
-      case 2: return "half a mile";
-      default: return "three quarters of a mile";
-    }
-  }
+  if (metres < kMetresPerMile) return std::to_string(roundYards(yards)) + " yards";
   if (miles < 9.75) {
     const long halves = std::lround(miles * 2.0);
     const long whole = halves / 2;

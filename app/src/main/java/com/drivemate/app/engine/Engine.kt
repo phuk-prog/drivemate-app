@@ -10,13 +10,13 @@ object Engine {
 
     val version: String get() = nativeVersion()
 
-    /** Turn-card distance in UK style: "300" yds, "½" mi, "6.2" mi. */
+    /** Turn-card distance in UK style: "300" yds, "880" yds, "6.2" mi. */
     fun displayDistance(metres: Double): DisplayDistance {
         val parts = nativeDisplayDistance(metres)
         return DisplayDistance(parts[0], parts[1])
     }
 
-    /** What the voice says after "In": "300 yards", "half a mile". */
+    /** What the voice says after "In": "300 yards", "880 yards". */
     fun spokenDistance(metres: Double): String = nativeSpokenDistance(metres)
 
     fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double =

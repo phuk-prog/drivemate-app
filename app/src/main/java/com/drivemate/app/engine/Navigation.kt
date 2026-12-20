@@ -58,6 +58,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val onRoute: Boolean,
         /** From the next step to the one after it (only meaningful when [thenIndex] >= 0). */
         val thenGapM: Double = 0.0,
+        val lowerLimitMph: Int = 0,
+        val lowerLimitInM: Double = 0.0,
     )
 
     private var handle: Long = nativeCreate(core.nativeHandle, ways.nativeHandle)
@@ -86,6 +88,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             say = t.drop(2),
             snappedLat = v[11], snappedLon = v[12], alongM = v[15], onRoute = v[16] != 0.0,
             thenGapM = v.getOrElse(17) { 0.0 },
+            lowerLimitMph = v[18].toInt(), lowerLimitInM = v[19],
         )
     }
 

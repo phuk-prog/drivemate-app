@@ -66,7 +66,7 @@ class DriveMateApp : Application() {
                         // The step to do next, unless it is just "carry on" or the arrival.
                         val step = d.ui.value.steps.getOrNull(n.stepIndex)
                         val turn = step?.takeIf {
-                            it.type != Navigation.Maneuver.Depart && it.type != Navigation.Maneuver.Continue &&
+                            it.type != Navigation.Maneuver.Depart && (it.type != Navigation.Maneuver.Continue || it.laneArrows.isNotEmpty()) &&
                                 it.type != Navigation.Maneuver.Arrive
                         }
                         val turnAt = turn?.atM ?: -1.0
@@ -124,10 +124,14 @@ class DriveMateApp : Application() {
                 lastFetch = now
                 val rest = restOfRoute(pts, d.alongM())
                 val t = if (rest.size >= 4) withContext(Dispatchers.IO) { online.traffic(rest) } else null
-                if (t != null && routing.drive.value === d && pts.contentEquals(d.routePoints())) {
-                    feed.setTraffic(TrafficLayer.lay(pts, t))
-                    d.setTrafficDelay(t.delayS)
+                if (routing.drive.value === d && pts.contentEquals(d.routePoints())) {
+                    feed.setTraffic(if (t == null) DoubleArray(0) else TrafficLayer.lay(pts, t))
+                    d.setTrafficDelay(t?.delayS)
                 }
+            } else if (!online.canTraffic && lastRoute != null) {
+                lastRoute = null
+                d.setTrafficDelay(null)
+                feed.setTraffic(DoubleArray(0))
             }
             delay(15_000)
         }

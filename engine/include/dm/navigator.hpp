@@ -8,7 +8,7 @@
 // and carries on quietly (the screen shows "New route"; no extra voice).
 //
 // When it speaks, for each step (UK wording, yards and miles):
-//  - on fast roads (motorways, 60-70 mph limits): at about 1 mile and ½ mile;
+//  - on fast roads (motorways, 60-70 mph limits): at about 1 mile and 880 yards;
 //  - elsewhere: about 25 s ahead ("In 300 yards, turn left onto ...");
 //  - then about 7 s before the junction ("Turn left onto ..."), joined to the
 //    step after it if that comes straight after ("..., then turn right").
@@ -36,6 +36,8 @@ struct NavState {
   int roundaboutExitsPassed = 0;  // on a roundabout: exits already passed
   RoadPiece road;              // the road the car is on
   int speedLimitMph = 0;
+  int lowerLimitMph = 0;
+  double lowerLimitInM = 0;
   double remainingM = 0.0;
   double remainingS = 0.0;
   bool offRoute = false;
@@ -89,6 +91,7 @@ class Navigator {
   NavigatorConfig cfg_;
   LatLon to_;
   Route route_;
+  std::vector<double> etaElapsedS_;
   Guidance guidance_;
   std::unique_ptr<RouteLine> line_;
   std::unique_ptr<RouteMatcher> matcher_;
@@ -102,7 +105,7 @@ class Navigator {
   int onIt_ = 0;         // fixes in a row on the route, going its way
   double lastRerouteTry_ = -1e9;
   double lastPromptT_ = -1e9;
-  std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 half mile, 2 prepare, 3 act
+  std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act
 };
 
 }  // namespace dm
