@@ -20,6 +20,8 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +31,7 @@ import com.drivemate.app.data.Settings
 import com.drivemate.app.engine.Engine
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.ThemeChoice
+import kotlinx.coroutines.launch
 
 /** Settings: look, voice, routes to avoid, saved places, offline data, maps, GPS check, about. */
 @Composable
@@ -38,6 +41,8 @@ fun SettingsScreen(
     offlineCard: @Composable () -> Unit,
     mapsCard: @Composable () -> Unit,
     gpsCard: @Composable () -> Unit,
+    testTomTom: suspend (String) -> String,
+    testHere: suspend (String) -> String,
     onBack: () -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -80,6 +85,15 @@ fun SettingsScreen(
                 if (v.recents.isNotEmpty()) {
                     TextButton(onClick = { onChange { it.copy(recents = emptyList()) } }) { Text("Clear recent places", color = c.route) }
                 }
+            }
+            Section("Online extras") {
+                Text(
+                    "Optional. With your own key: live traffic on the route and in arrival times, online search, " +
+                        "and how many EV chargers are free. Keys stay on this phone. Without one, everything works offline.",
+                    color = c.textMuted, fontSize = 14.sp,
+                )
+                KeyRow("TomTom key", v.tomtomKey, { k -> onChange { it.copy(tomtomKey = k) } }, testTomTom)
+                KeyRow("HERE key (search only)", v.hereKey, { k -> onChange { it.copy(hereKey = k) } }, testHere)
             }
             offlineCard()
             mapsCard()
@@ -128,5 +142,47 @@ private fun SavedLine(label: String, value: String?, onClear: () -> Unit) {
             Text(value ?: "Not set (set it from Home)", color = c.textMuted, fontSize = 14.sp)
         }
         if (value != null) TextButton(onClick = onClear) { Text("Clear", color = c.route) }
+    }
+}
+
+/** One provider key: paste it, test it, remove it. Shown only as its last 4 characters. */
+@Composable
+private fun KeyRow(label: String, key: String, onSet: (String) -> Unit, test: suspend (String) -> String) {
+    val c = LocalDmColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var status by androidx.compose.runtime.remember(key) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            if (key.isBlank()) "Not set" else "Set · ending ${key.trim().takeLast(4)}",
+            color = c.textMuted, fontSize = 14.sp,
+        )
+        status?.let { Text(it, color = if (it.endsWith("works")) c.ok else c.danger, fontSize = 14.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = {
+                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                val text = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                if (text.isEmpty() || text.contains(' ') || text.length < 10) {
+                    status = "Copy the key first (from the provider's developer page), then tap Paste"
+                } else {
+                    onSet(text)
+                    status = "Pasted. Tap Test to check it."
+                }
+            }) { Text("Paste", color = c.route) }
+            if (key.isNotBlank()) {
+                TextButton(onClick = {
+                    status = "Testing…"
+                    scope.launch {
+                        status = try {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { test(key.trim()) }
+                        } catch (e: java.io.IOException) {
+                            e.message ?: "No answer: check the signal"
+                        }
+                    }
+                }) { Text("Test", color = c.route) }
+                TextButton(onClick = { onSet(""); status = null }) { Text("Remove", color = c.route) }
+            }
+        }
     }
 }

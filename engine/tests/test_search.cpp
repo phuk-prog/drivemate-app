@@ -99,3 +99,23 @@ TEST(search_index_round_trip_and_ranking) {
   CHECK(ix->search("x", bristol).empty());
   unlink(path);
 }
+
+TEST(search_nearby_by_kind) {
+  std::vector<EntryIn> e = {
+      {"Shell", "Petrol station \xC2\xB7 Bedminster, Bristol", Kind::Poi, 150, {51.440, -2.600}},
+      {"BP", "Petrol station \xC2\xB7 Clifton, Bristol", Kind::Poi, 150, {51.460, -2.620}},
+      {"Esso", "Petrol station \xC2\xB7 Cardiff", Kind::Poi, 150, {51.48, -3.18}},
+      {"NCP", "Car park \xC2\xB7 Old City, Bristol", Kind::Poi, 110, {51.455, -2.59}},
+      {"Petrol Station Road", "Bristol", Kind::Street, 40, {51.45, -2.59}},
+  };
+  char path[] = "/tmp/dm_near_XXXXXX";
+  const int fd = mkstemp(path);
+  close(fd);
+  writeIndex(path, e, {});
+  auto ix = SearchIndex::open(path);
+  const auto r = ix->nearby({"Petrol station"}, {51.4545, -2.5879}, 10000);
+  CHECK_EQ(r.size(), 2u);  // not Cardiff (too far), not the street
+  CHECK_EQ(r[0].name, std::string("Shell"));
+  CHECK(r[0].distanceM < r[1].distanceM);
+  unlink(path);
+}

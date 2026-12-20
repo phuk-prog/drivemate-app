@@ -28,6 +28,9 @@ class Settings(context: Context) {
         val home: SavedPlace? = null,
         val work: SavedPlace? = null,
         val recents: List<SavedPlace> = emptyList(),
+        /** Online extras: the driver's own keys, kept on this phone only. Empty: offline only. */
+        val tomtomKey: String = "",
+        val hereKey: String = "",
     ) {
         /** Avoid flags for the engine: 1 motorways, 2 tolls, 4 ferries. */
         val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0)
@@ -49,6 +52,7 @@ class Settings(context: Context) {
             avoidTolls = prefs.getBoolean("avoidTolls", false),
             avoidFerries = prefs.getBoolean("avoidFerries", false),
             home = place("home"), work = place("work"), recents = recents,
+            tomtomKey = prefs.getString("tomtomKey", "")!!, hereKey = prefs.getString("hereKey", "")!!,
         )
     }
 
@@ -64,6 +68,8 @@ class Settings(context: Context) {
             .putString("home", v.home?.toJson()?.toString())
             .putString("work", v.work?.toJson()?.toString())
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
+            .putString("tomtomKey", v.tomtomKey)
+            .putString("hereKey", v.hereKey)
             .apply()
     }
 

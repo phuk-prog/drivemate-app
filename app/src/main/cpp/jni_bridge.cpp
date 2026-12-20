@@ -3,6 +3,7 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <optional>
 
 #include <string>
@@ -15,6 +16,7 @@
 #include "dm/navigator.hpp"
 #include "dm/route_summary.hpp"
 #include "dm/routing_core.hpp"
+#include "dm/traffic.hpp"
 #include "dm/search/search_index.hpp"
 #include "dm/way_tags.hpp"
 #include "dm/uk_distance.hpp"
@@ -424,6 +426,86 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Search_nativeQuery(
   }
   jbyteArray b = env->NewByteArray(static_cast<jsize>(all.size()));
   env->SetByteArrayRegion(b, 0, static_cast<jsize>(all.size()), reinterpret_cast<const jbyte*>(all.data()));
+  env->SetObjectArrayElement(texts, 0, b);
+  env->DeleteLocalRef(b);
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
+  return out;
+}
+
+
+// ---------------------------------------------------------------- traffic
+namespace {
+std::vector<dm::LatLon> latLons(JNIEnv* env, jdoubleArray a) {
+  const jsize n = env->GetArrayLength(a);
+  std::vector<double> v(static_cast<size_t>(n));
+  env->GetDoubleArrayRegion(a, 0, n, v.data());
+  std::vector<dm::LatLon> out;
+  for (size_t i = 0; i + 1 < v.size(); i += 2) out.push_back({v[i], v[i + 1]});
+  return out;
+}
+}  // namespace
+
+// Provider traffic onto our route: returns from, to, level for each stretch.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeLay(JNIEnv* env, jclass,
+                                                                                  jdoubleArray ours, jdoubleArray theirs,
+                                                                                  jintArray starts, jintArray ends,
+                                                                                  jintArray levels) {
+  const jsize n = env->GetArrayLength(starts);
+  std::vector<jint> s(static_cast<size_t>(n)), e(static_cast<size_t>(n)), l(static_cast<size_t>(n));
+  env->GetIntArrayRegion(starts, 0, n, s.data());
+  env->GetIntArrayRegion(ends, 0, n, e.data());
+  env->GetIntArrayRegion(levels, 0, n, l.data());
+  std::vector<dm::TrafficPiece> pieces;
+  for (size_t i = 0; i < s.size(); ++i) pieces.push_back({s[i], e[i], l[i]});
+  const auto out = dm::layTraffic(latLons(env, ours), latLons(env, theirs), pieces);
+  std::vector<double> v;
+  for (const auto& t : out) v.insert(v.end(), {t.fromM, t.toM, static_cast<double>(t.level)});
+  jdoubleArray r = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(r, 0, static_cast<jsize>(v.size()), v.data());
+  return r;
+}
+
+JNIEXPORT jint JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeLevel(JNIEnv*, jclass, jint magnitude,
+                                                                            jdouble speedKmh, jboolean closed) {
+  return dm::trafficLevel(magnitude, speedKmh, closed);
+}
+
+// Places of these kinds (newline-separated UTF-8) near a point, as for nativeQuery.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Search_nativeNearby(JNIEnv* env, jclass, jlongArray files,
+                                                                               jbyteArray kinds, jdouble lat, jdouble lon,
+                                                                               jdouble radius, jint limit,
+                                                                               jobjectArray texts) {
+  std::string k(static_cast<size_t>(env->GetArrayLength(kinds)), '\0');
+  env->GetByteArrayRegion(kinds, 0, static_cast<jsize>(k.size()), reinterpret_cast<jbyte*>(k.data()));
+  std::vector<std::string> list;
+  size_t start = 0;
+  for (size_t i = 0; i <= k.size(); ++i)
+    if (i == k.size() || k[i] == '\n') {
+      if (i > start) list.push_back(k.substr(start, i - start));
+      start = i + 1;
+    }
+  const jsize n = env->GetArrayLength(files);
+  std::vector<jlong> hs(static_cast<size_t>(n));
+  env->GetLongArrayRegion(files, 0, n, hs.data());
+  std::vector<dm::search::Result> all;
+  for (jlong h : hs) {
+    auto r = reinterpret_cast<const dm::search::SearchIndex*>(h)->nearby(list, {lat, lon}, radius, static_cast<size_t>(limit));
+    all.insert(all.end(), r.begin(), r.end());
+  }
+  std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.distanceM < b.distanceM; });
+  if (all.size() > static_cast<size_t>(limit)) all.resize(static_cast<size_t>(limit));
+  std::vector<double> v;
+  std::string t;
+  for (const auto& x : all) {
+    v.insert(v.end(), {static_cast<double>(x.kind), x.pos.lat, x.pos.lon, x.distanceM});
+    t += x.name;
+    t.push_back('\0');
+    t += x.context;
+    t.push_back('\0');
+  }
+  jbyteArray b = env->NewByteArray(static_cast<jsize>(t.size()));
+  env->SetByteArrayRegion(b, 0, static_cast<jsize>(t.size()), reinterpret_cast<const jbyte*>(t.data()));
   env->SetObjectArrayElement(texts, 0, b);
   env->DeleteLocalRef(b);
   jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));

@@ -39,6 +39,14 @@ import com.drivemate.app.ui.theme.DriveMateTheme
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.NightBlue
 import com.drivemate.app.voice.Voice
+import com.drivemate.app.online.Here
+import com.drivemate.app.online.NearbyKind
+import com.drivemate.app.online.Online
+import com.drivemate.app.online.TomTom
+import com.drivemate.app.online.TrafficLayer
+import com.drivemate.app.ui.NearbyPlace
+import com.drivemate.app.ui.NearbyScreen
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -49,9 +57,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var map: MapEngine
     private lateinit var mapPacks: MapPacks
     private lateinit var settings: Settings
+    private lateinit var online: Online
 
     /** Which screen shows when not driving. */
-    private enum class Screen { Home, Search, SetHome, SetWork, Preview, Settings }
+    private enum class Screen { Home, Search, SetHome, SetWork, Preview, Settings, Nearby }
+
+    /** Where to look for fuel, parking or charging, and what first. */
+    private data class NearbyAt(val kind: NearbyKind, val lat: Double, val lon: Double, val title: String)
 
     private fun hasLocation() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -61,9 +73,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         gps = GpsSource(this)
-        routing = RoutingController(this, lifecycleScope)
-        voice = Voice(this)
         settings = Settings(this)
+        online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey })
+        routing = RoutingController(this, lifecycleScope, online)
+        voice = Voice(this)
         map = MapEngine(this)
         mapPacks = MapPacks(this, lifecycleScope) { reloadMaps() }
         reloadMaps()
@@ -105,6 +118,7 @@ class MainActivity : ComponentActivity() {
             val v by settings.values.collectAsState()
             var screen by remember { mutableStateOf(Screen.Home) }
             var startError by remember { mutableStateOf<String?>(null) }
+            var nearbyAt by remember { mutableStateOf<NearbyAt?>(null) }
             val dataReady = coreState is com.drivemate.app.routing.CoreDownloader.State.Ready &&
                 searchState is com.drivemate.app.search.SearchData.State.Ready
 
@@ -138,6 +152,34 @@ class MainActivity : ComponentActivity() {
                 map.setAlternatives(plan.options.filter { it.index != p.selected }.map { it.points })
                 map.showRoutes(plan.options.map { it.points }, topFrac = 0.14f, bottomFrac = 0.52f)
             }
+            LaunchedEffect(preview?.plan, preview?.selected, preview?.traffic) {
+                val p = preview ?: return@LaunchedEffect
+                val sel = p.plan?.options?.getOrNull(p.selected) ?: return@LaunchedEffect
+                val t = p.traffic[p.selected]
+                map.setTraffic(if (t != null) TrafficLayer.lay(sel.points, t) else DoubleArray(0))
+            }
+            // Live traffic while driving (online, with a TomTom key): every 3 minutes, and soon after a new route.
+            LaunchedEffect(drive) {
+                val d = drive ?: return@LaunchedEffect
+                var lastRoute: DoubleArray? = null
+                var lastFetch = 0L
+                while (true) {
+                    val pts = d.routePoints()
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val newRoute = lastRoute == null || !pts.contentEquals(lastRoute)
+                    if (online.canTraffic && (newRoute || now - lastFetch > 180_000)) {
+                        lastRoute = pts
+                        lastFetch = now
+                        val rest = restOfRoute(pts, d.alongM())
+                        val t = if (rest.size >= 4) withContext(Dispatchers.IO) { online.traffic(rest) } else null
+                        if (t != null && routing.drive.value === d && pts.contentEquals(d.routePoints())) {
+                            map.setTraffic(TrafficLayer.lay(pts, t))
+                            d.setTrafficDelay(t.delayS)
+                        }
+                    }
+                    kotlinx.coroutines.delay(15_000)
+                }
+            }
 
             DriveMateTheme(choice = v.theme) {
                 val night = LocalDmColors.current == NightBlue
@@ -146,10 +188,19 @@ class MainActivity : ComponentActivity() {
                 val d = drive
                 if (d != null) {
                     val ui by d.ui.collectAsState()
-                    DriveScreen(ui, d.destinationName, System.currentTimeMillis(), map) {
-                        routing.endDrive()
-                        goHome()
-                    }
+                    DriveScreen(
+                        ui, d.destinationName, System.currentTimeMillis(), map,
+                        onEnd = {
+                            routing.endDrive()
+                            goHome()
+                        },
+                        onParking = {
+                            routing.endDrive()
+                            goHome()
+                            nearbyAt = NearbyAt(NearbyKind.Parking, ui.toLat, ui.toLon, "Near ${d.destinationName}")
+                            screen = Screen.Nearby
+                        },
+                    )
                     return@DriveMateTheme
                 }
                 BackHandler(enabled = screen != Screen.Home) { goHome() }
@@ -166,12 +217,22 @@ class MainActivity : ComponentActivity() {
                         onSetWork = { screen = Screen.SetWork },
                         onGo = ::preview,
                         onSettings = { screen = Screen.Settings },
+                        onNearby = { k ->
+                            gpsState.estimate?.let { e ->
+                                nearbyAt = NearbyAt(k, e.lat, e.lon, "Near you")
+                                screen = Screen.Nearby
+                            }
+                        },
                     )
                     Screen.Search, Screen.SetHome, Screen.SetWork -> {
                         val mode = screen
                         SearchScreen(
                             title = when (mode) { Screen.SetHome -> "Search for your home"; Screen.SetWork -> "Search for work"; else -> "Where to?" },
                             recents = v.recents,
+                            online = if (online.canSearch) { q ->
+                                val e = gps.state.value.estimate
+                                online.search(q, e?.lat, e?.lon)
+                            } else null,
                             search = { q ->
                                 val e = gps.state.value.estimate
                                 routing.search(q, e?.lat, e?.lon)
@@ -206,6 +267,25 @@ class MainActivity : ComponentActivity() {
                             onBack = { goHome() },
                         )
                     }
+                    Screen.Nearby -> {
+                        val at = nearbyAt
+                        if (at == null) {
+                            goHome()
+                        } else {
+                            NearbyScreen(
+                                first = at.kind, title = at.title,
+                                offline = { k ->
+                                    routing.nearby(k.offlineKinds, at.lat, at.lon).map {
+                                        NearbyPlace(it.name, it.area.substringAfter(" \u00B7 "), it.lat, it.lon, it.distanceM, null)
+                                    }
+                                },
+                                online = if (online.canSearch) { k -> online.nearby(k, at.lat, at.lon) } else null,
+                                chargingNow = if (online.canTraffic) { id -> online.chargingNow(id) } else null,
+                                onBack = { goHome() },
+                                onPick = ::preview,
+                            )
+                        }
+                    }
                     Screen.Settings -> SettingsScreen(
                         v = v, onChange = settings::update, offlineCard = offline,
                         mapsCard = {
@@ -218,11 +298,26 @@ class MainActivity : ComponentActivity() {
                                 ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                             }
                         },
+                        testTomTom = { k -> TomTom(k).test() },
+                        testHere = { k -> Here(k).test() },
                         onBack = { goHome() },
                     )
                 }
             }
         }
+    }
+
+    /** The route from [alongM] to its end, as lat, lon, ... (what traffic is asked for). */
+    private fun restOfRoute(pts: DoubleArray, alongM: Double): DoubleArray {
+        var done = 0.0
+        val n = pts.size / 2
+        for (i in 1 until n) {
+            val dy = (pts[2 * i] - pts[2 * i - 2]) * 111_320.0
+            val dx = (pts[2 * i + 1] - pts[2 * i - 1]) * 111_320.0 * Math.cos(Math.toRadians(pts[2 * i]))
+            done += Math.hypot(dx, dy)
+            if (done >= alongM) return pts.copyOfRange(2 * (i - 1), pts.size)
+        }
+        return DoubleArray(0)
     }
 
     private fun reloadMaps() {

@@ -49,6 +49,7 @@ fun HomeScreen(
     onSetWork: () -> Unit,
     onGo: (SavedPlace) -> Unit,
     onSettings: () -> Unit,
+    onNearby: (com.drivemate.app.online.NearbyKind) -> Unit,
 ) {
     val c = LocalDmColors.current
     Box(Modifier.fillMaxSize().background(c.ground)) {
@@ -75,6 +76,9 @@ fun HomeScreen(
                     PlaceChip(Glyph.Work, work?.let { "Work" } ?: "Set Work", Modifier.weight(1f)) {
                         if (work != null) onGo(work) else onSetWork()
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (k in com.drivemate.app.online.NearbyKind.entries) PlaceChip(Glyph.Pin, k.label, Modifier.weight(1f)) { onNearby(k) }
                 }
             }
             Spacer(Modifier.weight(1f))

@@ -25,7 +25,11 @@ import java.io.IOException
  * and starting a drive. Everything here runs without the internet once the
  * data is on the phone.
  */
-class RoutingController(context: Context, private val scope: CoroutineScope) {
+class RoutingController(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val online: com.drivemate.app.online.Online,
+) {
     /** The route preview: up to three routes to [to], one [selected]. */
     data class Preview(
         val to: SavedPlace,
@@ -33,6 +37,8 @@ class RoutingController(context: Context, private val scope: CoroutineScope) {
         val selected: Int = 0,
         val error: String? = null,
         val planning: Boolean = true,
+        /** Live traffic per route option (online, with a TomTom key). */
+        val traffic: Map<Int, com.drivemate.app.online.TrafficResult> = emptyMap(),
     )
 
     val core = CoreDownloader(context)
@@ -57,6 +63,12 @@ class RoutingController(context: Context, private val scope: CoroutineScope) {
     }
 
     fun ready() = core.installed() && searchData.installed()
+
+    /** Offline places of a kind near a point (call off the main thread). */
+    fun nearby(kinds: List<String>, lat: Double, lon: Double): List<Search.Result> {
+        if (search.isEmpty() && searchData.installed()) runCatching { search.add(searchData.file.path) }
+        return search.nearby(kinds, lat, lon)
+    }
 
     /** Offline search near the car (or the last place known). Call off the main thread. */
     fun search(text: String, nearLat: Double?, nearLon: Double?): List<Search.Result> {
@@ -90,7 +102,19 @@ class RoutingController(context: Context, private val scope: CoroutineScope) {
                     Preview(to, error = e.message ?: "No route", planning = false)
                 }
             }
-            if (_preview.value?.to == to) _preview.value = result else result.plan?.close()
+            if (_preview.value?.to == to) _preview.value = result else {
+                result.plan?.close()
+                return@launch
+            }
+            // Live traffic for each route, if the driver gave a TomTom key.
+            val plan = result.plan ?: return@launch
+            if (!online.canTraffic) return@launch
+            for (o in plan.options) {
+                val t = withContext(Dispatchers.IO) { online.traffic(o.points) } ?: continue
+                val cur = _preview.value ?: return@launch
+                if (cur.plan !== plan) return@launch
+                _preview.value = cur.copy(traffic = cur.traffic + (o.index to t))
+            }
         }
     }
 
@@ -113,7 +137,7 @@ class RoutingController(context: Context, private val scope: CoroutineScope) {
             val nav = Navigation(c, w)
             nav.startWith(plan, p.selected, avoid)
             _drive.value?.close()
-            _drive.value = DriveController(nav, voice, p.to.name, onRoute)
+            _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon)
             closePreview()
             null
         } catch (e: IOException) {

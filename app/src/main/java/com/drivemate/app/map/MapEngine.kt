@@ -66,6 +66,12 @@ class MapEngine(private val context: Context) : AutoCloseable {
         if (s <= n) nativeShowBox(handle, s, w, n, e, topFrac, bottomFrac)
     }
 
+    /** Live traffic on the route: from/to (metres along it) and level (1 slow, 2 stopped) triples; empty clears. */
+    fun setTraffic(stretches: DoubleArray) {
+        val n = stretches.size / 3
+        nativeSetTraffic(handle, DoubleArray(n) { stretches[3 * it] }, DoubleArray(n) { stretches[3 * it + 1] }, IntArray(n) { stretches[3 * it + 2].toInt() })
+    }
+
     /** Back to following the car. */
     fun follow() = nativeFollow(handle)
 
@@ -142,6 +148,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)
         @JvmStatic private external fun nativeShowBox(h: Long, s: Double, w: Double, n: Double, e: Double, top: Float, bottom: Float)
         @JvmStatic private external fun nativeFollow(h: Long)
+        @JvmStatic private external fun nativeSetTraffic(h: Long, from: DoubleArray, to: DoubleArray, levels: IntArray)
         @JvmStatic private external fun nativeContextLost(h: Long)
         @JvmStatic private external fun nativeRender(
             h: Long, t: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray,

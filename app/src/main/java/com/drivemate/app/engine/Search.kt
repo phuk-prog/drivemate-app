@@ -49,6 +49,18 @@ class Search : AutoCloseable {
         }
     }
 
+    /** Places to go of these kinds ("Petrol station", "Car park", "EV charging") near a point, nearest first. */
+    @Synchronized
+    fun nearby(kinds: List<String>, lat: Double, lon: Double, radiusM: Double = 10_000.0, limit: Int = 20): List<Result> {
+        if (files.isEmpty()) return emptyList()
+        val texts = arrayOfNulls<ByteArray>(1)
+        val v = nativeNearby(files.toLongArray(), kinds.joinToString("\n").toByteArray(Charsets.UTF_8), lat, lon, radiusM, limit, texts)
+        val strings = split(texts[0] ?: ByteArray(0))
+        return (0 until v.size / 4).map { i ->
+            Result(strings.getOrElse(2 * i) { "" }, strings.getOrElse(2 * i + 1) { "" }, Kind.Poi, v[4 * i + 1], v[4 * i + 2], v[4 * i + 3])
+        }
+    }
+
     private fun split(b: ByteArray): List<String> {
         val out = ArrayList<String>()
         var start = 0
@@ -68,6 +80,9 @@ class Search : AutoCloseable {
     private companion object {
         @JvmStatic external fun nativeOpen(path: String): Long
         @JvmStatic external fun nativeClose(h: Long)
+        @JvmStatic external fun nativeNearby(
+            files: LongArray, kinds: ByteArray, lat: Double, lon: Double, radius: Double, limit: Int, texts: Array<ByteArray?>,
+        ): DoubleArray
         @JvmStatic external fun nativeQuery(
             files: LongArray, query: ByteArray, lat: Double, lon: Double, hasNear: Boolean, limit: Int, texts: Array<ByteArray?>,
         ): DoubleArray

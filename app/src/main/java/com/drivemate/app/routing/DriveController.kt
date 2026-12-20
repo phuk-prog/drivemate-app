@@ -14,6 +14,8 @@ class DriveController(
     val destinationName: String,
     /** Called with the route's points (lat, lon, ...) at the start and after every new route. */
     private val onRoute: (DoubleArray) -> Unit = {},
+    private val toLat: Double = 0.0,
+    private val toLon: Double = 0.0,
 ) {
     data class Ui(
         val state: Navigation.State? = null,
@@ -22,9 +24,27 @@ class DriveController(
         val overLimit: Boolean = false,
         val newRouteUntil: Long = 0L,
         val gpsLost: Boolean = false,
+        /** Live traffic delay on the rest of the route (online, with a TomTom key), or null. */
+        val trafficDelayS: Double? = null,
+        /** Where the driver was going (for parking near it on arrival). */
+        val toLat: Double = 0.0,
+        val toLon: Double = 0.0,
     )
 
-    private val _ui = MutableStateFlow(Ui(steps = navigation.steps))
+    private val _ui = MutableStateFlow(Ui(steps = navigation.steps, toLat = toLat, toLon = toLon))
+    @Volatile private var trafficDelay: Double? = null
+
+    /** The route's points now (for the traffic refresh). */
+    fun routePoints(): DoubleArray = navigation.routePoints()
+
+    /** How far along the route the car is, for the traffic refresh. */
+    fun alongM(): Double = _ui.value.state?.alongM ?: 0.0
+
+    /** A new live traffic delay for the rest of the route (null: none known). */
+    fun setTrafficDelay(seconds: Double?) {
+        trafficDelay = seconds
+        _ui.value = _ui.value.copy(trafficDelayS = seconds)
+    }
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var wasOver = false
 
@@ -34,7 +54,10 @@ class DriveController(
 
     fun onEstimate(e: GpsFilter.Estimate, nowMs: Long) {
         val s = navigation.update(e)
-        if (s.rerouted) onRoute(navigation.routePoints())
+        if (s.rerouted) {
+            trafficDelay = null // it was for the old route
+            onRoute(navigation.routePoints())
+        }
         s.say.forEach(voice::say)
         val mph = (e.speedMps * 2.236936).toInt()
         // Over the limit: speed shown red, one soft chime when it starts. Allow for speedometer error (+1 mph).
@@ -49,6 +72,8 @@ class DriveController(
             overLimit = over,
             newRouteUntil = if (s.rerouted) nowMs + 4000 else prev.newRouteUntil,
             gpsLost = e.coasting,
+            trafficDelayS = trafficDelay,
+            toLat = toLat, toLon = toLon,
         )
     }
 

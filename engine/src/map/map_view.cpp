@@ -223,6 +223,10 @@ struct MapView::Impl {
   GLuint arrowVao = 0, arrowVbo = 0, arrowIbo = 0;
   GLsizei arrowCount = 0;
   bool arrowDirty = false;
+  // Live traffic on the route: [0] slow (amber), [1] stopped (dark red).
+  GLuint trafficVao[2] = {0, 0}, trafficVbo[2] = {0, 0}, trafficIbo[2] = {0, 0};
+  GLsizei trafficCount[2] = {0, 0};
+  bool trafficDirty = false;
   std::unordered_map<TileKey, Entry, TileKeyHash> entries;
   std::unordered_map<const BuiltTile*, GlTile> gl;
   uint64_t frame = 0, seenVersion = 0;
@@ -242,6 +246,8 @@ struct MapView::Impl {
   std::vector<RouteVertex> arrowVerts;  // the next turn's arrow
   std::vector<uint32_t> arrowIdx;
   double arrowOx = 0, arrowOy = 0;
+  std::vector<RouteVertex> trafficVerts[2];
+  std::vector<uint32_t> trafficIdx[2];
   double progress = 0;
   bool carVisible = false;
   double carLat = 0, carLon = 0, carHeading = 0;
@@ -260,10 +266,11 @@ struct MapView::Impl {
       glDeleteProgram(line.id);
       glDeleteProgram(route.id);
       glDeleteProgram(haze.id);
-      GLuint vaos[] = {quadVao, carVao, routeVao, altVao, arrowVao};
-      glDeleteVertexArrays(5, vaos);
-      GLuint bufs[] = {quadVbo, carVbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo};
-      glDeleteBuffers(8, bufs);
+      GLuint vaos[] = {quadVao, carVao, routeVao, altVao, arrowVao, trafficVao[0], trafficVao[1]};
+      glDeleteVertexArrays(7, vaos);
+      GLuint bufs[] = {quadVbo, carVbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo,
+                       trafficVbo[0], trafficVbo[1], trafficIbo[0], trafficIbo[1]};
+      glDeleteBuffers(12, bufs);
     }
   }
 
@@ -374,6 +381,9 @@ struct MapView::Impl {
     glGenVertexArrays(1, &altVao);
     glGenBuffers(1, &altVbo);
     glGenBuffers(1, &altIbo);
+    glGenVertexArrays(2, trafficVao);
+    glGenBuffers(2, trafficVbo);
+    glGenBuffers(2, trafficIbo);
     glGenVertexArrays(1, &arrowVao);
     glGenBuffers(1, &arrowVbo);
     glGenBuffers(1, &arrowIbo);
@@ -445,7 +455,9 @@ struct MapView::Impl {
     if (routeDirty) routeCount = uploadLine(routeVao, routeVbo, routeIbo, routeVerts, routeIdx);
     if (altDirty) altCount = uploadLine(altVao, altVbo, altIbo, altVerts, altIdx);
     if (arrowDirty) arrowCount = uploadLine(arrowVao, arrowVbo, arrowIbo, arrowVerts, arrowIdx);
-    routeDirty = altDirty = arrowDirty = false;
+    if (trafficDirty)
+      for (int k = 0; k < 2; ++k) trafficCount[k] = uploadLine(trafficVao[k], trafficVbo[k], trafficIbo[k], trafficVerts[k], trafficIdx[k]);
+    routeDirty = altDirty = arrowDirty = trafficDirty = false;
   }
 
   bool render(const Camera& cam) {
@@ -473,7 +485,7 @@ struct MapView::Impl {
     bool dirty;
     {
       std::lock_guard<std::mutex> l(stateMutex);
-      dirty = routeDirty || altDirty || arrowDirty;
+      dirty = routeDirty || altDirty || arrowDirty || trafficDirty;
     }
     if (dirty) uploadRoutes();
 
@@ -644,6 +656,13 @@ struct MapView::Impl {
       drawLine(cam, routeVao, routeCount, ox, oy, prog, fillPx, rgb(day ? 0x1546B8 : 0x0A2E7A),
                rgb(day ? 0x2F7BFF : 0x3D8BFF), rgb(day ? 0x8E99A8 : 0x2A3A55), rgb(day ? 0xB7C0CC : 0x4A5A78));
     }
+    // Traffic: the route's own line, recoloured where slow; the part driven stays grey.
+    for (int k = 0; k < 2; ++k) {
+      if (!trafficCount[k] || !routeCount) continue;
+      const Rgba f = rgb(k == 0 ? 0xF0A020 : 0xB3261E);
+      drawLine(cam, trafficVao[k], trafficCount[k], ox, oy, prog, fillPx, rgb(day ? 0x1546B8 : 0x0A2E7A), f,
+               rgb(day ? 0x8E99A8 : 0x2A3A55), rgb(day ? 0xB7C0CC : 0x4A5A78));
+    }
     if (arrowCount) {
       // White with a dark edge, on top of the route.
       const Rgba edge = rgb(day ? 0x10306E : 0x061A40), white = rgb(0xFFFFFF);
@@ -774,8 +793,8 @@ void MapView::setTheme(Theme t) {
 namespace {
 // A route as quads in route units from (ox, oy), appended to verts/idx.
 void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::vector<RouteVertex>& verts,
-                    std::vector<uint32_t>& idx) {
-  double dist = 0;
+                    std::vector<uint32_t>& idx, double startDist = 0) {
+  double dist = startDist;
   for (size_t i = 0; i + 1 < pts.size(); ++i) {
     const float ax = static_cast<float>((Camera::mercX(pts[i].lon) - ox) * kRouteUnits);
     const float ay = static_cast<float>((Camera::mercY(pts[i].lat) - oy) * kRouteUnits);
@@ -815,6 +834,10 @@ void MapView::setRoute(const std::vector<LatLon>& pts) {
   d_->routeOy = oy;
   d_->progress = 0;
   d_->routeDirty = true;
+  // Traffic belonged to the old route.
+  for (auto& v : d_->trafficVerts) v.clear();
+  for (auto& v : d_->trafficIdx) v.clear();
+  d_->trafficDirty = true;
 }
 
 void MapView::setAlternatives(const std::vector<std::vector<LatLon>>& routes) {
@@ -873,6 +896,28 @@ void MapView::setTurnArrow(const std::vector<LatLon>& pts) {
   d_->arrowDirty = true;
 }
 
+void MapView::setTraffic(const std::vector<TrafficLine>& lines) {
+  std::vector<RouteVertex> verts[2];
+  std::vector<uint32_t> idx[2];
+  double ox, oy;
+  {
+    std::lock_guard<std::mutex> l(d_->stateMutex);
+    ox = d_->routeOx;
+    oy = d_->routeOy;
+  }
+  for (const auto& t : lines) {
+    const int k = t.level >= 2 ? 1 : 0;
+    // Same origin as the route, so it lines up exactly and greys out as it is driven.
+    buildRouteLine(t.points, ox, oy, verts[k], idx[k], t.startM);
+  }
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  for (int k = 0; k < 2; ++k) {
+    d_->trafficVerts[k] = std::move(verts[k]);
+    d_->trafficIdx[k] = std::move(idx[k]);
+  }
+  d_->trafficDirty = true;
+}
+
 void MapView::setRouteProgress(double m) {
   std::lock_guard<std::mutex> l(d_->stateMutex);
   d_->progress = m;
@@ -901,6 +946,7 @@ void MapView::contextLost() {
   d.routeDirty = true;
   d.altDirty = true;
   d.arrowDirty = true;
+  d.trafficDirty = true;
 }
 const std::vector<ScreenLabel>& MapView::labels() const { return d_->labels; }
 void MapView::setLabelOptions(const LabelOptions& o) { d_->labelOptions = o; }
