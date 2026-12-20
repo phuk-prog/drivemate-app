@@ -241,6 +241,12 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     if (s.stepIndex < 0 || s.toStepM > 400.0) {
       s.say.push_back(steps.front().text);
       lastPromptT_ = est.t;
+    } else if (s.stepIndex >= 1 && s.toStepM > 0.0 && s.toStepM <= 50.0) {
+      // The first real manoeuvre is at the start (a route that begins at a junction):
+      // say that, not "Head ...", and do not repeat it at the junction.
+      said_[s.stepIndex] |= kFar | kHalf | kPrepare | kAct;
+      s.say.push_back(spoken(s.stepIndex, true, std::max(est.speedMps, 5.0)));
+      lastPromptT_ = est.t;
     }
   }
   if (s.stepIndex < 0) return;

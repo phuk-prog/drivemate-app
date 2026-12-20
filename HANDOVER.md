@@ -144,3 +144,8 @@ This PR (`feature/turn-guidance`):
 - Junction prompts now wait for the gap after the previous prompt, unless the junction is within 2 s. Prompts under 1.5 s apart: 7 → 1. Spoken before the junction unchanged (6937/6941). Missed decisions unchanged (4).
 
 Open in this bundle: the four remaining missed decisions (two at the start of a route, one mid-route, one in a long route); the duplicate instruction "Turn right onto the A1307" repeated at a split (drive eval counts a skipped repeat as missed, so decide the metric first); lanes on two-way roads (needs routing format 4); junction numbers (needs map build); preferred lane (not built).
+
+### Bundle 1, second change (`feature/turn-guidance-start`)
+- A route that starts at a junction (first manoeuvre within 50 m) now says that manoeuvre as the start prompt, not "Head …", so the junction is not missed.
+- Result on 205 simulated routes: spoken before the junction 6939/6941 (was 6937/6941); two of the four missed decisions gone. Prompts under 1.5 s apart still 1. 0 false reroutes; 205/205 arrivals.
+- Left open on purpose: an identical instruction repeated at a split ("Turn right onto the A1307" twice, 1 in 205 routes). Skipping it would change what the eval counts as spoken, so it needs a decision on the metric first.
