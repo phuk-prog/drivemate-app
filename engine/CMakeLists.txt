@@ -20,6 +20,7 @@ add_library(dm_engine STATIC
   src/guidance.cpp
   src/navigator.cpp
   src/route_summary.cpp
+  src/traffic.cpp
   src/map/pmtiles.cpp
   src/map/mvt.cpp
   src/map/tessellate.cpp

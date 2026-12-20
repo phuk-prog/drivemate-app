@@ -13,6 +13,7 @@
 #include "check.hpp"
 #include "dm/map/camera.hpp"
 #include "dm/map/follow.hpp"
+#include "dm/traffic.hpp"
 #include "dm/map/labels.hpp"
 #include "dm/map/mvt.hpp"
 #include "dm/map/pmtiles.hpp"
@@ -474,4 +475,26 @@ TEST(follow_points_along_the_road_and_zooms_in_for_turns) {
   const auto slice = f.routeSlice(870, 922);
   CHECK(slice.size() >= 2);
   CHECK_NEAR(dm::distanceM(slice.front(), slice.back()), 52, 1);
+}
+
+TEST(traffic_laid_onto_our_route) {
+  // Our route: 2 km east in 100 m steps. The provider's: 9 points along the same road, slightly off.
+  std::vector<dm::LatLon> ours, theirs;
+  for (int i = 0; i <= 20; ++i) ours.push_back(dm::destination({51.5, -0.1}, 90, i * 100.0));
+  for (int i = 0; i <= 8; ++i) theirs.push_back(dm::destination(dm::destination({51.5, -0.1}, 90, i * 250.0), 0, 4));
+  // Slow from their point 2 (500 m) to 4 (1000 m); stopped 6 (1500 m) to 7 (1750 m).
+  const auto s = dm::layTraffic(ours, theirs, {{6, 7, 2}, {2, 4, 1}});
+  CHECK_EQ(s.size(), 2u);
+  CHECK_NEAR(s[0].fromM, 500, 5);
+  CHECK_NEAR(s[0].toM, 1000, 5);
+  CHECK_EQ(s[0].level, 1);
+  CHECK_NEAR(s[1].fromM, 1500, 5);
+  CHECK_EQ(s[1].level, 2);
+  // A point that went another way is dropped.
+  theirs[3] = dm::destination(theirs[3], 0, 500);
+  CHECK_EQ(dm::layTraffic(ours, theirs, {{3, 4, 1}}).size(), 0u);
+  CHECK_EQ(dm::trafficLevel(1, 40, false), 1);
+  CHECK_EQ(dm::trafficLevel(3, 40, false), 2);
+  CHECK_EQ(dm::trafficLevel(0, 5, false), 2);
+  CHECK_EQ(dm::trafficLevel(0, -1, true), 2);
 }

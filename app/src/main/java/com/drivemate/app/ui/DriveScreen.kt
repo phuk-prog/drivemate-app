@@ -67,7 +67,10 @@ fun LimitSign(mph: Int, size: Int = 70) {
 }
 
 @Composable
-fun DriveScreen(ui: DriveController.Ui, destinationName: String, nowMs: Long, map: MapEngine, onEnd: () -> Unit) {
+fun DriveScreen(
+    ui: DriveController.Ui, destinationName: String, nowMs: Long, map: MapEngine, onEnd: () -> Unit,
+    onParking: (() -> Unit)? = null,
+) {
     val c = LocalDmColors.current
     val s = ui.state
     val step = s?.stepIndex?.takeIf { it >= 0 && it < ui.steps.size }?.let { ui.steps[it] }
@@ -76,7 +79,7 @@ fun DriveScreen(ui: DriveController.Ui, destinationName: String, nowMs: Long, ma
     // two-thirds of the way down, above the speed and arrival bars.
     Box(Modifier.fillMaxSize().background(c.ground)) {
         DriveMap(map, night = c == NightBlue, centerY = 0.66f, modifier = Modifier.fillMaxSize())
-        DriveCards(ui, s, step, then, destinationName, nowMs, onEnd)
+        DriveCards(ui, s, step, then, destinationName, nowMs, onEnd, onParking)
     }
 }
 
@@ -89,6 +92,7 @@ private fun DriveCards(
     destinationName: String,
     nowMs: Long,
     onEnd: () -> Unit,
+    onParking: (() -> Unit)?,
 ) {
     val c = LocalDmColors.current
     Column(
@@ -171,6 +175,12 @@ private fun DriveCards(
             then != null && s?.arrived != true -> StatusLine("Then: ${then.text}", c.text)
         }
         if (ui.gpsLost) StatusLine("No GPS signal: estimating your position", c.trafficSlow)
+        if (s?.arrived == true && onParking != null) {
+            Button(
+                onClick = onParking, modifier = Modifier.heightIn(min = 52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+            ) { Text("Parking near here", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+        }
 
         Spacer(Modifier.weight(1f))
         // ---- speed and limit
@@ -203,7 +213,8 @@ private fun DriveCards(
             Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(20.dp)).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            val secs = s?.remainingS ?: 0.0
+            // With live traffic (online), the delay ahead is added.
+            val secs = (s?.remainingS ?: 0.0) + (ui.trafficDelayS ?: 0.0)
             val eta = LocalTime.now().plusSeconds(secs.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
             Column {
                 Text(eta, color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
@@ -213,7 +224,16 @@ private fun DriveCards(
                 val mins = (secs / 60).roundToInt()
                 val d = Engine.displayDistance(s?.remainingM ?: 0.0)
                 Text("${if (mins < 60) "$mins min" else "${mins / 60} h ${"%02d".format(mins % 60)}"} · ${d.value} ${d.unit}", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text("Offline route · $destinationName", color = c.textMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val delay = ui.trafficDelayS
+                val status = when {
+                    delay == null -> "Offline route"
+                    delay >= 60 -> "Traffic +${(delay / 60).roundToInt()} min"
+                    else -> "Traffic clear"
+                }
+                Text(
+                    "$status · $destinationName", color = if (delay != null && delay >= 300) c.trafficSlow else c.textMuted,
+                    fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
             Button(onClick = onEnd, colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White), modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("End", fontWeight = FontWeight.Bold)

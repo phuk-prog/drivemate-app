@@ -49,6 +49,10 @@ class SearchIndex {
   // Best first. `near`: the car or the map's centre, so nearer matches win ties.
   std::vector<Result> search(std::string_view query, std::optional<LatLon> near, size_t limit = 20) const;
 
+  // Places to go of one kind near a point ("Petrol station", "Car park", "EV
+  // charging"), nearest first.
+  std::vector<Result> nearby(const std::vector<std::string>& kinds, LatLon near, double radiusM, size_t limit = 20) const;
+
   uint32_t entryCount() const { return entries_; }
   uint32_t postcodeCount() const { return postcodes_; }
 

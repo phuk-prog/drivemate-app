@@ -151,6 +151,33 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeFollow(JNIEnv*
   m->overview = false;
 }
 
+// Live traffic: stretches along the route (metres) with a level each (1 slow, 2 stopped).
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTraffic(JNIEnv* env, jclass, jlong h,
+                                                                            jdoubleArray from, jdoubleArray to,
+                                                                            jintArray levels) {
+  MapHolder* m = holder(h);
+  const jsize n = from ? env->GetArrayLength(from) : 0;
+  std::vector<double> f(static_cast<size_t>(n)), t(static_cast<size_t>(n));
+  std::vector<jint> lv(static_cast<size_t>(n));
+  if (n) {
+    env->GetDoubleArrayRegion(from, 0, n, f.data());
+    env->GetDoubleArrayRegion(to, 0, n, t.data());
+    env->GetIntArrayRegion(levels, 0, n, lv.data());
+  }
+  std::vector<dm::map::MapView::TrafficLine> lines;
+  {
+    std::lock_guard<std::mutex> l(m->followMutex);
+    for (size_t i = 0; i < f.size(); ++i) {
+      dm::map::MapView::TrafficLine line;
+      line.points = m->follow.routeSlice(f[i], t[i]);
+      line.startM = f[i];
+      line.level = lv[i];
+      if (line.points.size() >= 2) lines.push_back(std::move(line));
+    }
+  }
+  m->view.setTraffic(lines);
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetZoom(JNIEnv*, jclass, jlong h, jdouble zoom) {
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);

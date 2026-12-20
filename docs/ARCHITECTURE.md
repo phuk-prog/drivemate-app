@@ -19,7 +19,7 @@ Each step is finished and tested before the next one starts.
 4. **Guidance** (done, see `GUIDANCE.md`): UK instructions, lanes, roundabout exits, voice prompts, quiet instant rerouting; first test build for a real drive.
 5. **Map display:** new 3D, heading-up renderer for the existing map data, with Day and Night themes. ✅ See MAP.md.
 6. **Screens:** Home, search, route preview, driving, arrival and settings. ✅ See SCREENS.md.
-7. **Online extras:** TomTom first, then other providers; parking and EV charging.
+7. **Online extras:** TomTom traffic, search and EV availability; HERE search; nearby fuel, parking, EV. ✅ See ONLINE.md.
 8. **Android Auto.**
 
 ## Rules

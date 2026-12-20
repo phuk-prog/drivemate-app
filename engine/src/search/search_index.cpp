@@ -328,6 +328,37 @@ void SearchIndex::searchPostcodes(std::string_view compact, std::optional<LatLon
   }
 }
 
+std::vector<Result> SearchIndex::nearby(const std::vector<std::string>& kinds, LatLon near, double radiusM,
+                                        size_t limit) const {
+  std::vector<Result> out;
+  // A box first (cheap), then the true distance.
+  const double dLat = radiusM / 111000.0 * 1e6, dLon = radiusM / (111000.0 * std::cos(near.lat * 3.14159265358979 / 180)) * 1e6;
+  const double lat6 = near.lat * 1e6, lon6 = near.lon * 1e6;
+  for (uint32_t i = 0; i < entries_; ++i) {
+    const uint8_t* p = entryBase_ + size_t(i) * kEntry;
+    if (p[16] != static_cast<uint8_t>(Kind::Poi)) continue;
+    const int32_t lat = load<int32_t>(p), lon = load<int32_t>(p + 4);
+    if (std::fabs(lat - lat6) > dLat || std::fabs(lon - lon6) > dLon) continue;
+    const std::string_view ctx = str(load<uint32_t>(p + 12));
+    bool match = false;
+    for (const auto& k : kinds)
+      if (ctx.substr(0, k.size()) == k && (ctx.size() == k.size() || ctx[k.size()] == ' ')) match = true;
+    if (!match) continue;
+    Result r;
+    r.name = str(load<uint32_t>(p + 8));
+    r.context = std::string(ctx);
+    r.kind = Kind::Poi;
+    r.pos = {lat / 1e6, lon / 1e6};
+    r.distanceM = distanceM(near, r.pos);
+    if (r.distanceM > radiusM) continue;
+    r.score = r.distanceM;
+    out.push_back(std::move(r));
+  }
+  std::sort(out.begin(), out.end(), [](const Result& a, const Result& b) { return a.score < b.score; });
+  if (out.size() > limit) out.resize(limit);
+  return out;
+}
+
 std::vector<Result> SearchIndex::search(std::string_view query, std::optional<LatLon> near, size_t limit) const {
   std::vector<const SearchIndex*> one{this};
   return searchAll(one, query, near, limit);
