@@ -1,0 +1,138 @@
+package com.drivemate.app
+
+import android.Manifest
+import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import com.drivemate.app.data.Settings
+import com.drivemate.app.engine.Navigation
+import com.drivemate.app.location.GpsSource
+import com.drivemate.app.map.MapEngine
+import com.drivemate.app.map.MapFeed
+import com.drivemate.app.map.MapPacks
+import com.drivemate.app.online.Online
+import com.drivemate.app.online.TrafficLayer
+import com.drivemate.app.routing.RoutingController
+import com.drivemate.app.voice.Voice
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Everything that must keep going whatever is on screen: GPS, the drive, the
+ * voice, the maps' shared state. The phone screen and the car screen (Android
+ * Auto) are both just views of this.
+ */
+class DriveMateApp : Application() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    lateinit var gps: GpsSource
+    lateinit var settings: Settings
+    lateinit var online: Online
+    lateinit var routing: RoutingController
+    lateinit var voice: Voice
+    lateinit var mapPacks: MapPacks
+    val feed = MapFeed()
+    lateinit var phoneMap: MapEngine
+    private var trafficJob: Job? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        gps = GpsSource(this)
+        settings = Settings(this)
+        online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey })
+        routing = RoutingController(this, scope, online)
+        voice = Voice(this)
+        phoneMap = MapEngine(this)
+        feed.add(phoneMap)
+        mapPacks = MapPacks(this, scope) { reloadMaps() }
+        reloadMaps()
+        scope.launch { settings.values.collect { voice.muted = !it.voice } }
+        startGpsIfAllowed()
+        // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
+        scope.launch {
+            gps.state.collect { st ->
+                val e = st.estimate ?: return@collect
+                val d = routing.drive.value
+                if (d != null) {
+                    d.onEstimate(e, System.currentTimeMillis())
+                    val n = d.ui.value.state
+                    if (n != null && n.onRoute) {
+                        // The step to do next, unless it is just "carry on" or the arrival.
+                        val step = d.ui.value.steps.getOrNull(n.stepIndex)
+                        val turnAt = step?.takeIf {
+                            it.type != Navigation.Maneuver.Depart && it.type != Navigation.Maneuver.Continue &&
+                                it.type != Navigation.Maneuver.Arrive
+                        }?.atM ?: -1.0
+                        feed.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM, turnAt)
+                        return@collect
+                    }
+                }
+                feed.updateCar(e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, false, 0.0)
+            }
+        }
+        // While driving: keep going with the screen off (foreground service), and live traffic.
+        scope.launch {
+            routing.drive.collect { d ->
+                trafficJob?.cancel()
+                if (d == null) {
+                    stopService(Intent(this@DriveMateApp, NavigationService::class.java))
+                    return@collect
+                }
+                ContextCompat.startForegroundService(this@DriveMateApp, Intent(this@DriveMateApp, NavigationService::class.java))
+                trafficJob = scope.launch { trafficLoop(d) }
+            }
+        }
+    }
+
+    fun hasLocation() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    fun startGpsIfAllowed() {
+        if (hasLocation()) gps.start()
+    }
+
+    fun reloadMaps() {
+        scope.launch(Dispatchers.IO) { feed.loadFiles(mapPacks.installedFiles()) }
+    }
+
+    /** Live traffic (online, with a TomTom key): every 3 minutes, and soon after a new route. */
+    private suspend fun trafficLoop(d: com.drivemate.app.routing.DriveController) {
+        var lastRoute: DoubleArray? = null
+        var lastFetch = 0L
+        while (true) {
+            val pts = d.routePoints()
+            val now = SystemClock.elapsedRealtime()
+            val newRoute = lastRoute == null || !pts.contentEquals(lastRoute)
+            if (online.canTraffic && (newRoute || now - lastFetch > 180_000)) {
+                lastRoute = pts
+                lastFetch = now
+                val rest = restOfRoute(pts, d.alongM())
+                val t = if (rest.size >= 4) withContext(Dispatchers.IO) { online.traffic(rest) } else null
+                if (t != null && routing.drive.value === d && pts.contentEquals(d.routePoints())) {
+                    feed.setTraffic(TrafficLayer.lay(pts, t))
+                    d.setTrafficDelay(t.delayS)
+                }
+            }
+            delay(15_000)
+        }
+    }
+
+    /** The route from [alongM] to its end, as lat, lon, ... (what traffic is asked for). */
+    private fun restOfRoute(pts: DoubleArray, alongM: Double): DoubleArray {
+        var done = 0.0
+        val n = pts.size / 2
+        for (i in 1 until n) {
+            val dy = (pts[2 * i] - pts[2 * i - 2]) * 111_320.0
+            val dx = (pts[2 * i + 1] - pts[2 * i - 1]) * 111_320.0 * Math.cos(Math.toRadians(pts[2 * i]))
+            done += Math.hypot(dx, dy)
+            if (done >= alongM) return pts.copyOfRange(2 * (i - 1), pts.size)
+        }
+        return DoubleArray(0)
+    }
+}

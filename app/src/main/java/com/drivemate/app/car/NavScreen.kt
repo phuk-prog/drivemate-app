@@ -1,0 +1,171 @@
+package com.drivemate.app.car
+
+import android.text.SpannableString
+import androidx.car.app.CarContext
+import androidx.car.app.Screen
+import androidx.car.app.model.Action
+import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarColor
+import androidx.car.app.model.DateTimeWithZone
+import androidx.car.app.model.Distance
+import androidx.car.app.model.Template
+import androidx.car.app.navigation.NavigationManager
+import androidx.car.app.navigation.NavigationManagerCallback
+import androidx.car.app.navigation.model.Destination
+import androidx.car.app.navigation.model.Maneuver
+import androidx.car.app.navigation.model.MessageInfo
+import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.navigation.model.RoutingInfo
+import androidx.car.app.navigation.model.Step
+import androidx.car.app.navigation.model.TravelEstimate
+import androidx.car.app.navigation.model.Trip
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import com.drivemate.app.DriveMateApp
+import com.drivemate.app.engine.Navigation
+import com.drivemate.app.routing.DriveController
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import java.time.ZonedDateTime
+
+/**
+ * The main car screen: the map, and while driving the turn, distance, next
+ * step and arrival time (also sent to the car's instrument cluster). Buttons:
+ * search, favourites, end the drive.
+ */
+class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
+    private val app = car.applicationContext as DriveMateApp
+    private val nav = car.getCarService(NavigationManager::class.java)
+    private var driveJob: Job? = null
+    private var navigating = false
+    private var lastDraw = 0L
+
+    init {
+        nav.setNavigationManagerCallback(object : NavigationManagerCallback {
+            override fun onStopNavigation() {
+                app.routing.endDrive()
+            }
+        })
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onCreate(owner: LifecycleOwner) {
+                lifecycleScope.launch {
+                    app.routing.drive.collectLatest { d -> watch(d) }
+                }
+                lifecycleScope.launch {
+                    app.gps.state.collect { st ->
+                        if (app.routing.drive.value == null) map.speedMph = st.estimate?.let { (it.speedMps * 2.236936).toInt() } ?: -1
+                    }
+                }
+            }
+
+            override fun onDestroy(owner: LifecycleOwner) {
+                if (navigating) nav.navigationEnded()
+            }
+        })
+    }
+
+    private suspend fun watch(d: DriveController?) {
+        if (d == null) {
+            if (navigating) nav.navigationEnded()
+            navigating = false
+            map.limitMph = 0
+            invalidate()
+            return
+        }
+        if (!navigating) {
+            nav.navigationStarted()
+            navigating = true
+        }
+        d.ui.collect { ui ->
+            map.speedMph = ui.speedMph
+            map.limitMph = ui.state?.speedLimitMph ?: 0
+            // The car screen asks for few redraws: about once a second, or on a new step.
+            val now = System.currentTimeMillis()
+            if (now - lastDraw > 1000) {
+                lastDraw = now
+                trip(ui)?.let { nav.updateTrip(it) }
+                invalidate()
+            }
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val strip = ActionStrip.Builder()
+        val drive = app.routing.drive.value
+        if (drive == null) {
+            strip.addAction(
+                Action.Builder().setTitle("Search").setOnClickListener { screenManager.push(CarSearchScreen(carContext)) }.build(),
+            )
+            strip.addAction(
+                Action.Builder().setTitle("Places").setOnClickListener { screenManager.push(CarPlacesScreen(carContext)) }.build(),
+            )
+        } else {
+            strip.addAction(Action.Builder().setTitle("End").setOnClickListener { app.routing.endDrive() }.build())
+        }
+        val b = NavigationTemplate.Builder()
+            .setActionStrip(strip.build())
+            .setMapActionStrip(ActionStrip.Builder().addAction(Action.PAN).build())
+            .setBackgroundColor(CarColor.createCustom(0xFF1757E0.toInt(), 0xFF1757E0.toInt()))
+        val ui = drive?.ui?.value
+        val s = ui?.state
+        when {
+            drive == null -> {}
+            s == null -> b.setNavigationInfo(MessageInfo.Builder("Starting…").build())
+            s.arrived -> b.setNavigationInfo(MessageInfo.Builder("You have arrived").setText(drive.destinationName).build())
+            s.offRoute -> b.setNavigationInfo(MessageInfo.Builder("Finding a new route…").build())
+            else -> {
+                val step = ui.steps.getOrNull(s.stepIndex)
+                if (step != null) {
+                    val info = RoutingInfo.Builder().setCurrentStep(carStep(step), distance(s.toStepM))
+                    ui.steps.getOrNull(s.thenIndex)?.let { info.setNextStep(carStep(it)) }
+                    b.setNavigationInfo(info.build())
+                }
+                b.setDestinationTravelEstimate(estimate(s.remainingM, s.remainingS + (ui.trafficDelayS ?: 0.0)))
+            }
+        }
+        return b.build()
+    }
+
+    private fun carStep(st: Navigation.Step): Step {
+        val m = Maneuver.Builder(CarIcons.type(st.type)).setIcon(CarIcons.maneuver(st.type, st.turnDeg, st.roundaboutExit))
+        if ((st.type == Navigation.Maneuver.Roundabout || st.type == Navigation.Maneuver.MiniRoundabout) && st.roundaboutExit > 0) {
+            m.setRoundaboutExitNumber(st.roundaboutExit)
+        }
+        val cue = st.text.ifEmpty { st.road }
+        val b = Step.Builder(SpannableString(cue)).setManeuver(m.build())
+        if (st.road.isNotEmpty()) b.setRoad(st.road)
+        return b.build()
+    }
+
+    private fun trip(ui: DriveController.Ui): Trip? {
+        val s = ui.state ?: return null
+        val step = ui.steps.getOrNull(s.stepIndex) ?: return null
+        val t = Trip.Builder()
+            .addStep(carStep(step), estimate(s.toStepM, 0.0))
+            .addDestination(
+                Destination.Builder().setName(ui.let { app.routing.drive.value?.destinationName ?: "" }).build(),
+                estimate(s.remainingM, s.remainingS + (ui.trafficDelayS ?: 0.0)),
+            )
+        if (s.roadName.isNotEmpty()) t.setCurrentRoad(s.roadName)
+        return t.build()
+    }
+
+    private fun estimate(metres: Double, seconds: Double): TravelEstimate {
+        val at = ZonedDateTime.now().plusSeconds(seconds.toLong())
+        return TravelEstimate.Builder(distance(metres), DateTimeWithZone.create(at))
+            .setRemainingTimeSeconds(seconds.toLong().coerceAtLeast(0))
+            .build()
+    }
+
+    /** UK distances: yards close up, miles further out. */
+    private fun distance(m: Double): Distance {
+        val yards = m / 0.9144
+        return when {
+            yards < 1000 -> Distance.create((Math.round(yards / 10) * 10).toDouble(), Distance.UNIT_YARDS)
+            m < 16_093 -> Distance.create(Math.round(m / 1609.344 * 10) / 10.0, Distance.UNIT_MILES_P1)
+            else -> Distance.create(Math.round(m / 1609.344).toDouble(), Distance.UNIT_MILES)
+        }
+    }
+}

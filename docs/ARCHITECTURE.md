@@ -20,7 +20,7 @@ Each step is finished and tested before the next one starts.
 5. **Map display:** new 3D, heading-up renderer for the existing map data, with Day and Night themes. ✅ See MAP.md.
 6. **Screens:** Home, search, route preview, driving, arrival and settings. ✅ See SCREENS.md.
 7. **Online extras:** TomTom traffic, search and EV availability; HERE search; nearby fuel, parking, EV. ✅ See ONLINE.md.
-8. **Android Auto.**
+8. **Android Auto:** car screen map, turn card, search, places, route choice, cluster. ✅ See ANDROID_AUTO.md.
 
 ## Rules
 - The engine has no Android or third-party dependencies, so it builds and tests on any machine.
