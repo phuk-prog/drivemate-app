@@ -111,6 +111,8 @@ class Navigator {
   int onIt_ = 0;         // fixes in a row on the route, going its way
   double lastRerouteTry_ = -1e9;
   double lastPromptT_ = -1e9;
+  std::string lastSpoken_;  // the last instruction said, to avoid repeating it
+  int lastSpokenStep_ = -1;
   std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act
 };
 

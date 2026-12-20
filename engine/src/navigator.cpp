@@ -108,8 +108,9 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
       if (k + 2 < static_cast<int>(guidance_.steps.size()) &&
           (n.type == Maneuver::Right || n.type == Maneuver::Left)) {
         const Step& next = guidance_.steps[k + 2];
+        // Name the road too: "then turn right onto the A302", not a vague "then right again".
         if (next.type == n.type && next.atM - n.atM <= 30.0 && text.size() <= 90)
-          text += n.type == Maneuver::Right ? ", then right again" : ", then left again";
+          text += ", then " + lowerFirst(next.text);
       }
     } else if (gap < std::max(120.0, speed * 10.0) && n.type == Maneuver::Arrive) {
       text += ", then your destination is ahead";
@@ -275,7 +276,13 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     // Saying an earlier level would now be stale: count them as said.
     if (level >= kPrepare) said |= kFar | kHalf;
     if (level == kAct) said |= kPrepare;
+    // The same instruction just said (a junction split into two steps): do not repeat it.
+    if (level == kAct && text == lastSpoken_ && k == lastSpokenStep_ + 1 && k >= 1 &&
+        steps[k].atM - std::max(steps[k - 1].atM, steps[k - 1].leaveAtM) <= 30.0)
+      return;
     s.say.push_back(text);
+    lastSpoken_ = text;
+    lastSpokenStep_ = k;
     lastPromptT_ = est.t;
   };
 

@@ -149,3 +149,14 @@ Open in this bundle: the four remaining missed decisions (two at the start of a 
 - A route that starts at a junction (first manoeuvre within 50 m) now says that manoeuvre as the start prompt, not "Head …", so the junction is not missed.
 - Result on 205 simulated routes: spoken before the junction 6939/6941 (was 6937/6941); two of the four missed decisions gone. Prompts under 1.5 s apart still 1. 0 false reroutes; 205/205 arrivals.
 - Left open on purpose: an identical instruction repeated at a split ("Turn right onto the A1307" twice, 1 in 205 routes). Skipping it would change what the eval counts as spoken, so it needs a decision on the metric first.
+
+### Bundle 1 finished (`feature/turn-guidance-finish`)
+- Chained prompts name the road in the second "then" instead of "then right again" (`Navigator::spoken`).
+- An identical instruction is not repeated at the same junction (a split into two steps); not suppressed for the repeated "Stay on …" steps along a motorway.
+- Simulated drives, 205 routes: spoken before the junction 6941/6941 (100%, was 6937/6941). Prompts under 1.5 s apart: 1. 0 false reroutes. 205/205 arrivals.
+- Eval: a chained "then" credits each step it names; an identical repeat at the same junction counts as heard.
+- Guidance comparison, recorded-trace drives and engine tests all pass.
+
+Blocked, need Peter's go-ahead (handover rule: no new routing data without it):
+- Lanes on two-way roads: needs routing core format 4 published.
+- Junction numbers in the guidance road-details file: needs the map build. (The app already shows junction numbers from the map packs; step 9.)
