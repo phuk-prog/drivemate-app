@@ -266,11 +266,11 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   }
   if (fast) {
     if (!(said & kFar) && d <= 1800.0 && d >= 1300.0 && gapOk) {
-      speak(kFar, "In 1 mile, " + lowerFirst(spoken(k, false, v)));
+      speak(kFar, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
       return;
     }
     if (!(said & kHalf) && d <= 900.0 && d >= std::max(act * 1.6, 500.0) && gapOk) {
-      speak(kHalf, "In half a mile, " + lowerFirst(spoken(k, false, v)));
+      speak(kHalf, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
       said |= kPrepare;
       return;
     }
