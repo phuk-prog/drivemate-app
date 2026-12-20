@@ -435,3 +435,43 @@ TEST(follow_turns_the_short_way_round) {
   // From 350 to 10 by way of 0, not 180.
   CHECK(p.bearingDeg < 15 || p.bearingDeg > 345);
 }
+
+TEST(follow_points_along_the_road_and_zooms_in_for_turns) {
+  // A road east, 1 km.
+  std::vector<dm::LatLon> route;
+  for (int i = 0; i <= 10; ++i) route.push_back(dm::destination({51.5, -0.1}, 90, i * 100.0));
+  FollowCamera f;
+  f.setRoute(route);
+  FollowInput in;
+  in.t = 0;
+  in.pos = route[1];
+  in.speedMps = 0;      // stopped...
+  in.headingDeg = 0;    // ...with the phone's heading meaningless (north)
+  in.onRoute = true;
+  in.alongM = 100;
+  in.nextTurnAtM = 900;  // a turn far ahead
+  f.update(in);
+  FollowPose p;
+  for (int i = 1; i <= 240; ++i) p = f.frame(i / 60.0);
+  CHECK(std::fabs(p.headingDeg - 90) < 2);  // along the road, not north
+  const double far = p.zoom;
+  CHECK_NEAR(p.toTurnM, 800, 1);
+  // 60 m from the turn: closer in.
+  in.t = 5;
+  in.alongM = 840;
+  in.pos = route[8];
+  f.update(in);
+  for (int i = 1; i <= 300; ++i) p = f.frame(5 + i / 60.0);
+  CHECK(p.zoom > far + 0.9);
+  // Off the route (nearby, not on it): the car's own direction.
+  in.t = 11;
+  in.onRoute = false;
+  in.headingDeg = 200;
+  f.update(in);
+  for (int i = 1; i <= 240; ++i) p = f.frame(11 + i / 60.0);
+  CHECK(std::fabs(p.headingDeg - 200) < 3);
+  // The arrow's piece of route.
+  const auto slice = f.routeSlice(870, 922);
+  CHECK(slice.size() >= 2);
+  CHECK_NEAR(dm::distanceM(slice.front(), slice.back()), 52, 1);
+}

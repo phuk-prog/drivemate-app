@@ -70,10 +70,14 @@ class MapEngine(private val context: Context) : AutoCloseable {
     fun follow() = nativeFollow(handle)
 
     /** A position for the car. [onRoute]: [lat]/[lon] is its place on the route, [alongM] along it. */
-    fun updateCar(tSeconds: Double, lat: Double, lon: Double, speedMps: Double, headingDeg: Double, onRoute: Boolean, alongM: Double) {
+    fun updateCar(
+        tSeconds: Double, lat: Double, lon: Double, speedMps: Double, headingDeg: Double, onRoute: Boolean, alongM: Double,
+        /** Where the next turn is along the route (zoom in and draw its arrow), or -1. */
+        nextTurnAtM: Double = -1.0,
+    ) {
         // Below walking pace the GPS heading wanders: keep the last good one.
         if (speedMps > 1.5 && !headingDeg.isNaN()) lastHeading = headingDeg
-        nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM)
+        nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM, nextTurnAtM)
     }
 
     // Only one map view draws at a time: the newest one to get a GL surface.
@@ -132,6 +136,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetRoute(h: Long, latLon: DoubleArray?)
         @JvmStatic private external fun nativeUpdateCar(
             h: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, onRoute: Boolean, along: Double,
+            nextTurnAt: Double,
         )
         @JvmStatic private external fun nativeSetZoom(h: Long, zoom: Double)
         @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)

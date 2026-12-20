@@ -18,6 +18,7 @@ struct FollowInput {
   double headingDeg = 0;  // direction of travel
   bool onRoute = false;   // pos is the car's place on the route...
   double alongM = 0;      // ...this far along it
+  double nextTurnAtM = -1;  // where the next turn is along the route, or -1
 };
 
 struct FollowPose {
@@ -28,6 +29,7 @@ struct FollowPose {
   double zoom = 17;
   double pitchDeg = 56;
   double alongM = 0;      // route progress, for greying the part driven
+  double toTurnM = -1;    // to the next turn, or -1
 };
 
 struct FollowConfig {
@@ -36,6 +38,8 @@ struct FollowConfig {
   double headingTimeS = 0.45;
   double zoomTimeS = 1.8;
   double snapM = 250;        // jump straight there when further than this (a new fix after a tunnel)
+  double turnZoomM = 300;    // start zooming in this far before a turn...
+  double turnZoomMax = 1.1;  // ...by up to this many zoom levels at the turn
   double pitchDeg = 56;
 };
 
@@ -47,6 +51,8 @@ class FollowCamera {
   explicit FollowCamera(FollowConfig cfg = {}) : cfg_(cfg) {}
 
   void setRoute(const std::vector<LatLon>& points);
+  // The route between two distances along it (for the turn arrow).
+  std::vector<LatLon> routeSlice(double fromM, double toM) const;
   void update(const FollowInput& in);
   FollowPose frame(double t);
   // Freezes zoom at this level (the driver pinched), or NaN for automatic.
