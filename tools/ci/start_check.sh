@@ -26,11 +26,12 @@ adb shell pidof "$PKG" > /dev/null || { echo "App is not running"; exit 1; }
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null
 adb shell cat /sdcard/ui.xml > ui.xml
 grep -q "running offline" ui.xml || { echo "Engine line not on screen"; exit 1; }
-grep -q "mph" ui.xml || { echo "No GPS estimate on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
 # The routing card may be below the fold: scroll down and look again.
 adb shell input swipe 500 1500 500 400 300
 sleep 2
 adb shell uiautomator dump /sdcard/ui2.xml > /dev/null
 adb shell cat /sdcard/ui2.xml > ui2.xml
+# The map sits above the GPS card, so the estimate may be below the fold too.
+grep -q "mph" ui.xml ui2.xml || { echo "No GPS estimate on screen"; grep -o 'text="[^"]*"' ui2.xml; exit 1; }
 grep -q "UK routing" ui.xml ui2.xml || { echo "Routing card not on screen"; grep -o 'text="[^"]*"' ui2.xml; exit 1; }
 echo "App started, engine loaded, GPS filter running, map drawn, routing card shown, still running."
