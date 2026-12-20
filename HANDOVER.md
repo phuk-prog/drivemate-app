@@ -124,3 +124,10 @@ Build steps 1 to 8 are all done and merged (PRs #1–#15):
 ## Older work (for background only)
 
 Before the rebuild, the work was in `phuk-prog/drivemate-improvements` (old Java app, staged plan, scorecard comparing DriveMate with OSRM, GraphHopper, Valhalla, OsmAnd and Organic Maps). That repo is no longer where the app is built. Its routing-core tools and scorecard data are still useful as references.
+
+## Review fixes (PR #21, merged 20 Dec 2026)
+
+- Release build now uses `app/proguard-rules.pro` (keeps JNI native methods) and CI runs `assembleRelease`, so shrinking breaks fail CI.
+- CI sets `versionCode` from the run number (`-PdmVersionCode`); local builds keep 1.
+- Removed the per-change `Log.w` of map file paths in `MapFeed`.
+- Still open from the APK review: keys stored in plain SharedPreferences; TomTom/HERE keys in query strings; `MapPacks` reads a moving `map-packs-latest` catalogue with no pinned hash; the 74 MB map asset is most of the APK.
