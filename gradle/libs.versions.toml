@@ -1,4 +1,5 @@
 [versions]
+carApp = "1.8.0"
 agp = "9.5.3"
 kotlin = "2.5.0"
 composeBom = "2026.12.00"
@@ -7,6 +8,7 @@ coreKtx = "1.20.0"
 lifecycle = "2.11.1"
 
 [libraries]
+androidx-car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycle" }

@@ -1,0 +1,103 @@
+package com.drivemate.app.car
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import androidx.car.app.model.CarIcon
+import androidx.core.graphics.drawable.IconCompat
+import com.drivemate.app.engine.Navigation.Maneuver
+
+/** Turn arrows for the car screen, drawn in code (white on transparent; the car tints them). */
+object CarIcons {
+    fun maneuver(type: Maneuver, turnDeg: Double, exit: Int): CarIcon {
+        val size = 128
+        val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 14f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+        when (type) {
+            Maneuver.Roundabout, Maneuver.MiniRoundabout -> {
+                // UK: round clockwise, out at the exit's angle.
+                c.drawCircle(64f, 60f, 24f, p)
+                c.drawLine(64f, 120f, 64f, 84f, p)
+                val a = Math.toRadians(turnDeg.takeIf { !it.isNaN() } ?: 0.0)
+                val ex = 64f + (24f * Math.sin(a)).toFloat()
+                val ey = 60f - (24f * Math.cos(a)).toFloat()
+                val tx = 64f + (56f * Math.sin(a)).toFloat()
+                val ty = 60f - (56f * Math.cos(a)).toFloat()
+                c.drawLine(ex, ey, tx, ty, p)
+                head(c, fill, tx, ty, a)
+            }
+            Maneuver.Arrive -> {
+                c.drawCircle(64f, 48f, 24f, p)
+                val path = Path().apply { moveTo(44f, 62f); lineTo(64f, 112f); lineTo(84f, 62f) }
+                c.drawPath(path, p)
+            }
+            Maneuver.UTurn -> {
+                // UK: turn back to the right.
+                val path = Path().apply { moveTo(40f, 118f); lineTo(40f, 56f); arcTo(RectF(40f, 24f, 96f, 80f), 180f, 180f); lineTo(96f, 84f) }
+                c.drawPath(path, p)
+                head(c, fill, 96f, 96f, Math.PI)
+            }
+            else -> {
+                val deg = when (type) {
+                    Maneuver.SlightLeft, Maneuver.KeepLeft, Maneuver.ExitLeft -> -35.0
+                    Maneuver.SlightRight, Maneuver.KeepRight, Maneuver.ExitRight -> 35.0
+                    Maneuver.Left -> -90.0
+                    Maneuver.Right -> 90.0
+                    Maneuver.SharpLeft -> -135.0
+                    Maneuver.SharpRight -> 135.0
+                    else -> 0.0
+                }
+                val a = Math.toRadians(deg)
+                val path = Path().apply { moveTo(64f, 120f); lineTo(64f, 70f) }
+                val tx = 64f + (46f * Math.sin(a)).toFloat()
+                val ty = 70f - (46f * Math.cos(a)).toFloat()
+                path.lineTo(tx, ty)
+                c.drawPath(path, p)
+                head(c, fill, tx, ty, a)
+            }
+        }
+        return CarIcon.Builder(IconCompat.createWithBitmap(b)).build()
+    }
+
+    private fun head(c: Canvas, fill: Paint, x: Float, y: Float, a: Double) {
+        val s = 20.0
+        val path = Path().apply {
+            moveTo((x + s * Math.sin(a)).toFloat(), (y - s * Math.cos(a)).toFloat())
+            lineTo((x + s * Math.sin(a + 2.4)).toFloat(), (y - s * Math.cos(a + 2.4)).toFloat())
+            lineTo((x + s * Math.sin(a - 2.4)).toFloat(), (y - s * Math.cos(a - 2.4)).toFloat())
+            close()
+        }
+        c.drawPath(path, fill)
+    }
+
+    /** The car library's maneuver type for ours (UK: roundabouts clockwise, U-turns to the right). */
+    fun type(t: Maneuver): Int = when (t) {
+        Maneuver.Depart -> androidx.car.app.navigation.model.Maneuver.TYPE_DEPART
+        Maneuver.Continue -> androidx.car.app.navigation.model.Maneuver.TYPE_STRAIGHT
+        Maneuver.SlightLeft -> androidx.car.app.navigation.model.Maneuver.TYPE_TURN_SLIGHT_LEFT
+        Maneuver.SlightRight -> androidx.car.app.navigation.model.Maneuver.TYPE_TURN_SLIGHT_RIGHT
+        Maneuver.Left -> androidx.car.app.navigation.model.Maneuver.TYPE_TURN_NORMAL_LEFT
+        Maneuver.Right -> androidx.car.app.navigation.model.Maneuver.TYPE_TURN_NORMAL_RIGHT
+        Maneuver.SharpLeft -> androidx.car.app.navigation.model.Maneuver.TYPE_TURN_SHARP_LEFT
+        Maneuver.SharpRight -> androidx.car.app.navigation.model.Maneuver.TYPE_TURN_SHARP_RIGHT
+        Maneuver.UTurn -> androidx.car.app.navigation.model.Maneuver.TYPE_U_TURN_RIGHT
+        Maneuver.KeepLeft -> androidx.car.app.navigation.model.Maneuver.TYPE_KEEP_LEFT
+        Maneuver.KeepRight -> androidx.car.app.navigation.model.Maneuver.TYPE_KEEP_RIGHT
+        Maneuver.Roundabout, Maneuver.MiniRoundabout -> androidx.car.app.navigation.model.Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW
+        Maneuver.ExitLeft -> androidx.car.app.navigation.model.Maneuver.TYPE_OFF_RAMP_SLIGHT_LEFT
+        Maneuver.ExitRight -> androidx.car.app.navigation.model.Maneuver.TYPE_OFF_RAMP_SLIGHT_RIGHT
+        Maneuver.Join -> androidx.car.app.navigation.model.Maneuver.TYPE_MERGE_SIDE_UNSPECIFIED
+        Maneuver.Arrive -> androidx.car.app.navigation.model.Maneuver.TYPE_DESTINATION
+    }
+}
