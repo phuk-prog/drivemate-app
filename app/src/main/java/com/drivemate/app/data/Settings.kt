@@ -22,6 +22,7 @@ class Settings(context: Context) {
     data class Values(
         val theme: ThemeChoice = ThemeChoice.Auto,
         val voice: Boolean = true,
+        val setupDone: Boolean = false,
         val avoidMotorways: Boolean = false,
         val avoidTolls: Boolean = false,
         val avoidFerries: Boolean = false,
@@ -47,6 +48,7 @@ class Settings(context: Context) {
         }.orEmpty()
         return Values(
             theme = runCatching { ThemeChoice.valueOf(prefs.getString("theme", "Auto")!!) }.getOrDefault(ThemeChoice.Auto),
+            setupDone = prefs.getBoolean("setupDone", prefs.contains("voice")),
             voice = prefs.getBoolean("voice", true),
             avoidMotorways = prefs.getBoolean("avoidMotorways", false),
             avoidTolls = prefs.getBoolean("avoidTolls", false),
@@ -62,6 +64,7 @@ class Settings(context: Context) {
         prefs.edit()
             .putString("theme", v.theme.name)
             .putBoolean("voice", v.voice)
+            .putBoolean("setupDone", v.setupDone)
             .putBoolean("avoidMotorways", v.avoidMotorways)
             .putBoolean("avoidTolls", v.avoidTolls)
             .putBoolean("avoidFerries", v.avoidFerries)

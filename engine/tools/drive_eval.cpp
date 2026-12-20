@@ -182,6 +182,7 @@ int main(int argc, char** argv) {
           ++actSaid;
           actLead.push_back(reach - act);
         } else if (log.is_open()) {
+          std::printf("Remaining at missed decision %.1f m, final step %zu\n", guide.pointAtM.back() - guide.steps[k].atM, guide.steps.size() - 1);
           const double before = drv.timeAt(std::max(guide.steps[k - 1].atM, guide.steps[k - 1].leaveAtM));
           std::printf("Prompt review %s step %zu at %.1fs gap %.1fs act %.1fs early %.1fs: %s -> %s\n",
                       j[0].c_str(), k, reach, reach - before, act, early,

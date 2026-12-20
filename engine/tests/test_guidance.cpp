@@ -233,6 +233,25 @@ TEST(drive_timing_and_lower_limit_lookahead) {
   CHECK_EQ(dm::lowerLimitAhead(g, 0, 150, gap), 0);
 }
 
+TEST(lane_advice_and_average_section) {
+  dm::LaneHint lanes;
+  lanes.arrows = {"left", "through", "through", "right"};
+  lanes.use = {false, true, true, false};
+  CHECK_EQ(dm::laneAdvice(lanes), std::string("Use lane 2 or 3"));
+  lanes.use[1] = false;
+  CHECK_EQ(dm::laneAdvice(lanes), std::string("Use lane 3"));
+  lanes.use.clear();
+  CHECK(dm::laneAdvice(lanes).empty());
+  dm::SectionAverage tracker;
+  CHECK_EQ(tracker.sample(true, 0, 0), 0.0);
+  CHECK_NEAR(tracker.sample(true, 447.04, 20), 50, 0.01);
+  CHECK_NEAR(tracker.sample(true, 447.04, 40), 25, 0.01);
+  CHECK_EQ(tracker.sample(false, 900, 45), 0.0);
+  CHECK(!tracker.active);
+  CHECK_EQ(tracker.sample(true, 300, 50), 0.0);
+  CHECK_EQ(tracker.sample(true, 10, 55), 0.0);
+}
+
 TEST(speed_limits_uk) {
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "70 mph"}, {"maxspeed:variable", "yes"}})), 0);
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "30 mph;50 mph"}})), 0);

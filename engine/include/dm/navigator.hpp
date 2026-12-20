@@ -38,6 +38,8 @@ struct NavState {
   int speedLimitMph = 0;
   int lowerLimitMph = 0;
   double lowerLimitInM = 0;
+  double sectionMph = 0;
+  bool sectionActive = false;
   double remainingM = 0.0;
   double remainingS = 0.0;
   bool offRoute = false;
@@ -90,6 +92,7 @@ class Navigator {
   RouteOptions options_;
   NavigatorConfig cfg_;
   LatLon to_;
+  SectionAverage section_;
   Route route_;
   std::vector<double> etaElapsedS_;
   Guidance guidance_;

@@ -1,4 +1,5 @@
 #include "dm/route_summary.hpp"
+#include "dm/guidance.hpp"
 
 #include <algorithm>
 #include <map>
@@ -9,6 +10,10 @@ RouteSummary summarizeRoute(const Route& r, const TagSource& tags) {
   RouteSummary s;
   s.metres = r.metres;
   s.seconds = r.seconds;
+  if (r.points.size() >= 2 && r.nodeIds.size() == r.points.size() && r.elapsedS.size() == r.points.size()) {
+    const auto g = buildGuidance(r, tags, r.points.back());
+    s.seconds = driveTiming(r, g).back();
+  }
   struct Use {
     double metres = 0;
     size_t first = 0;

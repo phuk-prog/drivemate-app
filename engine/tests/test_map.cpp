@@ -437,6 +437,20 @@ TEST(follow_turns_the_short_way_round) {
   CHECK(p.bearingDeg < 15 || p.bearingDeg > 345);
 }
 
+TEST(map_pinch_preserves_the_ground_anchor) {
+  Camera cam;
+  cam.bearingDeg = 42;
+  cam.update();
+  double x, y, sx, sy;
+  CHECK(cam.unproject(500, 1500, &x, &y));
+  CHECK(transformView(cam, 500, 1500, 85, -60, 2));
+  CHECK_NEAR(cam.zoom, 17, 0.001);
+  CHECK(cam.project(x * 2, y * 2, &sx, &sy));
+  CHECK_NEAR(sx, 585, 0.1);
+  CHECK_NEAR(sy, 1440, 0.1);
+  CHECK(!transformView(cam, 0, 0, 0, 0, 0));
+}
+
 TEST(follow_points_along_the_road_and_zooms_in_for_turns) {
   // A road east, 1 km.
   std::vector<dm::LatLon> route;

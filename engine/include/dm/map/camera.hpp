@@ -73,6 +73,9 @@ struct CoverOptions {
 template <class MaxZoomFn>
 std::vector<TileKey> coverTiles(const Camera& cam, const CoverOptions& opt, MaxZoomFn maxZoomAt);
 
+// Move a point on the ground with the fingers, including during a pinch.
+bool transformView(Camera& cam, double x, double y, double dx, double dy, double scale);
+
 // The visible ground area (convex, world pixels, clockwise).
 std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double farLimit);
 

@@ -315,7 +315,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.offRoute ? 1.0 : 0.0, s.rerouted ? 1.0 : 0.0, s.arrived ? 1.0 : 0.0,
                          s.match.snapped.lat, s.match.snapped.lon, double(refStyle(s.road.refStyle)),
                          s.road.motorway ? 1.0 : 0.0, s.match.alongM,
-                         (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0, s.thenGapM, double(s.lowerLimitMph), s.lowerLimitInM};
+                         (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0, s.thenGapM, double(s.lowerLimitMph), s.lowerLimitInM, s.sectionMph, s.sectionActive ? 1.0 : 0.0};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -352,13 +352,15 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSt
       arrows += (k ? "|" : "") + st.lanes.arrows[k];
       use += std::string(k ? "|" : "") + (st.lanes.use[k] ? "1" : "0");
     }
+    std::string branches;
+    for (double angle : st.branches) branches += (branches.empty() ? "" : ",") + std::to_string(angle);
     std::string arms;
     for (size_t k = 0; k < st.ringArmsDeg.size(); ++k) arms += (k ? "," : "") + std::to_string(static_cast<int>(st.ringArmsDeg[k]));
     v.push_back(std::to_string(static_cast<int>(st.type)) + "\t" + std::to_string(st.roundaboutExit) + "\t" + st.road +
                 "\t" + st.ref + "\t" + std::to_string(refStyle(st.refStyle)) + "\t" + st.towards + "\t" + st.text +
                 "\t" + arrows + "\t" + use + "\t" + std::to_string(st.turnDeg) + "\t" + std::to_string(st.atM) +
                 "\t" + st.junction + "\t" + arms + "\t" + std::to_string(st.ringExitDeg) + "\t" +
-                std::to_string(st.leaveAtM));
+                std::to_string(st.leaveAtM) + "\t" + branches);
   }
   return strings(env, v);
 }
@@ -394,12 +396,12 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
   o.wanted = 3;
   try {
     p->routes = core(coreH)->routes({fromLat, fromLon}, {toLat, toLon}, o);
+    const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
+    for (const auto& r : p->routes) p->summaries.push_back(dm::summarizeRoute(r, *tags));
   } catch (const std::exception& e) {
     throwIo(env, e.what());
     return 0;
   }
-  const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
-  for (const auto& r : p->routes) p->summaries.push_back(dm::summarizeRoute(r, *tags));
   return reinterpret_cast<jlong>(p.release());
 }
 

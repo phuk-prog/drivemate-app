@@ -201,6 +201,32 @@ class MainActivity : ComponentActivity() {
                     )
                     return@DriveMateTheme
                 }
+                if (!v.setupDone) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { settings.update { it.copy(setupDone = true) } },
+                        title = { androidx.compose.material3.Text("Set up DriveMate") },
+                        text = {
+                            androidx.compose.foundation.layout.Column {
+                                androidx.compose.material3.Text("Choose voice guidance. Allow location on Home, then download the UK routing and search files. Detailed maps are in Settings. Online keys are optional.")
+                                androidx.compose.material3.TextButton(onClick = { settings.update { it.copy(voice = !it.voice) } }) {
+                                    androidx.compose.material3.Text(if (v.voice) "Spoken directions on" else "Spoken directions off")
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                settings.update { it.copy(setupDone = true) }
+                                if (!allowed) ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
+                            }) { androidx.compose.material3.Text("Continue") }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { settings.update { it.copy(setupDone = true) } }) {
+                                androidx.compose.material3.Text("Skip setup")
+                            }
+                        },
+                    )
+                }
                 BackHandler(enabled = screen != Screen.Home) { goHome() }
                 when (screen) {
                     Screen.Home -> HomeScreen(
@@ -208,7 +234,7 @@ class MainActivity : ComponentActivity() {
                         home = v.home, work = v.work, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
                         whereLine = listOf(roadHere, lightLine(v.theme, sun, nowMs)).filter { it.isNotEmpty() }.joinToString(" \u00B7 "),
-                        onZoom = { d -> homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
+                        onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
                             ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
                         },

@@ -248,6 +248,34 @@ std::string exitDetails(const Ctx& c, Step& s, size_t i, const Tags& in, const J
 
 }  // namespace
 
+double SectionAverage::sample(bool valid, double along, double time) {
+  if (!valid || !std::isfinite(along) || !std::isfinite(time)) {
+    active = false;
+    return 0;
+  }
+  if (!active || time < startT || along < previousM - 15) {
+    active = true;
+    startM = along;
+    startT = time;
+  }
+  previousM = along;
+  if (time - startT < 3 || along - startM < 15) return 0;
+  return (along - startM) / (time - startT) / 0.44704;
+}
+
+std::string laneAdvice(const LaneHint& lanes) {
+  if (lanes.use.size() != lanes.arrows.size() || lanes.use.size() < 2) return "";
+  std::vector<int> use;
+  for (size_t i = 0; i < lanes.use.size(); ++i) {
+    if (lanes.use[i]) use.push_back(static_cast<int>(i + 1));
+  }
+  if (use.empty() || use.size() == lanes.use.size()) return "";
+  if (use.size() == 1) return "Use lane " + std::to_string(use.front());
+  if (use.size() == 2) return "Use lane " + std::to_string(use[0]) + " or " + std::to_string(use[1]);
+  if (use.back() - use.front() + 1 != static_cast<int>(use.size())) return "";
+  return "Use lanes " + std::to_string(use.front()) + " to " + std::to_string(use.back());
+}
+
 std::vector<double> driveTiming(const Route& r, const Guidance& g) {
   auto elapsed = r.elapsedS;
   // Keep the router's slower estimates. Cap optimistic segment speeds and
@@ -315,6 +343,8 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     p.ref = refOf(*t);
     p.refStyle = styleOf(*t, p.ref);
     p.speedLimitMph = speedLimitMph(*t);
+    // Do not infer a section from a pair of unrelated speed cameras.
+    p.averageZone = t->get("enforcement") == "average_speed" || t->get("average_speed") == "yes";
     p.motorway = isMotorway(*t) || highway(*t) == "motorway_link";
     g.pieces.push_back(p);
   }
@@ -493,6 +523,12 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     std::vector<std::pair<double, const Tags*>> others;
     for (const RouteExit& e : c.exitsAt(i)) others.push_back({norm180(e.bearingDeg - inB), &c.wayTags(e.way)});
 
+    if (std::fabs(takenRel) < 75.0) {
+      s.branches.push_back(takenRel);
+      for (const auto& o : others)
+        if (std::fabs(o.first) < 75.0) s.branches.push_back(o.first);
+    }
+
     // ---- leaving a fast road by a slip road (the fast road carries on beside it)
     double mainRel = 0.0;
     bool mainGoesOn = false;
@@ -635,6 +671,14 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   for (size_t k = 1; k + 1 < g.steps.size();) {
     Step& a = g.steps[k];
     const Step& b = g.steps[k + 1];
+    // A short sequence of identical through decisions can describe the two
+    // nodes of a single split. Preserve any change of lane or road.
+    if (a.type == Maneuver::Continue && b.type == a.type && a.text == b.text &&
+        a.ref == b.ref && a.lanes.arrows == b.lanes.arrows && a.lanes.use == b.lanes.use &&
+        b.atM - a.atM < 30.0) {
+      g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
+      continue;
+    }
     if (side(a.type) != 0 && side(a.type) == side(b.type) && b.atM - a.atM < 40.0 &&
         (a.road == b.road || a.road.empty() || b.road.empty())) {
       a.road = b.road.empty() ? a.road : b.road;

@@ -7,11 +7,67 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import androidx.car.app.model.CarIcon
+import androidx.car.app.navigation.model.Lane
+import androidx.car.app.navigation.model.LaneDirection
+import androidx.car.app.navigation.model.Step
+import com.drivemate.app.engine.Navigation
 import androidx.core.graphics.drawable.IconCompat
 import com.drivemate.app.engine.Navigation.Maneuver
 
 /** Turn arrows for the car screen, drawn in code (white on transparent; the car tints them). */
 object CarIcons {
+    fun addLanes(builder: Step.Builder, step: Navigation.Step) {
+        val count = step.laneArrows.size
+        if (count !in 2..8 || count != step.laneUse.size || !step.laneUse.any { it }) return
+        val bitmap = Bitmap.createBitmap(count * 60, 74, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 5f; strokeCap = Paint.Cap.ROUND }
+        val left = step.type in listOf(Maneuver.Left, Maneuver.SlightLeft, Maneuver.SharpLeft, Maneuver.ExitLeft, Maneuver.KeepLeft)
+        val right = step.type in listOf(Maneuver.Right, Maneuver.SlightRight, Maneuver.SharpRight, Maneuver.ExitRight, Maneuver.KeepRight)
+        step.laneArrows.forEachIndexed { index, arrows ->
+            val lane = Lane.Builder()
+            val use = step.laneUse[index]
+            val x = index * 60f + 30f
+            val parts = arrows.split(';').distinct()
+            fun selected(a: String) = use && when {
+                parts.size == 1 -> true
+                step.type == Maneuver.Continue -> a == "through"
+                left -> a.endsWith("left")
+                right -> a.endsWith("right")
+                step.type == Maneuver.Roundabout && step.roundaboutExit == 1 -> a.endsWith("left")
+                step.turnDeg < -45 -> a.endsWith("left")
+                step.turnDeg > 45 -> a.endsWith("right")
+                else -> a == "through"
+            }
+            paint.color = if (use) Color.WHITE else 0xBB132440.toInt()
+            canvas.drawRoundRect(x - 28, 2f, x + 28, 72f, 8f, 8f, paint)
+            for (a in parts.sortedBy { selected(it) }) {
+                val (shape, angle) = when (a) {
+                    "left" -> LaneDirection.SHAPE_NORMAL_LEFT to -90f
+                    "right" -> LaneDirection.SHAPE_NORMAL_RIGHT to 90f
+                    "slight_left" -> LaneDirection.SHAPE_SLIGHT_LEFT to -40f
+                    "slight_right" -> LaneDirection.SHAPE_SLIGHT_RIGHT to 40f
+                    "sharp_left" -> LaneDirection.SHAPE_SHARP_LEFT to -130f
+                    "sharp_right" -> LaneDirection.SHAPE_SHARP_RIGHT to 130f
+                    "through" -> LaneDirection.SHAPE_STRAIGHT to 0f
+                    else -> LaneDirection.SHAPE_UNKNOWN to 0f
+                }
+                lane.addDirection(LaneDirection.create(shape, selected(a)))
+                if (shape == LaneDirection.SHAPE_UNKNOWN) continue
+                paint.color = if (selected(a)) 0xFF1049C9.toInt() else 0xFF91A6C8.toInt()
+                canvas.drawLine(x, 60f, x, 36f, paint)
+                canvas.save()
+                canvas.rotate(angle, x, 36f)
+                canvas.drawLine(x, 36f, x, 15f, paint)
+                canvas.drawLine(x - 7f, 23f, x, 15f, paint)
+                canvas.drawLine(x + 7f, 23f, x, 15f, paint)
+                canvas.restore()
+            }
+            builder.addLane(lane.build())
+        }
+        builder.setLanesImage(CarIcon.Builder(IconCompat.createWithBitmap(bitmap)).build())
+    }
+
     fun maneuver(type: Maneuver, turnDeg: Double, exit: Int, arms: List<Double> = emptyList()): CarIcon {
         val size = 128
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)

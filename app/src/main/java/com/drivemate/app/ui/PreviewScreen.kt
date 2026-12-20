@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
 /** Why you might pick this route, in a few words. */
 fun reason(o: Planner.Option, all: List<Planner.Option>): String {
     val best = all.first()
-    if (o.index == 0) return "Fastest"
+    if (o.index == 0) return "Suggested"
     val shortest = all.minBy { it.metres }
     if (o == shortest && best.metres - o.metres > 1600) return "Shortest, ${distanceText(best.metres - o.metres)} less"
     if (best.motorwayM - o.motorwayM > 3000) return "Less motorway"
@@ -97,14 +97,14 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, selected: Bo
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(durationText(o.seconds + (delayS ?: 0.0)), color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 val extra = ((o.seconds - all.first().seconds) / 60).roundToInt()
-                if (o.index > 0 && extra > 0) Text("+$extra min", color = c.textMuted, fontSize = 15.sp)
+                if (o.index > 0 && extra != 0 && delayS == null) Text(if (extra > 0) "+$extra min" else "$extra min", color = c.textMuted, fontSize = 15.sp)
             }
             val via = if (o.via.isEmpty()) "" else " · via ${o.via.joinToString(", ")}"
             Text(distanceText(o.metres) + via, color = c.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val traffic = when {
                 delayS == null -> null
                 delayS >= 60 -> "Traffic +${(delayS / 60).roundToInt()} min"
-                else -> "Traffic clear"
+                else -> "Delay under 1 min"
             }
             val notes = listOfNotNull(reason(o, all), traffic, "Toll".takeIf { o.toll }, "Ferry".takeIf { o.ferry })
             Text(notes.joinToString(" · "), color = if (o.index == 0) c.ok else c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)

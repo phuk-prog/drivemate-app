@@ -53,11 +53,19 @@ fun SearchScreen(
     var text by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Search.Result>>(emptyList()) }
     var onlineResults by remember { mutableStateOf<List<com.drivemate.app.online.OnlinePlace>>(emptyList()) }
+    val street = remember(text) {
+        Regex("""^\s*\d+[a-zA-Z]?(?:[-/]\d+[a-zA-Z]?)?\s+(.+)$""").matchEntire(text)?.groupValues?.get(1)
+    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(text) {
+        onlineResults = emptyList()
+        results = emptyList()
         delay(120) // wait for a pause in typing
-        results = if (text.trim().length < 2) emptyList() else withContext(Dispatchers.Default) { search(text) }
+        results = if (text.trim().length < 2) emptyList() else withContext(Dispatchers.Default) {
+            val exact = search(text)
+            if (street.isNullOrBlank()) exact else (exact + search(street)).distinctBy { it.name to it.area }
+        }
         // Online too (with a key), after a longer pause so each keystroke is not a request.
         onlineResults = emptyList()
         if (online != null && text.trim().length >= 3) {
@@ -86,7 +94,19 @@ fun SearchScreen(
             if (text.trim().length < 2) {
                 items(recents) { p -> PlaceRow(Glyph.Clock, p.name, p.area) { onPick(p) } }
             } else {
-                if (results.isEmpty() && onlineResults.isEmpty()) {
+                if (street != null) {
+                    val number = text.trim().substringBefore(" ")
+                    val saved = recents.filter { it.name.startsWith(text.trim(), ignoreCase = true) }
+                    items(saved) { p -> PlaceRow(Glyph.Clock, p.name, p.area) { onPick(p) } }
+                    items(onlineResults.filter { it.name.startsWith("$number ", ignoreCase = true) }) { p ->
+                        PlaceRow(Glyph.Pin, p.name, p.area) { onPick(SavedPlace(p.name, p.area, p.lat, p.lon)) }
+                    }
+                    item {
+                        Text("Check the house number before choosing. Street matches lead to the street only.",
+                            color = c.textMuted, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+                    }
+                }
+                if (results.isEmpty() && onlineResults.isEmpty() && street == null) {
                     item {
                         Text(
                             "Nothing found offline. Try a postcode, a street and town (\"high street bath\"), or a town.",
@@ -97,6 +117,7 @@ fun SearchScreen(
                 items(results) { r ->
                     val area = when (r.kind) {
                         Search.Kind.Postcode -> "Postcode"
+                        Search.Kind.Street -> if (street != null) "Street only · ${r.area}" else r.area
                         else -> r.area
                     }
                     PlaceRow(
@@ -104,14 +125,15 @@ fun SearchScreen(
                         r.name, area, if (r.distanceM >= 0) distanceText(r.distanceM) else "",
                     ) { onPick(SavedPlace(r.name, r.area, r.lat, r.lon)) }
                 }
-                if (onlineResults.isNotEmpty()) {
+                val other = onlineResults.filterNot { street != null && it.name.startsWith(text.trim().substringBefore(" ") + " ", true) }
+                if (other.isNotEmpty()) {
                     item {
                         Text(
                             "Online (${onlineResults.first().source})", color = c.textMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
                         )
                     }
-                    items(onlineResults) { o ->
+                    items(other) { o ->
                         PlaceRow(Glyph.Pin, o.name, o.area, if (o.distanceM >= 0) distanceText(o.distanceM) else "") {
                             onPick(SavedPlace(o.name, o.area, o.lat, o.lon))
                         }

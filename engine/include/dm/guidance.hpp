@@ -69,6 +69,7 @@ struct Step {
   std::vector<double> ringArmsDeg;
   double ringExitDeg = -1.0;
   LaneHint lanes;
+  std::vector<double> branches;  // chosen departure first, then alternatives, relative to approach
   bool destinationOnLeft = false;  // Arrive only
   bool destinationSideKnown = false;
   std::string text;         // the instruction as shown and spoken, e.g. "Turn left onto Bedminster Parade"
@@ -80,6 +81,7 @@ struct RoadPiece {
   RefStyle refStyle = RefStyle::None;
   int speedLimitMph = 0;
   bool motorway = false;
+  bool averageZone = false;
 };
 
 struct Guidance {
@@ -87,6 +89,15 @@ struct Guidance {
   std::vector<double> pointAtM;       // distance from the start at each route point
   std::vector<RoadPiece> pieces;      // one per piece (points - 1)
   std::vector<double> camerasAtM;     // speed cameras on the route
+};
+
+// Lane numbers run left to right in the UK.
+std::string laneAdvice(const LaneHint& lanes);
+
+struct SectionAverage {
+  double startM = 0, startT = 0, previousM = 0;
+  bool active = false;
+  double sample(bool valid, double along, double time);
 };
 
 // Cumulative ETA estimates kept separate from the original route timing.
