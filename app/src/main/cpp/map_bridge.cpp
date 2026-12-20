@@ -20,6 +20,7 @@ struct MapHolder {
   dm::map::FollowCamera follow;
   std::vector<dm::map::ScreenLabel> labels;  // GL thread only
   double lastProgress = -1;
+  double arrowAt = -2;  // the turn the arrow is drawn for (-1 none)
   // Overview (route preview): a box to show flat, instead of following the car.
   std::mutex viewMutex;
   bool overview = false;
@@ -87,13 +88,16 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetRoute(JNIEn
   }
   MapHolder* m = holder(h);
   m->view.setRoute(pts);
+  m->view.setTurnArrow({});
+  m->arrowAt = -1;
   std::lock_guard<std::mutex> l(m->followMutex);
   m->follow.setRoute(pts);
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIEnv*, jclass, jlong h, jdouble t, jdouble lat,
                                                                            jdouble lon, jdouble speed, jdouble heading,
-                                                                           jboolean onRoute, jdouble along) {
+                                                                           jboolean onRoute, jdouble along,
+                                                                           jdouble nextTurnAt) {
   dm::map::FollowInput in;
   in.t = t;
   in.pos = {lat, lon};
@@ -101,6 +105,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIE
   in.headingDeg = std::isnan(heading) ? 0.0 : heading;
   in.onRoute = onRoute;
   in.alongM = along;
+  in.nextTurnAtM = nextTurnAt;
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);
   m->follow.update(in);
@@ -182,6 +187,23 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     cam.bearingDeg = pose.bearingDeg;
     cam.pitchDeg = pose.pitchDeg;
     m->view.setCar(true, pose.pos.lat, pose.pos.lon, pose.headingDeg);
+    // The next turn as an arrow on the route, from about 1 km before it.
+    double turnAt = -1;
+    std::vector<dm::LatLon> arrow;
+    {
+      std::lock_guard<std::mutex> l(m->followMutex);
+      if (pose.toTurnM >= -20 && pose.toTurnM < 1000) {
+        turnAt = pose.alongM + pose.toTurnM;
+        if (std::fabs(turnAt - m->arrowAt) > 1) arrow = m->follow.routeSlice(turnAt - 30, turnAt + 22);
+      }
+    }
+    if (turnAt < 0 && m->arrowAt >= 0) {
+      m->view.setTurnArrow({});
+      m->arrowAt = -1;
+    } else if (!arrow.empty()) {
+      m->view.setTurnArrow(arrow);
+      m->arrowAt = turnAt;
+    }
     if (pose.alongM != m->lastProgress) {
       m->view.setRouteProgress(pose.alongM);
       m->lastProgress = pose.alongM;

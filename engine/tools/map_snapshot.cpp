@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "dm/map/follow.hpp"
 #include "dm/map/map_view.hpp"
 #include "dm/routing_core.hpp"
 
@@ -83,7 +84,7 @@ int main(int argc, char** argv) {
     dm::map::Camera cam;
     cam.width = 1080;
     cam.height = 2160;
-    double toLat = NAN, toLon = NAN, drive = 0;
+    double toLat = NAN, toLon = NAN, drive = 0, arrowAt = -1;
     bool car = false;
     for (int i = 1; i < argc; ++i) {
       const std::string a = argv[i];
@@ -103,6 +104,7 @@ int main(int argc, char** argv) {
       else if (a == "--to") parsePair(next(), &toLat, &toLon);
       else if (a == "--drive") drive = std::atof(next());
       else if (a == "--car") car = true;
+      else if (a == "--arrow-at") arrowAt = std::atof(next());
       else if (a == "--out") out = next();
       else fail("Unknown option " + a);
     }
@@ -174,6 +176,12 @@ int main(int argc, char** argv) {
       }
       cam.bearingDeg = dm::bearingDeg({cam.lat, cam.lon}, pts[j]);
       view.setRouteProgress(drive);
+      if (arrowAt >= 0) {
+        // The turn arrow: from 30 m before to 22 m after that point on the route.
+        dm::map::FollowCamera f;
+        f.setRoute(pts);
+        view.setTurnArrow(f.routeSlice(arrowAt - 30, arrowAt + 22));
+      }
       car = true;
       std::printf("route %.0f m, %.0f s; car at %.5f,%.5f heading %.0f\n", routes.front().metres,
                   routes.front().seconds, cam.lat, cam.lon, cam.bearingDeg);

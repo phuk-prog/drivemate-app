@@ -77,7 +77,14 @@ class MainActivity : ComponentActivity() {
                     d.onEstimate(e, System.currentTimeMillis())
                     val n = d.ui.value.state
                     if (n != null && n.onRoute) {
-                        map.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM)
+                        // The step to do next, unless it is just "carry on" or the arrival.
+                        val step = d.ui.value.steps.getOrNull(n.stepIndex)
+                        val turnAt = step?.takeIf {
+                            it.type != com.drivemate.app.engine.Navigation.Maneuver.Depart &&
+                                it.type != com.drivemate.app.engine.Navigation.Maneuver.Continue &&
+                                it.type != com.drivemate.app.engine.Navigation.Maneuver.Arrive
+                        }?.atM ?: -1.0
+                        map.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM, turnAt)
                         return@collect
                     }
                 }

@@ -37,7 +37,10 @@ class MapView {
   void setRoute(const std::vector<LatLon>& points);  // empty: no route
   void setRouteProgress(double metresDone);
   // Other routes to choose from (the route preview), drawn grey under the route.
-  void setAlternatives(const std::vector<std::vector<LatLon>>& routes);          // greys out the part driven
+  void setAlternatives(const std::vector<std::vector<LatLon>>& routes);
+  // The next turn drawn on the route as a white arrow (the route from a little
+  // before the turn to a little after, the head at the end); empty: none.
+  void setTurnArrow(const std::vector<LatLon>& points);          // greys out the part driven
   void setCar(bool visible, double lat, double lon, double headingDeg);
 
   // Draws one frame. `cam` must be update()d. Returns true when every tile

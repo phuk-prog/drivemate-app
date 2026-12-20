@@ -52,6 +52,18 @@ LatLon FollowCamera::routeAt(double along, double* headingDeg) const {
           route_[i - 1].lon + (route_[i].lon - route_[i - 1].lon) * f};
 }
 
+std::vector<LatLon> FollowCamera::routeSlice(double fromM, double toM) const {
+  std::vector<LatLon> out;
+  if (route_.size() < 2 || toM <= fromM) return out;
+  fromM = std::max(fromM, 0.0);
+  toM = std::min(toM, cum_.back());
+  out.push_back(routeAt(fromM, nullptr));
+  for (size_t i = 0; i < route_.size(); ++i)
+    if (cum_[i] > fromM && cum_[i] < toM) out.push_back(route_[i]);
+  out.push_back(routeAt(toM, nullptr));
+  return out;
+}
+
 void FollowCamera::update(const FollowInput& in) {
   in_ = in;
   if (!have_) {
@@ -77,10 +89,10 @@ FollowPose FollowCamera::frame(double t) {
   double along = in_.alongM;
   if (in_.onRoute && route_.size() >= 2) {
     along = in_.alongM + ahead;
+    // On the route the arrow points along the road, moving or stopped.
     target = routeAt(along, &heading);
-    // Slow or stopped: keep the heading the car had.
-    if (in_.speedMps < 1.5) heading = in_.headingDeg;
   } else {
+    // Off the route (just nearby, or lost): the car's own direction.
     target = ahead > 0 ? destination(in_.pos, in_.headingDeg, ahead) : in_.pos;
   }
   // Ease out the correction, not the motion: the drawn car carries an offset
@@ -103,8 +115,15 @@ FollowPose FollowCamera::frame(double t) {
   const double kh = ease(dt, cfg_.headingTimeS);
   pose_.headingDeg = std::fmod(pose_.headingDeg + wrap180(heading - pose_.headingDeg) * kh + 360.0, 360.0);
   pose_.bearingDeg = pose_.headingDeg;
-  const double zt = std::isnan(zoomOverride_) ? zoomForSpeed(in_.speedMps) : zoomOverride_;
-  pose_.zoom += (zt - pose_.zoom) * ease(dt, std::isnan(zoomOverride_) ? cfg_.zoomTimeS : 0.05);
+  // Closer in as a turn comes up, like a junction close-up; back out after it.
+  pose_.toTurnM = in_.nextTurnAtM >= 0 && in_.onRoute ? in_.nextTurnAtM - along : -1;
+  // Faster: start sooner (about 14 s before the turn).
+  const double reach = std::max(cfg_.turnZoomM, in_.speedMps * 14);
+  double boost = 0;
+  if (pose_.toTurnM >= -15 && pose_.toTurnM < reach)
+    boost = cfg_.turnZoomMax * std::clamp((reach - pose_.toTurnM) / (reach - 60), 0.0, 1.0);
+  const double zt = std::isnan(zoomOverride_) ? std::min(zoomForSpeed(in_.speedMps) + boost, 18.4) : zoomOverride_;
+  pose_.zoom += (zt - pose_.zoom) * ease(dt, std::isnan(zoomOverride_) ? (boost > 0 ? 0.9 : cfg_.zoomTimeS) : 0.05);
   pose_.pitchDeg = cfg_.pitchDeg;
   return pose_;
 }
