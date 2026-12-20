@@ -1,7 +1,13 @@
 package com.drivemate.app.location
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
@@ -27,8 +33,13 @@ class GpsSource(context: Context) {
         val rawAccuracyM: Double? = null,
         val estimate: GpsFilter.Estimate? = null,
         val secondsSinceFix: Double? = null,
+        /** Location services are switched on (the GPS provider is enabled). */
+        val providerOn: Boolean = true,
+        /** The app still holds fine location permission. */
+        val permitted: Boolean = true,
     )
 
+    private val appContext = context.applicationContext
     private val lm = context.getSystemService(LocationManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val _state = MutableStateFlow(State())
@@ -38,6 +49,21 @@ class GpsSource(context: Context) {
     var recorder: TraceRecorder? = null
 
     private var filter: GpsFilter? = null
+    private var providersRegistered = false
+
+    // Location switched on or off while the app runs.
+    private val providers = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = refreshStatus()
+    }
+
+    /** Reads whether location is on and permission still held; updates the state only when one changes. */
+    private fun refreshStatus() {
+        val on = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        val ok = ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val cur = _state.value
+        if (on != cur.providerOn || ok != cur.permitted) _state.value = cur.copy(providerOn = on, permitted = ok)
+    }
     private var lastFixT: Double? = null
 
     private fun now() = SystemClock.elapsedRealtimeNanos() / 1e9
@@ -77,6 +103,7 @@ class GpsSource(context: Context) {
             if (last != null && t - last > 1.2) {
                 _state.value = _state.value.copy(estimate = f.predict(t), secondsSinceFix = t - last)
             }
+            refreshStatus()
             main.postDelayed(this, 1000)
         }
     }
@@ -89,14 +116,22 @@ class GpsSource(context: Context) {
         recorder?.start()
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
         lm.registerGnssStatusCallback(gnss, main)
+        ContextCompat.registerReceiver(
+            appContext, providers, IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        providersRegistered = true
         main.postDelayed(tick, 1000)
-        _state.value = State(running = true)
+        _state.value = State(running = true, providerOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER))
+        refreshStatus()
     }
 
     fun stop() {
         main.removeCallbacks(tick)
         lm.removeUpdates(listener)
         lm.unregisterGnssStatusCallback(gnss)
+        if (providersRegistered) appContext.unregisterReceiver(providers)
+        providersRegistered = false
         recorder?.stop()
         filter?.close()
         filter = null

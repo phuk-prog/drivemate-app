@@ -57,10 +57,18 @@ class DriveMateApp : Application() {
         scope.launch { settings.values.collect { voice.muted = !it.voice } }
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
+        var gpsOffSaid = false
+        var gpsDeniedSaid = false
         scope.launch {
             gps.state.collect { st ->
-                val e = st.estimate ?: return@collect
                 val d = routing.drive.value
+                d?.gpsStatus(st.providerOn, st.permitted)
+                // Say it once each time location goes off during a drive.
+                if (d != null && !st.providerOn && !gpsOffSaid) voice.say("Location is off. Turn it on to keep your place.")
+                if (d != null && !st.permitted && !gpsDeniedSaid) voice.say("Location permission is off. Allow it in Settings.")
+                gpsOffSaid = !st.providerOn && d != null
+                gpsDeniedSaid = !st.permitted && d != null
+                val e = st.estimate ?: return@collect
                 if (d != null) {
                     d.onEstimate(e, System.currentTimeMillis())
                     val n = d.ui.value.state
