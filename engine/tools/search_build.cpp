@@ -3,10 +3,13 @@
 //   - street names from the routing core and its road details (OpenStreetMap)
 //   - postcodes from OS Code-Point Open (Contains OS data (c) Crown copyright and database right)
 //
+//   - named places to go (shops, stations, attractions ...) from the detailed region maps (OpenStreetMap)
+//
 //   dm_search_build --places uk-base.pmtiles --core uk.dmcore --ways uk.dmcore.ways \
-//                   --postcodes codepo.csv --out uk.dmsearch
+//                   --postcodes codepo.csv [--region london.pmtiles ...] --out uk.dmsearch
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -203,6 +206,116 @@ uint8_t placeImportance(const Place& p) {
   return static_cast<uint8_t>(std::clamp(std::log10(pop) * 30.0, 0.0, 255.0));
 }
 
+// ---------------------------------------------------------------- points of interest
+struct Poi {
+  std::string name, what;
+  LatLon pos;
+  uint8_t importance;
+};
+
+// What a point of interest is, in a word or two, and how much people drive to it.
+bool poiCategory(const dm::map::Feature& f, std::string* what, uint8_t* imp) {
+  auto title = [](std::string_view v) {
+    std::string s(v);
+    for (auto& ch : s)
+      if (ch == '_') ch = ' ';
+    if (!s.empty()) s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
+    return s;
+  };
+  struct Rule {
+    const char* key;
+    const char* value;  // nullptr: any value
+    const char* label;  // nullptr: the value itself
+    uint8_t importance;
+  };
+  static const Rule rules[] = {
+      {"historic", "castle", "Castle", 200},       {"tourism", "attraction", "Attraction", 190},
+      {"tourism", "museum", "Museum", 180},        {"tourism", "theme_park", "Theme park", 190},
+      {"tourism", "zoo", "Zoo", 190},              {"amenity", "hospital", "Hospital", 200},
+      {"amenity", "university", "University", 170}, {"amenity", "college", "College", 130},
+      {"amenity", "school", "School", 120},        {"amenity", "fuel", "Petrol station", 150},
+      {"amenity", "charging_station", "EV charging", 130}, {"amenity", "parking", "Car park", 110},
+      {"amenity", "pub", "Pub", 110},              {"amenity", "restaurant", "Restaurant", 100},
+      {"amenity", "cafe", "Café", 90},             {"amenity", "fast_food", "Fast food", 90},
+      {"amenity", "cinema", "Cinema", 140},        {"amenity", "theatre", "Theatre", 140},
+      {"amenity", "library", "Library", 110},      {"amenity", "pharmacy", "Pharmacy", 110},
+      {"amenity", "doctors", "Doctors", 120},      {"amenity", "dentist", "Dentist", 100},
+      {"amenity", "police", "Police", 130},        {"amenity", "townhall", "Town hall", 130},
+      {"amenity", "place_of_worship", "Church", 90}, {"leisure", "sports_centre", "Sports centre", 120},
+      {"leisure", "stadium", "Stadium", 170},      {"leisure", "park", "Park", 120},
+      {"leisure", "golf_course", "Golf course", 120}, {"tourism", "hotel", "Hotel", 130},
+      {"tourism", "guest_house", "Guest house", 90}, {"tourism", "camp_site", "Campsite", 110},
+      {"tourism", "caravan_site", "Caravan site", 110}, {"shop", "supermarket", "Supermarket", 160},
+      {"shop", "mall", "Shopping centre", 160},    {"shop", "department_store", "Department store", 140},
+      {"shop", "car_repair", "Garage", 100},       {"shop", nullptr, nullptr, 80},
+      {"amenity", nullptr, nullptr, 70},           {"tourism", nullptr, nullptr, 90},
+      {"historic", nullptr, nullptr, 80},          {"leisure", nullptr, nullptr, 70},
+  };
+  for (const auto& r : rules) {
+    const std::string_view v = f.str(r.key);
+    if (v.empty() || (r.value && v != r.value)) continue;
+    if (v == "yes" || v == "vending_machine" || v == "bench" || v == "waste_basket" || v == "bicycle_parking" ||
+        v == "post_box" || v == "telephone" || v == "recycling" || v == "toilets" || v == "artwork" ||
+        v == "information" || v == "memorial" || v == "pitch" || v == "playground" || v == "picnic_site")
+      return false;
+    *what = r.label ? r.label : title(v);
+    *imp = r.importance;
+    return true;
+  }
+  return false;
+}
+
+std::vector<Poi> readPois(const std::vector<std::string>& files) {
+  std::vector<Poi> out;
+  std::unordered_set<std::string> seen;
+  for (const auto& path : files) {
+    auto pm = dm::map::PmTiles::open(path);
+    const int z = pm->maxZoom();
+    const int n = 1 << z;
+    auto tx = [&](double lon) { return static_cast<int>((lon + 180) / 360 * n); };
+    auto ty = [&](double lat) {
+      const double r = lat * kPi / 180;
+      return static_cast<int>((1 - std::log(std::tan(r) + 1 / std::cos(r)) / kPi) / 2 * n);
+    };
+    size_t before = out.size();
+    for (int x = tx(pm->bounds(0)); x <= tx(pm->bounds(2)); ++x)
+      for (int y = ty(pm->bounds(3)); y <= ty(pm->bounds(1)); ++y) {
+        std::string bytes;
+        if (!pm->tile({z, x, y}, &bytes)) continue;
+        const auto tile = dm::map::decodeTile(std::move(bytes));
+        for (const char* layerName : {"pois", "public_transport"}) {
+          const auto* layer = tile.layer(layerName);
+          if (!layer) continue;
+          for (const auto& f : layer->features) {
+            if (f.type != dm::map::Feature::Geom::Point || f.lines.empty() || f.lines[0].empty()) continue;
+            const auto pt = f.lines[0][0];
+            if (pt.x < 0 || pt.y < 0 || pt.x >= static_cast<int>(layer->extent) || pt.y >= static_cast<int>(layer->extent)) continue;
+            std::string name(f.str("name_en"));
+            if (name.empty()) name = std::string(f.str("name"));
+            if (name.empty()) continue;
+            std::string what;
+            uint8_t imp = 0;
+            if (std::string_view(layerName) == "public_transport") {
+              const auto k = f.str("kind");
+              if (k == "station") what = "Station", imp = 180;
+              else if (k == "ferry_terminal") what = "Ferry terminal", imp = 170;
+              else continue;
+            } else if (!poiCategory(f, &what, &imp)) {
+              continue;
+            }
+            const double mx = (x + pt.x / double(layer->extent)) / n, my = (y + pt.y / double(layer->extent)) / n;
+            const LatLon pos{std::atan(std::sinh(kPi * (1 - 2 * my))) * 180 / kPi, mx * 360 - 180};
+            const std::string key = name + "|" + std::to_string(std::lround(pos.lat * 2000)) + "|" + std::to_string(std::lround(pos.lon * 2000));
+            if (!seen.insert(key).second) continue;  // regions overlap at their edges
+            out.push_back({name, what, pos, imp});
+          }
+        }
+      }
+    std::fprintf(stderr, "  %s: %zu points of interest\n", path.c_str(), out.size() - before);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- streets
 struct StreetPoint {
   LatLon pos;
@@ -220,6 +333,7 @@ int roadRank(const std::string& hw) {
 
 int main(int argc, char** argv) {
   std::string places, core, ways, postcodes, out = "uk.dmsearch";
+  std::vector<std::string> regions;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string a = argv[i];
     if (a == "--places") places = argv[i + 1];
@@ -227,6 +341,7 @@ int main(int argc, char** argv) {
     else if (a == "--ways") ways = argv[i + 1];
     else if (a == "--postcodes") postcodes = argv[i + 1];
     else if (a == "--out") out = argv[i + 1];
+    else if (a == "--region") regions.push_back(argv[i + 1]);
   }
   try {
     const auto t0 = std::chrono::steady_clock::now();
@@ -297,6 +412,15 @@ int main(int argc, char** argv) {
         }
       }
       std::fprintf(stderr, "streets: %zu (from %zu names)\n", streets, byName.size());
+    }
+
+    if (!regions.empty()) {
+      const auto pois = readPois(regions);
+      for (const auto& p : pois) {
+        const std::string area = areaOf(grid, p.pos);
+        entries.push_back({p.name, area.empty() ? p.what : p.what + " · " + area, Kind::Poi, p.importance, p.pos});
+      }
+      std::fprintf(stderr, "points of interest: %zu\n", pois.size());
     }
 
     if (!postcodes.empty()) {

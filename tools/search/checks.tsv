@@ -1,0 +1,18 @@
+# query	near (lat,lon)	expected lat	expected lon	within km	note
+high street	51.4545,-2.5879	51.4549	-2.5927	1.0	nearest High Street in Bristol
+high st bath	51.4545,-2.5879	51.3826	-2.3596	1.5	area name narrows it
+bs1 6qf	51.4545,-2.5879	51.4497	-2.5806	0.3	whole postcode
+sw1a 1aa	51.4545,-2.5879	51.5010	-0.1416	0.4	Buckingham Palace postcode
+cardiff	51.4545,-2.5879	51.4816	-3.1791	3.0	city
+bedminster	51.4545,-2.5879	51.4367	-2.6042	1.5	suburb before streets named after it
+kings cross	51.5000,-0.1000	51.5291	-0.1224	1.5	London suburb
+st marys rd	51.4545,-2.5879	51.4530	-2.6383	1.0	short forms
+edinburgh castle	51.4545,-2.5879	55.9486	-3.1999	2.0	far away, by name
+ystradgynlais	51.4545,-2.5879	51.7773	-3.7585	2.0	Welsh town
+llandudno	53.3000,-3.8000	53.3241	-3.8276	2.0	Welsh town
+inverness	57.0000,-4.0000	57.4778	-4.2247	3.0	Highland city
+m1 1ae	53.4800,-2.2400	53.4740	-2.2330	1.5	Manchester postcode
+penzance	50.1000,-5.5000	50.1186	-5.5371	2.0	Cornish town
+cheddar	51.3000,-2.7000	51.2770	-2.7760	2.0	village
+tesco	51.5000,-0.1200	51.4868	-0.1150	2.0	nearest supermarket of a chain
+paddington station	51.5000,-0.1200	51.5155	-0.1754	0.5	station
