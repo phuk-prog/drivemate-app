@@ -35,8 +35,8 @@ struct RoadLook {
 // Night Blue: roads clearly lighter than the land, with near-black edges, so
 // streets stand out at a glance; A roads green and motorways blue as on UK signs.
 constexpr RoadLook kRoads[kRoadClasses] = {
-    {14.0, 0xFFFFFF, 0xC4BBAC, 0x3A4D6C, 0x08111F},
-    {12.0, 0xFFFFFF, 0xB8AE9C, 0x4A6086, 0x08111F},
+    {14.0, 0xFFFFFF, 0xAFA698, 0x485F80, 0x08111F},
+    {12.0, 0xFFFFFF, 0xA09280, 0x566E94, 0x08111F},
     {10.5, 0xFFFFFF, 0xA99E89, 0x52698F, 0x08111F},
     {9.5, 0xFFF0B8, 0xC9A94E, 0x5E7499, 0x08111F},
     {8.0, 0xB9E2C0, 0x5F9E6C, 0x4E9A6B, 0x08111F},

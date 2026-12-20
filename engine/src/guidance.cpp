@@ -370,6 +370,18 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       s.roundaboutExit = exitNo;
       s.turnDeg = overall;
       fillRoad(s, exitWay);
+      if (leaves) {
+        s.towards = towardsOf(exitWay);
+        // An unnamed connector may lead directly to a signed motorway. Stop
+        // at the first choice so a later branch cannot label this exit.
+        size_t q = leave;
+        while (q + 1 < n - 1 && isLink(*c.piece[q]) && c.choicesAt(q + 1) <= 1 &&
+               c.d[q + 1] - c.d[leave] < 1500.0) {
+          ++q;
+          if (s.towards.empty()) s.towards = towardsOf(*c.piece[q]);
+          if (s.road.empty() && !isRoundabout(*c.piece[q])) fillRoad(s, *c.piece[q]);
+        }
+      }
       // Roundabout lane arrows show the exit's general direction: within 45 degrees is "ahead".
       // A 1st exit is the left lanes, all the way round the right lanes.
       const int laneDir = exitNo == 1 ? -1
@@ -387,6 +399,10 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         s.text = "At the roundabout, go all the way round" + onto(exitWay);
       } else {
         s.text = std::string("At the roundabout, take the exit on the ") + (overall < 0 ? "left" : "right") + onto(exitWay);
+      }
+      if (leaves && ontoName(exitWay).empty()) {
+        if (!s.towards.empty()) s.text += " towards " + s.towards;
+        else if (!s.road.empty()) s.text += " onto " + (s.road == s.ref ? "the " + s.ref : s.road);
       }
       g.steps.push_back(s);
       if (leaves) i = leave;  // the loop's ++ moves past the leaving point

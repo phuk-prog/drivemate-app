@@ -38,6 +38,31 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
 
 void Navigator::use(Route r) {
   Guidance g = buildGuidance(r, tags_, to_, junctions_);
+  // Keep the router's slower estimates. Cap optimistic segment speeds and
+  // account for slowing at turns. These planning assumptions are not speed limits.
+  if (r.elapsedS.size() == g.pointAtM.size() && !g.pieces.empty()) {
+    std::vector<double> pause(r.elapsedS.size(), 0.0);
+    for (const Step& step : g.steps) {
+      switch (step.type) {
+        case Maneuver::Roundabout: pause[step.point] = 8.0; break;
+        case Maneuver::MiniRoundabout:
+        case Maneuver::Left: case Maneuver::Right:
+        case Maneuver::SharpLeft: case Maneuver::SharpRight:
+        case Maneuver::UTurn: pause[step.point] = 5.0; break;
+        default: break;
+      }
+    }
+    double previous = r.elapsedS.front();
+    for (size_t i = 1; i < r.elapsedS.size(); ++i) {
+      const RoadPiece& road = g.pieces[i - 1];
+      const double metres = g.pointAtM[i] - g.pointAtM[i - 1];
+      const double capMph = road.speedLimitMph > 0 ? road.speedLimitMph * 0.90 : 63.0;
+      const double original = r.elapsedS[i] - previous;
+      previous = r.elapsedS[i];
+      r.elapsedS[i] = r.elapsedS[i - 1] + std::max(original, metres / (capMph * 0.44704)) + pause[i];
+    }
+    r.seconds = r.elapsedS.back();
+  }
   route_ = std::move(r);
   guidance_ = std::move(g);
   matcher_.reset();
@@ -162,7 +187,7 @@ NavState Navigator::update(const GpsEstimate& est) {
   const double along = m.alongM;
   const int piece = pieceAt(along);
   s.road = guidance_.pieces[piece];
-  s.speedLimitMph = s.road.speedLimitMph;
+  s.speedLimitMph = m.onRoute && !m.coasting && !s.offRoute ? s.road.speedLimitMph : 0;
   s.remainingM = std::max(0.0, line_->lengthM() - along);
   s.remainingS = std::max(0.0, route_.seconds - elapsedAt(along));
 

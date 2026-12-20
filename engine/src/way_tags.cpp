@@ -146,27 +146,27 @@ bool parseFlatJson(std::string_view t, std::vector<std::pair<std::string, std::s
 }
 
 int speedLimitMph(const Tags& way) {
+  // A single static number cannot represent a conditional or variable limit.
+  if (!way.get("maxspeed:conditional").empty() || way.get("maxspeed:variable") == "yes" ||
+      way.get("maxspeed:type") == "variable") return 0;
   const std::string& m = way.get("maxspeed");
   const std::string& highway = way.get("highway");
-  auto national = [&]() {
-    if (highway == "motorway" || highway == "motorway_link") return 70;
-    const std::string& type = way.get("maxspeed:type");
-    if (type == "GB:nsl_dual") return 70;
-    return 60;  // single carriageway; dual carriageways are tagged GB:nsl_dual
-  };
-  if (m.empty()) return highway == "motorway" ? 70 : 0;
+  const bool ring = way.get("junction") == "roundabout" || way.get("junction") == "circular";
+  if (m.empty()) return highway == "motorway" && !ring ? 70 : 0;
   if (m == "national" || m == "GB:nsl_single") return 60;
   if (m == "GB:nsl_dual") return 70;
   if (m == "GB:motorway") return 70;
   if (m == "GB:nsl_restricted") return 30;
-  if (m == "none" || m == "signals" || m == "variable") return m == "none" ? national() : 0;
+  if (m == "none" || m == "signals" || m == "variable") return 0;
   // "30 mph", "30mph", "50" (km/h, rare in the UK)
   char* end = nullptr;
   const double v = std::strtod(m.c_str(), &end);
-  if (end == m.c_str() || v <= 0) return 0;
-  const std::string unit(end);
-  if (unit.find("mph") != std::string::npos) return static_cast<int>(std::lround(v));
-  if (unit.find_first_not_of(' ') == std::string::npos) return static_cast<int>(std::lround(v / 1.609344));
+  if (end == m.c_str() || !std::isfinite(v) || v <= 0 || v > 130) return 0;
+  std::string unit(end);
+  unit.erase(0, unit.find_first_not_of(' '));
+  unit.erase(unit.find_last_not_of(' ') + 1);
+  if (unit == "mph" && v <= 70) return static_cast<int>(std::lround(v));
+  if ((unit.empty() || unit == "km/h") && v <= 113) return static_cast<int>(std::lround(v / 1.609344));
   return 0;
 }
 

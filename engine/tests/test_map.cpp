@@ -456,6 +456,7 @@ TEST(follow_points_along_the_road_and_zooms_in_for_turns) {
   for (int i = 1; i <= 240; ++i) p = f.frame(i / 60.0);
   CHECK(std::fabs(p.headingDeg - 90) < 2);  // along the road, not north
   const double far = p.zoom;
+  const double cruisePitch = p.pitchDeg;
   CHECK_NEAR(p.toTurnM, 800, 1);
   // 60 m from the turn: closer in.
   in.t = 5;
@@ -464,6 +465,7 @@ TEST(follow_points_along_the_road_and_zooms_in_for_turns) {
   f.update(in);
   for (int i = 1; i <= 300; ++i) p = f.frame(5 + i / 60.0);
   CHECK(p.zoom > far + 0.9);
+  CHECK(p.pitchDeg < cruisePitch - 10);
   // Off the route (nearby, not on it): the car's own direction.
   in.t = 11;
   in.onRoute = false;
@@ -471,6 +473,7 @@ TEST(follow_points_along_the_road_and_zooms_in_for_turns) {
   f.update(in);
   for (int i = 1; i <= 240; ++i) p = f.frame(11 + i / 60.0);
   CHECK(std::fabs(p.headingDeg - 200) < 3);
+  CHECK_NEAR(p.pitchDeg, cruisePitch, 0.5);
   // The arrow's piece of route.
   const auto slice = f.routeSlice(870, 922);
   CHECK(slice.size() >= 2);

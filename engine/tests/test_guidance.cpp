@@ -192,7 +192,31 @@ TEST(guidance_arrival_side) {
   CHECK_EQ(g.steps.back().text, std::string("You have arrived. Your destination is on the left"));
 }
 
+TEST(guidance_unnamed_roundabout_link_resolves_road_without_guessing_exit) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}});
+  t.way(2, {{"highway", "trunk"}, {"junction", "roundabout"}});
+  t.way(3, {{"highway", "motorway_link"}});
+  t.way(4, {{"highway", "motorway"}, {"ref", "M61"}});
+  auto r = route({at(180, 300), at(180, 20), at(270, 20), at(0, 20), at(90, 20), at(90, 200), at(90, 400)},
+                 {1, 2, 2, 2, 3, 4});
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  const auto* s = find(g, dm::Maneuver::Roundabout);
+  CHECK(s != nullptr);
+  if (!s) return;
+  CHECK_EQ(s->roundaboutExit, 0);
+  CHECK_EQ(s->ref, std::string("M61"));
+  CHECK(s->text.find("M61") != std::string::npos);
+  r.choices[5] = 2;
+  const auto fork = dm::buildGuidance(r, t, r.points.back());
+  CHECK(fork.steps[1].ref.empty());
+}
+
 TEST(speed_limits_uk) {
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "70 mph"}, {"maxspeed:variable", "yes"}})), 0);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "30 mph;50 mph"}})), 0);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"highway", "motorway"}, {"junction", "roundabout"}})), 0);
+  CHECK_EQ(dm::speedLimitMph(dm::Tags({{"highway", "motorway_link"}, {"maxspeed", "none"}})), 0);
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "30 mph"}})), 30);
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "national"}, {"highway", "primary"}})), 60);
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"highway", "motorway"}})), 70);

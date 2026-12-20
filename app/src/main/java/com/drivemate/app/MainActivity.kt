@@ -175,6 +175,10 @@ class MainActivity : ComponentActivity() {
             }
             DriveMateTheme(choice = v.theme, daylight = daylight) {
                 val night = LocalDmColors.current == NightBlue
+                androidx.compose.runtime.SideEffect {
+                    androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                        .isAppearanceLightStatusBars = drive == null && !night
+                }
                 val mapView: @Composable (Modifier, Float) -> Unit = { m, cy -> DriveMap(app.phoneMap, night = night, centerY = cy, modifier = m) }
                 val offline: @Composable () -> Unit = { OfflineDataCard(coreState, searchState, routing.core.onWifi(), routing::download) }
                 val d = drive
@@ -182,6 +186,8 @@ class MainActivity : ComponentActivity() {
                     val ui by d.ui.collectAsState()
                     DriveScreen(
                         ui, d.destinationName, System.currentTimeMillis(), app.phoneMap,
+                        voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
+                        routePoints = d::routePoints,
                         onEnd = {
                             routing.endDrive()
                             goHome()

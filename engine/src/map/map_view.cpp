@@ -625,7 +625,7 @@ struct MapView::Impl {
     // Casing, then the line.
     setColor(route.color, casing);
     setColor(route.passed, passedCasing);
-    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + 4) * unitsPerPx));
+    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + (vao == arrowVao ? 8 : 4)) * unitsPerPx));
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
     setColor(route.color, fillC);
     setColor(route.passed, passedFill);
@@ -665,7 +665,7 @@ struct MapView::Impl {
     }
     if (arrowCount) {
       // White with a dark edge, on top of the route.
-      const Rgba edge = rgb(day ? 0x10306E : 0x061A40), white = rgb(0xFFFFFF);
+      const Rgba edge = rgb(day ? 0x073DA5 : 0x1048AD), white = rgb(0xFFFFFF);
       drawLine(cam, arrowVao, arrowCount, tx, ty, -1, fillPx * 1.35, edge, white, edge, white);
     }
   }
@@ -700,7 +700,7 @@ struct MapView::Impl {
     const double wx = Camera::mercX(lon) * cam.worldSize, wy = Camera::mercY(lat) * cam.worldSize;
     Mat4 m = multiply(cam.matrix, translateMatrix(wx, wy, 0));
     m = multiply(m, rotateZMatrix(heading * kPi / 180));
-    const double size = 34;  // pixels, half the arrow's length
+    const double size = 38;  // pixels, half the arrow's length
     glUseProgram(fill.id);
     glBindVertexArray(carVao);
     // Outline, then the arrow.
