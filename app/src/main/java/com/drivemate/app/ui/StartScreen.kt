@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,7 +36,9 @@ fun StartScreen(
     gps: GpsSource.State,
     hasLocationPermission: Boolean,
     onAllowLocation: () -> Unit,
+    map: @Composable (Modifier) -> Unit,
     routing: @Composable () -> Unit,
+    maps: @Composable () -> Unit,
 ) {
     val c = LocalDmColors.current
     val sample = Engine.displayDistance(274.0)
@@ -82,7 +86,10 @@ fun StartScreen(
             Text("Engine ${Engine.version} running offline", color = c.ok, fontSize = 15.sp)
             Text("Voice check: \"In ${Engine.spokenDistance(800.0)}\"", color = c.textMuted, fontSize = 15.sp)
         }
+        // The map, following the car (DriveMate's own renderer, offline).
+        Box(Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(16.dp))) { map(Modifier.fillMaxSize()) }
         GpsCard(gps, hasLocationPermission, onAllowLocation)
         routing()
+        maps()
     }
 }

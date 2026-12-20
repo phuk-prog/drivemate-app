@@ -1,6 +1,60 @@
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+}
+
+/**
+ * The UK overview map (zoom 0-10) built into the app, from Drivemate-map's
+ * releases. Pinned by SHA-256; downloaded once into Gradle's cache, not kept in git.
+ */
+abstract class FetchMapBase : DefaultTask() {
+    @get:Input abstract val url: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Internal abstract val cacheDir: DirectoryProperty
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun fetch() {
+        val cached = cacheDir.get().file("uk-base-${sha256.get()}.pmtiles").asFile
+        if (!cached.exists() || hash(cached) != sha256.get()) {
+            cached.parentFile.mkdirs()
+            val part = File(cached.path + ".part")
+            URI(url.get()).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it, 1 shl 20) } }
+            check(hash(part) == sha256.get()) { "UK overview map download does not match its SHA-256" }
+            part.renameTo(cached)
+        }
+        val out = outputDir.get().file("maps/uk-base.pmtiles").asFile
+        out.parentFile.mkdirs()
+        cached.copyTo(out, overwrite = true)
+    }
+
+    private fun hash(f: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i ->
+            val buf = ByteArray(1 shl 20)
+            while (true) {
+                val n = i.read(buf)
+                if (n < 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+val fetchMapBase = tasks.register<FetchMapBase>("fetchMapBase") {
+    url.set("https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-20261204/uk-base.pmtiles")
+    sha256.set("5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a")
+    cacheDir.set(File(gradle.gradleUserHomeDir, "drivemate-cache"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(fetchMapBase, FetchMapBase::outputDir)
+    }
 }
 
 android {
@@ -54,6 +108,11 @@ android {
         compose = true
     }
 
+    androidResources {
+        // Map files are read in place (memory-mapped), so they must not be compressed in the APK.
+        noCompress += "pmtiles"
+    }
+
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -66,6 +125,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)

@@ -1,0 +1,203 @@
+package com.drivemate.app.map
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.opengl.GLSurfaceView
+import android.os.SystemClock
+import android.view.View
+import android.widget.FrameLayout
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import javax.microedition.khronos.egl.EGL10
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.max
+
+/**
+ * The map on screen: a GL view the engine draws into, with the labels drawn on
+ * top by Android's text engine. [centerY]: where the car sits, as a fraction of
+ * the height (low, so more road ahead shows).
+ */
+@Composable
+fun DriveMap(engine: MapEngine, night: Boolean, centerY: Float, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val holder = remember { MapViews(context, engine) }
+    holder.renderer.night = night
+    holder.renderer.centerY = centerY
+    holder.labels.night = night
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_RESUME -> holder.gl.onResume()
+                Lifecycle.Event.ON_PAUSE -> holder.gl.onPause()
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(obs)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) holder.gl.onResume()
+        onDispose {
+            lifecycle.removeObserver(obs)
+            holder.gl.onPause()
+        }
+    }
+    AndroidView(factory = { holder.frame }, modifier = modifier)
+}
+
+private class MapViews(context: Context, engine: MapEngine) {
+    val labels = LabelOverlay(context)
+    val renderer = MapRenderer(engine, context.resources.displayMetrics.density, labels)
+    @SuppressLint("ViewConstructor")
+    val gl = GLSurfaceView(context).apply {
+        setEGLContextClientVersion(3)
+        setEGLConfigChooser(MsaaConfigChooser())
+        preserveEGLContextOnPause = true
+        setRenderer(renderer)
+        renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+    }
+    val frame = FrameLayout(context).apply {
+        addView(gl)
+        addView(labels)
+    }
+}
+
+private class MapRenderer(
+    private val engine: MapEngine,
+    private val density: Float,
+    private val overlay: LabelOverlay,
+) : GLSurfaceView.Renderer {
+    @Volatile var night = true
+    @Volatile var centerY = 0.68f
+    private var width = 1
+    private var height = 1
+    private var lastNight: Boolean? = null
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        // A new GL context: whatever the engine had on the GPU is gone, and this view draws from now on.
+        engine.claim(this)
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
+        width = w
+        height = h
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        if (lastNight != night) {
+            engine.setNight(night)
+            lastNight = night
+        }
+        // Keep labels off the car.
+        val cx = width / 2f
+        val cy = height * centerY
+        val r = 56 * density
+        val keep = floatArrayOf(cx - r, cy - r, cx + r, cy + r)
+        val l = engine.render(this, SystemClock.elapsedRealtimeNanos() / 1e9, width, height, density, centerY, keep) ?: return
+        overlay.post { overlay.show(l) }
+    }
+}
+
+/** 4x multisampling (smooth road edges) with a stencil buffer; without multisampling if the phone has none. */
+private class MsaaConfigChooser : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+        for (samples in intArrayOf(4, 0)) {
+            val attrs = intArrayOf(
+                EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_STENCIL_SIZE, 8, EGL10.EGL_RENDERABLE_TYPE, 0x40, // EGL_OPENGL_ES3_BIT_KHR
+                EGL10.EGL_SAMPLE_BUFFERS, if (samples > 0) 1 else 0, EGL10.EGL_SAMPLES, samples,
+                EGL10.EGL_NONE,
+            )
+            val found = IntArray(1)
+            val configs = arrayOfNulls<EGLConfig>(1)
+            if (egl.eglChooseConfig(display, attrs, configs, 1, found) && found[0] > 0) return configs[0]!!
+        }
+        throw IllegalStateException("No OpenGL ES 3 configuration with a stencil buffer")
+    }
+}
+
+/** Draws the engine's labels: road names along the road, road numbers as UK sign chips, place names. */
+private class LabelOverlay(context: Context) : View(context) {
+    var night = true
+    private var labels = MapEngine.Labels(FloatArray(0), emptyList())
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT }
+    private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+
+    fun show(l: MapEngine.Labels) {
+        labels = l
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val d = labels.data
+        val haloColor = if (night) 0xFF08111F.toInt() else Color.WHITE
+        for (i in labels.texts.indices) {
+            val kind = d[i * 6].toInt()
+            val x = d[i * 6 + 1]
+            val y = d[i * 6 + 2]
+            val angle = Math.toDegrees(d[i * 6 + 3].toDouble()).toFloat()
+            val size = d[i * 6 + 4]
+            val alpha = (d[i * 6 + 5] * 255).toInt().coerceIn(0, 255)
+            val s = labels.texts[i]
+            canvas.save()
+            canvas.translate(x, y)
+            if (angle != 0f) canvas.rotate(angle)
+            when (kind) {
+                2 -> { // road number, as on UK signs: motorways (and A-road motorways) blue, others green
+                    val motorway = s.startsWith("M") || s.endsWith("(M)")
+                    bold.textSize = size
+                    val w = bold.measureText(s)
+                    val pad = size * 0.35f
+                    rect.set(-w / 2 - pad, -size * 0.72f, w / 2 + pad, size * 0.5f)
+                    chip.color = if (motorway) 0xFF0B3C9A.toInt() else 0xFF006B3F.toInt()
+                    chip.alpha = alpha
+                    canvas.drawRoundRect(rect, size * 0.25f, size * 0.25f, chip)
+                    chip.color = Color.WHITE
+                    chip.alpha = alpha
+                    chip.style = Paint.Style.STROKE
+                    chip.strokeWidth = max(1f, size * 0.08f)
+                    canvas.drawRoundRect(rect, size * 0.25f, size * 0.25f, chip)
+                    chip.style = Paint.Style.FILL
+                    bold.color = if (motorway) Color.WHITE else 0xFFFFD200.toInt()
+                    bold.alpha = alpha
+                    canvas.drawText(s, -w / 2, size * 0.35f, bold)
+                }
+                else -> {
+                    val p = if (kind == 0) bold else text
+                    p.textSize = size
+                    halo.textSize = size
+                    halo.typeface = p.typeface
+                    halo.strokeWidth = size * 0.22f
+                    halo.color = haloColor
+                    halo.alpha = (alpha * 0.9f).toInt()
+                    p.color = when {
+                        kind == 0 && night -> 0xFFEAF1FF.toInt()
+                        kind == 0 -> 0xFF1E2837.toInt()
+                        night -> 0xFFBECDE4.toInt()
+                        else -> 0xFF3C4655.toInt()
+                    }
+                    p.alpha = alpha
+                    val w = p.measureText(s)
+                    canvas.drawText(s, -w / 2, size * 0.35f, halo)
+                    canvas.drawText(s, -w / 2, size * 0.35f, p)
+                }
+            }
+            canvas.restore()
+        }
+    }
+}

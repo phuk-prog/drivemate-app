@@ -1,0 +1,801 @@
+#include "dm/map/map_view.hpp"
+
+#include <GLES3/gl3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "dm/map/mvt.hpp"
+#include "dm/map/pmtiles.hpp"
+#include "dm/map/tile_geometry.hpp"
+
+namespace dm::map {
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kRouteUnits = 16777216.0;  // route coordinates: Mercator x 2^24, from the route's origin
+
+// ---------------------------------------------------------------- shaders
+const char* kFillVs = R"(#version 300 es
+layout(location = 0) in vec2 a_pos;
+uniform mat4 u_matrix;
+void main() { gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0); }
+)";
+
+const char* kLineVs = R"(#version 300 es
+layout(location = 0) in vec2 a_pos;
+layout(location = 1) in vec2 a_normal;
+uniform mat4 u_matrix;
+uniform float u_half;
+void main() { gl_Position = u_matrix * vec4(a_pos + a_normal * u_half, 0.0, 1.0); }
+)";
+
+const char* kColorFs = R"(#version 300 es
+precision mediump float;
+uniform vec4 u_color;
+out vec4 o_color;
+void main() { o_color = u_color; }
+)";
+
+// Screen-space haze: full opacity at the top, none at u_half (fraction of height).
+const char* kHazeVs = R"(#version 300 es
+layout(location = 0) in vec2 a_pos;
+out float v_y;
+void main() {
+  v_y = 1.0 - a_pos.y;  // 0 at the top of the screen
+  gl_Position = vec4(a_pos.x * 2.0 - 1.0, a_pos.y * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+
+const char* kHazeFs = R"(#version 300 es
+precision mediump float;
+uniform vec4 u_color;
+uniform float u_half;
+in float v_y;
+out vec4 o_color;
+void main() {
+  float a = 1.0 - smoothstep(0.0, u_half, v_y);
+  o_color = vec4(u_color.rgb, u_color.a * a * 0.92);
+}
+)";
+
+const char* kRouteVs = R"(#version 300 es
+layout(location = 0) in vec2 a_pos;
+layout(location = 1) in vec2 a_normal;
+layout(location = 2) in float a_dist;
+uniform mat4 u_matrix;
+uniform float u_half;
+out highp float v_dist;
+void main() {
+  v_dist = a_dist;
+  gl_Position = u_matrix * vec4(a_pos + a_normal * u_half, 0.0, 1.0);
+}
+)";
+
+const char* kRouteFs = R"(#version 300 es
+precision highp float;
+uniform vec4 u_color;
+uniform vec4 u_passed;
+uniform float u_progress;
+in highp float v_dist;
+out vec4 o_color;
+void main() { o_color = v_dist < u_progress ? u_passed : u_color; }
+)";
+
+GLuint compile(GLenum type, const char* src) {
+  const GLuint s = glCreateShader(type);
+  glShaderSource(s, 1, &src, nullptr);
+  glCompileShader(s);
+  GLint ok = 0;
+  glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+  if (!ok) {
+    char log[1024];
+    glGetShaderInfoLog(s, sizeof log, nullptr, log);
+    throw std::runtime_error(std::string("Map shader failed: ") + log);
+  }
+  return s;
+}
+
+struct Program {
+  GLuint id = 0;
+  GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1;
+  void build(const char* vs, const char* fs) {
+    const GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
+    id = glCreateProgram();
+    glAttachShader(id, v);
+    glAttachShader(id, f);
+    glLinkProgram(id);
+    glDeleteShader(v);
+    glDeleteShader(f);
+    GLint ok = 0;
+    glGetProgramiv(id, GL_LINK_STATUS, &ok);
+    if (!ok) throw std::runtime_error("Map shader link failed");
+    matrix = glGetUniformLocation(id, "u_matrix");
+    color = glGetUniformLocation(id, "u_color");
+    half = glGetUniformLocation(id, "u_half");
+    passed = glGetUniformLocation(id, "u_passed");
+    progress = glGetUniformLocation(id, "u_progress");
+  }
+};
+
+void setMatrix(GLint loc, const Mat4& m) {
+  float f[16];
+  for (int i = 0; i < 16; ++i) f[i] = static_cast<float>(m[i]);
+  glUniformMatrix4fv(loc, 1, GL_FALSE, f);
+}
+
+void setColor(GLint loc, const Rgba& c, float alpha = 1.0f) { glUniform4f(loc, c.r, c.g, c.b, c.a * alpha); }
+
+Rgba rgb(uint32_t c) { return {((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f, 1}; }
+
+double haversine(double lat1, double lon1, double lat2, double lon2) {
+  const double r = kPi / 180, dlat = (lat2 - lat1) * r, dlon = (lon2 - lon1) * r;
+  const double a = std::sin(dlat / 2) * std::sin(dlat / 2) +
+                   std::cos(lat1 * r) * std::cos(lat2 * r) * std::sin(dlon / 2) * std::sin(dlon / 2);
+  return 2 * 6371008.8 * std::asin(std::min(1.0, std::sqrt(a)));
+}
+
+// ---------------------------------------------------------------- data
+struct Source {
+  std::shared_ptr<PmTiles> file;
+  int id = 0;
+  // The world outline (Protomaps schema). The UK files are cut to the UK's
+  // shape, so where the outline has its own detail (z0-6) it draws whole
+  // tiles, without a seam where the UK file's data stops.
+  bool overview = false;
+  double mx0 = 0, my0 = 0, mx1 = 1, my1 = 1;  // bounds, Mercator 0..1
+  bool covers(int z, int x, int y) const {
+    const double s = 1.0 / (1 << z);
+    return x * s < mx1 && (x + 1) * s > mx0 && y * s < my1 && (y + 1) * s > my0;
+  }
+};
+
+struct BuiltTile {
+  TileGeometry geo;
+  int z = 0, x = 0, y = 0;  // the data tile drawn
+};
+
+struct GlTile {
+  GLuint vao[2] = {0, 0}, vbo[2] = {0, 0}, ibo[2] = {0, 0};
+  size_t bytes = 0;
+  std::shared_ptr<BuiltTile> keep;
+};
+
+struct Entry {
+  std::shared_ptr<BuiltTile> tile;  // null: no map data here (draw the background)
+  uint64_t lastUsed = 0;
+};
+
+struct RouteVertex {
+  float x, y, nx, ny, dist;
+};
+
+TileKey parentAt(const TileKey& k, int z) {
+  const int d = k.z - z;
+  return {z, k.x >> d, k.y >> d};
+}
+
+struct SourceKey {
+  int source;
+  TileKey key;
+  bool operator==(const SourceKey& o) const { return source == o.source && key == o.key; }
+};
+struct SourceKeyHash {
+  size_t operator()(const SourceKey& k) const { return TileKeyHash()(k.key) * 31 + static_cast<size_t>(k.source); }
+};
+
+}  // namespace
+
+struct MapView::Impl {
+  // --- shared with the loader thread
+  std::mutex mutex;
+  std::condition_variable wake, idle;
+  std::vector<std::shared_ptr<Source>> sources;
+  int nextSourceId = 0;
+  uint64_t sourcesVersion = 0;
+  std::deque<TileKey> queue;
+  bool busy = false, stop = false;
+  std::vector<std::pair<TileKey, std::shared_ptr<BuiltTile>>> results;
+  uint64_t resultsVersion = 0;  // the sources version the results were made with
+  std::mutex cacheMutex;        // the data-tile cache below, and GL eviction
+  std::unordered_map<SourceKey, std::weak_ptr<BuiltTile>, SourceKeyHash> dataCache;
+  std::thread worker;
+
+  // --- GL thread only
+  bool glReady = false;
+  Program fill, line, route, haze;
+  GLuint quadVao = 0, quadVbo = 0;
+  GLuint carVao = 0, carVbo = 0;
+  GLuint routeVao = 0, routeVbo = 0, routeIbo = 0;
+  GLsizei routeCount = 0;
+  bool routeDirty = false;
+  std::unordered_map<TileKey, Entry, TileKeyHash> entries;
+  std::unordered_map<const BuiltTile*, GlTile> gl;
+  uint64_t frame = 0, seenVersion = 0;
+  std::vector<ScreenLabel> labels;
+  LabelOptions labelOptions;
+  Stats stats;
+
+  // --- set from any thread, read on the GL thread
+  std::mutex stateMutex;
+  Theme theme = Theme::Night;
+  std::vector<RouteVertex> routeVerts;
+  std::vector<uint32_t> routeIdx;
+  double routeOx = 0, routeOy = 0;
+  double progress = 0;
+  bool carVisible = false;
+  double carLat = 0, carLon = 0, carHeading = 0;
+
+  Impl() { worker = std::thread([this] { loop(); }); }
+  ~Impl() {
+    {
+      std::lock_guard<std::mutex> l(mutex);
+      stop = true;
+    }
+    wake.notify_all();
+    worker.join();
+    if (glReady) {
+      for (auto& [p, g] : gl) freeGl(g);
+      glDeleteProgram(fill.id);
+      glDeleteProgram(line.id);
+      glDeleteProgram(route.id);
+      glDeleteProgram(haze.id);
+      GLuint vaos[] = {quadVao, carVao, routeVao};
+      glDeleteVertexArrays(3, vaos);
+      GLuint bufs[] = {quadVbo, carVbo, routeVbo, routeIbo};
+      glDeleteBuffers(4, bufs);
+    }
+  }
+
+  // ------------------------------------------------------------ loader
+  void loop() {
+    for (;;) {
+      TileKey key;
+      std::vector<std::shared_ptr<Source>> srcs;
+      uint64_t version;
+      {
+        std::unique_lock<std::mutex> l(mutex);
+        wake.wait(l, [&] { return stop || !queue.empty(); });
+        if (stop) return;
+        key = queue.front();
+        queue.pop_front();
+        busy = true;
+        srcs = sources;
+        version = sourcesVersion;
+      }
+      std::shared_ptr<BuiltTile> built;
+      try {
+        built = resolve(key, srcs);
+      } catch (const std::exception&) {
+        built = nullptr;  // damaged tile: show the background there
+      }
+      {
+        std::lock_guard<std::mutex> l(mutex);
+        if (version == sourcesVersion) results.emplace_back(key, std::move(built));
+        busy = false;
+      }
+      idle.notify_all();
+    }
+  }
+
+  std::shared_ptr<BuiltTile> resolve(const TileKey& key, const std::vector<std::shared_ptr<Source>>& srcs) {
+    struct Cand {
+      const Source* s;
+      int z;
+      bool native;  // the world outline at its own zooms
+    };
+    std::vector<Cand> cands;
+    for (auto s = srcs.rbegin(); s != srcs.rend(); ++s) {  // highest priority first
+      if (key.z < (*s)->file->minZoom() || !(*s)->covers(key.z, key.x, key.y)) continue;
+      const bool native = (*s)->overview && key.z <= (*s)->file->maxZoom();
+      cands.push_back({s->get(), std::min(key.z, (*s)->file->maxZoom()), native});
+    }
+    // Deepest data first; on a tie the higher priority source stays first.
+    std::stable_sort(cands.begin(), cands.end(), [](const Cand& a, const Cand& b) {
+      return a.native != b.native ? a.native : a.z > b.z;
+    });
+    for (const Cand& c : cands) {
+      const TileKey dk = parentAt(key, c.z);
+      const SourceKey sk{c.s->id, dk};
+      {
+        std::lock_guard<std::mutex> l(cacheMutex);
+        auto it = dataCache.find(sk);
+        if (it != dataCache.end()) {
+          if (auto t = it->second.lock()) return t;
+        }
+      }
+      std::string bytes;
+      if (!c.s->file->tile(dk, &bytes)) continue;
+      auto t = std::make_shared<BuiltTile>();
+      t->geo = buildTile(decodeTile(std::move(bytes)), dk.z);
+      t->z = dk.z;
+      t->x = dk.x;
+      t->y = dk.y;
+      std::lock_guard<std::mutex> l(cacheMutex);
+      dataCache[sk] = t;
+      return t;
+    }
+    return nullptr;
+  }
+
+  int maxZoomAt(const std::vector<std::shared_ptr<Source>>& srcs, int z, int x, int y) const {
+    int m = 0;
+    for (const auto& s : srcs)
+      if (s->covers(z, x, y)) m = std::max(m, s->file->maxZoom());
+    return m;
+  }
+
+  // ------------------------------------------------------------ GL
+  void initGl() {
+    fill.build(kFillVs, kColorFs);
+    line.build(kLineVs, kColorFs);
+    route.build(kRouteVs, kRouteFs);
+    haze.build(kHazeVs, kHazeFs);
+    const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};
+    glGenVertexArrays(1, &quadVao);
+    glGenBuffers(1, &quadVbo);
+    glBindVertexArray(quadVao);
+    glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+    // The car: an arrow pointing north (y = -1 is the tip), two triangles.
+    const float car[] = {0, -1, 0.72f, 0.78f, 0, 0.38f, 0, -1, 0, 0.38f, -0.72f, 0.78f};
+    glGenVertexArrays(1, &carVao);
+    glGenBuffers(1, &carVbo);
+    glBindVertexArray(carVao);
+    glBindBuffer(GL_ARRAY_BUFFER, carVbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof car, car, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+    glGenVertexArrays(1, &routeVao);
+    glGenBuffers(1, &routeVbo);
+    glGenBuffers(1, &routeIbo);
+    glBindVertexArray(0);
+    glReady = true;
+  }
+
+  static void freeGl(GlTile& g) {
+    glDeleteVertexArrays(2, g.vao);
+    glDeleteBuffers(2, g.vbo);
+    glDeleteBuffers(2, g.ibo);
+    g = GlTile{};
+  }
+
+  void upload(const std::shared_ptr<BuiltTile>& t) {
+    GlTile g;
+    g.keep = t;
+    const TileGeometry& geo = t->geo;
+    glGenVertexArrays(2, g.vao);
+    glGenBuffers(2, g.vbo);
+    glGenBuffers(2, g.ibo);
+    glBindVertexArray(g.vao[0]);
+    glBindBuffer(GL_ARRAY_BUFFER, g.vbo[0]);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(geo.fill.size() * sizeof(Vec2)), geo.fill.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vec2), nullptr);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo[0]);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(geo.fillIdx.size() * 4), geo.fillIdx.data(), GL_STATIC_DRAW);
+    glBindVertexArray(g.vao[1]);
+    glBindBuffer(GL_ARRAY_BUFFER, g.vbo[1]);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(geo.line.size() * sizeof(LineVertex)), geo.line.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(LineVertex), nullptr);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(LineVertex), reinterpret_cast<void*>(2 * sizeof(float)));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo[1]);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(geo.lineIdx.size() * 4), geo.lineIdx.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+    // The GPU has the triangles now; keep only the labels in memory. (A data
+    // tile in use always has its GL buffers: they are freed together.)
+    g.bytes = geo.bytes();
+    TileGeometry& mut = t->geo;
+    std::vector<Vec2>().swap(mut.fill);
+    std::vector<uint32_t>().swap(mut.fillIdx);
+    std::vector<LineVertex>().swap(mut.line);
+    std::vector<uint32_t>().swap(mut.lineIdx);
+    gl[t.get()] = std::move(g);
+  }
+
+  void uploadRoute() {
+    std::lock_guard<std::mutex> l(stateMutex);
+    glBindVertexArray(routeVao);
+    glBindBuffer(GL_ARRAY_BUFFER, routeVbo);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(routeVerts.size() * sizeof(RouteVertex)), routeVerts.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(RouteVertex), nullptr);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(RouteVertex), reinterpret_cast<void*>(2 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(RouteVertex), reinterpret_cast<void*>(4 * sizeof(float)));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, routeIbo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(routeIdx.size() * 4), routeIdx.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+    routeCount = static_cast<GLsizei>(routeIdx.size());
+    routeDirty = false;
+  }
+
+  bool render(const Camera& cam) {
+    if (!glReady) initGl();
+    ++frame;
+    std::vector<std::shared_ptr<Source>> srcs;
+    {
+      std::lock_guard<std::mutex> l(mutex);
+      srcs = sources;
+      if (seenVersion != sourcesVersion) {
+        // Map files changed: start again.
+        entries.clear();
+        queue.clear();
+        results.clear();
+        seenVersion = sourcesVersion;
+      }
+      for (auto& [k, t] : results) entries[k] = Entry{std::move(t), frame};
+      results.clear();
+    }
+    Theme th;
+    {
+      std::lock_guard<std::mutex> l(stateMutex);
+      th = theme;
+    }
+    bool dirty;
+    {
+      std::lock_guard<std::mutex> l(stateMutex);
+      dirty = routeDirty;
+    }
+    if (dirty) uploadRoute();
+
+    // Which tiles, and what to draw for each.
+    CoverOptions opt;
+    const auto wanted = coverTiles(cam, opt, [&](int z, int x, int y) { return maxZoomAt(srcs, z, x, y); });
+    struct Item {
+      TileKey clip;
+      const BuiltTile* tile;
+    };
+    std::vector<Item> items;
+    std::vector<TileKey> missing;
+    bool complete = true;
+    int uploads = 0, fallbacks = 0;
+    for (const TileKey& k : wanted) {
+      auto it = entries.find(k);
+      if (it == entries.end()) {
+        missing.push_back(k);
+        complete = false;
+      } else {
+        it->second.lastUsed = frame;
+        if (!it->second.tile) continue;  // nothing here
+        const auto& t = it->second.tile;
+        if (!gl.count(t.get())) {
+          if (uploads >= 16) {
+            complete = false;
+          } else {
+            upload(t);
+            ++uploads;
+          }
+        }
+        if (gl.count(t.get())) {
+          items.push_back({k, t.get()});
+          continue;
+        }
+      }
+      // Stand-in: the nearest loaded ancestor, clipped to this tile.
+      for (int z = k.z - 1; z >= 0; --z) {
+        auto a = entries.find(parentAt(k, z));
+        if (a != entries.end() && a->second.tile && gl.count(a->second.tile.get())) {
+          a->second.lastUsed = frame;
+          items.push_back({k, a->second.tile.get()});
+          ++fallbacks;
+          break;
+        }
+      }
+    }
+    {
+      std::lock_guard<std::mutex> l(mutex);
+      queue.clear();
+      for (const TileKey& k : missing) queue.push_back(k);
+    }
+    if (!missing.empty()) wake.notify_one();
+    if (items.size() > 254) items.resize(254);
+
+    // --- draw
+    glViewport(0, 0, cam.width, cam.height);
+    const Rgba bg = background(th);
+    glClearColor(bg.r, bg.g, bg.b, 1);
+    glClearStencil(0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    // Each tile's square into the stencil buffer, so a tile (or an ancestor
+    // standing in for it) only draws inside its own square.
+    glEnable(GL_STENCIL_TEST);
+    glUseProgram(fill.id);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    glBindVertexArray(quadVao);
+    for (size_t i = 0; i < items.size(); ++i) {
+      glStencilFunc(GL_ALWAYS, static_cast<GLint>(i + 1), 0xFF);
+      setMatrix(fill.matrix, cam.tileMatrix(items[i].clip.z, items[i].clip.x, items[i].clip.y));
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+
+    std::vector<Mat4> matrices;
+    matrices.reserve(items.size());
+    for (const Item& it : items) matrices.push_back(cam.tileMatrix(it.tile->z, it.tile->x, it.tile->y));
+
+    for (int b = 0; b < kBucketCount; ++b) {
+      const Paint p = paint(static_cast<Bucket>(b), th, cam.zoom);
+      if (!p.visible) continue;
+      const bool isLine = isLineBucket(b);
+      const Program& prog = isLine ? line : fill;
+      glUseProgram(prog.id);
+      setColor(prog.color, p.color);
+      for (size_t i = 0; i < items.size(); ++i) {
+        const BuiltTile* t = items[i].tile;
+        const TileGeometry::Range r = t->geo.ranges[b];
+        if (!r.count) continue;
+        const GlTile& g = gl[t];
+        glStencilFunc(GL_EQUAL, static_cast<GLint>(i + 1), 0xFF);
+        setMatrix(prog.matrix, matrices[i]);
+        if (isLine) glUniform1f(prog.half, static_cast<float>(0.5 * p.widthPx / cam.tilePixels(t->z)));
+        glBindVertexArray(g.vao[isLine ? 1 : 0]);
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(r.count), GL_UNSIGNED_INT,
+                       reinterpret_cast<void*>(static_cast<uintptr_t>(r.first) * 4));
+      }
+    }
+    glDisable(GL_STENCIL_TEST);
+
+    drawRoute(cam, th);
+    drawHaze(cam, th);
+    drawCar(cam, th);
+    glBindVertexArray(0);
+
+    // Labels from the tiles drawn (each data tile once).
+    std::vector<LabelInput> li;
+    std::unordered_set<const BuiltTile*> once;
+    for (const Item& it : items)
+      if (once.insert(it.tile).second) li.push_back({&it.tile->geo, it.tile->z, it.tile->x, it.tile->y});
+    labels = placeLabels(cam, li, labelOptions);
+
+    evict(wanted);
+    stats.tilesWanted = static_cast<int>(wanted.size());
+    stats.tilesDrawn = static_cast<int>(items.size());
+    stats.tilesFallback = fallbacks;
+    stats.cached = static_cast<int>(entries.size());
+    return complete;
+  }
+
+  void drawRoute(const Camera& cam, Theme th) {
+    if (!routeCount) return;
+    double ox, oy, prog;
+    {
+      std::lock_guard<std::mutex> l(stateMutex);
+      ox = routeOx;
+      oy = routeOy;
+      prog = progress;
+    }
+    Mat4 m = multiply(cam.matrix, translateMatrix(ox * cam.worldSize, oy * cam.worldSize, 0));
+    m = multiply(m, scaleMatrix(cam.worldSize / kRouteUnits, cam.worldSize / kRouteUnits, 1));
+    const double unitsPerPx = kRouteUnits / cam.worldSize;
+    // Wider when zoomed out a little, so it stays easy to see.
+    const double fillPx = std::clamp(4.0 + (cam.zoom - 10) * 1.6, 4.0, 14.0);
+    glUseProgram(route.id);
+    setMatrix(route.matrix, m);
+    glUniform1f(route.progress, static_cast<float>(prog));
+    glBindVertexArray(routeVao);
+    const bool day = th == Theme::Day;
+    // Casing, then the line.
+    setColor(route.color, rgb(day ? 0x1546B8 : 0x0A2E7A));
+    setColor(route.passed, rgb(day ? 0x8E99A8 : 0x2A3A55));
+    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + 4) * unitsPerPx));
+    glDrawElements(GL_TRIANGLES, routeCount, GL_UNSIGNED_INT, nullptr);
+    setColor(route.color, rgb(day ? 0x2F7BFF : 0x3D8BFF));
+    setColor(route.passed, rgb(day ? 0xB7C0CC : 0x4A5A78));
+    glUniform1f(route.half, static_cast<float>(0.5 * fillPx * unitsPerPx));
+    glDrawElements(GL_TRIANGLES, routeCount, GL_UNSIGNED_INT, nullptr);
+  }
+
+  // A haze towards the horizon: the far map fades into the sky colour, which
+  // hides the low-detail far tiles and reads as distance.
+  void drawHaze(const Camera& cam, Theme th) {
+    if (cam.pitchDeg < 20) return;
+    double sx, horizonY = 0;
+    // Where a point far ahead lands on screen: the haze ends just below it.
+    const double far = cam.cameraDistance * 6;
+    const double fx = cam.cx - cam.eyeX, fy = cam.cy - cam.eyeY, fl = std::max(std::hypot(fx, fy), 1e-9);
+    if (!cam.project(cam.cx + fx / fl * far, cam.cy + fy / fl * far, &sx, &horizonY)) return;
+    const float bottom = static_cast<float>(std::clamp(horizonY / cam.height + 0.18, 0.12, 0.45));
+    const Rgba sky = th == Theme::Day ? rgb(0xE4ECF5) : rgb(0x0A1424);
+    glUseProgram(haze.id);
+    glUniform4f(haze.color, sky.r, sky.g, sky.b, 1);
+    glUniform1f(haze.half, bottom);
+    glBindVertexArray(quadVao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
+
+  void drawCar(const Camera& cam, Theme th) {
+    double lat, lon, heading;
+    {
+      std::lock_guard<std::mutex> l(stateMutex);
+      if (!carVisible) return;
+      lat = carLat;
+      lon = carLon;
+      heading = carHeading;
+    }
+    const double wx = Camera::mercX(lon) * cam.worldSize, wy = Camera::mercY(lat) * cam.worldSize;
+    Mat4 m = multiply(cam.matrix, translateMatrix(wx, wy, 0));
+    m = multiply(m, rotateZMatrix(heading * kPi / 180));
+    const double size = 34;  // pixels, half the arrow's length
+    glUseProgram(fill.id);
+    glBindVertexArray(carVao);
+    // Outline, then the arrow.
+    setMatrix(fill.matrix, multiply(m, scaleMatrix(size * 1.28, size * 1.28, 1)));
+    setColor(fill.color, rgb(0xFFFFFF));
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    setMatrix(fill.matrix, multiply(m, scaleMatrix(size, size, 1)));
+    setColor(fill.color, rgb(th == Theme::Day ? 0x1757E0 : 0x3D8BFF));
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+  }
+
+  void evict(const std::vector<TileKey>& wanted) {
+    const size_t limit = 400;
+    if (entries.size() <= limit) return;
+    std::unordered_set<TileKey, TileKeyHash> keep(wanted.begin(), wanted.end());
+    std::vector<std::pair<uint64_t, TileKey>> old;
+    for (const auto& [k, e] : entries)
+      if (!keep.count(k)) old.emplace_back(e.lastUsed, k);
+    std::sort(old.begin(), old.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    const size_t drop = std::min(old.size(), entries.size() - limit * 3 / 4);
+    for (size_t i = 0; i < drop; ++i) entries.erase(old[i].second);
+    // GL objects for data tiles no longer used by any entry.
+    std::lock_guard<std::mutex> l(cacheMutex);
+    for (auto it = gl.begin(); it != gl.end();) {
+      if (it->second.keep.use_count() == 1) {
+        freeGl(it->second);
+        it = gl.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    for (auto it = dataCache.begin(); it != dataCache.end();) {
+      if (it->second.expired()) it = dataCache.erase(it);
+      else ++it;
+    }
+  }
+};
+
+MapView::MapView() : d_(std::make_unique<Impl>()) {}
+MapView::~MapView() = default;
+
+namespace {
+std::shared_ptr<Source> makeSource(std::shared_ptr<PmTiles> f, int id) {
+  auto s = std::make_shared<Source>();
+  s->file = std::move(f);
+  s->id = id;
+  s->overview = s->file->metadata().find("\"id\":\"earth\"") != std::string::npos;
+  s->mx0 = Camera::mercX(s->file->bounds(0));
+  s->mx1 = Camera::mercX(s->file->bounds(2));
+  s->my0 = Camera::mercY(s->file->bounds(3));
+  s->my1 = Camera::mercY(s->file->bounds(1));
+  return s;
+}
+}  // namespace
+
+void MapView::addSource(const std::string& path) {
+  std::shared_ptr<PmTiles> f = PmTiles::open(path);
+  std::lock_guard<std::mutex> l(d_->mutex);
+  d_->sources.push_back(makeSource(std::move(f), d_->nextSourceId++));
+  ++d_->sourcesVersion;
+}
+
+void MapView::addSourceFd(int fd, int64_t offset, int64_t length) {
+  std::shared_ptr<PmTiles> f = PmTiles::openFd(fd, offset, length);
+  std::lock_guard<std::mutex> l(d_->mutex);
+  d_->sources.push_back(makeSource(std::move(f), d_->nextSourceId++));
+  ++d_->sourcesVersion;
+}
+
+void MapView::clearSources() {
+  std::lock_guard<std::mutex> l(d_->mutex);
+  d_->sources.clear();
+  ++d_->sourcesVersion;
+}
+
+void MapView::setTheme(Theme t) {
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->theme = t;
+}
+
+void MapView::setRoute(const std::vector<LatLon>& pts) {
+  std::vector<RouteVertex> verts;
+  std::vector<uint32_t> idx;
+  double ox = 0, oy = 0;
+  if (pts.size() >= 2) {
+    ox = Camera::mercX(pts[0].lon);
+    oy = Camera::mercY(pts[0].lat);
+    double dist = 0;
+    for (size_t i = 0; i + 1 < pts.size(); ++i) {
+      const float ax = static_cast<float>((Camera::mercX(pts[i].lon) - ox) * kRouteUnits);
+      const float ay = static_cast<float>((Camera::mercY(pts[i].lat) - oy) * kRouteUnits);
+      const float bx = static_cast<float>((Camera::mercX(pts[i + 1].lon) - ox) * kRouteUnits);
+      const float by = static_cast<float>((Camera::mercY(pts[i + 1].lat) - oy) * kRouteUnits);
+      const double seg = haversine(pts[i].lat, pts[i].lon, pts[i + 1].lat, pts[i + 1].lon);
+      const float dx = bx - ax, dy = by - ay, l = std::hypot(dx, dy);
+      if (l <= 0) continue;
+      // Each piece is a quad with square ends half a width long, so pieces
+      // overlap at bends and the line has no gaps.
+      const float tx = dx / l, ty = dy / l, nx = -ty, ny = tx;
+      const float d0 = static_cast<float>(dist), d1 = static_cast<float>(dist + seg);
+      const uint32_t v = static_cast<uint32_t>(verts.size());
+      verts.push_back({ax, ay, nx - tx, ny - ty, d0});
+      verts.push_back({ax, ay, -nx - tx, -ny - ty, d0});
+      verts.push_back({bx, by, nx + tx, ny + ty, d1});
+      verts.push_back({bx, by, -nx + tx, -ny + ty, d1});
+      idx.insert(idx.end(), {v, v + 1, v + 2, v + 1, v + 3, v + 2});
+      dist += seg;
+    }
+  }
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->routeVerts = std::move(verts);
+  d_->routeIdx = std::move(idx);
+  d_->routeOx = ox;
+  d_->routeOy = oy;
+  d_->progress = 0;
+  d_->routeDirty = true;
+}
+
+void MapView::setRouteProgress(double m) {
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->progress = m;
+}
+
+void MapView::setCar(bool visible, double lat, double lon, double heading) {
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->carVisible = visible;
+  d_->carLat = lat;
+  d_->carLon = lon;
+  d_->carHeading = heading;
+}
+
+bool MapView::render(const Camera& cam) { return d_->render(cam); }
+
+void MapView::contextLost() {
+  Impl& d = *d_;
+  d.glReady = false;
+  d.gl.clear();
+  d.entries.clear();  // their triangles were only on the GPU
+  {
+    std::lock_guard<std::mutex> l(d.cacheMutex);
+    d.dataCache.clear();
+  }
+  std::lock_guard<std::mutex> l(d.stateMutex);
+  d.routeDirty = true;
+}
+const std::vector<ScreenLabel>& MapView::labels() const { return d_->labels; }
+void MapView::setLabelOptions(const LabelOptions& o) { d_->labelOptions = o; }
+
+void MapView::waitIdle() {
+  std::unique_lock<std::mutex> l(d_->mutex);
+  d_->idle.wait(l, [&] { return d_->queue.empty() && !d_->busy; });
+}
+
+MapView::Stats MapView::stats() const {
+  Stats s = d_->stats;
+  double bytes = 0;
+  for (const auto& [p, g] : d_->gl) bytes += static_cast<double>(g.bytes);
+  s.geometryMb = bytes / 1e6;
+  return s;
+}
+
+}  // namespace dm::map

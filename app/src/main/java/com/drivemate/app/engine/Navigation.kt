@@ -43,6 +43,11 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val roadRef: String,
         val roadRefStyle: RefStyle,
         val say: List<String>,
+        /** The car's place on the route (what the map shows), and how far along it. */
+        val snappedLat: Double,
+        val snappedLon: Double,
+        val alongM: Double,
+        val onRoute: Boolean,
     )
 
     private var handle: Long = nativeCreate(core.nativeHandle, ways.nativeHandle)
@@ -69,8 +74,12 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             offRoute = v[8] != 0.0, rerouted = rerouted, arrived = v[10] != 0.0,
             roadName = t[0], roadRef = t[1], roadRefStyle = RefStyle.entries[v[13].toInt()],
             say = t.drop(2),
+            snappedLat = v[11], snappedLon = v[12], alongM = v[15], onRoute = v[16] != 0.0,
         )
     }
+
+    /** The current route's points as lat, lon, lat, lon, ... Read again after a start and after a reroute. */
+    fun routePoints(): DoubleArray = nativeRoutePoints(handle)
 
     private fun readSteps(): List<Step> = nativeSteps(handle).map { line ->
         val f = line.split('\t')
@@ -98,4 +107,5 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     ): DoubleArray
     private external fun nativeTexts(handle: Long): Array<String>
     private external fun nativeSteps(handle: Long): Array<String>
+    private external fun nativeRoutePoints(handle: Long): DoubleArray
 }

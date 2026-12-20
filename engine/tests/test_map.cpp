@@ -1,0 +1,437 @@
+// Map display: file reading, tile decoding, triangles, style, camera, labels.
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+#include <cstdio>
+#include <fstream>
+#include <string>
+
+#include "check.hpp"
+#include "dm/map/camera.hpp"
+#include "dm/map/follow.hpp"
+#include "dm/map/labels.hpp"
+#include "dm/map/mvt.hpp"
+#include "dm/map/pmtiles.hpp"
+#include "dm/map/style.hpp"
+#include "dm/map/tessellate.hpp"
+#include "dm/map/tile_geometry.hpp"
+
+using namespace dm::map;
+
+namespace {
+
+// --- a tiny protocol buffer writer, to make test tiles
+void varint(std::string& o, uint64_t v) {
+  while (v >= 0x80) {
+    o.push_back(static_cast<char>((v & 0x7F) | 0x80));
+    v >>= 7;
+  }
+  o.push_back(static_cast<char>(v));
+}
+void field(std::string& o, int f, int wire) { varint(o, static_cast<uint64_t>(f) << 3 | static_cast<uint64_t>(wire)); }
+void bytesField(std::string& o, int f, const std::string& b) {
+  field(o, f, 2);
+  varint(o, b.size());
+  o += b;
+}
+uint32_t zz(int32_t v) { return static_cast<uint32_t>((v << 1) ^ (v >> 31)); }
+std::string packed(const std::vector<uint32_t>& v) {
+  std::string s;
+  for (uint32_t x : v) varint(s, x);
+  return s;
+}
+std::string stringValue(const std::string& s) {
+  std::string v;
+  bytesField(v, 1, s);
+  return v;
+}
+std::string boolValue(bool b) {
+  std::string v;
+  field(v, 7, 0);
+  varint(v, b ? 1 : 0);
+  return v;
+}
+
+// Geometry commands: moveTo / lineTo with zigzag deltas.
+std::vector<uint32_t> path(const std::vector<std::pair<int, int>>& pts, bool close, int& cx, int& cy) {
+  std::vector<uint32_t> g;
+  g.push_back(1 | (1 << 3));
+  g.push_back(zz(pts[0].first - cx));
+  g.push_back(zz(pts[0].second - cy));
+  cx = pts[0].first;
+  cy = pts[0].second;
+  g.push_back(2 | (static_cast<uint32_t>(pts.size() - 1) << 3));
+  for (size_t i = 1; i < pts.size(); ++i) {
+    g.push_back(zz(pts[i].first - cx));
+    g.push_back(zz(pts[i].second - cy));
+    cx = pts[i].first;
+    cy = pts[i].second;
+  }
+  if (close) g.push_back(7 | (1 << 3));
+  return g;
+}
+
+std::string testTile() {
+  // Layer "streets": a primary road and a slip road. Layer "water_polygons":
+  // a square with a square hole (outer clockwise in tile space, hole anticlockwise).
+  std::string streets;
+  bytesField(streets, 1, "streets");
+  {
+    std::string f;
+    field(f, 3, 0);
+    varint(f, 2);  // line
+    bytesField(f, 2, packed({0, 0, 1, 1}));  // kind=primary, link=false
+    int cx = 0, cy = 0;
+    bytesField(f, 4, packed(path({{100, 100}, {2000, 100}, {2000, 2000}}, false, cx, cy)));
+    bytesField(streets, 2, f);
+  }
+  {
+    std::string f;
+    field(f, 3, 0);
+    varint(f, 2);
+    bytesField(f, 2, packed({0, 0, 1, 2}));  // kind=primary, link=true
+    int cx = 0, cy = 0;
+    bytesField(f, 4, packed(path({{100, 3000}, {3000, 3000}}, false, cx, cy)));
+    bytesField(streets, 2, f);
+  }
+  bytesField(streets, 3, "kind");
+  bytesField(streets, 3, "link");
+  bytesField(streets, 4, stringValue("primary"));
+  bytesField(streets, 4, boolValue(false));
+  bytesField(streets, 4, boolValue(true));
+  field(streets, 5, 0);
+  varint(streets, 4096);
+  field(streets, 15, 0);
+  varint(streets, 2);
+
+  std::string water;
+  bytesField(water, 1, "water_polygons");
+  {
+    std::string f;
+    field(f, 3, 0);
+    varint(f, 3);  // polygon
+    int cx = 0, cy = 0;
+    std::vector<uint32_t> g = path({{0, 0}, {1000, 0}, {1000, 1000}, {0, 1000}}, true, cx, cy);
+    const auto hole = path({{400, 400}, {400, 600}, {600, 600}, {600, 400}}, true, cx, cy);
+    g.insert(g.end(), hole.begin(), hole.end());
+    bytesField(f, 4, packed(g));
+    bytesField(water, 2, f);
+  }
+  field(water, 5, 0);
+  varint(water, 4096);
+  field(water, 15, 0);
+  varint(water, 2);
+
+  std::string tile;
+  bytesField(tile, 3, streets);
+  bytesField(tile, 3, water);
+  return tile;
+}
+
+double triangleArea(const std::vector<Vec2>& v, const std::vector<uint32_t>& idx) {
+  double a = 0;
+  for (size_t i = 0; i < idx.size(); i += 3) {
+    const Vec2 &p = v[idx[i]], &q = v[idx[i + 1]], &r = v[idx[i + 2]];
+    a += std::fabs((q.x - p.x) * (r.y - p.y) - (r.x - p.x) * (q.y - p.y)) / 2;
+  }
+  return a;
+}
+
+}  // namespace
+
+// Reference values from the PMTiles v3 spec's test suite.
+TEST(pmtiles_tile_ids) {
+  CHECK_EQ(tileId(0, 0, 0), 0u);
+  CHECK_EQ(tileId(1, 0, 0), 1u);
+  CHECK_EQ(tileId(1, 0, 1), 2u);
+  CHECK_EQ(tileId(1, 1, 1), 3u);
+  CHECK_EQ(tileId(1, 1, 0), 4u);
+  CHECK_EQ(tileId(2, 0, 0), 5u);
+  CHECK_EQ(tileId(3, 7, 7), 63u);
+}
+
+TEST(pmtiles_reads_a_small_file) {
+  // Two tiles (z0 and z1/1/0), uncompressed directories and tiles.
+  const std::string t0 = "tile-zero", t1 = "tile-one!";
+  std::string dir;
+  varint(dir, 2);
+  varint(dir, 0);  // ids: 0, then +4 = 4 (z1/1/0)
+  varint(dir, 4);
+  varint(dir, 1);  // run lengths
+  varint(dir, 1);
+  varint(dir, t0.size());  // lengths
+  varint(dir, t1.size());
+  varint(dir, 0 + 1);  // offsets: first explicit, second follows on
+  varint(dir, 0);
+  const std::string meta = "{}";
+  std::string h(127, '\0');
+  auto put64 = [&](size_t at, uint64_t v) { std::memcpy(&h[at], &v, 8); };
+  auto put32 = [&](size_t at, int32_t v) { std::memcpy(&h[at], &v, 4); };
+  std::memcpy(&h[0], "PMTiles", 7);
+  h[7] = 3;
+  put64(8, 127);
+  put64(16, dir.size());
+  put64(24, 127 + dir.size());
+  put64(32, meta.size());
+  put64(40, 127 + dir.size() + meta.size());
+  put64(48, 0);
+  put64(56, 127 + dir.size() + meta.size());
+  put64(64, t0.size() + t1.size());
+  h[97] = 1;  // internal compression: none
+  h[98] = 1;  // tile compression: none
+  h[99] = 1;  // vector tiles
+  h[100] = 0;
+  h[101] = 1;
+  put32(102, -100000000);
+  put32(106, -50000000);
+  put32(110, 100000000);
+  put32(114, 50000000);
+  char path[] = "/tmp/dm_test_XXXXXX.pmtiles";
+  const int fd = mkstemps(path, 8);
+  CHECK(fd >= 0);
+  const std::string file = h + dir + meta + t0 + t1;
+  CHECK_EQ(write(fd, file.data(), file.size()), static_cast<ssize_t>(file.size()));
+  close(fd);
+  auto p = PmTiles::open(path);
+  std::string out;
+  CHECK(p->tile({0, 0, 0}, &out));
+  CHECK_EQ(out, t0);
+  CHECK(p->tile({1, 1, 0}, &out));
+  CHECK_EQ(out, t1);
+  CHECK(!p->tile({1, 0, 0}, &out));
+  CHECK(!p->tile({2, 0, 0}, &out));
+  CHECK_NEAR(p->bounds(0), -10.0, 1e-9);
+  CHECK_NEAR(p->bounds(3), 5.0, 1e-9);
+  CHECK_EQ(p->metadata(), meta);
+  unlink(path);
+}
+
+TEST(mvt_decodes_lines_polygons_and_properties) {
+  const Tile t = decodeTile(testTile());
+  CHECK_EQ(t.layers.size(), 2u);
+  const Layer* s = t.layer("streets");
+  CHECK(s != nullptr);
+  CHECK_EQ(s->features.size(), 2u);
+  CHECK(s->features[0].type == Feature::Geom::Line);
+  CHECK(s->features[0].is("kind", "primary"));
+  CHECK(!s->features[0].flag("link"));
+  CHECK(s->features[1].flag("link"));
+  CHECK_EQ(s->features[0].lines[0].size(), 3u);
+  CHECK_EQ(s->features[0].lines[0][2].x, 2000);
+  CHECK_EQ(s->features[0].lines[0][2].y, 2000);
+  const Layer* w = t.layer("water_polygons");
+  CHECK_EQ(w->features[0].polygons.size(), 1u);     // one polygon...
+  CHECK_EQ(w->features[0].polygons[0].size(), 2u);  // ...with a hole
+}
+
+TEST(triangulate_square_with_hole) {
+  std::vector<std::vector<Vec2>> rings = {{{0, 0}, {10, 0}, {10, 10}, {0, 10}}, {{4, 4}, {4, 6}, {6, 6}, {6, 4}}};
+  std::vector<Vec2> all;
+  for (auto& r : rings) all.insert(all.end(), r.begin(), r.end());
+  std::vector<uint32_t> idx;
+  triangulate(rings, 0, idx);
+  CHECK_EQ(idx.size() % 3, 0u);
+  CHECK_NEAR(triangleArea(all, idx), 96.0, 1e-6);
+}
+
+TEST(triangulate_concave_and_large) {
+  // A comb shape (concave) and a 300-point circle (uses the z-order index).
+  std::vector<Vec2> comb = {{0, 0}, {10, 0}, {10, 10}, {8, 10}, {8, 2}, {6, 2}, {6, 10}, {4, 10}, {4, 2}, {2, 2}, {2, 10}, {0, 10}};
+  std::vector<uint32_t> idx;
+  triangulate({comb}, 0, idx);
+  CHECK_NEAR(triangleArea(comb, idx), 100.0 - 2 * 2 * 8, 1e-6);  // two 2 x 8 gaps
+  std::vector<Vec2> circle;
+  for (int i = 0; i < 300; ++i) circle.push_back({std::cos(i * 2 * 3.14159265f / 300) * 50, std::sin(i * 2 * 3.14159265f / 300) * 50});
+  double want = 0;
+  for (size_t i = 0, j = circle.size() - 1; i < circle.size(); j = i++)
+    want += circle[j].x * circle[i].y - circle[i].x * circle[j].y;
+  idx.clear();
+  triangulate({circle}, 0, idx);
+  CHECK_NEAR(triangleArea(circle, idx), std::fabs(want) / 2, 0.01);
+}
+
+TEST(extrude_line_quads_and_joins) {
+  std::vector<LineVertex> v;
+  std::vector<uint32_t> idx;
+  extrudeLine({{0, 0}, {10, 0}}, v, idx);
+  CHECK_EQ(v.size(), 4u);
+  CHECK_EQ(idx.size(), 6u);
+  // Square caps: the ends reach half a width past the points.
+  CHECK_NEAR(v[0].nx, -1.0, 1e-6);
+  CHECK_NEAR(v[2].nx, 1.0, 1e-6);
+  v.clear();
+  idx.clear();
+  extrudeLine({{0, 0}, {10, 0}, {10, 10}, {10, 10}}, v, idx);  // a bend, and a repeated point dropped
+  CHECK_EQ(v.size(), 4u + 4u + 4u);
+  CHECK_EQ(idx.size(), 6u + 6u + 6u);
+}
+
+TEST(style_sorts_roads_and_skips_paths) {
+  const Tile t = decodeTile(testTile());
+  const Layer* s = t.layer("streets");
+  const Classified a = classify(s->features[0], "streets");
+  CHECK(a.bucket == kPrimary);
+  CHECK(!a.link);
+  CHECK(classify(s->features[1], "streets").link);
+  CHECK(classify(t.layer("water_polygons")->features[0], "water_polygons").bucket == kWater);
+  // Minor roads appear later than main roads as you zoom in.
+  CHECK(paint(kPrimary, Theme::Night, 10).visible);
+  CHECK(!paint(kMinor, Theme::Night, 10).visible);
+  CHECK(paint(kMinor, Theme::Night, 15).visible);
+  CHECK(paint(kMotorway, Theme::Day, 16).widthPx > paint(kMinor, Theme::Day, 16).widthPx);
+}
+
+TEST(tile_geometry_groups_by_bucket) {
+  const TileGeometry g = buildTile(decodeTile(testTile()), 14);
+  CHECK(g.ranges[kPrimary].count > 0);
+  CHECK(g.ranges[kWater].count > 0);
+  CHECK_EQ(g.ranges[kCasePrimary].first, g.ranges[kPrimary].first);  // casing reuses the road
+  CHECK_EQ(g.ranges[kMinor].count, 0u);
+  // The slip road's line is narrower.
+  float maxN = 0;
+  for (const auto& v : g.line)
+    if (v.y > 0.7f) maxN = std::max(maxN, std::fabs(v.ny));
+  CHECK_NEAR(maxN, kLinkWidth, 1e-5);
+}
+
+TEST(camera_centre_and_heading_up) {
+  Camera c;
+  c.width = 1000;
+  c.height = 2000;
+  c.zoom = 16;
+  c.pitchDeg = 50;
+  c.centerY = 0.7;
+  c.bearingDeg = 0;
+  c.update();
+  double sx, sy;
+  CHECK(c.project(c.cx, c.cy, &sx, &sy));
+  CHECK_NEAR(sx, 500, 1e-6);
+  CHECK_NEAR(sy, 1400, 1e-6);
+  // North is up with bearing 0...
+  CHECK(c.project(c.cx, c.cy - 100, &sx, &sy));
+  CHECK_NEAR(sx, 500, 1e-6);
+  CHECK(sy < 1400);
+  // ...and east is up when heading east.
+  c.bearingDeg = 90;
+  c.update();
+  CHECK(c.project(c.cx + 100, c.cy, &sx, &sy));
+  CHECK_NEAR(sx, 500, 1e-6);
+  CHECK(sy < 1400);
+  // Screen -> ground -> screen.
+  double wx, wy;
+  CHECK(c.unproject(300, 900, &wx, &wy));
+  CHECK(c.project(wx, wy, &sx, &sy));
+  CHECK_NEAR(sx, 300, 1e-6);
+  CHECK_NEAR(sy, 900, 1e-6);
+  // Mercator round trip.
+  CHECK_NEAR(Camera::latOf(Camera::mercY(51.5)), 51.5, 1e-9);
+  CHECK_NEAR(Camera::lonOf(Camera::mercX(-3.2)), -3.2, 1e-9);
+}
+
+TEST(cover_tilted_view_uses_lower_zoom_far_away) {
+  Camera c;
+  c.zoom = 15;
+  c.pitchDeg = 60;
+  c.update();
+  const auto tiles = coverTiles(c, CoverOptions{}, [](int, int, int) { return 14; });
+  CHECK(!tiles.empty());
+  int lo = 99, hi = 0;
+  for (const auto& k : tiles) {
+    lo = std::min(lo, k.z);
+    hi = std::max(hi, k.z);
+  }
+  CHECK_EQ(hi, 14);  // deepest data where the car is
+  CHECK(lo < 14);    // coarser towards the horizon
+  // The tile under the car is first.
+  const int n = 1 << 14;
+  CHECK_EQ(tiles[0].z, 14);
+  CHECK_EQ(tiles[0].x, static_cast<int>(Camera::mercX(c.lon) * n));
+  CHECK_EQ(tiles[0].y, static_cast<int>(Camera::mercY(c.lat) * n));
+  // Looking straight down: one zoom level only.
+  c.pitchDeg = 0;
+  c.update();
+  const auto flat = coverTiles(c, CoverOptions{}, [](int, int, int) { return 14; });
+  CHECK(flat.size() >= 4);
+  for (const auto& k : flat) CHECK_EQ(k.z, 14);
+}
+
+TEST(labels_do_not_overlap_or_repeat) {
+  Camera c;
+  c.width = 1080;
+  c.height = 2160;
+  c.zoom = 16;
+  c.pitchDeg = 0;
+  c.update();
+  // Tile containing the centre, at z16.
+  const int n = 1 << 16;
+  const double tx = Camera::mercX(c.lon) * n, ty = Camera::mercY(c.lat) * n;
+  TileGeometry g;
+  const float fx = static_cast<float>(tx - std::floor(tx)), fy = static_cast<float>(ty - std::floor(ty));
+  for (int i = 0; i < 5; ++i)
+    g.labels.push_back({TileLabel::Kind::Place, "Same Place", fx, fy, 0, 30.0f + i, 0});
+  g.labels.push_back({TileLabel::Kind::Place, "Other Place", fx + 0.001f, fy, 0, 25, 0});
+  g.labels.push_back({TileLabel::Kind::Place, "Far Enough", fx, fy + 0.3f, 0, 20, 0});
+  const auto out = placeLabels(c, {{&g, 16, static_cast<int>(tx), static_cast<int>(ty)}}, LabelOptions{});
+  CHECK_EQ(out.size(), 2u);
+  CHECK_EQ(out[0].text, std::string("Same Place"));
+  CHECK_EQ(out[1].text, std::string("Far Enough"));
+}
+
+TEST(follow_glides_along_the_route_between_fixes) {
+  // A straight road north, 1 km.
+  std::vector<dm::LatLon> route;
+  for (int i = 0; i <= 10; ++i) route.push_back(dm::destination({51.5, -0.1}, 0, i * 100.0));
+  FollowCamera f;
+  f.setRoute(route);
+  FollowInput in;
+  in.t = 10;
+  in.pos = route[2];
+  in.speedMps = 20;
+  in.headingDeg = 0;
+  in.onRoute = true;
+  in.alongM = 200;
+  f.update(in);
+  // Frames at 60 per second for a second: the car moves on ~20 m, smoothly.
+  FollowPose p;
+  double last = 200;
+  for (int i = 1; i <= 60; ++i) {
+    p = f.frame(10 + i / 60.0);
+    CHECK(p.alongM >= last - 1e-9);
+    last = p.alongM;
+  }
+  CHECK_NEAR(p.alongM, 220, 2.0);
+  CHECK_NEAR(dm::distanceM(p.pos, route[2]), 220 - 200, 2.5);
+  CHECK_NEAR(p.bearingDeg, 0, 1e-6);
+  // Never more than maxPredict past the last fix, however long the gap.
+  for (int i = 0; i < 600; ++i) p = f.frame(11 + i / 60.0);
+  CHECK(p.alongM <= 200 + 20 * 1.6 + 0.5);
+  // Faster: further out.
+  CHECK(zoomForSpeed(31) < zoomForSpeed(13));
+  // A far jump (after a tunnel) snaps instead of sliding.
+  in.t = 30;
+  in.alongM = 900;
+  in.pos = route[9];
+  f.update(in);
+  p = f.frame(30);
+  CHECK_NEAR(p.alongM, 900, 0.5);
+}
+
+TEST(follow_turns_the_short_way_round) {
+  FollowCamera f;
+  FollowInput in;
+  in.t = 0;
+  in.pos = {51.5, -0.1};
+  in.headingDeg = 350;
+  f.update(in);
+  in.headingDeg = 10;
+  in.speedMps = 0;
+  f.update(in);
+  FollowPose p;
+  for (int i = 1; i <= 120; ++i) p = f.frame(i / 60.0);
+  // From 350 to 10 by way of 0, not 180.
+  CHECK(p.bearingDeg < 15 || p.bearingDeg > 345);
+}

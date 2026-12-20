@@ -1,0 +1,65 @@
+#pragma once
+// DriveMate map style: which features are drawn, in what order, colour and
+// width, for the Day and Night Blue themes. Works on both schemas in
+// Drivemate-map: Shortbread (UK base and region packs) and Protomaps (the
+// world overview).
+//
+// Tile geometry is sorted into "buckets" once, when a tile is loaded. Colours
+// and widths are looked up per frame, so changing theme or zoom costs nothing.
+
+#include <cstdint>
+#include <string_view>
+
+#include "dm/map/mvt.hpp"
+
+namespace dm::map {
+
+enum class Theme { Day, Night };
+
+// Drawing order, bottom to top.
+enum Bucket : uint8_t {
+  kGreen,        // parks, woods, grass (fill)
+  kUrban,        // built-up land use (fill)
+  kWater,        // sea, lakes, wide rivers (fill)
+  kRiver,        // rivers and canals (line)
+  kStreetArea,   // pedestrian squares (fill)
+  kBuilding,     // buildings (fill)
+  kRail,         // railways (line)
+  // Roads: all casings first, then all fills, minor to major.
+  kCaseService, kCaseMinor, kCaseTertiary, kCaseSecondary, kCasePrimary, kCaseTrunk, kCaseMotorway,
+  kService, kMinor, kTertiary, kSecondary, kPrimary, kTrunk, kMotorway,
+  kBucketCount,
+  kNone = 255,
+};
+
+constexpr bool isLineBucket(int b) { return b == kRiver || b >= kRail; }
+constexpr int kFirstCasing = kCaseService, kFirstRoad = kService, kRoadClasses = 7;
+
+struct Rgba {
+  float r, g, b, a;
+};
+
+struct Paint {
+  Rgba color;
+  float widthPx;  // full line width on screen near the car (lines only)
+  bool visible;
+};
+
+// The look of a bucket at a (fractional) zoom level.
+Paint paint(Bucket b, Theme t, double zoom);
+// Background (land) colour.
+Rgba background(Theme t);
+
+// The bucket a feature goes in, or kNone. `link`: slip roads (drawn narrower).
+struct Classified {
+  Bucket bucket = kNone;
+  bool link = false;
+  bool tunnel = false;
+};
+Classified classify(const Feature& f, std::string_view layer);
+
+// Road width multiplier for slip roads and tunnels' alpha.
+constexpr float kLinkWidth = 0.6f;
+constexpr float kTunnelAlpha = 0.45f;
+
+}  // namespace dm::map

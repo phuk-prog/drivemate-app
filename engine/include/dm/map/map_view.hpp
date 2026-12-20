@@ -1,0 +1,63 @@
+#pragma once
+// The map on screen: OpenGL ES 3.0 drawing of the map files, the route line
+// and the car. Create, render and destroy it on the GL thread. Tiles load on
+// a background thread; a frame draws whatever is ready (a parent tile stands
+// in for one still loading).
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "dm/geo.hpp"
+#include "dm/map/camera.hpp"
+#include "dm/map/labels.hpp"
+#include "dm/map/style.hpp"
+
+namespace dm::map {
+
+using dm::LatLon;
+
+class MapView {
+ public:
+  MapView();
+  ~MapView();
+  MapView(const MapView&) = delete;
+  MapView& operator=(const MapView&) = delete;
+
+  // Map files, lowest priority first (world outline, UK base, then regions).
+  // Safe from any thread.
+  void addSource(const std::string& path);
+  void addSourceFd(int fd, int64_t offset, int64_t length);  // e.g. an APK asset
+  void clearSources();
+
+  void setTheme(Theme t);
+  void setRoute(const std::vector<LatLon>& points);  // empty: no route
+  void setRouteProgress(double metresDone);          // greys out the part driven
+  void setCar(bool visible, double lat, double lon, double headingDeg);
+
+  // Draws one frame. `cam` must be update()d. Returns true when every tile
+  // needed was ready (a snapshot can wait for that).
+  bool render(const Camera& cam);
+  // The labels for the last frame, for the app to draw on top.
+  const std::vector<ScreenLabel>& labels() const;
+  void setLabelOptions(const LabelOptions& o);
+
+  // The GL context was lost (Android may drop it when the app is paused):
+  // forget every GL object without deleting it. The next render starts again.
+  void contextLost();
+
+  // Blocks until the background loader is idle (tests and snapshots).
+  void waitIdle();
+
+  struct Stats {
+    int tilesWanted = 0, tilesDrawn = 0, tilesFallback = 0, cached = 0;
+    double geometryMb = 0;
+  };
+  Stats stats() const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> d_;
+};
+
+}  // namespace dm::map

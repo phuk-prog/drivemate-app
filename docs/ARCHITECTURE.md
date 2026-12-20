@@ -17,7 +17,7 @@ Each step is finished and tested before the next one starts.
 2. **GPS** (done, see `GPS.md`): own filter on raw GPS, route matching, tunnel coasting, quick off-route without false alarms. Scored on the scorecard's 15 recorded drives in CI.
 3. **Routing** (done, see `ROUTING.md`): own C++ planner on the UK routing core; all 1,000 test routes identical to the old app's, about 2x faster; download in the app.
 4. **Guidance** (done, see `GUIDANCE.md`): UK instructions, lanes, roundabout exits, voice prompts, quiet instant rerouting; first test build for a real drive.
-5. **Map display:** new 3D, heading-up renderer for the existing map data, with Day and Night themes.
+5. **Map display:** new 3D, heading-up renderer for the existing map data, with Day and Night themes. ✅ See MAP.md.
 6. **Screens:** Home, route preview, driving, arrival and settings, as in the design concepts.
 7. **Online extras:** TomTom first, then other providers; parking and EV charging.
 8. **Android Auto.**

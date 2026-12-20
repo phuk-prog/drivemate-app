@@ -1,0 +1,125 @@
+package com.drivemate.app.map
+
+import android.content.Context
+import android.content.res.AssetFileDescriptor
+import com.drivemate.app.engine.Engine
+import java.io.File
+import java.io.IOException
+
+/**
+ * The engine's map: map files, route, car and camera. One per app; the map
+ * view on screen draws it. Thread-safe except [render], which the GL thread calls.
+ */
+class MapEngine(private val context: Context) : AutoCloseable {
+    private var handle: Long
+    private var bundled: AssetFileDescriptor? = null
+    private var lastHeading = 0.0
+
+    /** Labels from the last frame, for the overlay. */
+    data class Labels(val data: FloatArray, val texts: List<String>)
+
+    init {
+        Engine.version // loads the native library
+        handle = nativeCreate()
+    }
+
+    /**
+     * Opens the map files: the UK overview built into the app, then each detailed
+     * region on the phone. Returns problems found (a damaged file is skipped).
+     */
+    @Synchronized
+    fun loadFiles(regions: List<File>): List<String> {
+        val problems = mutableListOf<String>()
+        nativeClearFiles(handle)
+        if (bundled == null) {
+            bundled = try {
+                context.assets.openFd(BUNDLED_ASSET)
+            } catch (_: IOException) {
+                null // a build without the map asset: regions only
+            }
+        }
+        bundled?.let { fd ->
+            nativeAddFd(handle, fd.parcelFileDescriptor.fd, fd.startOffset, fd.length)?.let { problems += "UK overview: $it" }
+        }
+        for (f in regions) nativeAddFile(handle, f.path)?.let { problems += "${f.name}: $it" }
+        return problems
+    }
+
+    fun setNight(night: Boolean) = nativeSetNight(handle, night)
+
+    /** Route points as lat, lon, lat, lon, ...; null clears the route. */
+    fun setRoute(latLon: DoubleArray?) = nativeSetRoute(handle, latLon)
+
+    /** A position for the car. [onRoute]: [lat]/[lon] is its place on the route, [alongM] along it. */
+    fun updateCar(tSeconds: Double, lat: Double, lon: Double, speedMps: Double, headingDeg: Double, onRoute: Boolean, alongM: Double) {
+        // Below walking pace the GPS heading wanders: keep the last good one.
+        if (speedMps > 1.5 && !headingDeg.isNaN()) lastHeading = headingDeg
+        nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM)
+    }
+
+    // Only one map view draws at a time: the newest one to get a GL surface.
+    // (When the screen changes, the old view's GL thread can still be finishing a frame.)
+    private val renderLock = Any()
+    private var owner: Any? = null
+
+    /** GL thread: [view] has a new GL context and draws from now on. */
+    internal fun claim(view: Any) = synchronized(renderLock) {
+        owner = view
+        if (handle != 0L) nativeContextLost(handle)
+    }
+
+    /** GL thread. Returns null when another view owns the map, or it is closed; else the labels to draw. */
+    internal fun render(
+        view: Any, tSeconds: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray,
+    ): Labels? = synchronized(renderLock) {
+        if (owner !== view || handle == 0L) return null
+        nativeRender(handle, tSeconds, width, height, density, centerY, keepClear)
+        labels()
+    }
+
+    private fun labels(): Labels {
+        val data = nativeLabelData(handle)
+        val bytes = nativeLabelTexts(handle)
+        val texts = ArrayList<String>(data.size / 6)
+        var start = 0
+        for (i in bytes.indices) {
+            if (bytes[i] == 0.toByte()) {
+                texts += String(bytes, start, i - start, Charsets.UTF_8)
+                start = i + 1
+            }
+        }
+        return Labels(data, texts)
+    }
+
+    @Synchronized
+    override fun close() = synchronized(renderLock) {
+        if (handle != 0L) {
+            nativeDestroy(handle)
+            handle = 0L
+        }
+        bundled?.close()
+        bundled = null
+    }
+
+    companion object {
+        const val BUNDLED_ASSET = "maps/uk-base.pmtiles"
+
+        @JvmStatic private external fun nativeCreate(): Long
+        @JvmStatic private external fun nativeDestroy(h: Long)
+        @JvmStatic private external fun nativeAddFile(h: Long, path: String): String?
+        @JvmStatic private external fun nativeAddFd(h: Long, fd: Int, offset: Long, length: Long): String?
+        @JvmStatic private external fun nativeClearFiles(h: Long)
+        @JvmStatic private external fun nativeSetNight(h: Long, night: Boolean)
+        @JvmStatic private external fun nativeSetRoute(h: Long, latLon: DoubleArray?)
+        @JvmStatic private external fun nativeUpdateCar(
+            h: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, onRoute: Boolean, along: Double,
+        )
+        @JvmStatic private external fun nativeSetZoom(h: Long, zoom: Double)
+        @JvmStatic private external fun nativeContextLost(h: Long)
+        @JvmStatic private external fun nativeRender(
+            h: Long, t: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray,
+        ): Boolean
+        @JvmStatic private external fun nativeLabelData(h: Long): FloatArray
+        @JvmStatic private external fun nativeLabelTexts(h: Long): ByteArray
+    }
+}

@@ -17,7 +17,20 @@
 
 namespace {
 
-jstring toJava(JNIEnv* env, const std::string& s) { return env->NewStringUTF(s.c_str()); }
+// Real UTF-8 to a Java string. (NewStringUTF wants "modified UTF-8" and aborts
+// on characters outside the basic plane, which map names can contain.)
+jstring toJava(JNIEnv* env, const std::string& s) {
+  jbyteArray bytes = env->NewByteArray(static_cast<jsize>(s.size()));
+  env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(s.size()), reinterpret_cast<const jbyte*>(s.data()));
+  jclass str = env->FindClass("java/lang/String");
+  jmethodID ctor = env->GetMethodID(str, "<init>", "([BLjava/lang/String;)V");
+  jstring charset = env->NewStringUTF("UTF-8");
+  auto out = static_cast<jstring>(env->NewObject(str, ctor, bytes, charset));
+  env->DeleteLocalRef(charset);
+  env->DeleteLocalRef(bytes);
+  env->DeleteLocalRef(str);
+  return out;
+}
 
 }  // namespace
 
@@ -176,7 +189,7 @@ NavHolder* holder(jlong h) { return reinterpret_cast<NavHolder*>(h); }
 jobjectArray strings(JNIEnv* env, const std::vector<std::string>& v) {
   jobjectArray out = env->NewObjectArray(static_cast<jsize>(v.size()), env->FindClass("java/lang/String"), nullptr);
   for (size_t i = 0; i < v.size(); ++i) {
-    jstring s = env->NewStringUTF(v[i].c_str());
+    jstring s = toJava(env, v[i]);
     env->SetObjectArrayElement(out, static_cast<jsize>(i), s);
     env->DeleteLocalRef(s);
   }
@@ -213,7 +226,7 @@ JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeStart(J
   } catch (const std::exception& e) {
     error = e.what();
   }
-  return env->NewStringUTF(error.c_str());
+  return toJava(env, error);
 }
 
 // [active, stepIndex, toStepM, thenIndex, exitsPassed, speedLimitMph, remainingM, remainingS,
@@ -236,13 +249,26 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
     n->last = dm::NavState{};
   }
   const dm::NavState& s = n->last;
-  const jdouble v[15] = {s.active ? 1.0 : 0.0, double(s.stepIndex), s.toStepM, double(s.thenIndex),
+  const jdouble v[] = {s.active ? 1.0 : 0.0, double(s.stepIndex), s.toStepM, double(s.thenIndex),
                          double(s.roundaboutExitsPassed), double(s.speedLimitMph), s.remainingM, s.remainingS,
                          s.offRoute ? 1.0 : 0.0, s.rerouted ? 1.0 : 0.0, s.arrived ? 1.0 : 0.0,
                          s.match.snapped.lat, s.match.snapped.lon, double(refStyle(s.road.refStyle)),
-                         s.road.motorway ? 1.0 : 0.0};
-  jdoubleArray out = env->NewDoubleArray(15);
-  env->SetDoubleArrayRegion(out, 0, 15, v);
+                         s.road.motorway ? 1.0 : 0.0, s.match.alongM,
+                         (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0};
+  constexpr jsize kCount = sizeof v / sizeof v[0];
+  jdoubleArray out = env->NewDoubleArray(kCount);
+  env->SetDoubleArrayRegion(out, 0, kCount, v);
+  return out;
+}
+
+// The current route's points: lat, lon, lat, lon, ... (for the map).
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRoutePoints(JNIEnv* env, jobject, jlong h) {
+  const auto& pts = holder(h)->nav.route().points;
+  std::vector<double> v;
+  v.reserve(pts.size() * 2);
+  for (const auto& p : pts) v.insert(v.end(), {p.lat, p.lon});
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
   return out;
 }
 

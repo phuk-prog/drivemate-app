@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev libgles-dev libegl-dev
       - run: cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Debug
       - run: cmake --build build/engine
       - run: ctest --test-dir build/engine --output-on-failure
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev libgles-dev libegl-dev libegl-mesa0 libgl1-mesa-dri
       - name: UK routing core (release 5), cached
         uses: actions/cache@v4
         with:
@@ -40,7 +40,7 @@ jobs:
       - run: python3 tools/routing/fetch_core.py core
       - run: |
           cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval
+          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_map_snapshot
       - name: 1,000 journeys, same routes as the previous app
         run: |
           build/engine/dm_route_eval core/uk.dmcore route tools/routing/reference/journeys.tsv routes.tsv
@@ -59,6 +59,24 @@ jobs:
         run: build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways synthetic tools/guidance/reference/journeys.tsv --log drives.log
       - name: Recorded drives with wrong turns (15) - reroutes and arrival
         run: build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways traces engine/tests/data/traces tools/guidance/reference/scorecard-routes.tsv --log traces.log
+      - name: UK overview map (as built into the app), cached
+        uses: actions/cache@v4
+        with:
+          path: maps
+          key: map-uk-base-5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a
+      - name: Map pictures - drawn by DriveMate's renderer without a screen
+        run: |
+          mkdir -p maps pictures
+          if [ ! -f maps/uk-base.pmtiles ]; then
+            curl -sSL -o maps/uk-base.pmtiles https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-20261204/uk-base.pmtiles
+          fi
+          echo "5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a  maps/uk-base.pmtiles" | sha256sum -c
+          S=build/engine/dm_map_snapshot
+          # Bristol Temple Meads to Clifton, 600 m in, heading-up 3D, night and day.
+          $S --map maps/uk-base.pmtiles --at 51.4491,-2.5813 --core core/uk.dmcore --to 51.4545,-2.6205 --drive 600 --zoom 15.5 --pitch 55 --theme night --out pictures/bristol-night.png
+          $S --map maps/uk-base.pmtiles --at 51.4491,-2.5813 --core core/uk.dmcore --to 51.4545,-2.6205 --drive 600 --zoom 15.5 --pitch 55 --theme day --out pictures/bristol-day.png
+          # The whole UK, flat.
+          $S --map maps/uk-base.pmtiles --at 54.5,-3.0 --zoom 5.8 --pitch 0 --center-y 0.5 --size 1080x1600 --theme night --out pictures/uk.png
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -68,6 +86,7 @@ jobs:
             steps.tsv
             drives.log
             traces.log
+            pictures
 
   android:
     name: Android build + start check
@@ -101,3 +120,10 @@ jobs:
           target: google_apis
           disable-animations: true
           script: tools/ci/start_check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-screen
+          path: |
+            map-screen.png
+            logcat.txt

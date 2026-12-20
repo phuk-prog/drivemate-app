@@ -17,7 +17,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.drivemate.app.map.DriveMap
+import com.drivemate.app.map.MapEngine
+import com.drivemate.app.map.MapPacks
 import com.drivemate.app.routing.RoutingController
+import com.drivemate.app.ui.MapsCard
+import com.drivemate.app.ui.theme.LocalDmColors
+import com.drivemate.app.ui.theme.NightBlue
+import kotlinx.coroutines.Dispatchers
 import com.drivemate.app.ui.DriveScreen
 import com.drivemate.app.ui.RoutingCard
 import com.drivemate.app.voice.Voice
@@ -30,6 +37,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var gps: GpsSource
     private lateinit var routing: RoutingController
     private lateinit var voice: Voice
+    private lateinit var map: MapEngine
+    private lateinit var mapPacks: MapPacks
 
     private fun hasLocation() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -41,9 +50,24 @@ class MainActivity : ComponentActivity() {
         gps = GpsSource(this)
         routing = RoutingController(this, lifecycleScope)
         voice = Voice(this)
-        // Every GPS estimate (fix or prediction) goes to the drive, if there is one.
+        map = MapEngine(this)
+        mapPacks = MapPacks(this, lifecycleScope) { reloadMaps() }
+        reloadMaps()
+        // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the map.
         lifecycleScope.launch {
-            gps.state.collect { st -> st.estimate?.let { e -> routing.drive.value?.onEstimate(e, System.currentTimeMillis()) } }
+            gps.state.collect { st ->
+                val e = st.estimate ?: return@collect
+                val d = routing.drive.value
+                if (d != null) {
+                    d.onEstimate(e, System.currentTimeMillis())
+                    val n = d.ui.value.state
+                    if (n != null && n.onRoute) {
+                        map.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM)
+                        return@collect
+                    }
+                }
+                map.updateCar(e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, false, 0.0)
+            }
         }
         setContent {
             var allowed by remember { mutableStateOf(hasLocation()) }
@@ -60,7 +84,10 @@ class MainActivity : ComponentActivity() {
                 val d = drive
                 if (d != null) {
                     val ui by d.ui.collectAsState()
-                    DriveScreen(ui, d.destinationName, System.currentTimeMillis()) { routing.endDrive() }
+                    DriveScreen(ui, d.destinationName, System.currentTimeMillis(), map) {
+                        routing.endDrive()
+                        map.setRoute(null)
+                    }
                     return@DriveMateTheme
                 }
                 StartScreen(
@@ -68,6 +95,7 @@ class MainActivity : ComponentActivity() {
                     onAllowLocation = {
                         ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                     },
+                    map = { m -> DriveMap(map, night = LocalDmColors.current == NightBlue, centerY = 0.6f, modifier = m) },
                     routing = {
                         val e = state.estimate
                         RoutingCard(
@@ -76,8 +104,20 @@ class MainActivity : ComponentActivity() {
                             canDrive = e != null && !e.coasting,
                             driveError = driveError,
                             onDrive = { place ->
-                                if (e != null) driveError = routing.startDrive(place, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, voice)
+                                if (e != null) {
+                                    driveError = routing.startDrive(place, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, voice) { pts ->
+                                        map.setRoute(pts)
+                                    }
+                                }
                             },
+                        )
+                    },
+                    maps = {
+                        val packs by mapPacks.ui.collectAsState()
+                        val e = state.estimate
+                        MapsCard(
+                            packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh,
+                            onDownload = mapPacks::download, onDelete = mapPacks::delete,
                         )
                     },
                 )
@@ -85,10 +125,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun reloadMaps() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            map.loadFiles(mapPacks.installedFiles()).forEach { android.util.Log.w("DriveMate", "Map file: $it") }
+        }
+    }
+
     override fun onDestroy() {
         gps.stop()
         routing.close()
         voice.close()
+        map.close()
         super.onDestroy()
     }
 }

@@ -1,0 +1,112 @@
+#include "dm/map/follow.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+
+namespace dm::map {
+namespace {
+
+double ease(double dt, double tc) { return tc <= 0 ? 1.0 : 1.0 - std::exp(-dt / tc); }
+
+double wrap180(double d) {
+  d = std::fmod(d + 180.0, 360.0);
+  if (d < 0) d += 360.0;
+  return d - 180.0;
+}
+
+}  // namespace
+
+double zoomForSpeed(double v) {
+  const double mph = v * 2.236936;
+  // (mph, zoom): town streets close up, motorways further out to see ahead.
+  constexpr double kTable[][2] = {{0, 17.4}, {15, 17.4}, {30, 16.9}, {50, 16.3}, {70, 15.7}};
+  if (mph <= kTable[0][0]) return kTable[0][1];
+  for (size_t i = 1; i < std::size(kTable); ++i) {
+    if (mph <= kTable[i][0]) {
+      const double f = (mph - kTable[i - 1][0]) / (kTable[i][0] - kTable[i - 1][0]);
+      return kTable[i - 1][1] + (kTable[i][1] - kTable[i - 1][1]) * f;
+    }
+  }
+  return kTable[std::size(kTable) - 1][1];
+}
+
+void FollowCamera::setRoute(const std::vector<LatLon>& points) {
+  route_ = points;
+  cum_.assign(points.size(), 0.0);
+  for (size_t i = 1; i < points.size(); ++i) cum_[i] = cum_[i - 1] + distanceM(points[i - 1], points[i]);
+}
+
+LatLon FollowCamera::routeAt(double along, double* headingDeg) const {
+  if (route_.size() < 2) return route_.empty() ? LatLon{} : route_[0];
+  along = std::clamp(along, 0.0, cum_.back());
+  size_t i = static_cast<size_t>(std::upper_bound(cum_.begin(), cum_.end(), along) - cum_.begin());
+  i = std::clamp<size_t>(i, 1, route_.size() - 1);
+  // Skip zero-length pieces for the heading.
+  size_t a = i - 1, b = i;
+  while (b + 1 < route_.size() && cum_[b] - cum_[a] < 0.5) ++b;
+  const double seg = std::max(cum_[i] - cum_[i - 1], 1e-9);
+  const double f = (along - cum_[i - 1]) / seg;
+  if (headingDeg) *headingDeg = bearingDeg(route_[a], route_[b]);
+  return {route_[i - 1].lat + (route_[i].lat - route_[i - 1].lat) * f,
+          route_[i - 1].lon + (route_[i].lon - route_[i - 1].lon) * f};
+}
+
+void FollowCamera::update(const FollowInput& in) {
+  in_ = in;
+  if (!have_) {
+    have_ = true;
+    pose_.valid = true;
+    pose_.pos = in.pos;
+    pose_.headingDeg = pose_.bearingDeg = in.headingDeg;
+    pose_.zoom = std::isnan(zoomOverride_) ? zoomForSpeed(in.speedMps) : zoomOverride_;
+    pose_.pitchDeg = cfg_.pitchDeg;
+    pose_.alongM = in.alongM;
+    lastT_ = in.t;
+  }
+}
+
+FollowPose FollowCamera::frame(double t) {
+  if (!have_) return pose_;
+  const double dt = std::clamp(t - lastT_, 0.0, 0.5);
+  lastT_ = t;
+  // Where the car should be now.
+  const double ahead = std::clamp(t - in_.t, 0.0, cfg_.maxPredictS) * in_.speedMps;
+  LatLon target;
+  double heading = in_.headingDeg;
+  double along = in_.alongM;
+  if (in_.onRoute && route_.size() >= 2) {
+    along = in_.alongM + ahead;
+    target = routeAt(along, &heading);
+    // Slow or stopped: keep the heading the car had.
+    if (in_.speedMps < 1.5) heading = in_.headingDeg;
+  } else {
+    target = ahead > 0 ? destination(in_.pos, in_.headingDeg, ahead) : in_.pos;
+  }
+  // Ease out the correction, not the motion: the drawn car carries an offset
+  // from where it should be that dies away, so at steady speed it is never
+  // behind.
+  if (distanceM(pose_.pos, target) > cfg_.snapM) {
+    offLat_ = offLon_ = offAlong_ = 0;
+  } else if (in_.t != seenT_) {
+    offLat_ = pose_.pos.lat - target.lat;
+    offLon_ = pose_.pos.lon - target.lon;
+    offAlong_ = pose_.alongM - along;
+  }
+  seenT_ = in_.t;
+  const double keep = 1.0 - ease(dt, cfg_.posTimeS);
+  offLat_ *= keep;
+  offLon_ *= keep;
+  offAlong_ *= keep;
+  pose_.pos = {target.lat + offLat_, target.lon + offLon_};
+  pose_.alongM = along + offAlong_;
+  const double kh = ease(dt, cfg_.headingTimeS);
+  pose_.headingDeg = std::fmod(pose_.headingDeg + wrap180(heading - pose_.headingDeg) * kh + 360.0, 360.0);
+  pose_.bearingDeg = pose_.headingDeg;
+  const double zt = std::isnan(zoomOverride_) ? zoomForSpeed(in_.speedMps) : zoomOverride_;
+  pose_.zoom += (zt - pose_.zoom) * ease(dt, std::isnan(zoomOverride_) ? cfg_.zoomTimeS : 0.05);
+  pose_.pitchDeg = cfg_.pitchDeg;
+  return pose_;
+}
+
+}  // namespace dm::map
