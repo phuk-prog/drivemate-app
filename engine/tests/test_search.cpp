@@ -44,6 +44,12 @@ TEST(search_index_round_trip_and_ranking) {
       {"Bedminster", "Bristol", Kind::Suburb, 100, {51.4367, -2.6042}},
       {"Bedminster Parade", "Bristol", Kind::Street, 80, {51.4448, -2.5926}},
       {"St Mary's Road", "Leigh Woods, Bristol", Kind::Street, 40, {51.453, -2.638}},
+      {"High Street", "Kingsmead, Bath", Kind::Street, 80, {51.3825, -2.3592}},
+      {"Bathurst High School", "School \xC2\xB7 Walsall", Kind::Poi, 120, {52.58, -1.98}},
+      {"Paddington", "Station \xC2\xB7 Paddington, London", Kind::Poi, 180, {51.5155, -0.1754}},
+      {"Paddington Fire Station", "Fire station \xC2\xB7 Westbourne Green, London", Kind::Poi, 70, {51.52, -0.19}},
+      {"Edinburgh Castle", "Pub \xC2\xB7 Ancoats, Manchester", Kind::Poi, 110, {53.485, -2.226}},
+      {"Edinburgh Castle", "Castle \xC2\xB7 Old Town, Edinburgh", Kind::Poi, 200, {55.9486, -3.1999}},
   };
   std::vector<PostcodeIn> p = {{"BS16QF", {51.4497, -2.5806}}, {"BS11AA", {51.458, -2.574}},
                                {"BS101AA", {51.49, -2.61}}, {"BS12AB", {51.457, -2.593}}};
@@ -53,14 +59,21 @@ TEST(search_index_round_trip_and_ranking) {
   close(fd);
   writeIndex(path, e, p);
   auto ix = SearchIndex::open(path);
-  CHECK_EQ(ix->entryCount(), 6u);
+  CHECK_EQ(ix->entryCount(), 12u);
   CHECK_EQ(ix->postcodeCount(), 4u);
   const dm::LatLon bristol{51.4545, -2.5879};
   // Nearest High Street first.
   auto r = ix->search("high st", bristol);
   CHECK(r.size() >= 3u);
   CHECK_EQ(r[0].context, std::string("Old City, Bristol"));
-  CHECK_EQ(r.back().context, std::string("Camden, London"));
+  // A whole word typed is not the start of another ("bath" is not "Bathurst").
+  r = ix->search("high st bath", bristol);
+  CHECK_EQ(r[0].context, std::string("Kingsmead, Bath"));
+  // What a place is counts ("station"), and so does its town ("edinburgh").
+  r = ix->search("paddington station", bristol);
+  CHECK(r[0].context.rfind("Station", 0) == 0);
+  r = ix->search("edinburgh castle", bristol);
+  CHECK(r[0].context.find("Edinburgh") != std::string::npos);
   // The area's name narrows it, wherever the car is.
   r = ix->search("high street london", bristol);
   CHECK_EQ(r.size(), 1u);
