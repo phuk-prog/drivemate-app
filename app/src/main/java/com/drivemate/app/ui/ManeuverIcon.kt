@@ -127,13 +127,14 @@ private fun DrawScope.roundabout(exitBearingIn: Double, arms: List<Double>, colo
 
 /** One lane arrow for the lane row. */
 @Composable
-fun LaneArrow(arrows: String, use: Boolean, color: Color, dim: Color, size: Dp = 30.dp) {
+fun LaneArrow(arrows: String, use: Boolean, color: Color, dim: Color, size: Dp = 30.dp, straight: Boolean = false) {
     Canvas(Modifier.size(size)) {
         val w = this.size.width
         val stroke = Stroke(width = w * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val col = if (use) color else dim
-        val parts = arrows.split(';')
+        // Paint the through arrow last so its shared stem stays prominent.
+        val parts = arrows.split(';').sortedBy { straight && it == "through" }
         for (p in parts) {
+            val col = if (use && (!straight || p == "through")) color else dim
             val angle = when {
                 p.contains("sharp_left") -> -135.0
                 p.contains("slight_left") -> -40.0

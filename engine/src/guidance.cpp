@@ -455,7 +455,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     }
 
     // ---- following the road: same road, and it is the straightest way on.
-    // Other roads peeling off (a slip lane, a side street at a bend) need no word.
+    // Continuing can still require a lane choice before the next turn.
     const bool sameRoad = (!nameOf(in).empty() && nameOf(in) == nameOf(out)) ||
                           (!refOf(in).empty() && refOf(in) == refOf(out));
     bool straightest = true;
@@ -464,8 +464,40 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     bool overMinor = true;
     for (const auto& o : others) overMinor &= isLink(*o.second) || highway(*o.second) == "service" ||
                                              (isFast(in) && !isFast(*o.second));
-    if (straightest && std::fabs(turn) < 60.0 && (sameRoad || (overMinor && !isLink(out) && std::fabs(turn) < 30.0)))
+    if (straightest && std::fabs(turn) < 60.0 && (sameRoad || (overMinor && !isLink(out) && std::fabs(turn) < 30.0))) {
+      // A through lane can be in the middle, or shared with an exit. Never
+      // infer lane numbers from the side of a slip road.
+      s.lanes = lanesFor(in, 0, false);
+      // When both arms have explicit fork markings, the straighter arm
+      // can still be a keep-left/right rather than a through lane.
+      const auto& markings = in.get("turn:lanes");
+      if (others.size() == 1 && s.lanes.arrows.empty() &&
+          markings.find("slight_left") != std::string::npos && markings.find("slight_right") != std::string::npos &&
+          markings.find("through") == std::string::npos && std::fabs(others.front().first) < 60.0 &&
+          std::fabs(others.front().first - takenRel) >= 1.0) {
+        const bool left = takenRel < others.front().first;
+        s.lanes = lanesFor(in, left ? -1 : 1, false);
+        if (!s.lanes.arrows.empty()) {
+          s.type = left ? Maneuver::KeepLeft : Maneuver::KeepRight;
+          fillRoad(s, out);
+          s.text = std::string(left ? "Keep left" : "Keep right") + onto(out);
+          g.steps.push_back(s);
+          continue;
+        }
+      }
+      bool fastSplit = false;
+      for (const auto& [rel, t] : others)
+        fastSplit |= isFast(in) && isFast(out) && (isLink(*t) || isFast(*t)) && std::fabs(rel) < 60.0;
+      // Even without arrows, keep the later exit off the card until this split is passed.
+      if (choices > 1 && (!s.lanes.arrows.empty() || fastSplit)) {
+        s.type = Maneuver::Continue;
+        fillRoad(s, out);
+        s.text = "Continue straight on";
+        if (!s.road.empty()) s.text = "Stay on " + (s.road == s.ref ? "the " + s.ref : s.road);
+        g.steps.push_back(s);
+      }
       continue;
+    }
 
     // ---- forks: another way out close to ours, both roughly ahead
     // Compared with the main road carrying on, if there is one; else with the nearest way.
@@ -506,10 +538,10 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       bool ambiguous = false;
       for (const auto& o : others) ambiguous |= std::fabs(o.first) < 50.0;
       const bool changes = nameOf(in) != nameOf(out) || refOf(in) != refOf(out);
-      if (!ambiguous || !changes) continue;
+      s.lanes = lanesFor(in, 0, false);
+      if ((!ambiguous || !changes) && s.lanes.arrows.empty()) continue;
       s.type = Maneuver::Continue;
       fillRoad(s, out);
-      s.lanes = lanesFor(in, 0, false);
       s.text = "Continue" + onto(out);
       if (s.text == "Continue") s.text = "Continue straight on";
       g.steps.push_back(s);

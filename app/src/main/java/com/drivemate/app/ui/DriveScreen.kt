@@ -129,6 +129,14 @@ private fun DriveCards(
                 Text("You have arrived", color = c.onBrand, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 Text(destinationName, color = c.onBrand, fontSize = 18.sp)
             } else {
+                // Distance along the route to this decision, never to the following one.
+                val motorway = s.roadRefStyle == Navigation.RefStyle.Motorway
+                val laneRangeM = when {
+                    motorway -> 1609.344 // one mile
+                    s.speedLimitMph >= 50 -> 804.672 // half a mile
+                    else -> 274.32 // 300 yards
+                }
+                val approaching = s.onRoute && !s.offRoute && s.toStepM > 0.0 && s.toStepM <= laneRangeM
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     ManeuverIcon(step.type, step.turnDeg, c.onBrand, 68.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -142,6 +150,7 @@ private fun DriveCards(
                             val exit = step.type == Navigation.Maneuver.ExitLeft || step.type == Navigation.Maneuver.ExitRight
                             val label = when {
                                 step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0 -> "${ordinal(step.roundaboutExit)} exit"
+                                step.type == Navigation.Maneuver.Continue && step.road == step.ref -> "Continue ahead"
                                 exit && step.junction.isNotEmpty() -> "Exit at junction ${step.junction}"
                                 exit -> "Take the exit"
                                 step.towards.isNotEmpty() -> step.towards
@@ -190,7 +199,7 @@ private fun DriveCards(
                             ) { Text("$n", color = if (ours) c.brand else if (passed) Color(0x99FFFFFF) else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
                         }
                     }
-                } else if (step.laneArrows.isNotEmpty()) {
+                } else if (approaching && step.laneArrows.isNotEmpty()) {
                     Row(
                         Modifier.fillMaxWidth().background(Color(0x5904122A), RoundedCornerShape(12.dp)).padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -200,7 +209,9 @@ private fun DriveCards(
                             Box(
                                 Modifier.size(44.dp).background(if (use) Color.White else Color.Transparent, RoundedCornerShape(8.dp)),
                                 contentAlignment = Alignment.Center,
-                            ) { LaneArrow(a, use, if (use) c.brand else Color(0xFF9DBCF2), Color(0xFF9DBCF2)) }
+                            ) {
+                                LaneArrow(a, use, c.brand, Color(0xFF9DBCF2), straight = step.type == Navigation.Maneuver.Continue)
+                            }
                         }
                     }
                 }

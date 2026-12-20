@@ -218,3 +218,50 @@ TEST(ordinals) {
   CHECK_EQ(dm::ordinal(4), std::string("4th"));
   CHECK_EQ(dm::ordinal(11), std::string("11th"));
 }
+
+TEST(guidance_earlier_split_precedes_actual_exit) {
+  FakeTags t;
+  t.way(1, {{"highway", "motorway"}, {"ref", "M61"}, {"turn:lanes", "slight_left|through|through"}});
+  t.way(2, {{"highway", "motorway"}, {"ref", "M61"}, {"turn:lanes", "slight_left|through"}});
+  t.way(3, {{"highway", "motorway_link"}});
+  auto r = route({at(180, 900), kC, at(0, 500), at(350, 900)}, {1, 2, 3});
+  r.exits[1] = {{3, 340.0}};
+  r.exits[2] = {{2, 0.0}};
+  r.choices[1] = r.choices[2] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK(g.steps.size() >= 4);
+  if (g.steps.size() < 4) return;
+  CHECK(g.steps[1].type == dm::Maneuver::Continue);
+  CHECK(g.steps[1].lanes.use == std::vector<bool>({false, true, true}));
+  CHECK(g.steps[2].type == dm::Maneuver::ExitLeft);
+  CHECK(g.steps[2].lanes.use == std::vector<bool>({true, false}));
+
+  t.way(1, {{"highway", "motorway"}, {"ref", "M61"}});
+  const auto missing = dm::buildGuidance(r, t, r.points.back());
+  CHECK(missing.steps[1].type == dm::Maneuver::Continue);
+  CHECK(missing.steps[1].lanes.use.empty());
+
+  t.way(1, {{"highway", "motorway"}, {"ref", "M61"}, {"turn:lanes", "slight_left|slight_right|slight_right"}});
+  const auto fork = dm::buildGuidance(r, t, r.points.back());
+  CHECK(fork.steps[1].type == dm::Maneuver::KeepRight);
+  CHECK(fork.steps[1].lanes.use == std::vector<bool>({false, true, true}));
+  r.exits[1] = {{3, 20.0}};
+  const auto other = dm::buildGuidance(r, t, r.points.back());
+  CHECK(other.steps[1].type == dm::Maneuver::KeepLeft);
+  CHECK(other.steps[1].lanes.use == std::vector<bool>({true, false, false}));
+}
+
+TEST(guidance_straight_middle_lanes_only_when_needed) {
+  FakeTags t;
+  auto r = route({at(180, 500), kC, at(0, 500)}, {1, 1});
+  r.exits[1] = {{2, 270.0}, {3, 90.0}};
+  r.choices[1] = 3;
+  t.way(2, {{"highway", "secondary"}});
+  t.way(3, {{"highway", "secondary"}});
+  t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "left|through|through;right|right"}});
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK(g.steps[1].type == dm::Maneuver::Continue);
+  CHECK(g.steps[1].lanes.use == std::vector<bool>({false, true, true, false}));
+  t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "through|through"}});
+  CHECK(!find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::Continue));
+}
