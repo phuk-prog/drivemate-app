@@ -127,7 +127,7 @@ fun RoundButton(g: Glyph, description: String, onClick: () -> Unit) {
 
 /** The offline data (routing core + search) and its download button. */
 @Composable
-fun OfflineDataCard(core: CoreDownloader.State, search: SearchData.State, onDownload: (Boolean) -> Unit) {
+fun OfflineDataCard(core: CoreDownloader.State, search: SearchData.State, onWifi: Boolean, onDownload: (Boolean) -> Unit) {
     val c = LocalDmColors.current
     Column(
         Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(16.dp)).padding(16.dp),
@@ -144,20 +144,18 @@ fun OfflineDataCard(core: CoreDownloader.State, search: SearchData.State, onDown
             search is SearchData.State.Downloading -> "Search data ${search.done * 100 / maxOf(search.total, 1)}%"
             search is SearchData.State.Checking -> "Checking search data…"
             search is SearchData.State.Failed -> search.message
-            else -> "Needed to plan routes and search: $total MB, once. Wi-Fi recommended."
+            !onWifi -> "Needed to plan routes and search: $total MB, once. You're on mobile data: Wi-Fi is cheaper if you have it, but it works either way."
+            else -> "Needed to plan routes and search: $total MB, once. You're on Wi-Fi."
         }
         Text(line, color = c.textMuted, fontSize = 14.sp)
         val ready = core is CoreDownloader.State.Ready && search is SearchData.State.Ready
         val busy = core is CoreDownloader.State.Downloading || core is CoreDownloader.State.Checking ||
             search is SearchData.State.Downloading || search is SearchData.State.Checking
         if (!ready && !busy) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { onDownload(false) }, modifier = Modifier.heightIn(min = 48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) { Text("Download on Wi-Fi") }
-                if (core is CoreDownloader.State.WaitingForWifi) {
-                    Button(onClick = { onDownload(true) }, modifier = Modifier.heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine)) { Text("Use mobile data", color = c.text) }
-                }
+            // Wi-Fi preferred, never required: the driver decides.
+            Button(onClick = { onDownload(true) }, modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) {
+                Text(if (onWifi) "Download" else "Download now ($total MB)")
             }
         }
     }
