@@ -35,7 +35,7 @@ class MapFeed {
     @Synchronized
     fun loadFiles(regions: List<File>) {
         files = regions
-        maps.forEach { it.loadFiles(regions).forEach { p -> android.util.Log.w("DriveMate", "Map file: $p") } }
+        maps.forEach { it.loadFiles(regions) }
     }
 
     @Synchronized

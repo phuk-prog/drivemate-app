@@ -71,7 +71,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 34 // Android 14
         targetSdk = 36
-        versionCode = 1
+        // CI passes -PdmVersionCode=<run number> so each test APK is identifiable; local builds keep 1.
+        versionCode = (findProperty("dmVersionCode") as String?)?.toInt() ?: 1
         versionName = "0.1.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
@@ -96,7 +97,7 @@ android {
         }
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
