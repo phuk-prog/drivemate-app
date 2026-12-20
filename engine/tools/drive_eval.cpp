@@ -182,6 +182,10 @@ int main(int argc, char** argv) {
           ++actSaid;
           actLead.push_back(reach - act);
         } else if (log.is_open()) {
+          const double before = drv.timeAt(std::max(guide.steps[k - 1].atM, guide.steps[k - 1].leaveAtM));
+          std::printf("Prompt review %s step %zu at %.1fs gap %.1fs act %.1fs early %.1fs: %s -> %s\n",
+                      j[0].c_str(), k, reach, reach - before, act, early,
+                      guide.steps[k - 1].text.c_str(), guide.steps[k].text.c_str());
           log << j[0] << " MISSED step " << k << " @" << guide.steps[k].atM << ": " << guide.steps[k].text << "\n";
         }
         // An early prompt is due when the previous step is at least 40 s earlier.
