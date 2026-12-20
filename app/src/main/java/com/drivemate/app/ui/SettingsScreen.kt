@@ -81,17 +81,6 @@ fun SettingsScreen(
             Section("Voice") {
                 Toggle("Spoken directions", v.voice) { on -> onChange { it.copy(voice = on) } }
             }
-            Section("Drive logs (for testing)") {
-                Toggle("Record GPS while the app runs", v.recordDrives) { on -> onChange { it.copy(recordDrives = on) } }
-                val ctx = LocalContext.current
-                val latest = remember { TraceRecorder.latest(File(ctx.filesDir, TraceRecorder.DIR)) }
-                Text(if (latest == null) "No drive log yet." else "Latest: ${latest.name}", color = c.textMuted, fontSize = 13.sp)
-                if (latest != null) Box(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.brand, RoundedCornerShape(12.dp))
-                        .clickable { shareTrace(ctx, latest) },
-                    contentAlignment = Alignment.Center,
-                ) { Text("Share latest drive log", color = c.onBrand, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-            }
             Section("Routes") {
                 Toggle("Avoid motorways", v.avoidMotorways) { on -> onChange { it.copy(avoidMotorways = on) } }
                 Toggle("Avoid tolls", v.avoidTolls) { on -> onChange { it.copy(avoidTolls = on) } }
@@ -132,6 +121,17 @@ fun SettingsScreen(
             offlineCard()
             mapsCard()
             gpsCard()
+            Section("Drive logs (for testing)") {
+                Toggle("Record GPS while the app runs", v.recordDrives) { on -> onChange { it.copy(recordDrives = on) } }
+                val ctx = LocalContext.current
+                val latest = remember { TraceRecorder.latest(File(ctx.filesDir, TraceRecorder.DIR)) }
+                Text(if (latest == null) "No drive log yet." else "Latest: ${latest.name}", color = c.textMuted, fontSize = 13.sp)
+                if (latest != null) Box(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.brand, RoundedCornerShape(12.dp))
+                        .clickable { shareTrace(ctx, latest) },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Share latest drive log", color = c.onBrand, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            }
             Section("About") {
                 Text("DriveMate ${Engine.version}. Our own GPS, routing, guidance and map, offline.", color = c.text, fontSize = 14.sp)
                 Text(
