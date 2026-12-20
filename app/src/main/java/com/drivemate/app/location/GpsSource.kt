@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import android.location.GnssStatus
 import android.location.Location
 import android.location.LocationListener
+import android.location.LocationRequest
 import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
@@ -114,7 +115,13 @@ class GpsSource(context: Context) {
         if (filter != null) return
         filter = GpsFilter()
         recorder?.start()
-        lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
+        // The current request API (LocationRequest + executor), not the deprecated time/distance form.
+        val request = LocationRequest.Builder(1000L)
+            .setMinUpdateIntervalMillis(1000L)
+            .setMinUpdateDistanceMeters(0f)
+            .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+            .build()
+        lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, request, ContextCompat.getMainExecutor(appContext), listener)
         lm.registerGnssStatusCallback(gnss, main)
         ContextCompat.registerReceiver(
             appContext, providers, IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION),
