@@ -114,7 +114,7 @@ int main(int argc, char** argv) {
   if (mode == "synthetic") {
     const auto journeys = readTsv(argv[4]);
     int steps = 0, actSaid = 0, prepareDue = 0, prepareSaid = 0, reroutes = 0, arrivals = 0, routes = 0, tooClose = 0;
-    int camTotal = 0, camWarned = 0;
+    int camTotal = 0, camWarned = 0, limitDrops = 0, limitWarned = 0;
     std::vector<double> actLead, prepareLead, gaps;
     for (const auto& j : journeys) {
       if (j.size() < 6) continue;
@@ -169,6 +169,7 @@ int main(int argc, char** argv) {
         if (nav.reroutes() > 0) break;  // the rest no longer matches this route
         for (const std::string& say : s.say) {
           if (say.find("Speed camera") != std::string::npos) ++camWarned;
+          if (say.find("Speed limit ") != std::string::npos) ++limitWarned;
           if (t - lastSay < 1.5) ++tooClose;
           gaps.push_back(t - lastSay);
           lastSay = t;
@@ -187,7 +188,13 @@ int main(int argc, char** argv) {
         }
       }
       reroutes += rr;
-      if (rr == 0) camTotal += static_cast<int>(guide.camerasAtM.size());
+      if (rr == 0) {
+        camTotal += static_cast<int>(guide.camerasAtM.size());
+        for (size_t i = 1; i < guide.pieces.size(); ++i) {
+          const int prev = guide.pieces[i - 1].speedLimitMph, cur = guide.pieces[i].speedLimitMph;
+          if (prev >= 40 && cur > 0 && cur < prev) ++limitDrops;
+        }
+      }
       arrivals += arrived;
       for (size_t k = 1; k + 1 < guide.steps.size(); ++k) {
         ++steps;
@@ -230,6 +237,7 @@ int main(int argc, char** argv) {
     std::printf("  early warning where there was room (previous step 40 s+ before): %d/%d (%.1f%%); median %.0f s ahead\n",
                 prepareSaid, prepareDue, 100.0 * prepareSaid / std::max(1, prepareDue), pct(prepareLead, 0.5));
     std::printf("  speed cameras warned: %d of %d on the routes\n", camWarned, camTotal);
+    std::printf("  lower speed limits announced: %d of %d drops on the routes\n", limitWarned, limitDrops);
     std::printf("  false reroutes: %d; arrivals said: %d/%d; prompts under 1.5 s apart: %d\n", reroutes, arrivals, routes,
                 tooClose);
     require(actSaid >= 0.99 * steps, "at least 99% of steps spoken before the junction");

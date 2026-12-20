@@ -170,3 +170,11 @@ Bundle 2 (warnings), first change: speed camera warnings.
 - Simulated drives, 205 routes: 233 of 233 cameras warned. Junction prompts unchanged: spoken before the junction 6941/6941; 0 false reroutes; 205/205 arrivals.
 
 Still open in bundle 2: speed limit changes (no alert when the limit drops); a status chip on the driving screen for offline or live data (only GPS-lost is shown today); a limit on alerts per drive (camera warnings average about 1 per route in the test set). Average-speed zones already show on the driving screen.
+
+### Bundle 2 (warnings): second batch (`feature/warnings-finish`)
+- Lower speed limits are announced once, "Speed limit N miles per hour ahead", 10 to 200 m before the change, for drops from 40 mph or more. A drop with a junction closer than the change plus 50 m waits for the junction prompt.
+- Simulated drives, 205 routes: lower limits announced 1037 of 1527 drops (fast-to-slow, 40 mph+). Cameras still 233 of 233. Spoken before the junction 6941/6941. Prompts under 1.5 s apart: 1. 0 false reroutes; 205/205 arrivals.
+- Open: about a third of the drops still have no voice, because a junction sits at the change. Fix: join the limit into the junction prompt ("…, speed limit 30").
+- Driving screen: a status line says "Live traffic on" or "Offline: maps and guidance on the phone" (`DriveScreen`; the Android side is checked by CI only, no SDK here).
+- Item 12 (road-ahead rail with distances to cameras and limits) is still open: the card shows the next two steps only. It needs the upcoming cameras and limits passed to the UI.
+- Limit warnings average about 5 per route in the test set, all 40 mph+ drops; small urban steps (30 to 20) are on screen only.
