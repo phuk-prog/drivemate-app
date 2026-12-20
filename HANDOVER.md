@@ -1,0 +1,111 @@
+# DriveMate: handover for the next AI
+
+Read this first. It says what DriveMate is, how the owner wants you to work, and where things stand. Update the "Where we are" and "Open items" sections whenever a pull request is merged.
+
+State as of 20 December 2026, 17:00 UK time.
+
+## The project
+
+- DriveMate is a UK driving navigation app for Android, being fully rebuilt from scratch in this public repo, **`phuk-prog/drivemate-app`**. All navigation code (GPS, routing, guidance, map drawing) is DriveMate's own.
+- The owner is Peter (GitHub `phuk-prog`). He is in the UK, reads replies on his phone, and his test phone is a Pixel 8.
+- Read `CLAUDE.md` (rules), `docs/ARCHITECTURE.md` (build order) and the step docs in `docs/`: `GPS.md`, `ROUTING.md`, `GUIDANCE.md`, `MAP.md`, `SCREENS.md`, `ONLINE.md`, `ANDROID_AUTO.md`, `DRIVE_FIXES.md`.
+- If you can see Peter's claude.ai Project "Drivemate", two more sources apply. The doc `claude/drivemate-rebuild-brief.md` holds owner decisions and a progress log. The design canvas https://claude.ai/artifact/QvKDxabEBHQZRbew8weDXm holds the screen concepts, plus a "Round 3" row of mockups for the step 9 fixes. They are not in this repo.
+
+## Owner decisions (summary)
+
+- **Stack:** Kotlin and Jetpack Compose for the app; a shared C++ engine (so iOS could reuse it).
+- **Data and map:** the Drivemate-map data and routing core, drawn by our own map renderer.
+- **Themes:** Day, Night Blue, and Auto (by sunrise and sunset).
+- **Car and platform:** cars only. Android Auto in v1. Android 14 and newer.
+- **Units and voice:** yards and miles. The phone's built-in voice with UK wording.
+- **Speed:** speed cameras from OpenStreetMap. Over the limit, the speed turns red and one chime sounds.
+- **Online extras** (TomTom traffic, search, EV charging, parking; HERE search) are optional and work with the owner's own keys.
+- **Traffic** colours the route line only; it does not reroute.
+- **Driving view:** 3D, heading up.
+- **Junctions:** a close-up at motorway and dual-carriageway exits.
+- **Missed turns:** an instant, quiet reroute.
+- **Arrival:** shows which side the destination is on.
+- **Coverage:** routing for the whole UK; display maps by region.
+
+## How to work with Peter
+
+- Keep replies short and plain.
+- Make the decisions yourself and keep going. Stop only when a step can't be undone and could reasonably go either way.
+- His standing rule is "If there is a better way, do that." Choose the better approach even if it overrides an earlier decision, and say so with the evidence.
+- When he sends screenshots and asks you only to analyse them, don't change anything until he says so.
+- He writes quickly, by voice or phone typing. Read for the meaning, and ignore sentences clearly meant for someone else.
+
+## Hard rules
+
+- **Never push to `main`.** Make a branch, push it, open a pull request, and merge it once CI passes. If `gh` GraphQL is blocked, use REST: `gh api repos/phuk-prog/drivemate-app/pulls -f title=... -f head=... -f base=main`, then merge with `gh api -X PUT repos/phuk-prog/drivemate-app/pulls/N/merge -f merge_method=squash`.
+- **No secrets in GitHub or the APK.** `app/debug.keystore` is a public test-only key, so every test APK installs over the last one. There is no release key.
+- **API keys** (TomTom, HERE): Peter pastes them into Settings on the phone (Paste, Test, Remove). Never take keys in chat, and never put them in the repo or the APK.
+- **Online services stay optional.** With no keys, the app must still plan routes, guide and search fully offline.
+- **Engine:** `engine/` is C++20 with no third-party code (system zlib is OK). `app/src/main/cpp/` is the JNI bridge only; keep the logic in `engine/`.
+- **Data:** map and routing data come from `phuk-prog/Drivemate-map`, which is read-only for us. Don't run its builds or workflows, or publish releases, without Peter's go-ahead. Reuse the existing formats.
+- Units are yards and miles; wording is UK English.
+
+## Tech facts
+
+- **Android:** Kotlin 2.5.0, Jetpack Compose (BOM 2026.12.00), AGP 9.5.3, Gradle 9.9.4, compileSdk 37.2, targetSdk 36, minSdk 34, NDK 30.0.16248370. The app id is `com.drivemate.app`.
+- **Local build:** `./gradlew assembleDebug lintDebug` (with `ANDROID_HOME` set).
+- **Engine build:** `cmake -S engine -B build/engine -G Ninja && cmake --build build/engine && ctest --test-dir build/engine`. There are 52 tests, all passing.
+- **Engine tools** (in `engine/tools/`):
+  - `dm_map_snapshot`: draws map pictures, with options including `--core`, `--to`, `--drive`, `--arrow-at` and `--arrow-len`;
+  - `dm_guide_eval`: lists turn-by-turn steps for test journeys;
+  - `dm_search` and `dm_search_eval`: search queries, and the search checks in `tools/search/checks.tsv`.
+- **CI** (`.github/workflows/ci.yml`) has three jobs:
+  - engine tests, plus an ASAN build;
+  - routing and guidance checks on the real UK core: map pictures, and 17 known searches that must pass;
+  - an Android build and emulator start check (`tools/ci/start_check.sh`).
+- **CI artifacts:** `drivemate-test-apk` is the APK sent to Peter. `phone-screen` and `routing-report` hold the emulator screenshot and the routing results.
+- **Routing:** the UK routing core is release 5, format 3 (`uk.dmcore`, 2.14 GB, plus the road details file `uk.dmcore.ways`). It downloads in the app, with Wi-Fi preferred but not required.
+- **Search:** own index format (DMSRCH01), built by the "Search data" workflow (`.github/workflows/search-data.yml`). The app pins release `search-uk-20261220T073839Z` by SHA-256.
+- **Map:** own OpenGL ES 3 renderer drawing PMTiles/MVT data (Shortbread UK region packs, UK overview `uk-base.pmtiles` fetched by Gradle and built into the APK).
+  - It follows the car in 3D, heading up, with Day and Night Blue themes.
+  - Labels are placed in the engine and drawn with Android fonts.
+  - The phone and car maps are both fed through `MapFeed`.
+- **App structure:** app-wide state lives in `DriveMateApp`. A location foreground service (`NavigationService`) keeps guidance running with the phone locked. Android Auto uses the Car App Library (`app/src/main/java/com/drivemate/app/car/`).
+
+## Where we are
+
+Build steps 1 to 8 are all done and merged (PRs #1–#15):
+
+1. skeleton
+2. GPS: own Kalman filter and route matcher
+3. routing
+4. guidance: UK wording, roundabouts, lanes, rerouting, voice
+5. map display
+6. screens and offline search
+7. online extras: TomTom traffic on the route line, online search, nearby fuel/parking/EV, HERE
+8. Android Auto
+
+**Step 9 (PR #16, merged 20 Dec):** fixes from Peter's first real drive (Coppull, M61, M65). Details are in `docs/DRIVE_FIXES.md`:
+- **Motorway exits:** a slip-road icon; junction numbers read from the map packs' junction labels (`dm::map::TileJunctions`); a blue or green sign on the card; no "onto the M61" when leaving the M61.
+- **Roundabouts:** the real arms and exit drawn on the card and in Android Auto (`Step::ringArmsDeg`, `ringExitDeg`).
+- **"Then" line and exit counter:** shown only when near.
+- **Late roundabout prompt:** said on entry if the instruction was missed.
+- **Map:** the turn arrow goes round roundabouts to the exit; smooth route joins; bigger arrow on fast roads; closer zoom at exits; labels kept off the arrow and the cards; brighter night palette; building outlines; names on short streets.
+- **Auto theme:** switches by sunrise and sunset, calculated offline (`dm::sunTimes`).
+- **Home:** flat, zoomed-out view with + and − buttons, slim chips, a sliders Settings icon, and a strip with the current road and the sunset time.
+- **Search:** postcodes are named by their nearest town.
+
+Peter has the step 9 test APK and hasn't reported on it yet.
+
+## Open items and next steps
+
+1. **Wait for Peter's next drive** with the step 9 APK, and fix what he reports. Ask him for screenshots.
+2. **Lane arrows on two-way roads.** These need a routing core in format 4, which records which way each road was drawn. The tools exist in `phuk-prog/drivemate-improvements/tools/routing_core`, but only format 3 is published. Building and publishing one needs Peter's go-ahead. Note: an earlier format-4 build was missing 619 roads, mostly in York city centre, cause not yet found.
+3. **Not yet tested:** Android Auto on a real car or the Desktop Head Unit; a TomTom key test on the phone.
+4. **Later polish:**
+   - map pan and pinch-zoom;
+   - a separate junction close-up window (for now the main map zooms in instead);
+   - lane pictures in the car;
+   - house-number search;
+   - first-run setup;
+   - Google or Mapbox keys if wanted;
+   - the average-speed-zone tracker and "road ahead" rail from the concepts.
+
+## Older work (for background only)
+
+Before the rebuild, the work was in `phuk-prog/drivemate-improvements` (old Java app, staged plan, scorecard comparing DriveMate with OSRM, GraphHopper, Valhalla, OsmAnd and Organic Maps). That repo is no longer where the app is built. Its routing-core tools and scorecard data are still useful as references.
