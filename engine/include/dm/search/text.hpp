@@ -1,0 +1,32 @@
+#pragma once
+// Search text rules: how names and queries are split into words so that
+// "St Mary's Rd", "Saint Marys Road" and "st marys road" all match.
+//  - lower case; accents and Welsh circumflexes dropped (â, ŵ, ŷ, é ...)
+//  - apostrophes removed ("Mary's" -> "marys"), other punctuation splits words
+//  - common long words shortened to one form (street -> st, road -> rd ...)
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dm::search {
+
+// The words of a name, folded and shortened.
+std::vector<std::string> words(std::string_view text);
+
+// The short form of a word, or the word itself ("street" -> "st").
+std::string_view shortForm(std::string_view folded);
+
+// For the last word of a query, still being typed: the short forms of the
+// long words it could be the start of ("stre" -> "st"), besides itself.
+std::vector<std::string> typingAlternatives(std::string_view folded);
+
+// A UK postcode, whole or just its first half, in compact capitals
+// ("bs1 6qf" -> "BS16QF", "bs1" -> "BS1"); empty if the text is not one.
+std::string postcodeQuery(std::string_view text);
+// Whole postcodes only.
+bool isFullPostcode(std::string_view compact);
+// "BS16QF" -> "BS1 6QF".
+std::string formatPostcode(std::string_view compact);
+
+}  // namespace dm::search

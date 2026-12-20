@@ -1,0 +1,92 @@
+#pragma once
+// Offline search: places, streets, postcodes (and, from detailed regions,
+// shops and other points of interest and house addresses).
+//
+// File "DMSRCH01" (little endian), memory-mapped:
+//   header: magic, uint32 entries, words, string bytes, postcodes, 4 spare
+//   entries:   20 bytes each: int32 lat e6, int32 lon e6, uint32 name, uint32
+//              context (offsets into strings), uint8 kind, uint8 importance, 2 spare
+//   words:     8 bytes each: uint32 word (string offset), uint32 entry; sorted by
+//              word text then entry. A name's words (see text.hpp) point at it.
+//   strings:   UTF-8, each ended by a zero byte
+//   postcodes: 16 bytes each: 8 characters (compact capitals, padded with
+//              spaces), int32 lat e6, int32 lon e6; sorted
+// Sections start on 8-byte boundaries.
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "dm/geo.hpp"
+
+namespace dm::search {
+
+enum class Kind : uint8_t {
+  City = 0, Town, Suburb, Village, Hamlet, Locality, Street, Postcode, Poi, Address, Count
+};
+const char* kindName(Kind k);
+
+struct Result {
+  std::string name;
+  std::string context;  // where it is: "Bedminster, Bristol"
+  Kind kind = Kind::Street;
+  LatLon pos;
+  double distanceM = -1;  // from `near`, when given
+  int tier = 0;           // 0 = name starts with the words typed ... 3 = only with the area's name
+  double score = 0;       // lower is better
+};
+
+class SearchIndex {
+ public:
+  static std::unique_ptr<SearchIndex> open(const std::string& path);  // throws std::runtime_error
+  ~SearchIndex();
+  SearchIndex(const SearchIndex&) = delete;
+  SearchIndex& operator=(const SearchIndex&) = delete;
+
+  // Best first. `near`: the car or the map's centre, so nearer matches win ties.
+  std::vector<Result> search(std::string_view query, std::optional<LatLon> near, size_t limit = 20) const;
+
+  uint32_t entryCount() const { return entries_; }
+  uint32_t postcodeCount() const { return postcodes_; }
+
+ private:
+  friend std::vector<Result> searchAll(const std::vector<const SearchIndex*>&, std::string_view, std::optional<LatLon>,
+                                       size_t);
+  SearchIndex() = default;
+  const char* str(uint32_t off) const;
+  // Word index range for words starting with `prefix`.
+  std::pair<uint32_t, uint32_t> wordRange(std::string_view prefix) const;
+  void searchNames(std::string_view query, std::optional<LatLon> near, std::vector<Result>& out) const;
+  void searchPostcodes(std::string_view compact, std::optional<LatLon> near, std::vector<Result>& out) const;
+
+  int fd_ = -1;
+  void* map_ = nullptr;
+  size_t size_ = 0;
+  const uint8_t* entryBase_ = nullptr;
+  const uint8_t* wordBase_ = nullptr;
+  const char* strings_ = nullptr;
+  const uint8_t* postcodeBase_ = nullptr;
+  uint32_t entries_ = 0, words_ = 0, stringBytes_ = 0, postcodes_ = 0;
+};
+
+// Several index files (UK-wide plus detailed regions) searched as one.
+std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, std::string_view query,
+                              std::optional<LatLon> near, size_t limit = 20);
+
+// ---- writing (the builder and region indexing)
+struct EntryIn {
+  std::string name, context;
+  Kind kind = Kind::Street;
+  uint8_t importance = 0;  // 0..255, higher shows first among equals
+  LatLon pos;
+};
+struct PostcodeIn {
+  std::string compact;  // "BS16QF"
+  LatLon pos;
+};
+void writeIndex(const std::string& path, std::vector<EntryIn> entries, std::vector<PostcodeIn> postcodes);
+
+}  // namespace dm::search

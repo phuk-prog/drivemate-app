@@ -107,6 +107,15 @@ class RoutingCore {
   // For tests: a road point on a big connected network, picked from segment i.
   bool roadPoint(int64_t segment, LatLon* out) const;
 
+  // One segment's way id, avoid flags and points (for building the search index).
+  struct SegmentInfo {
+    int64_t way = 0;
+    int avoid = 0;
+    bool connected = false;  // on the big connected network (drivable to from most of the UK)
+    std::vector<LatLon> points;
+  };
+  bool segment(int32_t i, SegmentInfo* out) const;
+
  private:
   struct Impl;
   explicit RoutingCore(std::unique_ptr<Impl> impl);

@@ -1043,4 +1043,16 @@ bool RoutingCore::roadPoint(int64_t segment, LatLon* out) const {
   return true;
 }
 
+bool RoutingCore::segment(int32_t seg, SegmentInfo* out) const {
+  const Impl& m = *impl_;
+  if (seg < 0 || seg >= m.segmentCount) return false;
+  out->way = m.way(seg);
+  out->avoid = m.avoidFlags(seg);
+  out->connected = m.i32(m.partSizes, m.part(seg * 2)) > kMainRoadPart;
+  out->points.clear();
+  const int32_t first = m.firstPoint(seg), n = m.length(seg);
+  for (int32_t k = 0; k < n; ++k) out->points.push_back(m.point(first + k));
+  return true;
+}
+
 }  // namespace dm
