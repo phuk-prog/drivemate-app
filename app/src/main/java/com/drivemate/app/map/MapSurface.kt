@@ -117,6 +117,7 @@ private class MapRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        FrameStats.frame(System.nanoTime())
         if (lastNight != night) {
             engine.setNight(night)
             lastNight = night
@@ -132,6 +133,35 @@ private class MapRenderer(
 }
 
 /** 4x multisampling (smooth road edges) with a stencil buffer; without multisampling if the phone has none. */
+/**
+ * Frames per second and the slowest frame, over the last five seconds, for the Settings screen
+ * (bundle 4, item 18: measure the map's frame rate on the phone).
+ */
+object FrameStats {
+    @Volatile var fps: Double = 0.0
+    @Volatile var worstMs: Double = 0.0
+    private var windowStart = 0L
+    private var frames = 0
+    private var worst = 0.0
+    private var last = 0L
+
+    @Synchronized
+    fun frame(nowNs: Long) {
+        if (last != 0L) worst = maxOf(worst, (nowNs - last) / 1e6)
+        last = nowNs
+        if (windowStart == 0L) windowStart = nowNs
+        frames++
+        val span = (nowNs - windowStart) / 1e9
+        if (span >= 5.0) {
+            fps = frames / span
+            worstMs = worst
+            frames = 0
+            worst = 0.0
+            windowStart = nowNs
+        }
+    }
+}
+
 private class MsaaConfigChooser : GLSurfaceView.EGLConfigChooser {
     override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
         for (samples in intArrayOf(4, 0)) {

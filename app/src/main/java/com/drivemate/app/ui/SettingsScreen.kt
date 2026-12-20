@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.sp
 import com.drivemate.app.data.Settings
 import com.drivemate.app.engine.Engine
 import com.drivemate.app.location.TraceRecorder
+import com.drivemate.app.map.FrameStats
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.ThemeChoice
 import kotlinx.coroutines.launch
@@ -122,6 +125,17 @@ fun SettingsScreen(
             mapsCard()
             gpsCard()
             Section("Drive logs (for testing)") {
+                // Map speed while the map is on screen (bundle 4, item 18). Target: no frame over 33 ms (30 fps or better).
+                var mapLine by remember { mutableStateOf("Map speed: shows here once the map has drawn.") }
+                LaunchedEffect(Unit) {
+                    while (true) {
+                        val f = FrameStats.fps
+                        mapLine = if (f <= 0.0) "Map speed: shows here once the map has drawn."
+                            else "Map: %.0f frames a second, slowest frame %.0f ms (last 5 s)".format(f, FrameStats.worstMs)
+                        kotlinx.coroutines.delay(1000)
+                    }
+                }
+                Text(mapLine, color = c.textMuted, fontSize = 13.sp)
                 Toggle("Record GPS while the app runs", v.recordDrives) { on -> onChange { it.copy(recordDrives = on) } }
                 val ctx = LocalContext.current
                 val latest = remember { TraceRecorder.latest(File(ctx.filesDir, TraceRecorder.DIR)) }
