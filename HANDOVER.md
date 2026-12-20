@@ -131,3 +131,16 @@ Before the rebuild, the work was in `phuk-prog/drivemate-improvements` (old Java
 - CI sets `versionCode` from the run number (`-PdmVersionCode`); local builds keep 1.
 - Removed the per-change `Log.w` of map file paths in `MapFeed`.
 - Still open from the APK review: keys stored in plain SharedPreferences; TomTom/HERE keys in query strings; `MapPacks` reads a moving `map-packs-latest` catalogue with no pinned hash; the 74 MB map asset is most of the APK.
+
+## Bundle 1: turn guidance (started 20 Dec 2026)
+
+Targets are in the project doc `claude/drivemate-targets-research-2026-12-20.md`.
+
+Baseline on `main` (f5be3f5-era numbers, re-run 20 Dec):
+- Guidance on 205 routes: 0 failed; roundabout exits 100% agree with the previous app; turn side 99.1%.
+- Simulated drives: spoken before the junction 6937/6941 (99.9%); median lead 6.6 s; 0 false reroutes; 205/205 arrivals; 7 prompts under 1.5 s apart; 4 missed decisions.
+
+This PR (`feature/turn-guidance`):
+- Junction prompts now wait for the gap after the previous prompt, unless the junction is within 2 s. Prompts under 1.5 s apart: 7 → 1. Spoken before the junction unchanged (6937/6941). Missed decisions unchanged (4).
+
+Open in this bundle: the four remaining missed decisions (two at the start of a route, one mid-route, one in a long route); the duplicate instruction "Turn right onto the A1307" repeated at a split (drive eval counts a skipped repeat as missed, so decide the metric first); lanes on two-way roads (needs routing format 4); junction numbers (needs map build); preferred lane (not built).
