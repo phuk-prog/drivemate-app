@@ -25,19 +25,29 @@ fi
 adb shell pidof "$PKG" > /dev/null || { echo "App is not running"; exit 1; }
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null
 adb shell cat /sdcard/ui.xml > ui.xml
-grep -q "running offline" ui.xml || { echo "Engine line not on screen"; exit 1; }
-# The routing card may be below the fold: scroll down and look again.
-# Swipe up by most of the screen height (the emulator's screen is small).
+# Home: the map, "Where to?" (waiting for the offline data here) and the download card.
+grep -q "Search needs the offline data\|Where to?" ui.xml || { echo "Search bar not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
+grep -q "Offline routing and search" ui.xml || { echo "Offline data card not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
+# Settings: the GPS check shows a live estimate (speed in mph) further down.
+tap() { # tap the centre of the element whose content-desc or text is $1
+  local b
+  b=$(grep -o "content-desc=\"$1\"[^>]*bounds=\"[^\"]*\"\|text=\"$1\"[^>]*bounds=\"[^\"]*\"" "$2" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/')
+  [ -n "$b" ] || { echo "No \"$1\" to tap"; return 1; }
+  read -r x0 y0 x1 y1 <<< "$b"
+  adb shell input tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2))
+}
+tap "Settings" ui.xml
+sleep 2
 read -r W H < <(adb shell wm size | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
-adb shell input swipe $((W / 2)) $((H * 85 / 100)) $((W / 2)) $((H * 15 / 100)) 400
-sleep 2
-adb shell uiautomator dump /sdcard/ui2.xml > /dev/null
-adb shell cat /sdcard/ui2.xml > ui2.xml
-adb shell input swipe $((W / 2)) $((H * 85 / 100)) $((W / 2)) $((H * 15 / 100)) 400
-sleep 2
-adb shell uiautomator dump /sdcard/ui3.xml > /dev/null
-adb shell cat /sdcard/ui3.xml >> ui2.xml
-# The map sits above the GPS card, so the estimate may be below the fold too.
-grep -q "mph" ui.xml ui2.xml || { echo "No GPS estimate on screen"; grep -o 'text="[^"]*"' ui2.xml; exit 1; }
-grep -q "UK routing" ui.xml ui2.xml || { echo "Routing card not on screen"; grep -o 'text="[^"]*"' ui2.xml; exit 1; }
-echo "App started, engine loaded, GPS filter running, map drawn, routing card shown, still running."
+: > ui2.xml
+for k in 1 2 3 4 5 6; do
+  adb shell uiautomator dump /sdcard/ui2.xml > /dev/null
+  adb shell cat /sdcard/ui2.xml >> ui2.xml
+  grep -q "mph" ui2.xml && break
+  adb shell input swipe $((W / 2)) $((H * 85 / 100)) $((W / 2)) $((H * 15 / 100)) 400
+  sleep 1
+done
+grep -q "Avoid motorways" ui2.xml || { echo "Settings not shown"; exit 1; }
+grep -q "mph" ui2.xml || { echo "No GPS estimate in Settings"; grep -o 'text="[^"]*"' ui2.xml | tail -30; exit 1; }
+adb shell pidof "$PKG" > /dev/null || { echo "App stopped"; exit 1; }
+echo "App started: map drawn, Home and Settings shown, GPS filter running, still running."

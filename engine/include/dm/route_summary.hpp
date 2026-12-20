@@ -1,0 +1,22 @@
+#pragma once
+// A route in a line, for the route preview: the main roads it takes ("via
+// M5, A38"), and how much is motorway, toll or ferry.
+
+#include <string>
+#include <vector>
+
+#include "dm/routing_core.hpp"
+#include "dm/way_tags.hpp"
+
+namespace dm {
+
+struct RouteSummary {
+  double metres = 0, seconds = 0;
+  std::vector<std::string> via;  // up to 2 road numbers (or names), in driving order
+  double motorwayM = 0;
+  bool toll = false, ferry = false;
+};
+
+RouteSummary summarizeRoute(const Route& r, const TagSource& tags);
+
+}  // namespace dm

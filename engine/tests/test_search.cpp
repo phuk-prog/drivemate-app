@@ -50,6 +50,8 @@ TEST(search_index_round_trip_and_ranking) {
       {"Paddington Fire Station", "Fire station \xC2\xB7 Westbourne Green, London", Kind::Poi, 70, {51.52, -0.19}},
       {"Edinburgh Castle", "Pub \xC2\xB7 Ancoats, Manchester", Kind::Poi, 110, {53.485, -2.226}},
       {"Edinburgh Castle", "Castle \xC2\xB7 Old Town, Edinburgh", Kind::Poi, 200, {55.9486, -3.1999}},
+      {"Penzance", "", Kind::Town, 130, {50.1186, -5.5371}},
+      {"Penzance", "Station \xC2\xB7 Treneere, Penzance", Kind::Poi, 180, {50.1217, -5.5328}},
   };
   std::vector<PostcodeIn> p = {{"BS16QF", {51.4497, -2.5806}}, {"BS11AA", {51.458, -2.574}},
                                {"BS101AA", {51.49, -2.61}}, {"BS12AB", {51.457, -2.593}}};
@@ -59,7 +61,7 @@ TEST(search_index_round_trip_and_ranking) {
   close(fd);
   writeIndex(path, e, p);
   auto ix = SearchIndex::open(path);
-  CHECK_EQ(ix->entryCount(), 12u);
+  CHECK_EQ(ix->entryCount(), 14u);
   CHECK_EQ(ix->postcodeCount(), 4u);
   const dm::LatLon bristol{51.4545, -2.5879};
   // Nearest High Street first.
@@ -72,6 +74,8 @@ TEST(search_index_round_trip_and_ranking) {
   // What a place is counts ("station"), and so does its town ("edinburgh").
   r = ix->search("paddington station", bristol);
   CHECK(r[0].context.rfind("Station", 0) == 0);
+  r = ix->search("penzance", bristol);
+  CHECK(r[0].kind == Kind::Town);
   r = ix->search("edinburgh castle", bristol);
   CHECK(r[0].context.find("Edinburgh") != std::string::npos);
   // The area's name narrows it, wherever the car is.

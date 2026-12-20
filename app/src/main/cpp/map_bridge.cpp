@@ -19,6 +19,11 @@ struct MapHolder {
   dm::map::FollowCamera follow;
   std::vector<dm::map::ScreenLabel> labels;  // GL thread only
   double lastProgress = -1;
+  // Overview (route preview): a box to show flat, instead of following the car.
+  std::mutex viewMutex;
+  bool overview = false;
+  double box[4] = {0, 0, 0, 0};  // south, west, north, east
+  float topFrac = 0, bottomFrac = 0;
 };
 
 MapHolder* holder(jlong h) { return reinterpret_cast<MapHolder*>(h); }
@@ -100,6 +105,46 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIE
   m->follow.update(in);
 }
 
+// Other routes (lat, lon, ... each), drawn grey under the route; null clears them.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetAlternatives(JNIEnv* env, jclass, jlong h,
+                                                                                 jobjectArray routes) {
+  std::vector<std::vector<dm::LatLon>> all;
+  const jsize n = routes ? env->GetArrayLength(routes) : 0;
+  for (jsize r = 0; r < n; ++r) {
+    auto a = static_cast<jdoubleArray>(env->GetObjectArrayElement(routes, r));
+    const jsize m = env->GetArrayLength(a);
+    std::vector<double> v(static_cast<size_t>(m));
+    env->GetDoubleArrayRegion(a, 0, m, v.data());
+    env->DeleteLocalRef(a);
+    std::vector<dm::LatLon> pts;
+    for (jsize i = 0; i + 1 < m; i += 2) pts.push_back({v[static_cast<size_t>(i)], v[static_cast<size_t>(i) + 1]});
+    all.push_back(std::move(pts));
+  }
+  holder(h)->view.setAlternatives(all);
+}
+
+// Show this box flat and north-up between the given top and bottom margins
+// (fractions of the height); follow(false) goes back to following the car.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeShowBox(JNIEnv*, jclass, jlong h, jdouble south,
+                                                                         jdouble west, jdouble north, jdouble east,
+                                                                         jfloat topFrac, jfloat bottomFrac) {
+  MapHolder* m = holder(h);
+  std::lock_guard<std::mutex> l(m->viewMutex);
+  m->overview = true;
+  m->box[0] = south;
+  m->box[1] = west;
+  m->box[2] = north;
+  m->box[3] = east;
+  m->topFrac = topFrac;
+  m->bottomFrac = bottomFrac;
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeFollow(JNIEnv*, jclass, jlong h) {
+  MapHolder* m = holder(h);
+  std::lock_guard<std::mutex> l(m->viewMutex);
+  m->overview = false;
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetZoom(JNIEnv*, jclass, jlong h, jdouble zoom) {
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);
@@ -145,6 +190,13 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     cam.pitchDeg = 0;
     cam.centerY = 0.5;
     m->view.setCar(false, 0, 0, 0);
+  }
+  {
+    std::lock_guard<std::mutex> l(m->viewMutex);
+    if (m->overview) {
+      dm::map::fitBox(cam, m->box[0], m->box[1], m->box[2], m->box[3], m->topFrac * height + 24 * density,
+                      m->bottomFrac * height + 24 * density, 28 * density);
+    }
   }
   cam.update();
   dm::map::LabelOptions lo;

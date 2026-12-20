@@ -217,6 +217,9 @@ struct MapView::Impl {
   GLuint routeVao = 0, routeVbo = 0, routeIbo = 0;
   GLsizei routeCount = 0;
   bool routeDirty = false;
+  GLuint altVao = 0, altVbo = 0, altIbo = 0;
+  GLsizei altCount = 0;
+  bool altDirty = false;
   std::unordered_map<TileKey, Entry, TileKeyHash> entries;
   std::unordered_map<const BuiltTile*, GlTile> gl;
   uint64_t frame = 0, seenVersion = 0;
@@ -230,6 +233,9 @@ struct MapView::Impl {
   std::vector<RouteVertex> routeVerts;
   std::vector<uint32_t> routeIdx;
   double routeOx = 0, routeOy = 0;
+  std::vector<RouteVertex> altVerts;  // other routes (route preview), drawn grey underneath
+  std::vector<uint32_t> altIdx;
+  double altOx = 0, altOy = 0;
   double progress = 0;
   bool carVisible = false;
   double carLat = 0, carLon = 0, carHeading = 0;
@@ -248,10 +254,10 @@ struct MapView::Impl {
       glDeleteProgram(line.id);
       glDeleteProgram(route.id);
       glDeleteProgram(haze.id);
-      GLuint vaos[] = {quadVao, carVao, routeVao};
-      glDeleteVertexArrays(3, vaos);
-      GLuint bufs[] = {quadVbo, carVbo, routeVbo, routeIbo};
-      glDeleteBuffers(4, bufs);
+      GLuint vaos[] = {quadVao, carVao, routeVao, altVao};
+      glDeleteVertexArrays(4, vaos);
+      GLuint bufs[] = {quadVbo, carVbo, routeVbo, routeIbo, altVbo, altIbo};
+      glDeleteBuffers(6, bufs);
     }
   }
 
@@ -359,6 +365,9 @@ struct MapView::Impl {
     glGenVertexArrays(1, &routeVao);
     glGenBuffers(1, &routeVbo);
     glGenBuffers(1, &routeIbo);
+    glGenVertexArrays(1, &altVao);
+    glGenBuffers(1, &altVbo);
+    glGenBuffers(1, &altIbo);
     glBindVertexArray(0);
     glReady = true;
   }
@@ -405,22 +414,28 @@ struct MapView::Impl {
     gl[t.get()] = std::move(g);
   }
 
-  void uploadRoute() {
-    std::lock_guard<std::mutex> l(stateMutex);
-    glBindVertexArray(routeVao);
-    glBindBuffer(GL_ARRAY_BUFFER, routeVbo);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(routeVerts.size() * sizeof(RouteVertex)), routeVerts.data(), GL_STATIC_DRAW);
+  static GLsizei uploadLine(GLuint vao, GLuint vbo, GLuint ibo, const std::vector<RouteVertex>& verts,
+                            const std::vector<uint32_t>& idx) {
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(RouteVertex)), verts.data(), GL_STATIC_DRAW);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(RouteVertex), nullptr);
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(RouteVertex), reinterpret_cast<void*>(2 * sizeof(float)));
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(RouteVertex), reinterpret_cast<void*>(4 * sizeof(float)));
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, routeIbo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(routeIdx.size() * 4), routeIdx.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(idx.size() * 4), idx.data(), GL_STATIC_DRAW);
     glBindVertexArray(0);
-    routeCount = static_cast<GLsizei>(routeIdx.size());
-    routeDirty = false;
+    return static_cast<GLsizei>(idx.size());
+  }
+
+  void uploadRoutes() {
+    std::lock_guard<std::mutex> l(stateMutex);
+    if (routeDirty) routeCount = uploadLine(routeVao, routeVbo, routeIbo, routeVerts, routeIdx);
+    if (altDirty) altCount = uploadLine(altVao, altVbo, altIbo, altVerts, altIdx);
+    routeDirty = altDirty = false;
   }
 
   bool render(const Camera& cam) {
@@ -448,9 +463,9 @@ struct MapView::Impl {
     bool dirty;
     {
       std::lock_guard<std::mutex> l(stateMutex);
-      dirty = routeDirty;
+      dirty = routeDirty || altDirty;
     }
-    if (dirty) uploadRoute();
+    if (dirty) uploadRoutes();
 
     // Which tiles, and what to draw for each.
     CoverOptions opt;
@@ -576,34 +591,47 @@ struct MapView::Impl {
     return complete;
   }
 
+  void drawLine(const Camera& cam, GLuint vao, GLsizei count, double ox, double oy, double prog, double fillPx,
+                Rgba casing, Rgba fillC, Rgba passedCasing, Rgba passedFill) {
+    Mat4 m = multiply(cam.matrix, translateMatrix(ox * cam.worldSize, oy * cam.worldSize, 0));
+    m = multiply(m, scaleMatrix(cam.worldSize / kRouteUnits, cam.worldSize / kRouteUnits, 1));
+    const double unitsPerPx = kRouteUnits / cam.worldSize;
+    glUseProgram(route.id);
+    setMatrix(route.matrix, m);
+    glUniform1f(route.progress, static_cast<float>(prog));
+    glBindVertexArray(vao);
+    // Casing, then the line.
+    setColor(route.color, casing);
+    setColor(route.passed, passedCasing);
+    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + 4) * unitsPerPx));
+    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
+    setColor(route.color, fillC);
+    setColor(route.passed, passedFill);
+    glUniform1f(route.half, static_cast<float>(0.5 * fillPx * unitsPerPx));
+    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
+  }
+
   void drawRoute(const Camera& cam, Theme th) {
-    if (!routeCount) return;
-    double ox, oy, prog;
+    double ox, oy, ax, ay, prog;
     {
       std::lock_guard<std::mutex> l(stateMutex);
       ox = routeOx;
       oy = routeOy;
+      ax = altOx;
+      ay = altOy;
       prog = progress;
     }
-    Mat4 m = multiply(cam.matrix, translateMatrix(ox * cam.worldSize, oy * cam.worldSize, 0));
-    m = multiply(m, scaleMatrix(cam.worldSize / kRouteUnits, cam.worldSize / kRouteUnits, 1));
-    const double unitsPerPx = kRouteUnits / cam.worldSize;
     // Wider when zoomed out a little, so it stays easy to see.
     const double fillPx = std::clamp(4.0 + (cam.zoom - 10) * 1.6, 4.0, 14.0);
-    glUseProgram(route.id);
-    setMatrix(route.matrix, m);
-    glUniform1f(route.progress, static_cast<float>(prog));
-    glBindVertexArray(routeVao);
     const bool day = th == Theme::Day;
-    // Casing, then the line.
-    setColor(route.color, rgb(day ? 0x1546B8 : 0x0A2E7A));
-    setColor(route.passed, rgb(day ? 0x8E99A8 : 0x2A3A55));
-    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + 4) * unitsPerPx));
-    glDrawElements(GL_TRIANGLES, routeCount, GL_UNSIGNED_INT, nullptr);
-    setColor(route.color, rgb(day ? 0x2F7BFF : 0x3D8BFF));
-    setColor(route.passed, rgb(day ? 0xB7C0CC : 0x4A5A78));
-    glUniform1f(route.half, static_cast<float>(0.5 * fillPx * unitsPerPx));
-    glDrawElements(GL_TRIANGLES, routeCount, GL_UNSIGNED_INT, nullptr);
+    if (altCount) {
+      const Rgba c = rgb(day ? 0x8796AD : 0x23324A), f = rgb(day ? 0xA9B9D2 : 0x4C6286);
+      drawLine(cam, altVao, altCount, ax, ay, 0, fillPx * 0.85, c, f, c, f);
+    }
+    if (routeCount) {
+      drawLine(cam, routeVao, routeCount, ox, oy, prog, fillPx, rgb(day ? 0x1546B8 : 0x0A2E7A),
+               rgb(day ? 0x2F7BFF : 0x3D8BFF), rgb(day ? 0x8E99A8 : 0x2A3A55), rgb(day ? 0xB7C0CC : 0x4A5A78));
+    }
   }
 
   // A haze towards the horizon: the far map fades into the sky colour, which
@@ -717,6 +745,34 @@ void MapView::setTheme(Theme t) {
   d_->theme = t;
 }
 
+namespace {
+// A route as quads in route units from (ox, oy), appended to verts/idx.
+void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::vector<RouteVertex>& verts,
+                    std::vector<uint32_t>& idx) {
+  double dist = 0;
+  for (size_t i = 0; i + 1 < pts.size(); ++i) {
+    const float ax = static_cast<float>((Camera::mercX(pts[i].lon) - ox) * kRouteUnits);
+    const float ay = static_cast<float>((Camera::mercY(pts[i].lat) - oy) * kRouteUnits);
+    const float bx = static_cast<float>((Camera::mercX(pts[i + 1].lon) - ox) * kRouteUnits);
+    const float by = static_cast<float>((Camera::mercY(pts[i + 1].lat) - oy) * kRouteUnits);
+    const double seg = haversine(pts[i].lat, pts[i].lon, pts[i + 1].lat, pts[i + 1].lon);
+    const float dx = bx - ax, dy = by - ay, l = std::hypot(dx, dy);
+    if (l <= 0) continue;
+    // Each piece is a quad with square ends half a width long, so pieces
+    // overlap at bends and the line has no gaps.
+    const float tx = dx / l, ty = dy / l, nx = -ty, ny = tx;
+    const float d0 = static_cast<float>(dist), d1 = static_cast<float>(dist + seg);
+    const uint32_t v = static_cast<uint32_t>(verts.size());
+    verts.push_back({ax, ay, nx - tx, ny - ty, d0});
+    verts.push_back({ax, ay, -nx - tx, -ny - ty, d0});
+    verts.push_back({bx, by, nx + tx, ny + ty, d1});
+    verts.push_back({bx, by, -nx + tx, -ny + ty, d1});
+    idx.insert(idx.end(), {v, v + 1, v + 2, v + 1, v + 3, v + 2});
+    dist += seg;
+  }
+}
+}  // namespace
+
 void MapView::setRoute(const std::vector<LatLon>& pts) {
   std::vector<RouteVertex> verts;
   std::vector<uint32_t> idx;
@@ -724,27 +780,7 @@ void MapView::setRoute(const std::vector<LatLon>& pts) {
   if (pts.size() >= 2) {
     ox = Camera::mercX(pts[0].lon);
     oy = Camera::mercY(pts[0].lat);
-    double dist = 0;
-    for (size_t i = 0; i + 1 < pts.size(); ++i) {
-      const float ax = static_cast<float>((Camera::mercX(pts[i].lon) - ox) * kRouteUnits);
-      const float ay = static_cast<float>((Camera::mercY(pts[i].lat) - oy) * kRouteUnits);
-      const float bx = static_cast<float>((Camera::mercX(pts[i + 1].lon) - ox) * kRouteUnits);
-      const float by = static_cast<float>((Camera::mercY(pts[i + 1].lat) - oy) * kRouteUnits);
-      const double seg = haversine(pts[i].lat, pts[i].lon, pts[i + 1].lat, pts[i + 1].lon);
-      const float dx = bx - ax, dy = by - ay, l = std::hypot(dx, dy);
-      if (l <= 0) continue;
-      // Each piece is a quad with square ends half a width long, so pieces
-      // overlap at bends and the line has no gaps.
-      const float tx = dx / l, ty = dy / l, nx = -ty, ny = tx;
-      const float d0 = static_cast<float>(dist), d1 = static_cast<float>(dist + seg);
-      const uint32_t v = static_cast<uint32_t>(verts.size());
-      verts.push_back({ax, ay, nx - tx, ny - ty, d0});
-      verts.push_back({ax, ay, -nx - tx, -ny - ty, d0});
-      verts.push_back({bx, by, nx + tx, ny + ty, d1});
-      verts.push_back({bx, by, -nx + tx, -ny + ty, d1});
-      idx.insert(idx.end(), {v, v + 1, v + 2, v + 1, v + 3, v + 2});
-      dist += seg;
-    }
+    buildRouteLine(pts, ox, oy, verts, idx);
   }
   std::lock_guard<std::mutex> l(d_->stateMutex);
   d_->routeVerts = std::move(verts);
@@ -753,6 +789,26 @@ void MapView::setRoute(const std::vector<LatLon>& pts) {
   d_->routeOy = oy;
   d_->progress = 0;
   d_->routeDirty = true;
+}
+
+void MapView::setAlternatives(const std::vector<std::vector<LatLon>>& routes) {
+  std::vector<RouteVertex> verts;
+  std::vector<uint32_t> idx;
+  double ox = 0, oy = 0;
+  for (const auto& r : routes) {
+    if (r.size() < 2) continue;
+    if (verts.empty()) {
+      ox = Camera::mercX(r[0].lon);
+      oy = Camera::mercY(r[0].lat);
+    }
+    buildRouteLine(r, ox, oy, verts, idx);
+  }
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->altVerts = std::move(verts);
+  d_->altIdx = std::move(idx);
+  d_->altOx = ox;
+  d_->altOy = oy;
+  d_->altDirty = true;
 }
 
 void MapView::setRouteProgress(double m) {
@@ -781,6 +837,7 @@ void MapView::contextLost() {
   }
   std::lock_guard<std::mutex> l(d.stateMutex);
   d.routeDirty = true;
+  d.altDirty = true;
 }
 const std::vector<ScreenLabel>& MapView::labels() const { return d_->labels; }
 void MapView::setLabelOptions(const LabelOptions& o) { d_->labelOptions = o; }

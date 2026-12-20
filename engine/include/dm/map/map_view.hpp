@@ -32,7 +32,9 @@ class MapView {
 
   void setTheme(Theme t);
   void setRoute(const std::vector<LatLon>& points);  // empty: no route
-  void setRouteProgress(double metresDone);          // greys out the part driven
+  void setRouteProgress(double metresDone);
+  // Other routes to choose from (the route preview), drawn grey under the route.
+  void setAlternatives(const std::vector<std::vector<LatLon>>& routes);          // greys out the part driven
   void setCar(bool visible, double lat, double lon, double headingDeg);
 
   // Draws one frame. `cam` must be update()d. Returns true when every tile

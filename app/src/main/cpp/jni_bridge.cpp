@@ -3,6 +3,8 @@
 
 #include <jni.h>
 
+#include <optional>
+
 #include <string>
 #include <vector>
 
@@ -11,7 +13,9 @@
 #include "dm/geo.hpp"
 #include "dm/gps_filter.hpp"
 #include "dm/navigator.hpp"
+#include "dm/route_summary.hpp"
 #include "dm/routing_core.hpp"
+#include "dm/search/search_index.hpp"
 #include "dm/way_tags.hpp"
 #include "dm/uk_distance.hpp"
 
@@ -295,6 +299,136 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSt
                 "\t" + arrows + "\t" + use + "\t" + std::to_string(st.turnDeg) + "\t" + std::to_string(st.atM));
   }
   return strings(env, v);
+}
+
+
+// ---------------------------------------------------------------- route preview
+namespace {
+struct PlanHolder {
+  std::vector<dm::Route> routes;
+  std::vector<dm::RouteSummary> summaries;
+  dm::LatLon to;
+};
+PlanHolder* plan(jlong h) { return reinterpret_cast<PlanHolder*>(h); }
+
+dm::RouteOptions avoidOptions(int avoid) {
+  dm::RouteOptions o;
+  o.avoidMotorways = (avoid & 1) != 0;
+  o.avoidTolls = (avoid & 2) != 0;
+  o.avoidFerries = (avoid & 4) != 0;
+  o.avoidUnpaved = (avoid & 8) != 0;
+  return o;
+}
+}  // namespace
+
+// Up to 3 routes for the preview. Throws IOException when there is no route.
+JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv* env, jclass, jlong coreH, jlong waysH,
+                                                                        jdouble fromLat, jdouble fromLon, jdouble toLat,
+                                                                        jdouble toLon, jdouble heading, jint avoid) {
+  auto p = std::make_unique<PlanHolder>();
+  p->to = {toLat, toLon};
+  dm::RouteOptions o = avoidOptions(avoid);
+  o.headingDeg = heading;
+  o.wanted = 3;
+  try {
+    p->routes = core(coreH)->routes({fromLat, fromLon}, {toLat, toLon}, o);
+  } catch (const std::exception& e) {
+    throwIo(env, e.what());
+    return 0;
+  }
+  const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
+  for (const auto& r : p->routes) p->summaries.push_back(dm::summarizeRoute(r, *tags));
+  return reinterpret_cast<jlong>(p.release());
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Planner_nativeFree(JNIEnv*, jclass, jlong h) { delete plan(h); }
+
+JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Planner_nativeCount(JNIEnv*, jclass, jlong h) {
+  return static_cast<jint>(plan(h)->routes.size());
+}
+
+// metres, seconds, motorway metres, toll (0/1), ferry (0/1)
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeInfo(JNIEnv* env, jclass, jlong h, jint i) {
+  const auto& s = plan(h)->summaries.at(static_cast<size_t>(i));
+  const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0};
+  jdoubleArray out = env->NewDoubleArray(5);
+  env->SetDoubleArrayRegion(out, 0, 5, v);
+  return out;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Planner_nativeVia(JNIEnv* env, jclass, jlong h, jint i) {
+  return strings(env, plan(h)->summaries.at(static_cast<size_t>(i)).via);
+}
+
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativePoints(JNIEnv* env, jclass, jlong h, jint i) {
+  const auto& pts = plan(h)->routes.at(static_cast<size_t>(i)).points;
+  std::vector<double> v;
+  v.reserve(pts.size() * 2);
+  for (const auto& p : pts) v.insert(v.end(), {p.lat, p.lon});
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
+  return out;
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeStartWith(JNIEnv*, jobject, jlong navH, jlong planH,
+                                                                               jint i, jint avoid) {
+  PlanHolder* p = plan(planH);
+  holder(navH)->nav.setOptions(avoidOptions(avoid));
+  holder(navH)->nav.startWith(p->routes.at(static_cast<size_t>(i)), p->to);
+}
+
+// ---------------------------------------------------------------- search
+JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Search_nativeOpen(JNIEnv* env, jclass, jstring path) {
+  const char* c = env->GetStringUTFChars(path, nullptr);
+  std::string err;
+  jlong h = 0;
+  try {
+    h = reinterpret_cast<jlong>(dm::search::SearchIndex::open(c).release());
+  } catch (const std::exception& e) {
+    err = e.what();
+  }
+  env->ReleaseStringUTFChars(path, c);
+  if (!err.empty()) throwIo(env, err.c_str());
+  return h;
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Search_nativeClose(JNIEnv*, jclass, jlong h) {
+  delete reinterpret_cast<dm::search::SearchIndex*>(h);
+}
+
+// Results as [kind, lat, lon, distance m] each, and their texts (name, area) as
+// UTF-8 strings each ended by a zero byte, in `texts`.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Search_nativeQuery(JNIEnv* env, jclass, jlongArray files,
+                                                                              jbyteArray query, jdouble lat, jdouble lon,
+                                                                              jboolean hasNear, jint limit,
+                                                                              jobjectArray texts) {
+  std::vector<const dm::search::SearchIndex*> ix;
+  const jsize n = env->GetArrayLength(files);
+  std::vector<jlong> hs(static_cast<size_t>(n));
+  env->GetLongArrayRegion(files, 0, n, hs.data());
+  for (jlong h : hs) ix.push_back(reinterpret_cast<const dm::search::SearchIndex*>(h));
+  // The query as real UTF-8 bytes.
+  std::string qs(static_cast<size_t>(env->GetArrayLength(query)), '\0');
+  env->GetByteArrayRegion(query, 0, static_cast<jsize>(qs.size()), reinterpret_cast<jbyte*>(qs.data()));
+  std::optional<dm::LatLon> near;
+  if (hasNear) near = dm::LatLon{lat, lon};
+  const auto r = dm::search::searchAll(ix, qs, near, static_cast<size_t>(limit));
+  std::vector<double> v;
+  std::string all;
+  for (const auto& x : r) {
+    v.insert(v.end(), {static_cast<double>(x.kind), x.pos.lat, x.pos.lon, x.distanceM});
+    all += x.name;
+    all.push_back('\0');
+    all += x.context;
+    all.push_back('\0');
+  }
+  jbyteArray b = env->NewByteArray(static_cast<jsize>(all.size()));
+  env->SetByteArrayRegion(b, 0, static_cast<jsize>(all.size()), reinterpret_cast<const jbyte*>(all.data()));
+  env->SetObjectArrayElement(texts, 0, b);
+  env->DeleteLocalRef(b);
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
+  return out;
 }
 
 }  // extern "C"

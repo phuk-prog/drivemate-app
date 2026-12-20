@@ -1,0 +1,42 @@
+#include "dm/route_summary.hpp"
+
+#include <algorithm>
+#include <map>
+
+namespace dm {
+
+RouteSummary summarizeRoute(const Route& r, const TagSource& tags) {
+  RouteSummary s;
+  s.metres = r.metres;
+  s.seconds = r.seconds;
+  struct Use {
+    double metres = 0;
+    size_t first = 0;
+  };
+  std::map<std::string, Use> byRoad;
+  for (size_t i = 0; i < r.ways.size() && i + 1 < r.points.size(); ++i) {
+    const double m = distanceM(r.points[i], r.points[i + 1]);
+    const Tags* t = tags.way(r.ways[i]);
+    if (!t) continue;
+    const std::string& hw = t->get("highway");
+    if (hw == "motorway" || hw == "motorway_link") s.motorwayM += m;
+    if (t->get("toll") == "yes") s.toll = true;
+    if (t->get("route") == "ferry") s.ferry = true;
+    // Road numbers first ("A38;A4" -> "A38"); a name for unnumbered roads.
+    std::string key = t->get("ref");
+    if (const auto semi = key.find(';'); semi != std::string::npos) key.resize(semi);
+    if (key.empty()) key = t->get("name");
+    if (key.empty()) continue;
+    auto [it, fresh] = byRoad.try_emplace(key);
+    if (fresh) it->second.first = i;
+    it->second.metres += m;
+  }
+  std::vector<std::pair<std::string, Use>> roads(byRoad.begin(), byRoad.end());
+  std::sort(roads.begin(), roads.end(), [](const auto& a, const auto& b) { return a.second.metres > b.second.metres; });
+  if (roads.size() > 2) roads.resize(2);
+  std::sort(roads.begin(), roads.end(), [](const auto& a, const auto& b) { return a.second.first < b.second.first; });
+  for (const auto& [k, u] : roads) s.via.push_back(k);
+  return s;
+}
+
+}  // namespace dm

@@ -78,6 +78,12 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         )
     }
 
+    /** Starts on a route the driver picked in the preview. [avoid]: 1 motorways, 2 tolls, 4 ferries (for reroutes too). */
+    fun startWith(plan: Planner, index: Int, avoid: Int) {
+        nativeStartWith(handle, plan.handle, index, avoid)
+        steps = readSteps()
+    }
+
     /** The current route's points as lat, lon, lat, lon, ... Read again after a start and after a reroute. */
     fun routePoints(): DoubleArray = nativeRoutePoints(handle)
 
@@ -108,4 +114,5 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeTexts(handle: Long): Array<String>
     private external fun nativeSteps(handle: Long): Array<String>
     private external fun nativeRoutePoints(handle: Long): DoubleArray
+    private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
 }
