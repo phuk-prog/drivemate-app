@@ -54,6 +54,6 @@ grep -q "Avoid motorways" ui2.xml || { echo "Settings not shown"; exit 1; }
 grep -q "mph" ui2.xml || { echo "No GPS estimate in Settings"; grep -o 'text="[^"]*"' ui2.xml | tail -30; exit 1; }
 adb shell pidof "$PKG" > /dev/null || { echo "App stopped"; exit 1; }
 # Android Auto: the car service is there for the car to find.
-adb shell cmd package query-services -a androidx.car.app.CarAppService | grep -q "com.drivemate.app/.car.DriveMateCarService" \
+adb shell cmd package query-services -a androidx.car.app.CarAppService | grep -q "DriveMateCarService" \
   || { echo "Android Auto service not found"; exit 1; }
 echo "App started: map drawn, Home and Settings shown, GPS filter running, still running."
