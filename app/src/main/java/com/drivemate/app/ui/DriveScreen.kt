@@ -304,6 +304,11 @@ private fun DriveCards(
             }
         }
         if (ui.gpsLost) StatusLine("No GPS signal: estimating your position", c.trafficSlow)
+        // What is live and what is offline, always visible (bundle 2, item 14).
+        if (!ui.gpsLost) StatusLine(
+            if (ui.trafficDelayS != null) "Live traffic on" else "Offline: maps and guidance on the phone",
+            c.textMuted,
+        )
         if (s?.arrived == true && onParking != null) {
             Button(
                 onClick = onParking, modifier = Modifier.heightIn(min = 52.dp),

@@ -84,6 +84,7 @@ class Navigator {
   void use(Route r);
   void prompts(const GpsEstimate& est, NavState& s);
   void cameras(const GpsEstimate& est, NavState& s, double alongM);
+  void limits(const GpsEstimate& est, NavState& s, double alongM);
   std::string spoken(int stepIndex, bool withChain, double speed) const;
   int pieceAt(double alongM) const;
   double elapsedAt(double alongM) const;
@@ -116,6 +117,7 @@ class Navigator {
   int lastSpokenStep_ = -1;
   std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act
   std::vector<char> cameraSaid_;  // per speed camera on the route: warned, or passed
+  double limitWarnedAtM_ = -1.0;  // along the route, where the last lower limit was announced
 };
 
 }  // namespace dm

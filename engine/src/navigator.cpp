@@ -48,6 +48,7 @@ void Navigator::use(Route r) {
   matcher_ = std::make_unique<RouteMatcher>(*line_);
   said_.assign(guidance_.steps.size(), 0);
   cameraSaid_.assign(guidance_.camerasAtM.size(), 0);
+  limitWarnedAtM_ = -1.0;
 }
 
 void Navigator::startWith(Route route, LatLon to) {
@@ -234,6 +235,7 @@ NavState Navigator::update(const GpsEstimate& est) {
   if (!arrived_ && m.onRoute) {
     prompts(est, s);
     cameras(est, s, along);
+    limits(est, s, along);
   }
   return s;
 }
@@ -258,6 +260,22 @@ void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
     lastPromptT_ = est.t;
     return;
   }
+}
+
+// A lower speed limit 10 to 200 m ahead: announced once, with the prompt gap.
+void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
+  // Voice only the drops from 40 mph or more (fast to slow). Urban steps (30 to 20) stay on the screen.
+  if (s.lowerLimitMph <= 0 || s.speedLimitMph < 40 || s.lowerLimitInM < 10.0 || s.lowerLimitInM > 200.0) return;
+  // A junction close before the change gets its own prompt first.
+  if (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive &&
+      s.toStepM < s.lowerLimitInM + 50.0)
+    return;
+  const double changeAt = alongM + s.lowerLimitInM;
+  if (std::fabs(changeAt - limitWarnedAtM_) < 1.0) return;  // this change is already announced
+  if (est.t - lastPromptT_ < cfg_.minPromptGapS) return;
+  limitWarnedAtM_ = changeAt;
+  s.say.push_back("Speed limit " + std::to_string(s.lowerLimitMph) + " miles per hour ahead");
+  lastPromptT_ = est.t;
 }
 
 void Navigator::prompts(const GpsEstimate& est, NavState& s) {
