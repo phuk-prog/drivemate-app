@@ -26,6 +26,8 @@ struct MapHolder {
   // Overview (route preview): a box to show flat, instead of following the car.
   std::mutex viewMutex;
   bool overview = false;
+  dm::map::Camera screen;
+  bool ready = false, exploring = false;
   double box[4] = {0, 0, 0, 0};  // south, west, north, east
   float topFrac = 0, bottomFrac = 0;
 };
@@ -141,6 +143,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeShowBox(JNIEnv
                                                                          jfloat topFrac, jfloat bottomFrac) {
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->viewMutex);
+  m->exploring = false;
   m->overview = true;
   m->box[0] = south;
   m->box[1] = west;
@@ -154,6 +157,33 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeFollow(JNIEnv*
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->viewMutex);
   m->overview = false;
+  m->exploring = false;
+}
+
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_map_MapEngine_nativePointAt(
+    JNIEnv* env, jclass, jlong h, jfloat x, jfloat y) {
+  auto* m = holder(h);
+  std::lock_guard<std::mutex> l(m->viewMutex);
+  double wx, wy;
+  const auto& cam = m->screen;
+  if (!m->ready || !cam.unproject(x, y, &wx, &wy)) return nullptr;
+  const jdouble coords[] = {dm::map::Camera::latOf(wy / cam.worldSize), dm::map::Camera::lonOf(wx / cam.worldSize)};
+  auto out = env->NewDoubleArray(2);
+  if (out) env->SetDoubleArrayRegion(out, 0, 2, coords);
+  return out;
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeGesture(
+    JNIEnv*, jclass, jlong h, jfloat x, jfloat y, jfloat dx, jfloat dy, jfloat scale) {
+  auto* m = holder(h);
+  std::lock_guard<std::mutex> l(m->viewMutex);
+  if (m->ready && dm::map::transformView(m->screen, x, y, dx, dy, scale)) m->exploring = true;
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeRecentre(JNIEnv*, jclass, jlong h) {
+  auto* m = holder(h);
+  std::lock_guard<std::mutex> l(m->viewMutex);
+  m->exploring = false;
 }
 
 // Live traffic: stretches along the route (metres) with a level each (1 slow, 2 stopped).
@@ -273,8 +303,15 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
       dm::map::fitBox(cam, m->box[0], m->box[1], m->box[2], m->box[3], m->topFrac * height + 24 * density,
                       m->bottomFrac * height + 24 * density, 28 * density);
     }
+    if (m->exploring && m->screen.width == width && m->screen.height == height) {
+      cam = m->screen;
+    } else {
+      m->exploring = false;
+      cam.update();
+      m->screen = cam;
+      m->ready = true;
+    }
   }
-  cam.update();
   dm::map::LabelOptions lo;
   lo.density = density;
   if (keepClear) {

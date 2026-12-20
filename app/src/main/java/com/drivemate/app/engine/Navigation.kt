@@ -33,6 +33,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val ringExitDeg: Double = -1.0,
         /** Where a roundabout or slip road is left (distance from the start). */
         val leaveAtM: Double = 0.0,
+        val branches: List<Double> = emptyList(),
     )
 
     data class State(
@@ -60,7 +61,17 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val thenGapM: Double = 0.0,
         val lowerLimitMph: Int = 0,
         val lowerLimitInM: Double = 0.0,
-    )
+        val sectionMph: Double = 0.0,
+        val sectionActive: Boolean = false,
+    ) {
+        val laneRangeM: Double get() = when {
+            roadRefStyle == RefStyle.Motorway -> 1609.344
+            speedLimitMph >= 50 -> 804.672
+            else -> 274.32
+        }
+        fun showLanes(lost: Boolean) = active && !lost && onRoute && !offRoute && !arrived &&
+            toStepM > 0.0 && toStepM <= laneRangeM
+    }
 
     private var handle: Long = nativeCreate(core.nativeHandle, ways.nativeHandle)
 
@@ -88,7 +99,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             say = t.drop(2),
             snappedLat = v[11], snappedLon = v[12], alongM = v[15], onRoute = v[16] != 0.0,
             thenGapM = v.getOrElse(17) { 0.0 },
-            lowerLimitMph = v[18].toInt(), lowerLimitInM = v[19],
+            lowerLimitMph = v[18].toInt(), lowerLimitInM = v[19], sectionMph = v[20], sectionActive = v[21] != 0.0,
         )
     }
 
@@ -109,6 +120,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             type = Maneuver.entries[f[0].toInt()], roundaboutExit = f[1].toInt(), road = f[2], ref = f[3],
             refStyle = RefStyle.entries[f[4].toInt()], towards = f[5], text = f[6], laneArrows = arrows,
             laneUse = use, turnDeg = f[9].toDouble(), atM = f[10].toDouble(),
+            branches = f.getOrElse(15) { "" }.split(',').mapNotNull { it.toDoubleOrNull() },
             junction = f.getOrElse(11) { "" },
             ringArmsDeg = f.getOrElse(12) { "" }.split(',').mapNotNull { it.toDoubleOrNull() },
             ringExitDeg = f.getOrElse(13) { "-1" }.toDoubleOrNull() ?: -1.0,
@@ -130,6 +142,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
     }
 
+    fun setSection(lat: Double, lon: Double, endLat: Double, endLon: Double) =
+        nativeSection(handle, lat, lon, endLat, endLon)
+
+    private external fun nativeSection(h: Long, lat: Double, lon: Double, endLat: Double, endLon: Double)
     private external fun nativeCreate(core: Long, ways: Long): Long
     private external fun nativeDestroy(handle: Long)
     private external fun nativeStart(handle: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double): String?

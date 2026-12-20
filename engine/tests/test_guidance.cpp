@@ -3,6 +3,7 @@
 
 #include "check.hpp"
 #include "dm/guidance.hpp"
+#include "dm/route_summary.hpp"
 #include "dm/way_tags.hpp"
 
 namespace {
@@ -222,6 +223,7 @@ TEST(drive_timing_and_lower_limit_lookahead) {
   r.elapsedS = {0, 5, 45};
   auto g = dm::buildGuidance(r, t, r.points.back());
   const auto eta = dm::driveTiming(r, g);
+  CHECK_NEAR(dm::summarizeRoute(r, t).seconds, eta.back(), 0.001);
   CHECK_EQ(r.elapsedS[1], 5.0);
   CHECK_NEAR(eta[1], 300.0 / (45 * 0.44704) + 5, 0.1);
   CHECK_NEAR(eta.back() - eta[1], 40, 0.1);
@@ -231,6 +233,57 @@ TEST(drive_timing_and_lower_limit_lookahead) {
   CHECK_NEAR(gap, 150, 0.1);
   g.pieces[1].speedLimitMph = 0;
   CHECK_EQ(dm::lowerLimitAhead(g, 0, 150, gap), 0);
+}
+
+TEST(preview_warns_of_an_immediate_turn) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "North Road"}});
+  t.way(2, {{"highway", "secondary"}, {"name", "East Road"}});
+  auto r = route({at(180, 8), kC, at(90, 200)}, {1, 2});
+  r.exits[1] = {{1, 0.0}};
+  r.choices[1] = 2;
+  CHECK_EQ(dm::summarizeRoute(r, t).firstAction, std::string("Turn right onto East Road"));
+  r.points.front() = at(180, 100);
+  CHECK(dm::summarizeRoute(r, t).firstAction.empty());
+}
+
+TEST(saved_section_requires_two_distinct_forward_crossings) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}});
+  auto r = route({at(180, 500), kC, at(0, 500)}, {1, 1});
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  dm::SavedSection span;
+  span.from = at(180, 100);
+  span.to = at(0, 200);
+  span.match(r, g);
+  CHECK(span.contains(500));
+  CHECK(!span.contains(380));
+  CHECK(!span.contains(720));
+  std::swap(span.from, span.to);
+  span.match(r, g);
+  CHECK(!span.contains(500));
+  span.from = at(90, 150);
+  span.match(r, g);
+  CHECK(!span.contains(500));
+}
+
+TEST(lane_advice_and_average_section) {
+  dm::LaneHint lanes;
+  lanes.arrows = {"left", "through", "through", "right"};
+  lanes.use = {false, true, true, false};
+  CHECK_EQ(dm::laneAdvice(lanes), std::string("Use lane 2 or 3"));
+  lanes.use[1] = false;
+  CHECK_EQ(dm::laneAdvice(lanes), std::string("Use lane 3"));
+  lanes.use.clear();
+  CHECK(dm::laneAdvice(lanes).empty());
+  dm::SectionAverage tracker;
+  CHECK_EQ(tracker.sample(true, 0, 0), 0.0);
+  CHECK_NEAR(tracker.sample(true, 447.04, 20), 50, 0.01);
+  CHECK_NEAR(tracker.sample(true, 447.04, 40), 25, 0.01);
+  CHECK_EQ(tracker.sample(false, 900, 45), 0.0);
+  CHECK(!tracker.active);
+  CHECK_EQ(tracker.sample(true, 300, 50), 0.0);
+  CHECK_EQ(tracker.sample(true, 10, 55), 0.0);
 }
 
 TEST(speed_limits_uk) {
@@ -308,5 +361,7 @@ TEST(guidance_straight_middle_lanes_only_when_needed) {
   CHECK(g.steps[1].type == dm::Maneuver::Continue);
   CHECK(g.steps[1].lanes.use == std::vector<bool>({false, true, true, false}));
   t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "through|through"}});
+  CHECK(!find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::Continue));
+  t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "left|none|right"}});
   CHECK(!find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::Continue));
 }

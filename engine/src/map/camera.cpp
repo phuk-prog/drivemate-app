@@ -184,6 +184,24 @@ Mat4 Camera::tileMatrix(int z, int x, int y) const {
 
 double Camera::tilePixels(int z) const { return worldSize / static_cast<double>(1 << z); }
 
+bool transformView(Camera& cam, double x, double y, double dx, double dy, double scale) {
+  if (!std::isfinite(scale) || scale <= 0 || cam.width <= 0 || cam.height <= 0) return false;
+  double ax, ay, bx, by;
+  if (!cam.unproject(x, y, &ax, &ay)) return false;
+  Camera next = cam;
+  next.zoom = std::clamp(cam.zoom + std::log2(scale), 4.0, 19.0);
+  next.update();
+  if (!next.unproject(x + dx, y + dy, &bx, &by)) return false;
+  next.lon = Camera::lonOf((next.cx - bx) / next.worldSize + ax / cam.worldSize);
+  next.lat = Camera::latOf((next.cy - by) / next.worldSize + ay / cam.worldSize);
+  if (!std::isfinite(next.lat) || !std::isfinite(next.lon)) return false;
+  next.lat = std::clamp(next.lat, -85.0, 85.0);
+  next.lon = std::remainder(next.lon, 360.0);
+  next.update();
+  cam = next;
+  return true;
+}
+
 std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double farLimit) {
   // Walk the screen edge (corners and points along the sides); where a ray
   // misses the ground or reaches past the limit, clip it to the limit.

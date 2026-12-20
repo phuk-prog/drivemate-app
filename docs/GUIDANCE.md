@@ -1,5 +1,11 @@
 # Guidance (step 4)
 
+## Latest driving changes
+
+- Lane numbers count from the left. Only give a number on a trusted, marked approach. Keep arrows for the current decision, including straight-on decisions. Suppress the lane panel for empty, unmarked or merging lane tags. The thresholds are 1 mile on motorways, 880 yards on other roads marked 50 mph or higher and 300 yards otherwise.
+- The phone and car use the same base ETA for preview and guidance. This is separate from the router's traversal clock. Arrival reports elapsed and planned duration and flags reroutes.
+- Check the CI prompt review lines for steps with no action prompt before a junction. The check measures generated instructions, not when a speech synthesiser finishes playing them.
+
 ## What it does
 - **Road details** (`engine/src/way_tags.cpp`): reads `uk.dmcore.ways` (formats 1 and 2), which holds names, road numbers, lanes and speed limits per road, plus traffic lights, cameras and mini-roundabouts per point. Memory-mapped, with its own small JSON reader.
 - **Instructions** (`engine/src/guidance.cpp`), UK wording:

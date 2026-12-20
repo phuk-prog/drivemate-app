@@ -38,6 +38,8 @@ struct NavState {
   int speedLimitMph = 0;
   int lowerLimitMph = 0;
   double lowerLimitInM = 0;
+  double sectionMph = 0;
+  bool sectionActive = false;
   double remainingM = 0.0;
   double remainingS = 0.0;
   bool offRoute = false;
@@ -62,6 +64,8 @@ class Navigator {
   bool start(LatLon from, LatLon to, double headingDeg, std::string* error);
   // Starts on a route already planned (the one the driver picked in the preview).
   void startWith(Route route, LatLon to);
+  // Optional direction-specific section selected before driving.
+  void setSection(LatLon from, LatLon to) { saved_.from = from; saved_.to = to; }
   // Avoid settings for this and later plans (reroutes).
   void setOptions(const RouteOptions& o) { options_ = o; }
   // Where motorway junction numbers come from (the map packs); may be null. Not owned.
@@ -90,6 +94,8 @@ class Navigator {
   RouteOptions options_;
   NavigatorConfig cfg_;
   LatLon to_;
+  SavedSection saved_;
+  SectionAverage section_;
   Route route_;
   std::vector<double> etaElapsedS_;
   Guidance guidance_;

@@ -22,6 +22,10 @@ class Settings(context: Context) {
     data class Values(
         val theme: ThemeChoice = ThemeChoice.Auto,
         val voice: Boolean = true,
+        val setupDone: Boolean = false,
+        val addresses: List<SavedPlace> = emptyList(),
+        val sectionFrom: SavedPlace? = null,
+        val sectionTo: SavedPlace? = null,
         val avoidMotorways: Boolean = false,
         val avoidTolls: Boolean = false,
         val avoidFerries: Boolean = false,
@@ -47,10 +51,16 @@ class Settings(context: Context) {
         }.orEmpty()
         return Values(
             theme = runCatching { ThemeChoice.valueOf(prefs.getString("theme", "Auto")!!) }.getOrDefault(ThemeChoice.Auto),
+            addresses = runCatching {
+                val a = JSONArray(prefs.getString("addresses", "[]") ?: "[]")
+                List(a.length()) { SavedPlace.fromJson(a.getJSONObject(it)) }
+            }.getOrDefault(emptyList()),
+            setupDone = prefs.getBoolean("setupDone", prefs.contains("voice")),
             voice = prefs.getBoolean("voice", true),
             avoidMotorways = prefs.getBoolean("avoidMotorways", false),
             avoidTolls = prefs.getBoolean("avoidTolls", false),
             avoidFerries = prefs.getBoolean("avoidFerries", false),
+            sectionFrom = place("sectionFrom"), sectionTo = place("sectionTo"),
             home = place("home"), work = place("work"), recents = recents,
             tomtomKey = prefs.getString("tomtomKey", "")!!, hereKey = prefs.getString("hereKey", "")!!,
         )
@@ -62,9 +72,13 @@ class Settings(context: Context) {
         prefs.edit()
             .putString("theme", v.theme.name)
             .putBoolean("voice", v.voice)
+            .putBoolean("setupDone", v.setupDone)
+            .putString("addresses", JSONArray(v.addresses.map { it.toJson() }).toString())
             .putBoolean("avoidMotorways", v.avoidMotorways)
             .putBoolean("avoidTolls", v.avoidTolls)
             .putBoolean("avoidFerries", v.avoidFerries)
+            .putString("sectionFrom", v.sectionFrom?.toJson()?.toString())
+            .putString("sectionTo", v.sectionTo?.toJson()?.toString())
             .putString("home", v.home?.toJson()?.toString())
             .putString("work", v.work?.toJson()?.toString())
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())

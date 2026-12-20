@@ -56,6 +56,24 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
         if (surface != null && width > 0 && height > 0) start()
     }
 
+    private val timer = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recentre = Runnable { if (running) engine.recentre() }
+
+    override fun onScroll(distanceX: Float, distanceY: Float) {
+        if (!running) return
+        engine.gesture(width / 2f, height / 2f, -distanceX, -distanceY, 1f)
+        timer.removeCallbacks(recentre)
+        timer.postDelayed(recentre, 8000L)
+    }
+
+    override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
+        if (!running) return
+        engine.gesture(if (focusX < 0) width / 2f else focusX, if (focusY < 0) height / 2f else focusY,
+            0f, 0f, scaleFactor)
+        timer.removeCallbacks(recentre)
+        timer.postDelayed(recentre, 8000L)
+    }
+
     override fun onSurfaceDestroyed(c: SurfaceContainer) = stop()
 
     override fun onVisibleAreaChanged(r: Rect) {
@@ -75,6 +93,8 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
     }
 
     private fun stop() {
+        timer.removeCallbacks(recentre)
+        if (running) engine.recentre()
         running = false
         worker?.join(2000)
         worker = null

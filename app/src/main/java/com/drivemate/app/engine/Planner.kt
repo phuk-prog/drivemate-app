@@ -15,11 +15,12 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         val via: List<String>,
         /** lat, lon, lat, lon, ... for the map. */
         val points: DoubleArray,
+        val firstAction: String = "",
     )
 
     val options: List<Option> = (0 until nativeCount(handle)).map { i ->
         val v = nativeInfo(handle, i)
-        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i))
+        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i))
     }
 
     override fun close() {
@@ -45,6 +46,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         @JvmStatic private external fun nativeFree(h: Long)
         @JvmStatic private external fun nativeCount(h: Long): Int
         @JvmStatic private external fun nativeInfo(h: Long, i: Int): DoubleArray
+        @JvmStatic private external fun nativeFirstAction(h: Long, i: Int): String
         @JvmStatic private external fun nativeVia(h: Long, i: Int): Array<String>
         @JvmStatic private external fun nativePoints(h: Long, i: Int): DoubleArray
     }

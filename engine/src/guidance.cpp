@@ -162,7 +162,7 @@ struct Ctx {
 // Lanes leading the route's way, from the approach road's turn:lanes. `dir` is
 // -1 left, 0 straight, +1 right. Empty when the map does not say, the road is
 // two-way (direction of tagging unknown), or every lane is fine anyway.
-LaneHint lanesFor(const Tags& approach, int dir, bool slight) {
+LaneHint lanesFor(const Tags& approach, int dir) {
   LaneHint h;
   if (!isOneway(approach)) return h;
   const std::string& v = approach.get("turn:lanes");
@@ -171,7 +171,8 @@ LaneHint lanesFor(const Tags& approach, int dir, bool slight) {
   while (true) {
     const size_t bar = v.find('|', start);
     std::string lane = v.substr(start, bar == std::string::npos ? std::string::npos : bar - start);
-    if (lane.empty() || lane == "none") lane = "through";
+    // Unmarked lanes cannot be assumed to continue through the junction.
+    if (lane.empty() || lane == "none" || lane.find("merge_to_") != std::string::npos) return LaneHint{};
     h.arrows.push_back(lane);
     if (bar == std::string::npos) break;
     start = bar + 1;
@@ -188,15 +189,7 @@ LaneHint lanesFor(const Tags& approach, int dir, bool slight) {
     h.use[i] = ok;
     count += ok;
   }
-  // A slight turn or fork often has no arrow of its own: the lanes on that side
-  // that are not marked the other way lead there.
-  if (count == 0 && slight && dir != 0) {
-    for (size_t i = 0; i < h.arrows.size(); ++i) {
-      const bool other = dir < 0 ? has(h.arrows[i], "right") : has(h.arrows[i], "left");
-      h.use[i] = !other;
-      count += !other;
-    }
-  }
+  // For forks lacking explicit markings, leave the arrow panel hidden.
   if (count == 0 || count == static_cast<int>(h.arrows.size())) return LaneHint{};
   return h;
 }
@@ -247,6 +240,57 @@ std::string exitDetails(const Ctx& c, Step& s, size_t i, const Tags& in, const J
 }
 
 }  // namespace
+
+void SavedSection::match(const Route& route, const Guidance& g) {
+  start = end = -1;
+  if (distanceM(from, to) < 100.0) return;
+  auto locate = [&](LatLon pin) {
+    double best = 25.0, at = -1.0;
+    for (size_t i = 1; i < route.points.size(); ++i) {
+      const auto hit = projectOntoSegment(pin, route.points[i - 1], route.points[i]);
+      if (hit.distanceM >= 25.0) continue;
+      const double along = g.pointAtM[i - 1] + hit.fraction * (g.pointAtM[i] - g.pointAtM[i - 1]);
+      if (at >= 0 && std::fabs(at - along) > 75.0) return -1.0;  // repeated pass
+      if (hit.distanceM < best) {
+        best = hit.distanceM;
+        at = along;
+      }
+    }
+    return at;
+  };
+  const double a = locate(from), b = locate(to);
+  if (a < 0 || b - a < 100 || b - a > 3 * distanceM(from, to)) return;
+  start = a;
+  end = b;
+}
+
+double SectionAverage::sample(bool valid, double along, double time) {
+  if (!valid || !std::isfinite(along) || !std::isfinite(time)) {
+    active = false;
+    return 0;
+  }
+  if (!active || time < startT || along < previousM - 15) {
+    active = true;
+    startM = along;
+    startT = time;
+  }
+  previousM = along;
+  if (time - startT < 3 || along - startM < 15) return 0;
+  return (along - startM) / (time - startT) / 0.44704;
+}
+
+std::string laneAdvice(const LaneHint& lanes) {
+  if (lanes.use.size() != lanes.arrows.size() || lanes.use.size() < 2) return "";
+  std::vector<int> use;
+  for (size_t i = 0; i < lanes.use.size(); ++i) {
+    if (lanes.use[i]) use.push_back(static_cast<int>(i + 1));
+  }
+  if (use.empty() || use.size() == lanes.use.size()) return "";
+  if (use.size() == 1) return "Use lane " + std::to_string(use.front());
+  if (use.size() == 2) return "Use lane " + std::to_string(use[0]) + " or " + std::to_string(use[1]);
+  if (use.back() - use.front() + 1 != static_cast<int>(use.size())) return "";
+  return "Use lanes " + std::to_string(use.front()) + " to " + std::to_string(use.back());
+}
 
 std::vector<double> driveTiming(const Route& r, const Guidance& g) {
   auto elapsed = r.elapsedS;
@@ -315,6 +359,8 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     p.ref = refOf(*t);
     p.refStyle = styleOf(*t, p.ref);
     p.speedLimitMph = speedLimitMph(*t);
+    // Do not infer a section from a pair of unrelated speed cameras.
+    p.averageZone = t->get("enforcement") == "average_speed" || t->get("average_speed") == "yes";
     p.motorway = isMotorway(*t) || highway(*t) == "motorway_link";
     g.pieces.push_back(p);
   }
@@ -430,7 +476,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
                           : std::fabs(overall) >= 150.0 ? 1
                           : overall < -45.0 ? -1
                           : overall > 45.0 ? 1 : 0;
-      s.lanes = lanesFor(in, laneDir, false);
+      s.lanes = lanesFor(in, laneDir);
       if (!leaves) {
         s.text = "Enter the roundabout";
       } else if (exitNo > 0) {
@@ -493,6 +539,12 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     std::vector<std::pair<double, const Tags*>> others;
     for (const RouteExit& e : c.exitsAt(i)) others.push_back({norm180(e.bearingDeg - inB), &c.wayTags(e.way)});
 
+    if (std::fabs(takenRel) < 75.0) {
+      s.branches.push_back(takenRel);
+      for (const auto& o : others)
+        if (std::fabs(o.first) < 75.0) s.branches.push_back(o.first);
+    }
+
     // ---- leaving a fast road by a slip road (the fast road carries on beside it)
     double mainRel = 0.0;
     bool mainGoesOn = false;
@@ -505,7 +557,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       const bool left = takenRel < mainRel;
       s.type = left ? Maneuver::ExitLeft : Maneuver::ExitRight;
       const std::string ontoText = exitDetails(c, s, i, in, junctions);
-      s.lanes = lanesFor(in, left ? -1 : 1, true);
+      s.lanes = lanesFor(in, left ? -1 : 1);
       s.text = (s.junction.empty() ? std::string("Take the exit") : "At junction " + s.junction + ", take the exit") +
                (left ? "" : " on the right") + (s.towards.empty() ? ontoText : " towards " + s.towards);
       g.steps.push_back(s);
@@ -525,7 +577,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     if (straightest && std::fabs(turn) < 60.0 && (sameRoad || (overMinor && !isLink(out) && std::fabs(turn) < 30.0))) {
       // A through lane can be in the middle, or shared with an exit. Never
       // infer lane numbers from the side of a slip road.
-      s.lanes = lanesFor(in, 0, false);
+      s.lanes = lanesFor(in, 0);
       // When both arms have explicit fork markings, the straighter arm
       // can still be a keep-left/right rather than a through lane.
       const auto& markings = in.get("turn:lanes");
@@ -534,7 +586,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
           markings.find("through") == std::string::npos && std::fabs(others.front().first) < 60.0 &&
           std::fabs(others.front().first - takenRel) >= 1.0) {
         const bool left = takenRel < others.front().first;
-        s.lanes = lanesFor(in, left ? -1 : 1, false);
+        s.lanes = lanesFor(in, left ? -1 : 1);
         if (!s.lanes.arrows.empty()) {
           s.type = left ? Maneuver::KeepLeft : Maneuver::KeepRight;
           fillRoad(s, out);
@@ -581,7 +633,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         s.towards = towardsOf(out);
         where = onto(out);
       }
-      s.lanes = lanesFor(in, left ? -1 : 1, true);
+      s.lanes = lanesFor(in, left ? -1 : 1);
       s.text = (s.junction.empty() ? std::string("Keep ") : "At junction " + s.junction + ", keep ") + (left ? "left" : "right") +
                (!s.towards.empty() && (isFast(in) || isLink(out)) ? " towards " + s.towards : where);
       g.steps.push_back(s);
@@ -596,7 +648,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       bool ambiguous = false;
       for (const auto& o : others) ambiguous |= std::fabs(o.first) < 50.0;
       const bool changes = nameOf(in) != nameOf(out) || refOf(in) != refOf(out);
-      s.lanes = lanesFor(in, 0, false);
+      s.lanes = lanesFor(in, 0);
       if ((!ambiguous || !changes) && s.lanes.arrows.empty()) continue;
       s.type = Maneuver::Continue;
       fillRoad(s, out);
@@ -619,7 +671,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       s.type = Maneuver::UTurn;
       s.text = "Make a U-turn";
     }
-    s.lanes = lanesFor(in, s.type == Maneuver::UTurn ? -1 : dirOf(turn), a < 50.0);
+    s.lanes = lanesFor(in, s.type == Maneuver::UTurn ? -1 : dirOf(turn));
     g.steps.push_back(s);
   }
 
@@ -635,6 +687,14 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   for (size_t k = 1; k + 1 < g.steps.size();) {
     Step& a = g.steps[k];
     const Step& b = g.steps[k + 1];
+    // A short sequence of identical through decisions can describe the two
+    // nodes of a single split. Preserve any change of lane or road.
+    if (a.type == Maneuver::Continue && b.type == a.type && a.text == b.text &&
+        a.ref == b.ref && a.lanes.arrows == b.lanes.arrows && a.lanes.use == b.lanes.use &&
+        b.atM - a.atM < 30.0) {
+      g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
+      continue;
+    }
     if (side(a.type) != 0 && side(a.type) == side(b.type) && b.atM - a.atM < 40.0 &&
         (a.road == b.road || a.road.empty() || b.road.empty())) {
       a.road = b.road.empty() ? a.road : b.road;

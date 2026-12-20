@@ -1,6 +1,8 @@
 package com.drivemate.app.map
 
 import android.annotation.SuppressLint
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -59,7 +61,20 @@ fun DriveMap(
             holder.gl.onPause()
         }
     }
-    AndroidView(factory = { holder.frame }, modifier = modifier)
+    val position = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(position.longValue) {
+        if (position.longValue > 0L) {
+            kotlinx.coroutines.delay(8000)
+            engine.recentre()
+        }
+    }
+    DisposableEffect(engine) { onDispose { engine.recentre() } }
+    AndroidView(factory = { holder.frame }, modifier = modifier.pointerInput(engine) {
+        detectTransformGestures { centre, pan, scale, _ ->
+            engine.gesture(centre.x, centre.y, pan.x, pan.y, scale)
+            position.longValue++
+        }
+    })
 }
 
 private class MapViews(context: Context, engine: MapEngine) {

@@ -182,6 +182,11 @@ int main(int argc, char** argv) {
           ++actSaid;
           actLead.push_back(reach - act);
         } else if (log.is_open()) {
+          std::printf("Remaining at missed decision %.1f m, final step %zu\n", guide.pointAtM.back() - guide.steps[k].atM, guide.steps.size() - 1);
+          const double before = drv.timeAt(std::max(guide.steps[k - 1].atM, guide.steps[k - 1].leaveAtM));
+          std::printf("Prompt review %s step %zu at %.1fs gap %.1fs act %.1fs early %.1fs: %s -> %s\n",
+                      j[0].c_str(), k, reach, reach - before, act, early,
+                      guide.steps[k - 1].text.c_str(), guide.steps[k].text.c_str());
           log << j[0] << " MISSED step " << k << " @" << guide.steps[k].atM << ": " << guide.steps[k].text << "\n";
         }
         // An early prompt is due when the previous step is at least 40 s earlier.
@@ -242,6 +247,10 @@ int main(int argc, char** argv) {
             if (!started) break;
           }
           const dm::NavState s = nav.update(e);
+          if (i + 1 == rows.size()) {
+            std::printf("Trace endpoint %s-%s gap %.1f m speed %.1f m/s remaining %.1f m offset %.1f m on route %d\n",
+                        id.c_str(), v, dm::distanceM(e.pos, fromTo.second), e.speedMps, s.remainingM, s.match.offsetM, s.match.onRoute);
+          }
           if (s.rerouted) {
             rerouteTimes.push_back(t);
             if (log.is_open()) log << id << "-" << v << " t=" << t << ": (new route)\n";

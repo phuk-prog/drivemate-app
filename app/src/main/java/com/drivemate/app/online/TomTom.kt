@@ -60,6 +60,10 @@ class TomTom(private val key: String) {
                 "&computeTravelTimeFor=all&routeRepresentation=polyline&travelMode=car",
             JSONObject().put("supportingPoints", pts),
         )
+        return parseTraffic(j)
+    }
+
+    internal fun parseTraffic(j: JSONObject): TrafficResult {
         val route = j.getJSONArray("routes").getJSONObject(0)
         val sum = route.getJSONObject("summary")
         val points = ArrayList<Double>()
@@ -86,10 +90,14 @@ class TomTom(private val key: String) {
             )
         }
         val travel = sum.getDouble("travelTimeInSeconds")
+        val delay = sum.getDouble("trafficDelayInSeconds")
+        require(travel.isFinite() && travel >= 0 && delay.isFinite() && delay >= 0)
+        require(points.size >= 4 && points.all { it.isFinite() })
+        require(starts.indices.all { starts[it] >= 0 && ends[it] >= starts[it] && ends[it] < points.size / 2 })
         return TrafficResult(
             travelS = travel,
             noTrafficS = sum.optDouble("noTrafficTravelTimeInSeconds", travel),
-            delayS = sum.optDouble("trafficDelayInSeconds", 0.0),
+            delayS = delay,
             points = points.toDoubleArray(), starts = starts.toIntArray(), ends = ends.toIntArray(), levels = levels.toIntArray(),
         )
     }

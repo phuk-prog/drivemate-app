@@ -6,12 +6,27 @@ PKG=com.drivemate.app
 # Keep the phone's log whatever happens, for the artifact.
 trap 'adb logcat -d > logcat.txt 2>/dev/null || true' EXIT
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee device-tests.log
+grep -Eq 'OK \([1-9][0-9]* tests?\)' device-tests.log
 adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION
 adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
 adb shell am start -W -n "$PKG/.MainActivity"
 sleep 5
+tap() { # tap the centre of the element whose content-desc or text is $1
+  local b
+  b=$(grep -o "content-desc=\"$1\"[^>]*bounds=\"[^\"]*\"\|text=\"$1\"[^>]*bounds=\"[^\"]*\"" "$2" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/')
+  [ -n "$b" ] || { echo "No \"$1\" to tap"; return 1; }
+  read -r x0 y0 x1 y1 <<< "$b"
+  adb shell input tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2))
+}
+adb shell uiautomator dump /sdcard/setup.xml
+adb shell cat /sdcard/setup.xml > setup.xml
+grep -q "Set up DriveMate" setup.xml
+tap "Continue" setup.xml
+sleep 2
 # Drive west along a Bristol street: 8 fixes, one a second.
 for i in 0 1 2 3 4 5 6 7; do
   adb emu geo fix "$(awk -v i="$i" 'BEGIN { printf "%.4f", -2.5810 - i * 0.0002 }')" 51.4494
@@ -32,13 +47,6 @@ adb shell cat /sdcard/ui.xml > ui.xml
 grep -q "Search needs the offline data\|Where to?" ui.xml || { echo "Search bar not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
 grep -q "Offline routing and search" ui.xml || { echo "Offline data card not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
 # Settings: the GPS check shows a live estimate (speed in mph) further down.
-tap() { # tap the centre of the element whose content-desc or text is $1
-  local b
-  b=$(grep -o "content-desc=\"$1\"[^>]*bounds=\"[^\"]*\"\|text=\"$1\"[^>]*bounds=\"[^\"]*\"" "$2" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/')
-  [ -n "$b" ] || { echo "No \"$1\" to tap"; return 1; }
-  read -r x0 y0 x1 y1 <<< "$b"
-  adb shell input tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2))
-}
 tap "Settings" ui.xml
 sleep 2
 read -r W H < <(adb shell wm size | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')

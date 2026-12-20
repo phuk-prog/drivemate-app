@@ -1,5 +1,8 @@
 package com.drivemate.app.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -43,8 +46,6 @@ import com.drivemate.app.routing.DriveController
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.NightBlue
 import com.drivemate.app.ui.theme.RoadSign
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /** Road number chip in UK sign colours. */
@@ -93,8 +94,8 @@ fun DriveScreen(
     Box(Modifier.fillMaxSize().background(c.ground)) {
         DriveMap(map, night = c == NightBlue, centerY = 0.66f, modifier = Modifier.fillMaxSize(), keepClear = keep)
         Box(Modifier.fillMaxWidth().background(Color(0xE609192F)).statusBarsPadding())
-        DriveCards(ui, s, step, then, destinationName, nowMs, onEnd, onParking) { key, r -> boxes[key] = r }
         val overview = remember { mutableStateOf(false) }
+        DriveCards(ui, s, step, then, destinationName, nowMs, onEnd, onParking, overview.value) { key, r -> boxes[key] = r }
         DisposableEffect(map) { onDispose { if (overview.value) map.follow() } }
         LaunchedEffect(overview.value, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview.value) {
@@ -139,6 +140,7 @@ private fun DriveCards(
     nowMs: Long,
     onEnd: () -> Unit,
     onParking: (() -> Unit)?,
+    overview: Boolean,
     report: (String, Rect) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -165,15 +167,18 @@ private fun DriveCards(
             } else if (s.arrived) {
                 Text("You have arrived", color = c.onBrand, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 Text(destinationName, color = c.onBrand, fontSize = 18.sp)
+                ui.actualS?.let { actual ->
+                    if (ui.plannedS > 0.0) Text(
+                        "Planned ${durationText(ui.plannedS)} · Took ${durationText(actual)}" +
+                            (if (ui.routeChanged) " · Rerouted" else ""),
+                        color = c.onBrand, fontSize = 15.sp,
+                    )
+                }
             } else {
                 // Distance along the route to this decision, never to the following one.
                 val motorway = s.roadRefStyle == Navigation.RefStyle.Motorway
-                val laneRangeM = when {
-                    motorway -> 1609.344 // one mile
-                    s.speedLimitMph >= 50 -> 804.672 // half a mile
-                    else -> 274.32 // 300 yards
-                }
-                val approaching = !ui.gpsLost && s.onRoute && !s.offRoute && s.toStepM > 0.0 && s.toStepM <= laneRangeM
+                val laneRangeM = s.laneRangeM
+                val approaching = s.showLanes(ui.gpsLost)
                 val exit = step.type == Navigation.Maneuver.ExitLeft || step.type == Navigation.Maneuver.ExitRight
                 val keep = step.type == Navigation.Maneuver.KeepLeft || step.type == Navigation.Maneuver.KeepRight
                 val ring = step.type == Navigation.Maneuver.Roundabout
@@ -201,8 +206,9 @@ private fun DriveCards(
                     ManeuverIcon(if (cruise) Navigation.Maneuver.Continue else step.type, if (cruise) 0.0 else step.turnDeg,
                         c.onBrand, if (cruise) 48.dp else 60.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val d = Engine.displayDistance(s.toStepM)
-                        Text("${d.value} ${d.unit}", color = c.onBrand, fontSize = if (cruise) 36.sp else 42.sp, fontWeight = FontWeight.Bold)
+                        val d = Engine.displayDistance(s.toStepM) // yards below one mile
+                        Text("${d.value} ${d.unit}", color = c.onBrand, fontSize = if (cruise || d.value.length >= 4) 36.sp else 42.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1)
                         if (action.isNotBlank()) Text(action, color = c.onBrand, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         if (!cruise) {
                             val label = when {
@@ -278,6 +284,25 @@ private fun DriveCards(
                 }
             }
         }
+        if (s != null && step != null && !s.arrived && s.onRoute && !s.offRoute && !ui.gpsLost) {
+            if (overview) {
+                val ahead = ui.steps.drop(s.stepIndex + 1).take(2)
+                if (ahead.isNotEmpty()) Column(
+                    Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp)).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Road ahead", color = c.textMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    for (next in ahead) {
+                        val distance = distanceText((next.atM - s.alongM).coerceAtLeast(0.0))
+                        Text("$distance  ·  ${next.text}", color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else if (step.branches.size in 2..5 && s.toStepM > 0 && s.toStepM <= minOf(500.0, s.laneRangeM) &&
+                step.type in listOf(Navigation.Maneuver.ExitLeft, Navigation.Maneuver.ExitRight,
+                    Navigation.Maneuver.KeepLeft, Navigation.Maneuver.KeepRight, Navigation.Maneuver.Continue)) {
+                JunctionInset(step)
+            }
+        }
         if (ui.gpsLost) StatusLine("No GPS signal: estimating your position", c.trafficSlow)
         if (s?.arrived == true && onParking != null) {
             Button(
@@ -287,6 +312,11 @@ private fun DriveCards(
         }
 
         Spacer(Modifier.weight(1f))
+        if (s != null && s.sectionActive && !ui.gpsLost && !s.arrived) {
+            val reading = if (s.sectionMph > 0) "Average ${s.sectionMph.roundToInt()} mph" else "Measuring average…"
+            Text(reading, Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
+                color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
         if (s != null && s.lowerLimitMph > 0 && !ui.gpsLost && !s.arrived) {
             val ahead = Engine.displayDistance(s.lowerLimitInM)
             Text("${s.lowerLimitMph} mph in ${ahead.value} ${ahead.unit}",
@@ -324,9 +354,9 @@ private fun DriveCards(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // With live traffic (online), the delay ahead is added.
-            val secs = (s?.remainingS ?: 0.0) + (ui.trafficDelayS ?: 0.0)
+            val secs = if (s?.arrived == true) 0.0 else (s?.remainingS ?: 0.0) + (ui.trafficDelayS ?: 0.0)
             val mins = (secs / 60).roundToInt().coerceAtLeast(if (secs > 0) 1 else 0)
-            val eta = LocalTime.now().plusMinutes(mins.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
+            val eta = arrivalText(secs)
             Column {
                 Text(eta, color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 Text("arrive", color = c.textMuted, fontSize = 12.sp)
@@ -349,6 +379,41 @@ private fun DriveCards(
                 Text("End", fontWeight = FontWeight.Bold)
             }
         }
+    }
+}
+
+/** Enlarge the actual exit bearings, separating close arms without changing their order. */
+@Composable
+private fun JunctionInset(step: Navigation.Step) {
+    val c = LocalDmColors.current
+    val sorted = step.branches.sorted()
+    if (sorted.zipWithNext().any { (a, b) -> b - a < 1.0 }) return
+    val spacing = minOf(35.0, 110.0 / (sorted.size - 1))
+    val mid = (sorted.size - 1) / 2.0
+    val offset = (sorted.average() * 0.5).coerceIn(-12.0, 12.0)
+    Column(Modifier.background(c.surface, RoundedCornerShape(16.dp)).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Canvas(Modifier.size(116.dp, 86.dp)) {
+            val fork = Offset(size.width / 2, size.height * 0.62f)
+            val base = Offset(fork.x, size.height * 0.95f)
+            val route = c.route
+            for (arm in step.branches.asReversed()) {
+                val chosen = arm == step.branches.first()
+                val angle = Math.toRadians(offset + (sorted.indexOf(arm) - mid) * spacing)
+                val v = Offset(kotlin.math.sin(angle).toFloat(), -kotlin.math.cos(angle).toFloat())
+                val tip = fork + v * (size.height * 0.51f)
+                val ink = if (chosen) route else c.textMuted.copy(alpha = 0.48f)
+                drawLine(ink, fork, tip, 7.dp.toPx(), StrokeCap.Round)
+                if (chosen) {
+                    drawLine(ink, base, fork, 7.dp.toPx(), StrokeCap.Round)
+                    val wing = Offset(-v.y, v.x) * 8.dp.toPx()
+                    val back = tip - v * 10.dp.toPx()
+                    drawLine(ink, tip, back + wing, 5.dp.toPx(), StrokeCap.Round)
+                    drawLine(ink, tip, back - wing, 5.dp.toPx(), StrokeCap.Round)
+                }
+            }
+        }
+        if (step.junction.isNotEmpty()) Text("J${step.junction}", color = c.text, fontWeight = FontWeight.Bold)
     }
 }
 

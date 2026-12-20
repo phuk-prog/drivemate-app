@@ -9,6 +9,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -201,14 +203,82 @@ class MainActivity : ComponentActivity() {
                     )
                     return@DriveMateTheme
                 }
+                if (!v.setupDone) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { settings.update { it.copy(setupDone = true) } },
+                        title = { androidx.compose.material3.Text("Set up DriveMate") },
+                        text = {
+                            androidx.compose.foundation.layout.Column {
+                                androidx.compose.material3.Text("Choose voice guidance. Allow location on Home, then download the UK routing and search files. Detailed maps are in Settings. Online keys are optional.")
+                                androidx.compose.material3.TextButton(onClick = { settings.update { it.copy(voice = !it.voice) } }) {
+                                    androidx.compose.material3.Text(if (v.voice) "Spoken directions on" else "Spoken directions off")
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                settings.update { it.copy(setupDone = true) }
+                                if (!allowed) ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
+                            }) { androidx.compose.material3.Text("Continue") }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { settings.update { it.copy(setupDone = true) } }) {
+                                androidx.compose.material3.Text("Skip setup")
+                            }
+                        },
+                    )
+                }
+                var pin by remember { mutableStateOf<DoubleArray?>(null) }
+                pin?.let { point ->
+                    var address by remember(point) { mutableStateOf("") }
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { pin = null },
+                        title = { androidx.compose.material3.Text("Save this map point") },
+                        text = {
+                            androidx.compose.foundation.layout.Column {
+                                androidx.compose.material3.OutlinedTextField(value = address, onValueChange = { address = it.take(120) },
+                                label = { androidx.compose.material3.Text("House number, street and town") }, singleLine = true)
+                                if (address.isBlank()) {
+                                    val end = v.sectionFrom != null && v.sectionTo == null
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        val p = SavedPlace("Section", "", point[0], point[1])
+                                        settings.update { if (end) it.copy(sectionTo = p) else it.copy(sectionFrom = p, sectionTo = null) }
+                                        pin = null
+                                        android.widget.Toast.makeText(this@MainActivity, if (end) "Section saved for your next drive"
+                                            else "Press and hold the end point next", android.widget.Toast.LENGTH_LONG).show()
+                                    }) {
+                                        androidx.compose.material3.Text(when {
+                                            end -> "End average-speed section here"
+                                            v.sectionTo != null -> "Replace section starting here"
+                                            else -> "Start average-speed section here"
+                                        })
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(enabled = address.isNotBlank(), onClick = {
+                                val p = SavedPlace(address.trim(), "Saved map point", point[0], point[1])
+                                settings.update { it.copy(addresses = listOf(p) + it.addresses.filterNot { a -> a.name.equals(p.name, true) }) }
+                                pin = null
+                            }) { androidx.compose.material3.Text("Save address") }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { pin = null }) { androidx.compose.material3.Text("Cancel") }
+                        },
+                    )
+                }
                 BackHandler(enabled = screen != Screen.Home) { goHome() }
                 when (screen) {
                     Screen.Home -> HomeScreen(
-                        map = { m -> mapView(m, 0.55f) },
+                        map = { m -> mapView(m.pointerInput(app.phoneMap) {
+                            detectTapGestures(onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
+                        }, 0.55f) },
                         home = v.home, work = v.work, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
                         whereLine = listOf(roadHere, lightLine(v.theme, sun, nowMs)).filter { it.isNotEmpty() }.joinToString(" \u00B7 "),
-                        onZoom = { d -> homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
+                        onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
                             ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
                         },
@@ -235,7 +305,7 @@ class MainActivity : ComponentActivity() {
                             } else null,
                             search = { q ->
                                 val e = gps.state.value.estimate
-                                routing.search(q, e?.lat, e?.lon)
+                                routing.search(q, e?.lat, e?.lon, v.addresses)
                             },
                             onBack = { goHome() },
                             onPick = { p ->
@@ -256,7 +326,7 @@ class MainActivity : ComponentActivity() {
                             onSelect = routing::select,
                             onGo = {
                                 val to = p?.to
-                                startError = routing.startDrive(voice, v.avoid) { pts -> feed.setRoute(pts) }
+                                startError = routing.startDrive(voice, v.avoid, v.sectionFrom, v.sectionTo) { pts -> feed.setRoute(pts) }
                                 if (startError == null) {
                                     to?.let(settings::addRecent)
                                     feed.setAlternatives(null)

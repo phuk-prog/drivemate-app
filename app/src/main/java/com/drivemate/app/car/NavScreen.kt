@@ -118,7 +118,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             else -> {
                 val step = ui.steps.getOrNull(s.stepIndex)
                 if (step != null) {
-                    val info = RoutingInfo.Builder().setCurrentStep(carStep(step), distance(s.toStepM))
+                    val info = RoutingInfo.Builder().setCurrentStep(carStep(step, s.showLanes(ui.gpsLost)), distance(s.toStepM))
                     ui.steps.getOrNull(s.thenIndex)?.let { info.setNextStep(carStep(it)) }
                     b.setNavigationInfo(info.build())
                 }
@@ -128,7 +128,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         return b.build()
     }
 
-    private fun carStep(st: Navigation.Step): Step {
+    private fun carStep(st: Navigation.Step, approaching: Boolean = false): Step {
         val ring = st.type == Navigation.Maneuver.Roundabout && st.ringExitDeg >= 0
         val type = if (ring) Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW_WITH_ANGLE else CarIcons.type(st.type)
         val icon = CarIcons.maneuver(st.type, if (ring) st.ringExitDeg else st.turnDeg, st.roundaboutExit, st.ringArmsDeg)
@@ -140,6 +140,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         if (ring) m.setRoundaboutExitAngle((((st.ringExitDeg - 180.0) % 360 + 360) % 360).toInt().coerceIn(1, 360))
         val cue = st.text.ifEmpty { st.road }
         val b = Step.Builder(SpannableString(cue)).setManeuver(m.build())
+        if (approaching) CarIcons.addLanes(b, st)
         if (st.road.isNotEmpty()) b.setRoad(st.road)
         return b.build()
     }
@@ -148,7 +149,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         val s = ui.state ?: return null
         val step = ui.steps.getOrNull(s.stepIndex) ?: return null
         val t = Trip.Builder()
-            .addStep(carStep(step), estimate(s.toStepM, 0.0))
+            .addStep(carStep(step, s.showLanes(ui.gpsLost)), estimate(s.toStepM, 0.0))
             .addDestination(
                 Destination.Builder().setName(ui.let { app.routing.drive.value?.destinationName ?: "" }).build(),
                 estimate(s.remainingM, s.remainingS + (ui.trafficDelayS ?: 0.0)),

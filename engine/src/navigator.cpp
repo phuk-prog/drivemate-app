@@ -39,6 +39,8 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
 void Navigator::use(Route r) {
   Guidance g = buildGuidance(r, tags_, to_, junctions_);
   etaElapsedS_ = driveTiming(r, g);
+  section_ = {};
+  saved_.match(r, g);
   route_ = std::move(r);
   guidance_ = std::move(g);
   matcher_.reset();
@@ -101,6 +103,14 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
     // "..., then turn right" when the next step comes within about 10 s.
     if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
       text += ", then " + lowerFirst(n.text);
+      // A short turn immediately followed by another on the same side can
+      // fall between fixes. Include both while keeping the instruction short.
+      if (k + 2 < static_cast<int>(guidance_.steps.size()) &&
+          (n.type == Maneuver::Right || n.type == Maneuver::Left)) {
+        const Step& next = guidance_.steps[k + 2];
+        if (next.type == n.type && next.atM - n.atM <= 30.0 && text.size() <= 90)
+          text += n.type == Maneuver::Right ? ", then right again" : ", then left again";
+      }
     } else if (gap < std::max(120.0, speed * 10.0) && n.type == Maneuver::Arrive) {
       text += ", then your destination is ahead";
     }
@@ -167,6 +177,8 @@ NavState Navigator::update(const GpsEstimate& est) {
   if (s.speedLimitMph > 0) {
     s.lowerLimitMph = lowerLimitAhead(guidance_, piece, along, s.lowerLimitInM);
   }
+  s.sectionMph = section_.sample((saved_.start >= 0 ? saved_.contains(along) : s.road.averageZone) && m.onRoute && !m.coasting && !s.offRoute, along, est.t);
+  s.sectionActive = section_.active;
   s.remainingM = std::max(0.0, line_->lengthM() - along);
   s.remainingS = std::max(0.0, etaElapsedS_.back() - elapsedAt(along));
 
@@ -200,8 +212,16 @@ NavState Navigator::update(const GpsEstimate& est) {
 
   // Arrived: at the end of the route, or at the place asked for by another way in.
   const bool atEnd = m.onRoute && s.remainingM <= cfg_.arriveWithinM;
-  const bool atPlace = distanceM(est.pos, to_) <= cfg_.arriveWithinM + 10.0;
-  if (!arrived_ && (atEnd || atPlace)) {
+  // Passing close to the destination on another carriageway must not silence
+  // the remaining turns. Allow a different entrance only at the end of the drive.
+  const bool finalApproach = s.stepIndex >= 0 && steps[s.stepIndex].type == Maneuver::Arrive;
+  const double toPlace = distanceM(est.pos, to_);
+  const bool alternateEntrance = !m.coasting && est.speedMps <= 9.0 &&
+                                 toPlace <= std::min(20.0, cfg_.arriveWithinM) &&
+                                 (!m.onRoute || m.offsetM > 10.0 || s.remainingM < 200.0);
+  const bool atPlace = alternateEntrance ||
+                       (finalApproach && s.remainingM < 200.0 && toPlace <= cfg_.arriveWithinM + 10.0);
+  if (!arrived_ && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace)) {
     arrived_ = true;
     s.arrived = true;
     s.say.push_back(steps.back().text);
@@ -240,6 +260,9 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const double v = std::max(est.speedMps, 5.0);
   const bool fast = fastRoad(s.road) || est.speedMps > 22.0;
   int& said = said_[k];
+  const double laneRange = s.road.refStyle == RefStyle::Motorway ? 1609.344 :
+                           s.speedLimitMph >= 50 ? 804.672 : 274.32;
+  const std::string lanes = !est.coasting && d <= laneRange ? laneAdvice(st.lanes) : "";
   const bool gapOk = est.t - lastPromptT_ >= cfg_.minPromptGapS;
   auto speak = [&](int level, const std::string& text) {
     said |= level;
@@ -260,8 +283,12 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   }
 
   const double act = std::clamp(v * 7.0, 40.0, fast ? 300.0 : 150.0);
-  if (!(said & kAct) && d <= act) {
-    speak(kAct, spoken(k, true, v));
+  if (!(said & kAct) && d <= act) {  // avoid a late lane change on a very short approach
+    const auto action = spoken(k, true, v);
+    if (!lanes.empty() && !(said & kPrepare) && d >= v * 5.0 && action == st.text)
+      speak(kAct, lanes + ". " + action);
+    else
+      speak(kAct, action);
     return;
   }
   if (fast) {
@@ -269,16 +296,16 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
       speak(kFar, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
       return;
     }
-    if (!(said & kHalf) && d <= 900.0 && d >= std::max(act * 1.6, 500.0) && gapOk) {
-      speak(kHalf, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
+    if (!(said & kHalf) && d <= (st.lanes.use.empty() ? 900.0 : std::min(900.0, laneRange)) && d >= std::max(act * 1.6, 500.0) && gapOk) {
+      speak(kHalf, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)) + (lanes.empty() ? "" : ". " + lanes));
       said |= kPrepare;
       return;
     }
     return;
   }
-  const double prepare = std::clamp(v * 25.0, 150.0, 500.0);
+  const double prepare = std::clamp(v * 25.0, 150.0, st.lanes.use.empty() ? 500.0 : std::min(500.0, laneRange));
   if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && gapOk) {
-    speak(kPrepare, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
+    speak(kPrepare, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)) + (lanes.empty() ? "" : ". " + lanes));
   }
 }
 
