@@ -31,6 +31,9 @@ class MapView {
   void clearSources();
 
   void setTheme(Theme t);
+  // The most detailed zoom any map file has at this point (10 for the UK
+  // overview, 14 in a downloaded region, 0 with none).
+  int dataZoomAt(double lat, double lon) const;
   void setRoute(const std::vector<LatLon>& points);  // empty: no route
   void setRouteProgress(double metresDone);
   // Other routes to choose from (the route preview), drawn grey under the route.

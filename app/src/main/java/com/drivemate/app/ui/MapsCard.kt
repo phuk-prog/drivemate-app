@@ -43,7 +43,7 @@ fun MapsCard(
         )
         if (ui.packs.isEmpty()) {
             ui.catalogueError?.let { Text(it, color = c.trafficSlow, fontSize = 14.sp) }
-            Button(onClick = onRefresh, enabled = !ui.loading, colors = ButtonDefaults.buttonColors(containerColor = c.brand)) {
+            Button(onClick = onRefresh, enabled = !ui.loading, colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) {
                 Text(if (ui.loading) "Getting the list…" else "Show regions")
             }
             return@Column
@@ -70,11 +70,11 @@ fun MapsCard(
                     is MapPacks.Status.Downloading, MapPacks.Status.Checking -> OutlinedButton(onClick = { onDelete(p) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Stop", color = c.text) }
                     MapPacks.Status.WaitingForWifi -> Button(
                         onClick = { onDownload(p, true) }, modifier = Modifier.heightIn(min = 44.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = c.brand),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
                     ) { Text("Use mobile data") }
                     else -> Button(
                         onClick = { onDownload(p, false) }, modifier = Modifier.heightIn(min = 44.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = c.brand),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
                     ) { Text("Download") }
                 }
             }

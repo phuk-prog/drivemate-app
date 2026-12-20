@@ -3,6 +3,7 @@
 
 #include <jni.h>
 
+#include <algorithm>
 #include <cmath>
 #include <mutex>
 #include <string>
@@ -174,7 +175,10 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
   if (pose.valid) {
     cam.lat = pose.pos.lat;
     cam.lon = pose.pos.lon;
-    cam.zoom = pose.zoom;
+    // Where only the UK overview (main roads) covers the car, don't zoom in
+    // past what it can show: a street-level view of it is nearly empty.
+    const int dataZoom = m->view.dataZoomAt(pose.pos.lat, pose.pos.lon);
+    cam.zoom = dataZoom > 0 ? std::min(pose.zoom, dataZoom + 4.5) : pose.zoom;
     cam.bearingDeg = pose.bearingDeg;
     cam.pitchDeg = pose.pitchDeg;
     m->view.setCar(true, pose.pos.lat, pose.pos.lon, pose.headingDeg);

@@ -74,7 +74,7 @@ fun PreviewScreen(
                         startError?.let { Text(it, color = c.danger, fontSize = 14.sp) }
                         Button(
                             onClick = onGo, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = c.brand), shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand), shape = RoundedCornerShape(16.dp),
                         ) { Text("Go", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
