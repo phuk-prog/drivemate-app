@@ -283,7 +283,10 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   }
 
   const double act = std::clamp(v * 7.0, 40.0, fast ? 300.0 : 150.0);
-  if (!(said & kAct) && d <= act) {  // avoid a late lane change on a very short approach
+  // A junction prompt waits for the gap after the last prompt, unless the junction is
+  // so close that waiting would leave too little time to say it.
+  const bool urgent = d <= v * 2.0;
+  if (!(said & kAct) && d <= act && (gapOk || urgent)) {  // avoid a late lane change on a very short approach
     const auto action = spoken(k, true, v);
     if (!lanes.empty() && !(said & kPrepare) && d >= v * 5.0 && action == st.text)
       speak(kAct, lanes + ". " + action);
