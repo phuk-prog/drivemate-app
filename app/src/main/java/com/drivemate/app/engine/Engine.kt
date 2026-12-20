@@ -22,11 +22,27 @@ object Engine {
     fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double =
         nativeDistanceM(lat1, lon1, lat2, lon2)
 
+    /** Sunrise and sunset (Unix ms) for the UTC day of [ms]; null rise/set when the sun stays up or down. */
+    data class Sun(val alwaysUp: Boolean, val alwaysDown: Boolean, val riseMs: Long, val setMs: Long) {
+        fun isDay(ms: Long) = alwaysUp || (!alwaysDown && ms >= riseMs && ms < setMs)
+    }
+
+    fun sunTimes(lat: Double, lon: Double, ms: Long): Sun {
+        val v = nativeSunTimes(lat, lon, ms)
+        return Sun(v[0] == 1L, v[0] == 2L, v[1], v[2])
+    }
+
+    /** The road at a point (name, else number), "" if none. [headingDeg]: NaN when parked. */
+    fun roadAt(core: RoutingCore, ways: WayDetails, lat: Double, lon: Double, headingDeg: Double): String =
+        String(nativeRoadAt(core.nativeHandle, ways.nativeHandle, lat, lon, headingDeg), Charsets.UTF_8)
+
     /** Used by [RoutingCore.open]: maps the core file and returns its native handle. */
     @Throws(java.io.IOException::class)
     internal fun openRoutingCore(path: String): Long = nativeOpenRoutingCore(path)
 
     private external fun nativeVersion(): String
+    private external fun nativeRoadAt(core: Long, ways: Long, lat: Double, lon: Double, heading: Double): ByteArray
+    private external fun nativeSunTimes(lat: Double, lon: Double, ms: Long): LongArray
     private external fun nativeOpenRoutingCore(path: String): Long
 
     /** Used by [WayDetails.open]: maps the road details file and returns its native handle. */

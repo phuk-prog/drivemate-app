@@ -2,6 +2,7 @@ package com.drivemate.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -27,61 +29,67 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.GpsFilter
+import com.drivemate.app.online.NearbyKind
 import com.drivemate.app.ui.theme.LocalDmColors
 
 /**
- * Home: the map following you, "Where to?", Home and Work, and recent places.
- * Until the offline data is on the phone, a card to download it.
+ * Home: the map, flat and a little zoomed out for looking around, with a slim
+ * search bar, one scrolling row of shortcuts (Home, Work, Fuel, Parking,
+ * Charging), zoom buttons, and a strip saying where you are. Recent places
+ * live in search. Until the offline data is on the phone, a card to download it.
  */
 @Composable
 fun HomeScreen(
     map: @Composable (Modifier) -> Unit,
     home: SavedPlace?,
     work: SavedPlace?,
-    recents: List<SavedPlace>,
     estimate: GpsFilter.Estimate?,
     hasLocation: Boolean,
     dataReady: Boolean,
     offlineCard: @Composable () -> Unit,
+    /** The road you are on (or ""), and when the map's look changes: "Day map until 15:54 (sunset)". */
+    whereLine: String,
     onAllowLocation: () -> Unit,
     onSearch: () -> Unit,
     onSetHome: () -> Unit,
     onSetWork: () -> Unit,
     onGo: (SavedPlace) -> Unit,
     onSettings: () -> Unit,
-    onNearby: (com.drivemate.app.online.NearbyKind) -> Unit,
+    onNearby: (NearbyKind) -> Unit,
+    onZoom: (Int) -> Unit,
 ) {
     val c = LocalDmColors.current
     Box(Modifier.fillMaxSize().background(c.ground)) {
         map(Modifier.fillMaxSize())
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Where to?
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
-                    Modifier.weight(1f).heightIn(min = 56.dp).background(c.surface, RoundedCornerShape(28.dp))
-                        .clickable(enabled = dataReady, onClick = onSearch).padding(horizontal = 18.dp)
+                    Modifier.weight(1f).heightIn(min = 48.dp).background(c.surface, RoundedCornerShape(24.dp))
+                        .clickable(enabled = dataReady, onClick = onSearch).padding(horizontal = 16.dp)
                         .semantics { contentDescription = "Search for a place" },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    GlyphIcon(Glyph.Search, c.textMuted)
-                    Text(if (dataReady) "Where to?" else "Search needs the offline data", color = c.textMuted, fontSize = 18.sp)
+                    GlyphIcon(Glyph.Search, c.textMuted, 20.dp)
+                    Text(if (dataReady) "Where to?" else "Search needs the offline data", color = c.textMuted, fontSize = 16.sp)
                 }
-                RoundButton(Glyph.Gear, "Settings", onSettings)
+                RoundButton(Glyph.Gear, "Settings", 48.dp, onSettings)
             }
             if (dataReady) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PlaceChip(Glyph.Home, home?.let { "Home" } ?: "Set Home", Modifier.weight(1f)) {
-                        if (home != null) onGo(home) else onSetHome()
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(Glyph.Home, home?.let { "Home" } ?: "Set Home") { if (home != null) onGo(home) else onSetHome() }
+                    Chip(Glyph.Work, work?.let { "Work" } ?: "Set Work") { if (work != null) onGo(work) else onSetWork() }
+                    for (k in NearbyKind.entries) {
+                        val g = when (k) { NearbyKind.Fuel -> Glyph.Fuel; NearbyKind.Parking -> Glyph.Parking; NearbyKind.Charging -> Glyph.Charging }
+                        Chip(g, k.label) { onNearby(k) }
                     }
-                    PlaceChip(Glyph.Work, work?.let { "Work" } ?: "Set Work", Modifier.weight(1f)) {
-                        if (work != null) onGo(work) else onSetWork()
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (k in com.drivemate.app.online.NearbyKind.entries) PlaceChip(Glyph.Pin, k.label, Modifier.weight(1f)) { onNearby(k) }
                 }
             }
             Spacer(Modifier.weight(1f))
+            // Zoom, on the right above the strip.
+            Column(Modifier.align(Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoundButton(Glyph.Plus, "Zoom in", 44.dp) { onZoom(1) }
+                RoundButton(Glyph.Minus, "Zoom out", 44.dp) { onZoom(-1) }
+            }
             if (!hasLocation) {
                 Column(
                     Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(16.dp)).padding(16.dp),
@@ -90,33 +98,33 @@ fun HomeScreen(
                     Text("DriveMate needs your location to guide you.", color = c.text, fontSize = 16.sp)
                     Button(onClick = onAllowLocation, colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) { Text("Allow location") }
                 }
-            } else if (estimate == null) {
-                Text(
-                    "Finding your position…", color = c.text, fontSize = 15.sp,
-                    modifier = Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                )
             }
-            if (!dataReady) {
-                offlineCard()
-            } else if (recents.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(16.dp)).padding(vertical = 6.dp)) {
-                    for (p in recents.take(3)) PlaceRow(Glyph.Clock, p.name, p.area) { onGo(p) }
-                }
+            if (!dataReady) offlineCard()
+            val line = when {
+                !hasLocation -> ""
+                estimate == null -> "Finding your position…"
+                else -> whereLine
+            }
+            if (line.isNotEmpty()) {
+                Text(
+                    line, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PlaceChip(g: Glyph, label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun Chip(g: Glyph, label: String, onClick: () -> Unit) {
     val c = LocalDmColors.current
     Row(
-        modifier.heightIn(min = 48.dp).background(c.surface, RoundedCornerShape(24.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.heightIn(min = 40.dp).background(c.surface, RoundedCornerShape(20.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        GlyphIcon(g, c.route, 22.dp)
-        Text(label, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        GlyphIcon(g, c.route, 18.dp)
+        Text(label, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

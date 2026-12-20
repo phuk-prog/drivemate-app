@@ -81,7 +81,7 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
           out.push_back(std::move(l));
         }
         const std::string_view n = nameOf(f);
-        if (!n.empty() && len > 0.06f) {
+        if (!n.empty() && len > 0.022f) {
           TileLabel l{TileLabel::Kind::Road, std::string(n), x, y, a, 10 + rank + len, rank >= 4 ? 13.0f : 15.0f};
           out.push_back(std::move(l));
         }
@@ -153,6 +153,15 @@ TileGeometry buildTile(const Tile& tile, int tileZoom) {
           const uint32_t base = static_cast<uint32_t>(p.fill.size());
           for (const auto& r : rings) p.fill.insert(p.fill.end(), r.begin(), r.end());
           triangulate(rings, base, p.fillIdx);
+          // Building outlines: the rings again, as closed lines (street-level tiles only).
+          if (c.bucket == kBuilding && tileZoom >= 14) {
+            Pending& e = buckets[kBuildingEdge];
+            for (auto r : rings) {
+              if (r.size() < 3) continue;
+              r.push_back(r.front());
+              extrudeLine(r, e.line, e.lineIdx);
+            }
+          }
         }
       }
     }

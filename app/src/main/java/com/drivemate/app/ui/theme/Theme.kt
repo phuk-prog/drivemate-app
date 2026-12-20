@@ -64,17 +64,17 @@ object RoadSign {
     val limitRing = Color(0xFFD7261E)
 }
 
-/** Driver's choice in Settings. Auto follows the phone (and later, sunset). */
+/** Driver's choice in Settings. Auto: Day map from sunrise to sunset where the car is (worked out offline). */
 enum class ThemeChoice { Day, Night, Auto }
 
 val LocalDmColors = staticCompositionLocalOf { NightBlue }
 
 @Composable
-fun DriveMateTheme(choice: ThemeChoice = ThemeChoice.Auto, content: @Composable () -> Unit) {
+fun DriveMateTheme(choice: ThemeChoice = ThemeChoice.Auto, daylight: Boolean? = null, content: @Composable () -> Unit) {
     val night = when (choice) {
         ThemeChoice.Day -> false
         ThemeChoice.Night -> true
-        ThemeChoice.Auto -> isSystemInDarkTheme()
+        ThemeChoice.Auto -> daylight?.not() ?: isSystemInDarkTheme()
     }
     val c = if (night) NightBlue else Day
     val scheme = if (night) {

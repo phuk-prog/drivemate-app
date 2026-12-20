@@ -25,6 +25,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val laneUse: List<Boolean>,
         val turnDeg: Double,
         val atM: Double,
+        /** Motorway junction number at a slip-road exit, "" if not known. */
+        val junction: String = "",
+        /** Roundabouts: arms passed or taken, as clock degrees with the entry at 180 (bottom). */
+        val ringArmsDeg: List<Double> = emptyList(),
+        /** The arm taken, or -1 when unknown. */
+        val ringExitDeg: Double = -1.0,
+        /** Where a roundabout or slip road is left (distance from the start). */
+        val leaveAtM: Double = 0.0,
     )
 
     data class State(
@@ -48,6 +56,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val snappedLon: Double,
         val alongM: Double,
         val onRoute: Boolean,
+        /** From the next step to the one after it (only meaningful when [thenIndex] >= 0). */
+        val thenGapM: Double = 0.0,
     )
 
     private var handle: Long = nativeCreate(core.nativeHandle, ways.nativeHandle)
@@ -75,6 +85,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             roadName = t[0], roadRef = t[1], roadRefStyle = RefStyle.entries[v[13].toInt()],
             say = t.drop(2),
             snappedLat = v[11], snappedLon = v[12], alongM = v[15], onRoute = v[16] != 0.0,
+            thenGapM = v.getOrElse(17) { 0.0 },
         )
     }
 
@@ -95,6 +106,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             type = Maneuver.entries[f[0].toInt()], roundaboutExit = f[1].toInt(), road = f[2], ref = f[3],
             refStyle = RefStyle.entries[f[4].toInt()], towards = f[5], text = f[6], laneArrows = arrows,
             laneUse = use, turnDeg = f[9].toDouble(), atM = f[10].toDouble(),
+            junction = f.getOrElse(11) { "" },
+            ringArmsDeg = f.getOrElse(12) { "" }.split(',').mapNotNull { it.toDoubleOrNull() },
+            ringExitDeg = f.getOrElse(13) { "-1" }.toDoubleOrNull() ?: -1.0,
+            leaveAtM = f.getOrElse(14) { "0" }.toDoubleOrNull() ?: 0.0,
         )
     }
 
@@ -103,6 +118,13 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nativeDestroy(handle)
             handle = 0L
         }
+    }
+
+    companion object {
+        /** The region map packs that hold motorway junction numbers (replaces the list). */
+        fun setMapFiles(paths: List<String>) = nativeSetMapFiles(paths.toTypedArray())
+
+        @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
     }
 
     private external fun nativeCreate(core: Long, ways: Long): Long

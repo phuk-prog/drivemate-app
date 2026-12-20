@@ -31,7 +31,8 @@ struct NavState {
   RouteMatch match;
   int stepIndex = -1;          // the next step (into Guidance::steps), -1 when none
   double toStepM = 0.0;        // distance to it along the route
-  int thenIndex = -1;          // the step after it, when close enough to show "Then"
+  int thenIndex = -1;          // the step after it: only when the next step is near and this one follows soon after
+  double thenGapM = 0.0;       // from the next step to the one after it
   int roundaboutExitsPassed = 0;  // on a roundabout: exits already passed
   RoadPiece road;              // the road the car is on
   int speedLimitMph = 0;
@@ -61,6 +62,8 @@ class Navigator {
   void startWith(Route route, LatLon to);
   // Avoid settings for this and later plans (reroutes).
   void setOptions(const RouteOptions& o) { options_ = o; }
+  // Where motorway junction numbers come from (the map packs); may be null. Not owned.
+  void setJunctions(const JunctionSource* j) { junctions_ = j; }
 
   // One GPS estimate (about once a second, and between fixes from the filter's prediction).
   NavState update(const GpsEstimate& est);
@@ -81,6 +84,7 @@ class Navigator {
 
   const RoutingCore& core_;
   const TagSource& tags_;
+  const JunctionSource* junctions_ = nullptr;
   RouteOptions options_;
   NavigatorConfig cfg_;
   LatLon to_;

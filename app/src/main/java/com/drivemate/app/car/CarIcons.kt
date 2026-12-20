@@ -12,7 +12,7 @@ import com.drivemate.app.engine.Navigation.Maneuver
 
 /** Turn arrows for the car screen, drawn in code (white on transparent; the car tints them). */
 object CarIcons {
-    fun maneuver(type: Maneuver, turnDeg: Double, exit: Int): CarIcon {
+    fun maneuver(type: Maneuver, turnDeg: Double, exit: Int, arms: List<Double> = emptyList()): CarIcon {
         val size = 128
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
@@ -29,6 +29,12 @@ object CarIcons {
                 // UK: round clockwise, out at the exit's angle.
                 c.drawCircle(64f, 60f, 24f, p)
                 c.drawLine(64f, 120f, 64f, 84f, p)
+                val faint = Paint(p).apply { alpha = 110; strokeWidth = 9f }
+                for (arm in arms) {
+                    val r = Math.toRadians(arm)
+                    c.drawLine(64f + (24f * Math.sin(r)).toFloat(), 60f - (24f * Math.cos(r)).toFloat(),
+                        64f + (48f * Math.sin(r)).toFloat(), 60f - (48f * Math.cos(r)).toFloat(), faint)
+                }
                 val a = Math.toRadians(turnDeg.takeIf { !it.isNaN() } ?: 0.0)
                 val ex = 64f + (24f * Math.sin(a)).toFloat()
                 val ey = 60f - (24f * Math.cos(a)).toFloat()

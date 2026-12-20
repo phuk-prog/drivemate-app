@@ -48,7 +48,7 @@ fun SettingsScreen(
     val c = LocalDmColors.current
     Column(Modifier.fillMaxSize().background(c.ground).safeDrawingPadding()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RoundButton(Glyph.Back, "Back", onBack)
+            RoundButton(Glyph.Back, "Back", onClick = onBack)
             Text("Settings", color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         Column(
@@ -69,7 +69,7 @@ fun SettingsScreen(
                         ) { Text(label, color = if (on) c.onBrand else c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
-                Text("Auto follows the phone's dark mode.", color = c.textMuted, fontSize = 13.sp)
+                Text("Auto: Day map from sunrise to sunset where you are, Night Blue after dark.", color = c.textMuted, fontSize = 13.sp)
             }
             Section("Voice") {
                 Toggle("Spoken directions", v.voice) { on -> onChange { it.copy(voice = on) } }

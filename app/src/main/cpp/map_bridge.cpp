@@ -21,6 +21,8 @@ struct MapHolder {
   std::vector<dm::map::ScreenLabel> labels;  // GL thread only
   double lastProgress = -1;
   double arrowAt = -2;  // the turn the arrow is drawn for (-1 none)
+  double arrowKey = 0;  // its length (zoom), to redraw when it changes
+  std::vector<dm::LatLon> arrowPts;  // GL thread only: to keep labels off it
   // Overview (route preview): a box to show flat, instead of following the car.
   std::mutex viewMutex;
   bool overview = false;
@@ -97,7 +99,8 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetRoute(JNIEn
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIEnv*, jclass, jlong h, jdouble t, jdouble lat,
                                                                            jdouble lon, jdouble speed, jdouble heading,
                                                                            jboolean onRoute, jdouble along,
-                                                                           jdouble nextTurnAt) {
+                                                                           jdouble nextTurnAt, jdouble nextTurnEnd,
+                                                                           jboolean closeUp) {
   dm::map::FollowInput in;
   in.t = t;
   in.pos = {lat, lon};
@@ -106,6 +109,8 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIE
   in.onRoute = onRoute;
   in.alongM = along;
   in.nextTurnAtM = nextTurnAt;
+  in.nextTurnEndM = nextTurnEnd;
+  in.closeUp = closeUp;
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);
   m->follow.update(in);
@@ -184,6 +189,15 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetZoom(JNIEnv
   m->follow.setZoomOverride(zoom);
 }
 
+// Looking around (Home): flatter and at a fixed zoom. Off: the driving view.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetBrowse(JNIEnv*, jclass, jlong h, jboolean browse,
+                                                                           jdouble zoom) {
+  MapHolder* m = holder(h);
+  std::lock_guard<std::mutex> l(m->followMutex);
+  m->follow.setPitch(browse ? 20.0 : 56.0);
+  m->follow.setZoomOverride(browse ? zoom : std::nan(""));
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeContextLost(JNIEnv*, jclass, jlong h) {
   holder(h)->view.contextLost();
 }
@@ -214,21 +228,30 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     cam.bearingDeg = pose.bearingDeg;
     cam.pitchDeg = pose.pitchDeg;
     m->view.setCar(true, pose.pos.lat, pose.pos.lon, pose.headingDeg);
-    // The next turn as an arrow on the route, from about 1 km before it.
+    // The next turn as an arrow on the route, from about 1 km before it: all the
+    // way round a roundabout to its exit, and longer when zoomed out (fast roads)
+    // so it stays easy to see.
     double turnAt = -1;
     std::vector<dm::LatLon> arrow;
     {
       std::lock_guard<std::mutex> l(m->followMutex);
-      if (pose.toTurnM >= -20 && pose.toTurnM < 1000) {
+      if (pose.toTurnM >= -20 - pose.turnLengthM && pose.toTurnM < 1000) {
         turnAt = pose.alongM + pose.toTurnM;
-        if (std::fabs(turnAt - m->arrowAt) > 1) arrow = m->follow.routeSlice(turnAt - 30, turnAt + 22);
+        const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
+        const double key = std::round(scale * 4) + pose.turnLengthM * 1000;
+        if (std::fabs(turnAt - m->arrowAt) > 1 || key != m->arrowKey) {
+          arrow = m->follow.routeSlice(turnAt - 30 * scale, turnAt + pose.turnLengthM + 22 * scale);
+          m->arrowKey = key;
+        }
       }
     }
     if (turnAt < 0 && m->arrowAt >= 0) {
       m->view.setTurnArrow({});
+      m->arrowPts.clear();
       m->arrowAt = -1;
     } else if (!arrow.empty()) {
       m->view.setTurnArrow(arrow);
+      m->arrowPts = arrow;
       m->arrowAt = turnAt;
     }
     if (pose.alongM != m->lastProgress) {
@@ -262,6 +285,21 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
       const size_t k = static_cast<size_t>(i);
       lo.keepClear.push_back({v[k], v[k + 1], v[k + 2], v[k + 3]});
     }
+  }
+  // Keep road names and numbers off the turn arrow.
+  if (!m->arrowPts.empty()) {
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (const auto& p : m->arrowPts) {
+      double sx, sy;
+      if (!cam.project(dm::map::Camera::mercX(p.lon) * cam.worldSize, dm::map::Camera::mercY(p.lat) * cam.worldSize, &sx, &sy))
+        continue;
+      x0 = std::min(x0, static_cast<float>(sx));
+      y0 = std::min(y0, static_cast<float>(sy));
+      x1 = std::max(x1, static_cast<float>(sx));
+      y1 = std::max(y1, static_cast<float>(sy));
+    }
+    const float pad = 14 * density;
+    if (x1 >= x0) lo.keepClear.push_back({x0 - pad, y0 - pad, x1 + pad, y1 + pad});
   }
   m->view.setLabelOptions(lo);
   try {

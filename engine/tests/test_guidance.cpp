@@ -1,3 +1,4 @@
+#include <cmath>
 #include <map>
 
 #include "check.hpp"
@@ -66,6 +67,10 @@ TEST(guidance_roundabout_counts_public_roads_clockwise) {
   CHECK_EQ(s->roundaboutExit, 2);
   CHECK_EQ(s->text, std::string("At the roundabout, take the 2nd exit onto the B4000"));
   CHECK_EQ(s->roundaboutExitsAtM.size(), static_cast<size_t>(1));
+  // The arms as drawn on the card: in at the bottom, West Street on the left, out on the right.
+  CHECK_EQ(s->ringArmsDeg.size(), static_cast<size_t>(2));
+  if (s->ringArmsDeg.size() == 2) CHECK(std::fabs(s->ringArmsDeg[0] - 270.0) < 5.0);
+  CHECK(std::fabs(s->ringExitDeg - 90.0) < 5.0);
   CHECK_EQ(s->ref, std::string("B4000"));
   CHECK(s->refStyle == dm::RefStyle::Other);
   // One step for the roundabout: none for leaving it.
@@ -131,6 +136,32 @@ TEST(guidance_two_rights_across_a_central_gap_are_one) {
   const dm::Step* s = find(g, dm::Maneuver::UTurn);
   CHECK(s != nullptr);  // two rights of about 90 degrees: back the other way
   if (s) CHECK_EQ(s->text, std::string("Make a U-turn onto Granby Hill"));
+}
+
+namespace {
+class FakeJunctions : public dm::JunctionSource {
+ public:
+  std::string junctionNear(dm::LatLon, double) const override { return "9"; }
+};
+}  // namespace
+
+TEST(guidance_motorway_exit_names_junction_and_road_ahead) {
+  FakeTags t;
+  t.way(1, {{"highway", "motorway"}, {"ref", "M61"}});
+  t.way(2, {{"highway", "motorway_link"}, {"ref", "M61"}});  // numbered like the motorway: says nothing
+  t.way(3, {{"highway", "primary"}, {"ref", "A674"}, {"name", "Clayton Road"}});
+  // North on the M61; the slip road peels off a little to the left and meets the A674.
+  auto r = route({at(180, 800), kC, at(350, 200), at(345, 400), at(300, 700)}, {1, 2, 2, 3});
+  r.exits[1] = {{1, 0.0}};
+  r.choices[1] = 2;
+  FakeJunctions j;
+  const auto g = dm::buildGuidance(r, t, at(300, 700), &j);
+  const dm::Step* s = find(g, dm::Maneuver::ExitLeft);
+  CHECK(s != nullptr);
+  if (!s) return;
+  CHECK_EQ(s->junction, std::string("9"));
+  CHECK_EQ(s->ref, std::string("A674"));
+  CHECK_EQ(s->text, std::string("At junction 9, take the exit onto the A674"));
 }
 
 TEST(guidance_lanes_from_turn_lanes) {

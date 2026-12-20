@@ -21,6 +21,7 @@ add_library(dm_engine STATIC
   src/navigator.cpp
   src/route_summary.cpp
   src/traffic.cpp
+  src/sun.cpp
   src/map/pmtiles.cpp
   src/map/mvt.cpp
   src/map/tessellate.cpp
@@ -29,6 +30,7 @@ add_library(dm_engine STATIC
   src/map/camera.cpp
   src/map/labels.cpp
   src/map/follow.cpp
+  src/map/junctions.cpp
   src/search/text.cpp
   src/search/search_index.cpp
 )

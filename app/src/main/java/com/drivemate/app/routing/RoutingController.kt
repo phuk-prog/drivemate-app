@@ -5,6 +5,7 @@ import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.engine.Planner
 import com.drivemate.app.engine.RoutingCore
+import com.drivemate.app.engine.Engine
 import com.drivemate.app.engine.Search
 import com.drivemate.app.engine.WayDetails
 import com.drivemate.app.search.SearchData
@@ -70,6 +71,18 @@ class RoutingController(
         return search.nearby(kinds, lat, lon)
     }
 
+    /** The town or village a point is in or near, "" if unknown. Call off the main thread. */
+    fun placeName(lat: Double, lon: Double): String {
+        if (search.isEmpty() && searchData.installed()) runCatching { search.add(searchData.file.path) }
+        return search.nearestPlace(lat, lon)
+    }
+
+    /** The road the car is on (name, else number), "" if unknown. Call off the main thread. */
+    fun roadAt(lat: Double, lon: Double, headingDeg: Double): String {
+        if (!core.installed()) return ""
+        return runCatching { val (c, w) = openRouting(); Engine.roadAt(c, w, lat, lon, headingDeg) }.getOrDefault("")
+    }
+
     /** Offline search near the car (or the last place known). Call off the main thread. */
     fun search(text: String, nearLat: Double?, nearLon: Double?): List<Search.Result> {
         if (search.isEmpty() && searchData.installed()) {
@@ -82,6 +95,7 @@ class RoutingController(
         return search.query(text, nearLat, nearLon, 25)
     }
 
+    @Synchronized
     private fun openRouting(): Pair<RoutingCore, WayDetails> {
         val c = routingCore ?: RoutingCore.open(core.coreFile.path).also { routingCore = it }
         val w = ways ?: WayDetails.open(File(core.coreFile.parentFile, "uk.dmcore.ways").path).also { ways = it }

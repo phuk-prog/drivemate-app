@@ -79,7 +79,7 @@ fun NearbyScreen(
     }
     Column(Modifier.fillMaxSize().background(c.ground).safeDrawingPadding()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            RoundButton(Glyph.Back, "Back", onBack)
+            RoundButton(Glyph.Back, "Back", onClick = onBack)
             Text(title, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
         Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

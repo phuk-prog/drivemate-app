@@ -61,6 +61,13 @@ struct Step {
   std::string ref;          // its number, e.g. "A38"
   RefStyle refStyle = RefStyle::None;
   std::string towards;      // signposted destinations, e.g. "A429 Chippenham, Malmesbury"
+  std::string junction;     // motorway junction number at a slip-road exit, e.g. "9"
+  // Roundabouts: where the arms meet the ring, as clock bearings (0 = top,
+  // clockwise) with the arm the car enters by at 180 (bottom). Every arm the
+  // driver passes or takes, in the order met; ringExitDeg is the one taken
+  // (-1 when unknown). Lets screens draw the real junction.
+  std::vector<double> ringArmsDeg;
+  double ringExitDeg = -1.0;
   LaneHint lanes;
   bool destinationOnLeft = false;  // Arrive only
   bool destinationSideKnown = false;
@@ -82,10 +89,19 @@ struct Guidance {
   std::vector<double> camerasAtM;     // speed cameras on the route
 };
 
+// Motorway junction numbers, when the routing core's road details lack them
+// (the map packs have them as labels). Returns "" when none is near.
+class JunctionSource {
+ public:
+  virtual ~JunctionSource() = default;
+  virtual std::string junctionNear(LatLon at, double withinM) const = 0;
+};
+
 // Builds guidance for `route`. `destination` is where the driver asked to go
 // (for "your destination is on the left"). Throws RoutingError if the road
 // details do not match the route.
-Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destination);
+Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destination,
+                       const JunctionSource* junctions = nullptr);
 
 // "1st", "2nd", "3rd", "4th", ...
 std::string ordinal(int n);

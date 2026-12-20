@@ -54,7 +54,7 @@ fun PreviewScreen(
         map(Modifier.fillMaxSize())
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                RoundButton(Glyph.Back, "Back", onBack)
+                RoundButton(Glyph.Back, "Back", onClick = onBack)
                 Column(Modifier.weight(1f).background(c.surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(preview.to.name, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (preview.to.area.isNotEmpty()) Text(preview.to.area, color = c.textMuted, fontSize = 14.sp, maxLines = 1)

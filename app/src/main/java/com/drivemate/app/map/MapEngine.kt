@@ -75,15 +75,22 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** Back to following the car. */
     fun follow() = nativeFollow(handle)
 
+    /** Looking around (Home): flatter, at [zoom]. Off: the driving view, zoom by speed. */
+    fun setBrowse(on: Boolean, zoom: Double = 15.8) = nativeSetBrowse(handle, on, zoom)
+
     /** A position for the car. [onRoute]: [lat]/[lon] is its place on the route, [alongM] along it. */
     fun updateCar(
         tSeconds: Double, lat: Double, lon: Double, speedMps: Double, headingDeg: Double, onRoute: Boolean, alongM: Double,
         /** Where the next turn is along the route (zoom in and draw its arrow), or -1. */
         nextTurnAtM: Double = -1.0,
+        /** Where that turn is done (a roundabout's exit), or -1. */
+        nextTurnEndM: Double = -1.0,
+        /** A slip-road exit or fork on a fast road: zoom in further. */
+        closeUp: Boolean = false,
     ) {
         // Below walking pace the GPS heading wanders: keep the last good one.
         if (speedMps > 1.5 && !headingDeg.isNaN()) lastHeading = headingDeg
-        nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM, nextTurnAtM)
+        nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp)
     }
 
     // Only one map view draws at a time: the newest one to get a GL surface.
@@ -142,12 +149,13 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetRoute(h: Long, latLon: DoubleArray?)
         @JvmStatic private external fun nativeUpdateCar(
             h: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, onRoute: Boolean, along: Double,
-            nextTurnAt: Double,
+            nextTurnAt: Double, nextTurnEnd: Double, closeUp: Boolean,
         )
         @JvmStatic private external fun nativeSetZoom(h: Long, zoom: Double)
         @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)
         @JvmStatic private external fun nativeShowBox(h: Long, s: Double, w: Double, n: Double, e: Double, top: Float, bottom: Float)
         @JvmStatic private external fun nativeFollow(h: Long)
+        @JvmStatic private external fun nativeSetBrowse(h: Long, browse: Boolean, zoom: Double)
         @JvmStatic private external fun nativeSetTraffic(h: Long, from: DoubleArray, to: DoubleArray, levels: IntArray)
         @JvmStatic private external fun nativeContextLost(h: Long)
         @JvmStatic private external fun nativeRender(

@@ -13,11 +13,13 @@
 
 #include "dm/geo.hpp"
 #include "dm/gps_filter.hpp"
+#include "dm/map/junctions.hpp"
 #include "dm/navigator.hpp"
 #include "dm/route_summary.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/traffic.hpp"
 #include "dm/search/search_index.hpp"
+#include "dm/sun.hpp"
 #include "dm/way_tags.hpp"
 #include "dm/uk_distance.hpp"
 
@@ -52,6 +54,16 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Engine_nativeDispla
   jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
   env->SetObjectArrayElement(out, 0, toJava(env, d.value));
   env->SetObjectArrayElement(out, 1, toJava(env, d.unit));
+  return out;
+}
+
+// [kind (0 normal, 1 sun never sets, 2 never rises), sunrise ms, sunset ms] for the UTC day of `ms`.
+JNIEXPORT jlongArray JNICALL Java_com_drivemate_app_engine_Engine_nativeSunTimes(JNIEnv* env, jobject, jdouble lat,
+                                                                            jdouble lon, jlong ms) {
+  const dm::SunTimes s = dm::sunTimes(lat, lon, ms);
+  const jlong v[3] = {s.polarDay ? 1 : s.polarNight ? 2 : 0, s.riseMs, s.setMs};
+  jlongArray out = env->NewLongArray(3);
+  env->SetLongArrayRegion(out, 0, 3, v);
   return out;
 }
 
@@ -179,16 +191,45 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Engine_nativeOpenWays(JNIE
   }
 }
 
+// The name (or number) of the road at a point, for "where am I": "" when not on a road.
+JNIEXPORT jbyteArray JNICALL Java_com_drivemate_app_engine_Engine_nativeRoadAt(JNIEnv* env, jobject, jlong core, jlong ways,
+                                                                            jdouble lat, jdouble lon, jdouble heading) {
+  std::string name;
+  dm::RoutingCore::NearRoad q, best;
+  best.distanceM = 1e9;
+  // Parked (no heading): any direction; the search only accepts roads within 30 degrees of one.
+  for (int k = 0; k < (std::isnan(heading) ? 6 : 1); ++k) {
+    const double h = std::isnan(heading) ? k * 30.0 : heading;
+    if (reinterpret_cast<dm::RoutingCore*>(core)->nearestRoad({lat, lon}, h, 25.0, &q) && q.distanceM < best.distanceM) best = q;
+  }
+  q = best;
+  if (best.distanceM < 1e8) {
+    if (const dm::Tags* t = reinterpret_cast<dm::WayTagsFile*>(ways)->way(q.way)) {
+      name = t->get("name");
+      if (name.empty()) name = t->get("ref");
+    }
+  }
+  jbyteArray out = env->NewByteArray(static_cast<jsize>(name.size()));
+  env->SetByteArrayRegion(out, 0, static_cast<jsize>(name.size()), reinterpret_cast<const jbyte*>(name.data()));
+  return out;
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Engine_nativeCloseWays(JNIEnv*, jobject, jlong h) {
   delete reinterpret_cast<dm::WayTagsFile*>(h);
 }
 
 namespace {
+// Motorway junction numbers from the installed map packs, for every navigator.
+dm::map::TileJunctions& junctions() {
+  static dm::map::TileJunctions j;
+  return j;
+}
+
 // The navigator and the state of its last update, so Kotlin can read the texts.
 struct NavHolder {
   dm::Navigator nav;
   dm::NavState last;
-  NavHolder(const dm::RoutingCore& c, const dm::TagSource& t) : nav(c, t) {}
+  NavHolder(const dm::RoutingCore& c, const dm::TagSource& t) : nav(c, t) { nav.setJunctions(&junctions()); }
 };
 NavHolder* holder(jlong h) { return reinterpret_cast<NavHolder*>(h); }
 
@@ -221,6 +262,20 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeDestroy(JN
   delete holder(h);
 }
 
+// The region map packs to read motorway junction numbers from (replaces the list).
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetMapFiles(JNIEnv* env, jclass,
+                                                                                jobjectArray paths) {
+  junctions().clear();
+  const jsize n = env->GetArrayLength(paths);
+  for (jsize i = 0; i < n; ++i) {
+    auto js = static_cast<jstring>(env->GetObjectArrayElement(paths, i));
+    const char* c = env->GetStringUTFChars(js, nullptr);
+    junctions().addFile(c);
+    env->ReleaseStringUTFChars(js, c);
+    env->DeleteLocalRef(js);
+  }
+}
+
 // Returns null when started, else the reason there is no route.
 JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeStart(JNIEnv* env, jobject, jlong h,
                                                                              jdouble fromLat, jdouble fromLon,
@@ -236,7 +291,7 @@ JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeStart(J
 }
 
 // [active, stepIndex, toStepM, thenIndex, exitsPassed, speedLimitMph, remainingM, remainingS,
-//  offRoute, rerouted, arrived, onRouteLat, onRouteLon, roadRefStyle, motorway]
+//  offRoute, rerouted, arrived, onRouteLat, onRouteLon, roadRefStyle, motorway, alongM, onRoute, thenGapM]
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUpdate(
     JNIEnv* env, jobject, jlong h, jdouble t, jdouble lat, jdouble lon, jdouble speed, jdouble heading, jdouble acc,
     jboolean coasting) {
@@ -260,7 +315,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.offRoute ? 1.0 : 0.0, s.rerouted ? 1.0 : 0.0, s.arrived ? 1.0 : 0.0,
                          s.match.snapped.lat, s.match.snapped.lon, double(refStyle(s.road.refStyle)),
                          s.road.motorway ? 1.0 : 0.0, s.match.alongM,
-                         (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0};
+                         (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0, s.thenGapM};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -287,7 +342,8 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeTe
 }
 
 // The current route's steps, one string each, fields separated by tabs:
-// type, roundabout exit, road, ref, ref style, towards, text, lane arrows (|), lanes to use (1/0, |), turn degrees, at metres.
+// type, roundabout exit, road, ref, ref style, towards, text, lane arrows (|), lanes to use (1/0, |), turn degrees,
+// at metres, junction number, ring arms (clock degrees, comma separated), ring exit degrees, leave at metres.
 JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSteps(JNIEnv* env, jobject, jlong h) {
   std::vector<std::string> v;
   for (const dm::Step& st : holder(h)->nav.guidance().steps) {
@@ -296,9 +352,13 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSt
       arrows += (k ? "|" : "") + st.lanes.arrows[k];
       use += std::string(k ? "|" : "") + (st.lanes.use[k] ? "1" : "0");
     }
+    std::string arms;
+    for (size_t k = 0; k < st.ringArmsDeg.size(); ++k) arms += (k ? "," : "") + std::to_string(static_cast<int>(st.ringArmsDeg[k]));
     v.push_back(std::to_string(static_cast<int>(st.type)) + "\t" + std::to_string(st.roundaboutExit) + "\t" + st.road +
                 "\t" + st.ref + "\t" + std::to_string(refStyle(st.refStyle)) + "\t" + st.towards + "\t" + st.text +
-                "\t" + arrows + "\t" + use + "\t" + std::to_string(st.turnDeg) + "\t" + std::to_string(st.atM));
+                "\t" + arrows + "\t" + use + "\t" + std::to_string(st.turnDeg) + "\t" + std::to_string(st.atM) +
+                "\t" + st.junction + "\t" + arms + "\t" + std::to_string(st.ringExitDeg) + "\t" +
+                std::to_string(st.leaveAtM));
   }
   return strings(env, v);
 }
@@ -472,6 +532,22 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeLevel(JN
 }
 
 // Places of these kinds (newline-separated UTF-8) near a point, as for nativeQuery.
+// The town or village a point is in or near ("" if none), as UTF-8.
+JNIEXPORT jbyteArray JNICALL Java_com_drivemate_app_engine_Search_nativeNearestPlace(JNIEnv* env, jclass, jlongArray files,
+                                                                                   jdouble lat, jdouble lon) {
+  const jsize n = env->GetArrayLength(files);
+  std::vector<jlong> hs(static_cast<size_t>(n));
+  env->GetLongArrayRegion(files, 0, n, hs.data());
+  std::string name;
+  for (jlong h : hs) {
+    name = reinterpret_cast<const dm::search::SearchIndex*>(h)->nearestPlace({lat, lon});
+    if (!name.empty()) break;
+  }
+  jbyteArray out = env->NewByteArray(static_cast<jsize>(name.size()));
+  env->SetByteArrayRegion(out, 0, static_cast<jsize>(name.size()), reinterpret_cast<const jbyte*>(name.data()));
+  return out;
+}
+
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Search_nativeNearby(JNIEnv* env, jclass, jlongArray files,
                                                                                jbyteArray kinds, jdouble lat, jdouble lon,
                                                                                jdouble radius, jint limit,

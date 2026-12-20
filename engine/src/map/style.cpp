@@ -32,14 +32,16 @@ struct RoadLook {
 };
 
 // service, minor, tertiary, secondary, primary, trunk, motorway
+// Night Blue: roads clearly lighter than the land, with near-black edges, so
+// streets stand out at a glance; A roads green and motorways blue as on UK signs.
 constexpr RoadLook kRoads[kRoadClasses] = {
-    {14.0, 0xFFFFFF, 0xD9D3C7, 0x24344B, 0x0B1524},
-    {12.0, 0xFFFFFF, 0xD3CCBF, 0x2B3D57, 0x0B1524},
-    {10.5, 0xFFFFFF, 0xC8C0B0, 0x364A68, 0x0B1524},
-    {9.5, 0xFFF4C8, 0xD9C27A, 0x3E5374, 0x0B1524},
-    {8.0, 0xC6E6CB, 0x7FB58A, 0x3F6656, 0x0B1524},
-    {6.5, 0xA9D9B2, 0x5E9C6C, 0x4A7A62, 0x0B1524},
-    {5.0, 0x93B4EC, 0x4F74BE, 0x5A6F9E, 0x0B1524},
+    {14.0, 0xFFFFFF, 0xC4BBAC, 0x3A4D6C, 0x08111F},
+    {12.0, 0xFFFFFF, 0xB8AE9C, 0x4A6086, 0x08111F},
+    {10.5, 0xFFFFFF, 0xA99E89, 0x52698F, 0x08111F},
+    {9.5, 0xFFF0B8, 0xC9A94E, 0x5E7499, 0x08111F},
+    {8.0, 0xB9E2C0, 0x5F9E6C, 0x4E9A6B, 0x08111F},
+    {6.5, 0x9ED6A9, 0x4E8C5C, 0x4E9A6B, 0x08111F},
+    {5.0, 0x86AAEA, 0x3F64B0, 0x6E93E6, 0x08111F},
 };
 
 float roadWidth(int cls, double z) {
@@ -93,12 +95,13 @@ Rgba background(Theme t) { return t == Theme::Day ? hex(0xF1EEE8) : hex(0x0E1A2B
 Paint paint(Bucket b, Theme t, double z) {
   const bool day = t == Theme::Day;
   switch (b) {
-    case kGreen: return {day ? hex(0xD3E8C6) : hex(0x11261F), 0, true};
+    case kGreen: return {day ? hex(0xCFE5C0) : hex(0x163828), 0, true};
     case kUrban: return {day ? hex(0xEBE6DE) : hex(0x112036), 0, z >= 9};
     case kWater: return {day ? hex(0xA7D0EE) : hex(0x08233F), 0, true};
     case kRiver: return {day ? hex(0xA7D0EE) : hex(0x0B2A4A), stops(z, {{12, 0.8f}, {15, 2.0f}, {18, 6.0f}}), z >= 12};
     case kStreetArea: return {day ? hex(0xFBFAF7) : hex(0x1A2A40), 0, z >= 15};
-    case kBuilding: return {day ? hex(0xDFD9CF) : hex(0x1A2B44), 0, z >= 15};
+    case kBuilding: return {day ? hex(0xDDD6CA) : hex(0x1C2D47), 0, z >= 15};
+    case kBuildingEdge: return {day ? hex(0xBFB5A5) : hex(0x33496D), stops(z, {{15, 0.6f}, {17, 1.0f}, {18, 1.4f}}), z >= 15.5};
     case kRail: return {day ? hex(0xB9B5AE) : hex(0x2A3A52), stops(z, {{11, 0.6f}, {14, 1.5f}, {18, 3.5f}}), z >= 11};
     default: break;
   }
@@ -110,7 +113,7 @@ Paint paint(Bucket b, Theme t, double z) {
     const int cls = b - kFirstCasing;
     const float w = roadWidth(cls, z);
     // A casing only once the road is wide enough to show one.
-    const float edge = z >= 13 ? 2.0f : 1.2f;
+    const float edge = z >= 15 ? 2.6f : z >= 13 ? 2.0f : 1.2f;
     return {day ? hex(kRoads[cls].dayCase) : hex(kRoads[cls].nightCase), w + edge,
             z >= kRoads[cls].minZoom && z >= 11.5};
   }
