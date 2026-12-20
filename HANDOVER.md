@@ -2,7 +2,7 @@
 
 Read this first. It says what DriveMate is, how the owner wants you to work, and where things stand. Update the "Where we are" and "Open items" sections whenever a pull request is merged.
 
-Updated 20 December 2026 for PR #18.
+Updated 20 December 2026 after PR #18 and Peter’s clarification of normal lane guidance.
 
 ## The project
 
@@ -90,27 +90,31 @@ Build steps 1 to 8 are all done and merged (PRs #1–#15):
 - **Home:** flat, zoomed-out view with + and − buttons, slim chips, a sliders Settings icon, and a strip with the current road and the sunset time.
 - **Search:** postcodes are named by their nearest town.
 
-**Step 10 (PR #18, 20 December):** Peter reported taking an earlier turn when a lane panel appeared 18 miles before the decision. Screenshots are independent and may include deliberate detours. Do not infer a continuous trip or traffic delays from them.
+**Step 10 (PR #18, merged 20 December)** Peter reported taking an earlier turn when a lane panel appeared 18 miles before the decision. Screenshots are independent and may include deliberate detours. Do not infer a continuous trip or traffic delays from them.
 
-- Phone lane arrows appear within 1 mile on motorways, 880 yards on other roads limited to at least 50 mph, and 300 yards elsewhere. Earlier fast splits and mapped through lanes get their own steps. Never invent lane numbers or an uncertain roundabout exit.
-- All distances below one mile use yards on phone, Android Auto and in speech. Test exact mile boundaries.
+**Normal lane guidance.** Peter wants guidance for the next decision, including when staying on the current road. Show keep-left or keep-right instructions and highlight the usable lane or lanes, including the second or third lane where mapped. A later turn must never make an earlier exit look like the one to take.
+
+- Where lane data is available, phone lane arrows appear within 1 mile on motorways, 880 yards on other roads limited to at least 50 mph, and 300 yards elsewhere. Earlier fast splits and mapped through lanes get their own steps. Never invent lane numbers or an uncertain roundabout exit.
+- All distances below one mile use yards on phone, Android Auto and in speech. Automated tests cover every whole yard below a mile and the change to miles.
 - Compact motorway cards distinguish the motorway being left from the target. Improved roundabout destinations, map contrast, camera tilt and zoom, status bar, mute and temporary overview.
 - Advance notice of a mapped lower limit within 200 metres. This is offline data and cannot verify a live gantry. Missing traffic is labelled unavailable.
 - In-drive ETA uses a separate timeline with provisional speed and turn allowances. Do not modify the route's original elapsed times for this. Doing so caused 3 false reroutes in 205 simulations. The route preview still uses the planner's timings.
 
+**Verification for PR #18.** The final run passed the engine checks, UK routing checks and Android 14 startup. All 205 simulated drives reached arrival with zero false reroutes. Of 7,017 steps, 6,996 were spoken before the junction. These results do not verify every lane diagram or spoken lane number.
+
 ## Open items and next steps
 
-1. **Next drive on the Pixel 8.** Check the earlier exit, through lanes, M65 J2, Bamber Bridge and Carrs Road. Compare voice, map and arrows on the actual approach. Validate timing on continuous drives, check the preview-to-drive ETA difference and check contrast in both themes. Generated previews are illustrative. No field verification yet.
-2. **Lane arrows on two-way roads.** These need a routing core in format 4, which records which way each road was drawn. The tools exist in `phuk-prog/drivemate-improvements/tools/routing_core`, but only format 3 is published. Building and publishing one needs Peter's go-ahead. Note: an earlier format-4 build was missing 619 roads, mostly in York city centre, cause not yet found.
-3. **Not yet tested:** Android Auto on a real car or the Desktop Head Unit; a TomTom key test on the phone.
-4. **Later polish:**
-   - map pan and pinch-zoom;
-   - a separate junction close-up window (for now the main map zooms in instead);
-   - lane pictures in the car;
-   - house-number search;
-   - first-run setup;
-   - Google or Mapbox keys if wanted;
-   - the average-speed-zone tracker and "road ahead" rail from the concepts.
+1. **Normal lane guidance on the Pixel 8.** Replay or check a drive past an earlier exit before the intended turn. Check left and right forks, middle lanes, shared lanes and continuing straight. Confirm the correct arrows appear at the approach distances above, clear after the split and agree with the map and voice. The phone highlights lanes visually. Explicit spoken lane numbers have not been verified.
+2. **Junctions and visibility.** Check M65 J2, Bamber Bridge and Carrs Road. Compare the exit, destination, voice, zoom and lane panel with the actual junction. Check day and night readability, lower-limit notices and the change from yards to miles. Generated previews are illustrative.
+3. **Timing and traffic.** Compare the route preview, in-drive estimate and actual arrival on uninterrupted trips. Review the 21 simulated steps without advance speech. Test live traffic on the phone with a TomTom key entered in Settings.
+4. **Android Auto.** Test on a real car or the Desktop Head Unit, including sub-mile distances.
+
+## Separate backlog
+
+These items are outside Peter’s normal lane guidance request. They do not block testing PR #18.
+
+- Optional future work includes map pan and pinch-zoom, a separate junction close-up window, lane pictures in the car, house-number search, first-run setup, optional Google or Mapbox support, average-speed zones and the road-ahead display.
+- **Routing data reference only.** Direction-specific lane arrows on two-way roads were an older idea. Only format 3 is published. Format 4 records way direction, but an earlier build was missing 619 roads, mostly in York city centre. The cause is unresolved. Tools are in `phuk-prog/drivemate-improvements/tools/routing_core`. Do not build or publish new routing data without Peter’s go-ahead.
 
 ## Older work (for background only)
 
