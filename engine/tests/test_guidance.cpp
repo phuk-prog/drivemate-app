@@ -3,6 +3,7 @@
 
 #include "check.hpp"
 #include "dm/guidance.hpp"
+#include "dm/route_summary.hpp"
 #include "dm/way_tags.hpp"
 
 namespace {
@@ -222,6 +223,7 @@ TEST(drive_timing_and_lower_limit_lookahead) {
   r.elapsedS = {0, 5, 45};
   auto g = dm::buildGuidance(r, t, r.points.back());
   const auto eta = dm::driveTiming(r, g);
+  CHECK_NEAR(dm::summarizeRoute(r, t).seconds, eta.back(), 0.001);
   CHECK_EQ(r.elapsedS[1], 5.0);
   CHECK_NEAR(eta[1], 300.0 / (45 * 0.44704) + 5, 0.1);
   CHECK_NEAR(eta.back() - eta[1], 40, 0.1);

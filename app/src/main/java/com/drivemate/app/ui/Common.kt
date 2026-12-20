@@ -48,7 +48,7 @@ fun durationText(seconds: Double): String {
 
 /** "08:42", the clock time after [seconds] from now. */
 fun arrivalText(seconds: Double): String =
-    LocalTime.now().plusSeconds(seconds.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
+    LocalTime.now().plusMinutes((seconds / 60).roundToInt().coerceAtLeast(if (seconds > 0) 1 else 0).toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
 
 /** "300 yds", "12 mi" (UK distances, from the engine). */
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }

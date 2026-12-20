@@ -206,8 +206,12 @@ NavState Navigator::update(const GpsEstimate& est) {
   // Passing close to the destination on another carriageway must not silence
   // the remaining turns. Allow a different entrance only at the end of the drive.
   const bool finalApproach = s.stepIndex >= 0 && steps[s.stepIndex].type == Maneuver::Arrive;
-  const bool atPlace = (finalApproach || (!m.onRoute && est.speedMps < 2.0)) &&
-                       s.remainingM < 200.0 && distanceM(est.pos, to_) <= cfg_.arriveWithinM + 10.0;
+  const double toPlace = distanceM(est.pos, to_);
+  const bool alternateEntrance = !m.coasting && est.speedMps <= 9.0 &&
+                                 toPlace <= std::min(20.0, cfg_.arriveWithinM) &&
+                                 (!m.onRoute || m.offsetM > 10.0 || s.remainingM < 200.0);
+  const bool atPlace = alternateEntrance ||
+                       (finalApproach && s.remainingM < 200.0 && toPlace <= cfg_.arriveWithinM + 10.0);
   if (!arrived_ && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace)) {
     arrived_ = true;
     s.arrived = true;
@@ -270,7 +274,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   }
 
   const double act = std::clamp(v * 7.0, 40.0, fast ? 300.0 : 150.0);
-  if (!(said & kAct) && d <= act) {
+  if (!(said & kAct) && d <= act) {  // avoid a late lane change on a very short approach
     const auto action = spoken(k, true, v);
     if (!lanes.empty() && !(said & kPrepare) && d >= v * 5.0 && action == st.text)
       speak(kAct, lanes + ". " + action);
@@ -283,14 +287,14 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
       speak(kFar, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
       return;
     }
-    if (!(said & kHalf) && d <= 900.0 && d >= std::max(act * 1.6, 500.0) && gapOk) {
+    if (!(said & kHalf) && d <= (st.lanes.use.empty() ? 900.0 : std::min(900.0, laneRange)) && d >= std::max(act * 1.6, 500.0) && gapOk) {
       speak(kHalf, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)) + (lanes.empty() ? "" : ". " + lanes));
       said |= kPrepare;
       return;
     }
     return;
   }
-  const double prepare = std::clamp(v * 25.0, 150.0, 500.0);
+  const double prepare = std::clamp(v * 25.0, 150.0, st.lanes.use.empty() ? 500.0 : std::min(500.0, laneRange));
   if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && gapOk) {
     speak(kPrepare, "In " + ukSpokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)) + (lanes.empty() ? "" : ". " + lanes));
   }

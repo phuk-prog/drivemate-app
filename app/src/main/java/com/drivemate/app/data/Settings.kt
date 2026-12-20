@@ -23,6 +23,7 @@ class Settings(context: Context) {
         val theme: ThemeChoice = ThemeChoice.Auto,
         val voice: Boolean = true,
         val setupDone: Boolean = false,
+        val addresses: List<SavedPlace> = emptyList(),
         val avoidMotorways: Boolean = false,
         val avoidTolls: Boolean = false,
         val avoidFerries: Boolean = false,
@@ -48,6 +49,10 @@ class Settings(context: Context) {
         }.orEmpty()
         return Values(
             theme = runCatching { ThemeChoice.valueOf(prefs.getString("theme", "Auto")!!) }.getOrDefault(ThemeChoice.Auto),
+            addresses = runCatching {
+                val a = JSONArray(prefs.getString("addresses", "[]") ?: "[]")
+                List(a.length()) { SavedPlace.fromJson(a.getJSONObject(it)) }
+            }.getOrDefault(emptyList()),
             setupDone = prefs.getBoolean("setupDone", prefs.contains("voice")),
             voice = prefs.getBoolean("voice", true),
             avoidMotorways = prefs.getBoolean("avoidMotorways", false),
@@ -65,6 +70,7 @@ class Settings(context: Context) {
             .putString("theme", v.theme.name)
             .putBoolean("voice", v.voice)
             .putBoolean("setupDone", v.setupDone)
+            .putString("addresses", JSONArray(v.addresses.map { it.toJson() }).toString())
             .putBoolean("avoidMotorways", v.avoidMotorways)
             .putBoolean("avoidTolls", v.avoidTolls)
             .putBoolean("avoidFerries", v.avoidFerries)

@@ -9,6 +9,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -227,10 +229,34 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
+                var pin by remember { mutableStateOf<DoubleArray?>(null) }
+                pin?.let { point ->
+                    var address by remember(point) { mutableStateOf("") }
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { pin = null },
+                        title = { androidx.compose.material3.Text("Save this map point") },
+                        text = {
+                            androidx.compose.material3.OutlinedTextField(value = address, onValueChange = { address = it.take(120) },
+                                label = { androidx.compose.material3.Text("House number, street and town") }, singleLine = true)
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(enabled = address.isNotBlank(), onClick = {
+                                val p = SavedPlace(address.trim(), "Saved map point", point[0], point[1])
+                                settings.update { it.copy(addresses = listOf(p) + it.addresses.filterNot { a -> a.name.equals(p.name, true) }) }
+                                pin = null
+                            }) { androidx.compose.material3.Text("Save address") }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { pin = null }) { androidx.compose.material3.Text("Cancel") }
+                        },
+                    )
+                }
                 BackHandler(enabled = screen != Screen.Home) { goHome() }
                 when (screen) {
                     Screen.Home -> HomeScreen(
-                        map = { m -> mapView(m, 0.55f) },
+                        map = { m -> mapView(m.pointerInput(app.phoneMap) {
+                            detectTapGestures(onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
+                        }, 0.55f) },
                         home = v.home, work = v.work, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
                         whereLine = listOf(roadHere, lightLine(v.theme, sun, nowMs)).filter { it.isNotEmpty() }.joinToString(" \u00B7 "),
@@ -261,7 +287,14 @@ class MainActivity : ComponentActivity() {
                             } else null,
                             search = { q ->
                                 val e = gps.state.value.estimate
-                                routing.search(q, e?.lat, e?.lon)
+                                val words = q.trim().lowercase().split(Regex("""[ ,]+"""))
+                                val saved = v.addresses.filter { a ->
+                                    val parts = a.name.lowercase().split(Regex("""[ ,]+"""))
+                                    words.all { word -> parts.any { if (word.firstOrNull()?.isDigit() == true) it == word else it.startsWith(word) } }
+                                }.map { a ->
+                                    com.drivemate.app.engine.Search.Result(a.name, a.area, com.drivemate.app.engine.Search.Kind.Address, a.lat, a.lon, -1.0)
+                                }
+                                saved + routing.search(q, e?.lat, e?.lon)
                             },
                             onBack = { goHome() },
                             onPick = { p ->

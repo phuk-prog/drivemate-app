@@ -46,8 +46,6 @@ import com.drivemate.app.routing.DriveController
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.NightBlue
 import com.drivemate.app.ui.theme.RoadSign
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 /** Road number chip in UK sign colours. */
@@ -169,6 +167,13 @@ private fun DriveCards(
             } else if (s.arrived) {
                 Text("You have arrived", color = c.onBrand, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 Text(destinationName, color = c.onBrand, fontSize = 18.sp)
+                ui.actualS?.let { actual ->
+                    if (ui.plannedS > 0.0) Text(
+                        "Planned ${durationText(ui.plannedS)} · Took ${durationText(actual)}" +
+                            (if (ui.routeChanged) " · Rerouted" else ""),
+                        color = c.onBrand, fontSize = 15.sp,
+                    )
+                }
             } else {
                 // Distance along the route to this decision, never to the following one.
                 val motorway = s.roadRefStyle == Navigation.RefStyle.Motorway
@@ -348,9 +353,9 @@ private fun DriveCards(
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // With live traffic (online), the delay ahead is added.
-            val secs = (s?.remainingS ?: 0.0) + (ui.trafficDelayS ?: 0.0)
+            val secs = if (s?.arrived == true) 0.0 else (s?.remainingS ?: 0.0) + (ui.trafficDelayS ?: 0.0)
             val mins = (secs / 60).roundToInt().coerceAtLeast(if (secs > 0) 1 else 0)
-            val eta = LocalTime.now().plusMinutes(mins.toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
+            val eta = arrivalText(secs)
             Column {
                 Text(eta, color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 Text("arrive", color = c.textMuted, fontSize = 12.sp)

@@ -86,6 +86,13 @@ fun SettingsScreen(
                     TextButton(onClick = { onChange { it.copy(recents = emptyList()) } }) { Text("Clear recent places", color = c.route) }
                 }
             }
+            Section("Saved addresses") {
+                Text("Press and hold a point on the Home map to save a numbered address for offline search.",
+                    color = c.textMuted, fontSize = 14.sp)
+                for (place in v.addresses) {
+                    SavedLine("Address", place.name) { onChange { it.copy(addresses = it.addresses - place) } }
+                }
+            }
             Section("Online extras") {
                 Text(
                     "Optional. With your own key: live traffic on the route and in arrival times, online search, " +

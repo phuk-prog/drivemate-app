@@ -55,6 +55,13 @@ jobs:
         run: |
           build/engine/dm_guide_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/journeys.tsv steps.tsv
           python3 tools/guidance/compare_old.py steps.tsv
+      - name: Report explicit average-speed tags available in this routing release
+        run: |
+          python3 - <<'PY'
+          import mmap
+          with open("core/uk.dmcore.ways", "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+              print("Average-speed tags present:", data.find(b'"average_speed"') >= 0)
+          PY
       - name: Simulated drives (205 routes) - every step spoken in time, no false reroutes
         run: build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways synthetic tools/guidance/reference/journeys.tsv --log drives.log
       - name: Recorded drives with wrong turns (15) - reroutes and arrival
@@ -112,7 +119,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "ndk;30.0.16248370" "cmake;4.1.2" > /dev/null
       - name: Build test APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew assembleDebug :app:assembleDebugAndroidTest --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: drivemate-test-apk

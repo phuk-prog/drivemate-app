@@ -73,6 +73,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
     }
 
     /** Back to following the car. */
+    fun pointAt(x: Float, y: Float) = nativePointAt(handle, x, y)
     fun gesture(x: Float, y: Float, dx: Float, dy: Float, scale: Float) = nativeGesture(handle, x, y, dx, dy, scale)
     fun recentre() = nativeRecentre(handle)
     fun follow() = nativeFollow(handle)
@@ -156,6 +157,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetZoom(h: Long, zoom: Double)
         @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)
         @JvmStatic private external fun nativeShowBox(h: Long, s: Double, w: Double, n: Double, e: Double, top: Float, bottom: Float)
+        @JvmStatic private external fun nativePointAt(h: Long, x: Float, y: Float): DoubleArray?
         @JvmStatic private external fun nativeGesture(h: Long, x: Float, y: Float, dx: Float, dy: Float, scale: Float)
         @JvmStatic private external fun nativeRecentre(h: Long)
         @JvmStatic private external fun nativeFollow(h: Long)

@@ -64,7 +64,7 @@ fun SearchScreen(
         delay(120) // wait for a pause in typing
         results = if (text.trim().length < 2) emptyList() else withContext(Dispatchers.Default) {
             val exact = search(text)
-            if (street.isNullOrBlank()) exact else (exact + search(street)).distinctBy { it.name to it.area }
+            if (street.isNullOrBlank()) exact else (exact + search(street).filter { it.kind != Search.Kind.Address }).distinctBy { Triple(it.name, it.lat, it.lon) }
         }
         // Online too (with a key), after a longer pause so each keystroke is not a request.
         onlineResults = emptyList()

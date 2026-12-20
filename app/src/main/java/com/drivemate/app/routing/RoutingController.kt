@@ -151,7 +151,9 @@ class RoutingController(
             val nav = Navigation(c, w)
             nav.startWith(plan, p.selected, avoid)
             _drive.value?.close()
-            _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon)
+            val delay = p.traffic[p.selected]?.delayS
+            _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
+                plan.options[p.selected].seconds + (delay ?: 0.0), delay)
             closePreview()
             null
         } catch (e: IOException) {

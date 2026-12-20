@@ -247,6 +247,10 @@ int main(int argc, char** argv) {
             if (!started) break;
           }
           const dm::NavState s = nav.update(e);
+          if (i + 1 == rows.size()) {
+            std::printf("Trace endpoint %s-%s gap %.1f m speed %.1f m/s remaining %.1f m offset %.1f m on route %d\n",
+                        id.c_str(), v, dm::distanceM(e.pos, fromTo.second), e.speedMps, s.remainingM, s.match.offsetM, s.match.onRoute);
+          }
           if (s.rerouted) {
             rerouteTimes.push_back(t);
             if (log.is_open()) log << id << "-" << v << " t=" << t << ": (new route)\n";

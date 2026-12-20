@@ -6,6 +6,9 @@ PKG=com.drivemate.app
 # Keep the phone's log whatever happens, for the artifact.
 trap 'adb logcat -d > logcat.txt 2>/dev/null || true' EXIT
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee device-tests.log
+grep -Eq 'OK \([1-9][0-9]* tests?\)' device-tests.log
 adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION
 adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true

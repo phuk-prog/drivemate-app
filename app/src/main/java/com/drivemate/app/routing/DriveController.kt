@@ -16,9 +16,14 @@ class DriveController(
     private val onRoute: (DoubleArray) -> Unit = {},
     private val toLat: Double = 0.0,
     private val toLon: Double = 0.0,
+    private val plannedSeconds: Double = 0.0,
+    initialDelay: Double? = null,
 ) {
     data class Ui(
         val state: Navigation.State? = null,
+        val plannedS: Double = 0.0,
+        val actualS: Double? = null,
+        val routeChanged: Boolean = false,
         val steps: List<Navigation.Step> = emptyList(),
         val speedMph: Int = 0,
         val overLimit: Boolean = false,
@@ -32,7 +37,8 @@ class DriveController(
     )
 
     private val _ui = MutableStateFlow(Ui(steps = navigation.steps, toLat = toLat, toLon = toLon))
-    @Volatile private var trafficDelay: Double? = null
+    private val startMs = android.os.SystemClock.elapsedRealtime()
+    @Volatile private var trafficDelay: Double? = initialDelay
 
     /** The route's points now (for the traffic refresh). */
     fun routePoints(): DoubleArray = navigation.routePoints()
@@ -67,6 +73,9 @@ class DriveController(
         val prev = _ui.value
         _ui.value = Ui(
             state = s,
+            plannedS = plannedSeconds,
+            actualS = prev.actualS ?: if (s.arrived) (android.os.SystemClock.elapsedRealtime() - startMs) / 1000.0 else null,
+            routeChanged = prev.routeChanged || s.rerouted,
             steps = navigation.steps,
             speedMph = mph,
             overLimit = over,

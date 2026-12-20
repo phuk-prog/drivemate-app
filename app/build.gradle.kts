@@ -68,6 +68,7 @@ android {
         // New id, so the rebuild installs next to the old DriveMate
         // (com.drivemate.android) and the two can be compared on one phone.
         applicationId = "com.drivemate.app"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 34 // Android 14
         targetSdk = 36
         versionCode = 1
@@ -122,6 +123,8 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("junit:junit:4.13.2")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)

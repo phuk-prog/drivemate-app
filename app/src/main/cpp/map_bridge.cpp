@@ -160,6 +160,19 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeFollow(JNIEnv*
   m->exploring = false;
 }
 
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_map_MapEngine_nativePointAt(
+    JNIEnv* env, jclass, jlong h, jfloat x, jfloat y) {
+  auto* m = holder(h);
+  std::lock_guard<std::mutex> l(m->viewMutex);
+  double wx, wy;
+  const auto& cam = m->screen;
+  if (!m->ready || !cam.unproject(x, y, &wx, &wy)) return nullptr;
+  const jdouble coords[] = {dm::map::Camera::latOf(wy / cam.worldSize), dm::map::Camera::lonOf(wx / cam.worldSize)};
+  auto out = env->NewDoubleArray(2);
+  if (out) env->SetDoubleArrayRegion(out, 0, 2, coords);
+  return out;
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeGesture(
     JNIEnv*, jclass, jlong h, jfloat x, jfloat y, jfloat dx, jfloat dy, jfloat scale) {
   auto* m = holder(h);
