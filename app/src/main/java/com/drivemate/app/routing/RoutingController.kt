@@ -84,15 +84,20 @@ class RoutingController(
     }
 
     /** Offline search near the car (or the last place known). Call off the main thread. */
-    fun search(text: String, nearLat: Double?, nearLon: Double?): List<Search.Result> {
+    fun search(text: String, nearLat: Double?, nearLon: Double?, addresses: List<SavedPlace> = emptyList()): List<Search.Result> {
+        val words = text.trim().lowercase().split(Regex("""[ ,]+"""))
+        val saved = addresses.filter { a ->
+            val parts = a.name.lowercase().split(Regex("""[ ,]+"""))
+            words.all { word -> parts.any { if (word.firstOrNull()?.isDigit() == true) it == word else it.startsWith(word) } }
+        }.map { a -> Search.Result(a.name, a.area, Search.Kind.Address, a.lat, a.lon, -1.0) }
         if (search.isEmpty() && searchData.installed()) {
             try {
                 search.add(searchData.file.path)
             } catch (_: IOException) {
-                return emptyList()
+                return saved
             }
         }
-        return search.query(text, nearLat, nearLon, 25)
+        return saved + search.query(text, nearLat, nearLon, 25)
     }
 
     @Synchronized
@@ -143,12 +148,14 @@ class RoutingController(
     }
 
     /** Drives the selected route of the preview. Returns null, or why it could not start. */
-    fun startDrive(voice: Voice, avoid: Int, onRoute: (DoubleArray) -> Unit): String? {
+    fun startDrive(voice: Voice, avoid: Int, sectionFrom: SavedPlace? = null, sectionTo: SavedPlace? = null, onRoute: (DoubleArray) -> Unit): String? {
         val p = _preview.value ?: return "No route"
         val plan = p.plan ?: return p.error ?: "Still planning"
         return try {
             val (c, w) = openRouting()
             val nav = Navigation(c, w)
+            if (sectionFrom != null && sectionTo != null)
+                nav.setSection(sectionFrom.lat, sectionFrom.lon, sectionTo.lat, sectionTo.lon)
             nav.startWith(plan, p.selected, avoid)
             _drive.value?.close()
             val delay = p.traffic[p.selected]?.delayS

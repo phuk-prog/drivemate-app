@@ -142,6 +142,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
     }
 
+    fun setSection(lat: Double, lon: Double, endLat: Double, endLon: Double) =
+        nativeSection(handle, lat, lon, endLat, endLon)
+
+    private external fun nativeSection(h: Long, lat: Double, lon: Double, endLat: Double, endLon: Double)
     private external fun nativeCreate(core: Long, ways: Long): Long
     private external fun nativeDestroy(handle: Long)
     private external fun nativeStart(handle: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double): String?

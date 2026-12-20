@@ -2,7 +2,7 @@
 
 Read this first. It says what DriveMate is, how the owner wants you to work, and where things stand. Update the "Where we are" and "Open items" sections whenever a pull request is merged.
 
-Updated 20 December 2026 after PR #18 and Peter’s clarification of normal lane guidance.
+Updated 20 December 2026 for PR #20.
 
 ## The project
 
@@ -98,22 +98,27 @@ Build steps 1 to 8 are all done and merged (PRs #1–#15):
 - All distances below one mile use yards on phone, Android Auto and in speech. Automated tests cover every whole yard below a mile and the change to miles.
 - Compact motorway cards distinguish the motorway being left from the target. Improved roundabout destinations, map contrast, camera tilt and zoom, status bar, mute and temporary overview.
 - Advance notice of a mapped lower limit within 200 metres. This is offline data and cannot verify a live gantry. Missing traffic is labelled unavailable.
-- In-drive ETA uses a separate timeline with provisional speed and turn allowances. Do not modify the route's original elapsed times for this. Doing so caused 3 false reroutes in 205 simulations. The route preview still uses the planner's timings.
+- In-drive ETA uses a separate timeline with provisional speed and turn allowances. Do not modify the route's original elapsed times for this. Doing so caused 3 false reroutes in 205 simulations. PR #20 applies the same ETA timeline to route previews.
 
 **Verification for PR #18.** The final run passed the engine checks, UK routing checks and Android 14 startup. All 205 simulated drives reached arrival with zero false reroutes. Of 7,017 steps, 6,996 were spoken before the junction. These results do not verify every lane diagram or spoken lane number.
 
+**Step 11 (PR #20)**
+
+- Normal lane guidance now includes spoken lane numbers on marked approaches and Android Auto lane images with direction metadata. Continue past earlier exits. Do not infer lane numbers for unknown markings.
+- The 21 missed prompt cases in PR #18 were reviewed. Repeated through steps at a single split are combined. Passing near a destination on a different carriageway must not end guidance prematurely. A turn within 30 metres of departure is shown in the phone and car preview before Go. See the UK CI job for the prompt timings and recorded drive outcomes.
+- The phone has a separate branch diagram, a road-ahead list in Overview and a planned versus elapsed time comparison at arrival. The preview and navigator now share the base ETA calculation. Traffic reports with missing delay are treated as unavailable.
+- The phone and car map support pan and pinch, with automatic recentring. First launch offers location and voice setup. On Home, press and hold to save numbered addresses or the endpoints of one directional average-speed section before driving. See `docs/SCREENS.md` for coverage limits. The existing UK offline street index does not provide nationwide house-number coverage.
+- The Android 14 CI job runs device tests for lane thresholds, the car lane image and direction data, and a sample traffic response. It checks first launch, Settings and GPS. It cannot validate car host layout or a live traffic key.
+
 ## Open items and next steps
 
-1. **Normal lane guidance on the Pixel 8.** Replay or check a drive past an earlier exit before the intended turn. Check left and right forks, middle lanes, shared lanes and continuing straight. Confirm the correct arrows appear at the approach distances above, clear after the split and agree with the map and voice. The phone highlights lanes visually. Explicit spoken lane numbers have not been verified.
-2. **Junctions and visibility.** Check M65 J2, Bamber Bridge and Carrs Road. Compare the exit, destination, voice, zoom and lane panel with the actual junction. Check day and night readability, lower-limit notices and the change from yards to miles. Generated previews are illustrative.
-3. **Timing and traffic.** Compare the route preview, in-drive estimate and actual arrival on uninterrupted trips. Review the 21 simulated steps without advance speech. Test live traffic on the phone with a TomTom key entered in Settings.
-4. **Android Auto.** Test on a real car or the Desktop Head Unit, including sub-mile distances.
+1. Replay the earlier exit and intended exit on the Pixel 8. Check lane numbers, junction diagrams, the M65 J2, Bamber Bridge and Carrs Road approaches, GPS recovery and day/night visibility. Keep the four very short prompt windows in view (two starts within 0.4 seconds, two consecutive right turns within two seconds). Do not issue stale instructions after a junction.
+2. Compare planned and elapsed times on uninterrupted drives. Verify mapped speed changes and the section estimate. Live gantries are not available. Test TomTom using the owner's existing Settings flow. Do not request keys in chat.
+3. Check Android Auto on the Desktop Head Unit or a real host, including lane images, map gestures and audio. No real car or physical device test has been claimed.
 
 ## Separate backlog
 
-These items are outside Peter’s normal lane guidance request. They do not block testing PR #18.
-
-- Optional future work includes map pan and pinch-zoom, a separate junction close-up window, lane pictures in the car, house-number search, first-run setup, optional Google or Mapbox support, average-speed zones and the road-ahead display.
+- Google or Mapbox integration is optional and outside the agreed work.
 - **Routing data reference only.** Direction-specific lane arrows on two-way roads were an older idea. Only format 3 is published. Format 4 records way direction, but an earlier build was missing 619 roads, mostly in York city centre. The cause is unresolved. Tools are in `phuk-prog/drivemate-improvements/tools/routing_core`. Do not build or publish new routing data without Peter’s go-ahead.
 
 ## Older work (for background only)

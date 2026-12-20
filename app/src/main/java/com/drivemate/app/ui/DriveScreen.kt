@@ -206,8 +206,9 @@ private fun DriveCards(
                     ManeuverIcon(if (cruise) Navigation.Maneuver.Continue else step.type, if (cruise) 0.0 else step.turnDeg,
                         c.onBrand, if (cruise) 48.dp else 60.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val d = Engine.displayDistance(s.toStepM)
-                        Text("${d.value} ${d.unit}", color = c.onBrand, fontSize = if (cruise) 36.sp else 42.sp, fontWeight = FontWeight.Bold)
+                        val d = Engine.displayDistance(s.toStepM) // yards below one mile
+                        Text("${d.value} ${d.unit}", color = c.onBrand, fontSize = if (cruise || d.value.length >= 4) 36.sp else 42.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 1)
                         if (action.isNotBlank()) Text(action, color = c.onBrand, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         if (!cruise) {
                             val label = when {

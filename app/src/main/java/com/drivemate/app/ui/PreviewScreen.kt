@@ -71,6 +71,9 @@ fun PreviewScreen(
                     plan == null -> Text(preview.error ?: "No route", color = c.danger, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
                     else -> {
                         for (o in plan.options) RouteCard(o, plan.options, o.index == preview.selected, preview.traffic[o.index]?.delayS) { onSelect(o.index) }
+                        plan.options.getOrNull(preview.selected)?.firstAction?.takeIf { it.isNotBlank() }?.let {
+                            Text("At the start · $it", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
                         startError?.let { Text(it, color = c.danger, fontSize = 14.sp) }
                         Button(
                             onClick = onGo, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),

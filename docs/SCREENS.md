@@ -23,7 +23,12 @@ Settings and places stay on the phone (`SharedPreferences`).
 - Checked: `tools/search/checks.tsv` (17 known searches must find the right place and
   a route to it) before every publish, and unit tests.
 
-## Gaps
-- No house numbers yet (postcodes get you to the street).
-- No pan/zoom gestures on the map yet.
-- Search along the route, parking and EV charging are step 7.
+## Setup, addresses and gestures
+
+The first launch offers voice and location setup. Download routing and search files on Home, then add detailed regions in Settings. The setup can be skipped. Existing preferences are kept.
+
+Press and hold the Home map to save a named or numbered address locally. Search for saved addresses on the phone or in Android Auto. The UK street index alone does not contain every property. On the phone a numbered query also checks the selected online provider when configured. A street-only match has no verified house location.
+
+Pan and pinch on the map. The view recentres after eight seconds. Overview shows the road ahead, with the next two decisions after the current one when available. The separate junction inset exaggerates the spacing of mapped branches while preserving their order. It is a diagram, not a lane count.
+
+To measure a section, press and hold its start and end in order on Home before driving. The start and end must each match the selected route within 25 metres, at least 100 metres apart along the route. Ambiguous matches and excessive detours are ignored. Settings clears the section. The average covers matched GPS samples, resets on signal loss or rerouting and is an estimate. No camera enforcement or complete national zone coverage is implied.

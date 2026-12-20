@@ -341,9 +341,14 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeTe
   return strings(env, v);
 }
 
-// The current route's steps, one string each, fields separated by tabs:
-// type, roundabout exit, road, ref, ref style, towards, text, lane arrows (|), lanes to use (1/0, |), turn degrees,
-// at metres, junction number, ring arms (clock degrees, comma separated), ring exit degrees, leave at metres.
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSection(
+    JNIEnv*, jobject, jlong h, jdouble lat, jdouble lon, jdouble endLat, jdouble endLon) {
+  holder(h)->nav.setSection({lat, lon}, {endLat, endLon});
+}
+
+// Step fields are tab-separated. The last field lists the chosen then alternative
+// branch bearings, measured relative to the incoming direction.
+
 JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSteps(JNIEnv* env, jobject, jlong h) {
   std::vector<std::string> v;
   for (const dm::Step& st : holder(h)->nav.guidance().steps) {
@@ -418,6 +423,10 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeInfo(
   jdoubleArray out = env->NewDoubleArray(5);
   env->SetDoubleArrayRegion(out, 0, 5, v);
   return out;
+}
+
+JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Planner_nativeFirstAction(JNIEnv* env, jclass, jlong h, jint i) {
+  return env->NewStringUTF(plan(h)->summaries.at(static_cast<size_t>(i)).firstAction.c_str());
 }
 
 JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Planner_nativeVia(JNIEnv* env, jclass, jlong h, jint i) {

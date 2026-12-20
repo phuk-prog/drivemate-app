@@ -29,7 +29,8 @@ Android Auto hides apps not installed from the Play Store unless you allow them:
 2. Menu (⋮) → **Developer settings** → turn on **Unknown sources**.
 3. Connect to the car. DriveMate is in the app launcher.
 
-## Not yet
-- Lane pictures on the car screen (lanes show on the phone).
-- Pan and zoom on the car map (the button is there; dragging comes later).
-- Junction close-up picture.
+## Lane pictures and map gestures
+
+Current-step lane pictures include corresponding lane direction data for the cluster. They share the phone approach thresholds, suppress stale guidance and never show the following step's lanes. Pan and pinch use host scroll and scale events. The view returns to follow after eight seconds. The separate junction inset is on the phone.
+
+The Android emulator tests construct a car step with shared lanes and check the recommendations and image. Check host rendering, gestures and audio on a real car or Desktop Head Unit before relying on them.

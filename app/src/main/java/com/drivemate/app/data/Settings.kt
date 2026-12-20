@@ -24,6 +24,8 @@ class Settings(context: Context) {
         val voice: Boolean = true,
         val setupDone: Boolean = false,
         val addresses: List<SavedPlace> = emptyList(),
+        val sectionFrom: SavedPlace? = null,
+        val sectionTo: SavedPlace? = null,
         val avoidMotorways: Boolean = false,
         val avoidTolls: Boolean = false,
         val avoidFerries: Boolean = false,
@@ -58,6 +60,7 @@ class Settings(context: Context) {
             avoidMotorways = prefs.getBoolean("avoidMotorways", false),
             avoidTolls = prefs.getBoolean("avoidTolls", false),
             avoidFerries = prefs.getBoolean("avoidFerries", false),
+            sectionFrom = place("sectionFrom"), sectionTo = place("sectionTo"),
             home = place("home"), work = place("work"), recents = recents,
             tomtomKey = prefs.getString("tomtomKey", "")!!, hereKey = prefs.getString("hereKey", "")!!,
         )
@@ -74,6 +77,8 @@ class Settings(context: Context) {
             .putBoolean("avoidMotorways", v.avoidMotorways)
             .putBoolean("avoidTolls", v.avoidTolls)
             .putBoolean("avoidFerries", v.avoidFerries)
+            .putString("sectionFrom", v.sectionFrom?.toJson()?.toString())
+            .putString("sectionTo", v.sectionTo?.toJson()?.toString())
             .putString("home", v.home?.toJson()?.toString())
             .putString("work", v.work?.toJson()?.toString())
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())

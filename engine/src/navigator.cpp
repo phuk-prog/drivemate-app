@@ -40,6 +40,7 @@ void Navigator::use(Route r) {
   Guidance g = buildGuidance(r, tags_, to_, junctions_);
   etaElapsedS_ = driveTiming(r, g);
   section_ = {};
+  saved_.match(r, g);
   route_ = std::move(r);
   guidance_ = std::move(g);
   matcher_.reset();
@@ -102,6 +103,14 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
     // "..., then turn right" when the next step comes within about 10 s.
     if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
       text += ", then " + lowerFirst(n.text);
+      // A short turn immediately followed by another on the same side can
+      // fall between fixes. Include both while keeping the instruction short.
+      if (k + 2 < static_cast<int>(guidance_.steps.size()) &&
+          (n.type == Maneuver::Right || n.type == Maneuver::Left)) {
+        const Step& next = guidance_.steps[k + 2];
+        if (next.type == n.type && next.atM - n.atM <= 30.0 && text.size() <= 90)
+          text += n.type == Maneuver::Right ? ", then right again" : ", then left again";
+      }
     } else if (gap < std::max(120.0, speed * 10.0) && n.type == Maneuver::Arrive) {
       text += ", then your destination is ahead";
     }
@@ -168,7 +177,7 @@ NavState Navigator::update(const GpsEstimate& est) {
   if (s.speedLimitMph > 0) {
     s.lowerLimitMph = lowerLimitAhead(guidance_, piece, along, s.lowerLimitInM);
   }
-  s.sectionMph = section_.sample(s.road.averageZone && m.onRoute && !m.coasting && !s.offRoute, along, est.t);
+  s.sectionMph = section_.sample((saved_.start >= 0 ? saved_.contains(along) : s.road.averageZone) && m.onRoute && !m.coasting && !s.offRoute, along, est.t);
   s.sectionActive = section_.active;
   s.remainingM = std::max(0.0, line_->lengthM() - along);
   s.remainingS = std::max(0.0, etaElapsedS_.back() - elapsedAt(along));

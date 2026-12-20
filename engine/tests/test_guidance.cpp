@@ -235,6 +235,38 @@ TEST(drive_timing_and_lower_limit_lookahead) {
   CHECK_EQ(dm::lowerLimitAhead(g, 0, 150, gap), 0);
 }
 
+TEST(preview_warns_of_an_immediate_turn) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "North Road"}});
+  t.way(2, {{"highway", "secondary"}, {"name", "East Road"}});
+  auto r = route({at(180, 8), kC, at(90, 200)}, {1, 2});
+  r.exits[1] = {{1, 0.0}};
+  r.choices[1] = 2;
+  CHECK_EQ(dm::summarizeRoute(r, t).firstAction, std::string("Turn right onto East Road"));
+  r.points.front() = at(180, 100);
+  CHECK(dm::summarizeRoute(r, t).firstAction.empty());
+}
+
+TEST(saved_section_requires_two_distinct_forward_crossings) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}});
+  auto r = route({at(180, 500), kC, at(0, 500)}, {1, 1});
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  dm::SavedSection span;
+  span.from = at(180, 100);
+  span.to = at(0, 200);
+  span.match(r, g);
+  CHECK(span.contains(500));
+  CHECK(!span.contains(380));
+  CHECK(!span.contains(720));
+  std::swap(span.from, span.to);
+  span.match(r, g);
+  CHECK(!span.contains(500));
+  span.from = at(90, 150);
+  span.match(r, g);
+  CHECK(!span.contains(500));
+}
+
 TEST(lane_advice_and_average_section) {
   dm::LaneHint lanes;
   lanes.arrows = {"left", "through", "through", "right"};
@@ -329,5 +361,7 @@ TEST(guidance_straight_middle_lanes_only_when_needed) {
   CHECK(g.steps[1].type == dm::Maneuver::Continue);
   CHECK(g.steps[1].lanes.use == std::vector<bool>({false, true, true, false}));
   t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "through|through"}});
+  CHECK(!find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::Continue));
+  t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "left|none|right"}});
   CHECK(!find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::Continue));
 }

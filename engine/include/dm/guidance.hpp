@@ -94,6 +94,13 @@ struct Guidance {
 // Lane numbers run left to right in the UK.
 std::string laneAdvice(const LaneHint& lanes);
 
+struct SavedSection {
+  LatLon from, to;
+  double start = -1, end = -1;
+  void match(const Route& route, const Guidance& g);
+  bool contains(double along) const { return start >= 0 && along >= start && along < end; }
+};
+
 struct SectionAverage {
   double startM = 0, startT = 0, previousM = 0;
   bool active = false;

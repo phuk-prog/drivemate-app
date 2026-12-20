@@ -13,6 +13,7 @@ namespace dm {
 struct RouteSummary {
   double metres = 0, seconds = 0;
   std::vector<std::string> via;  // up to 2 road numbers (or names), in driving order
+  std::string firstAction;  // immediate turn to show before the driver starts
   double motorwayM = 0;
   bool toll = false, ferry = false;
 };

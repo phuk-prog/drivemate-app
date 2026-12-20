@@ -53,7 +53,7 @@ class CarSearchScreen(car: CarContext) : Screen(car) {
         job = lifecycleScope.launch {
             delay(wait)
             val e = app.gps.state.value.estimate
-            results = if (text.trim().length < 2) emptyList() else withContext(Dispatchers.Default) { app.routing.search(text, e?.lat, e?.lon) }
+            results = if (text.trim().length < 2) emptyList() else withContext(Dispatchers.Default) { app.routing.search(text, e?.lat, e?.lon, app.settings.values.value.addresses) }
             invalidate()
         }
     }

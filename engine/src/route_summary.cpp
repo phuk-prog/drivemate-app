@@ -13,6 +13,7 @@ RouteSummary summarizeRoute(const Route& r, const TagSource& tags) {
   if (r.points.size() >= 2 && r.nodeIds.size() == r.points.size() && r.elapsedS.size() == r.points.size()) {
     const auto g = buildGuidance(r, tags, r.points.back());
     s.seconds = driveTiming(r, g).back();
+    if (g.steps.size() >= 3 && g.steps[1].atM <= 30.0) s.firstAction = g.steps[1].text;
   }
   struct Use {
     double metres = 0;

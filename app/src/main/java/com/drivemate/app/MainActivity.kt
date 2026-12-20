@@ -236,8 +236,26 @@ class MainActivity : ComponentActivity() {
                         onDismissRequest = { pin = null },
                         title = { androidx.compose.material3.Text("Save this map point") },
                         text = {
-                            androidx.compose.material3.OutlinedTextField(value = address, onValueChange = { address = it.take(120) },
+                            androidx.compose.foundation.layout.Column {
+                                androidx.compose.material3.OutlinedTextField(value = address, onValueChange = { address = it.take(120) },
                                 label = { androidx.compose.material3.Text("House number, street and town") }, singleLine = true)
+                                if (address.isBlank()) {
+                                    val end = v.sectionFrom != null && v.sectionTo == null
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        val p = SavedPlace("Section", "", point[0], point[1])
+                                        settings.update { if (end) it.copy(sectionTo = p) else it.copy(sectionFrom = p, sectionTo = null) }
+                                        pin = null
+                                        android.widget.Toast.makeText(this@MainActivity, if (end) "Section saved for your next drive"
+                                            else "Press and hold the end point next", android.widget.Toast.LENGTH_LONG).show()
+                                    }) {
+                                        androidx.compose.material3.Text(when {
+                                            end -> "End average-speed section here"
+                                            v.sectionTo != null -> "Replace section starting here"
+                                            else -> "Start average-speed section here"
+                                        })
+                                    }
+                                }
+                            }
                         },
                         confirmButton = {
                             androidx.compose.material3.TextButton(enabled = address.isNotBlank(), onClick = {
@@ -287,14 +305,7 @@ class MainActivity : ComponentActivity() {
                             } else null,
                             search = { q ->
                                 val e = gps.state.value.estimate
-                                val words = q.trim().lowercase().split(Regex("""[ ,]+"""))
-                                val saved = v.addresses.filter { a ->
-                                    val parts = a.name.lowercase().split(Regex("""[ ,]+"""))
-                                    words.all { word -> parts.any { if (word.firstOrNull()?.isDigit() == true) it == word else it.startsWith(word) } }
-                                }.map { a ->
-                                    com.drivemate.app.engine.Search.Result(a.name, a.area, com.drivemate.app.engine.Search.Kind.Address, a.lat, a.lon, -1.0)
-                                }
-                                saved + routing.search(q, e?.lat, e?.lon)
+                                routing.search(q, e?.lat, e?.lon, v.addresses)
                             },
                             onBack = { goHome() },
                             onPick = { p ->
@@ -315,7 +326,7 @@ class MainActivity : ComponentActivity() {
                             onSelect = routing::select,
                             onGo = {
                                 val to = p?.to
-                                startError = routing.startDrive(voice, v.avoid) { pts -> feed.setRoute(pts) }
+                                startError = routing.startDrive(voice, v.avoid, v.sectionFrom, v.sectionTo) { pts -> feed.setRoute(pts) }
                                 if (startError == null) {
                                     to?.let(settings::addRecent)
                                     feed.setAlternatives(null)

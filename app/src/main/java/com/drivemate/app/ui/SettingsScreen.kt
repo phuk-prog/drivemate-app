@@ -93,6 +93,15 @@ fun SettingsScreen(
                     SavedLine("Address", place.name) { onChange { it.copy(addresses = it.addresses - place) } }
                 }
             }
+            Section("Average speed") {
+                Text("Before driving, press and hold the start and end points on the Home map. DriveMate measures one saved section in that direction. The average is an estimate from GPS.",
+                    color = c.textMuted, fontSize = 14.sp)
+                if (v.sectionFrom != null) {
+                    SavedLine("Section", if (v.sectionTo != null) "Saved on this phone" else "Choose an end point") {
+                        onChange { it.copy(sectionFrom = null, sectionTo = null) }
+                    }
+                }
+            }
             Section("Online extras") {
                 Text(
                     "Optional. With your own key: live traffic on the route and in arrival times, online search, " +

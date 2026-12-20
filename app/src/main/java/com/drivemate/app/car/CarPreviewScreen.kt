@@ -67,7 +67,7 @@ class CarPreviewScreen(car: CarContext) : Screen(car) {
             val delay = p.traffic[o.index]?.delayS ?: 0.0
             val row = Row.Builder().setTitle("${durationText(o.seconds + delay)} · arrive ${arrivalText(o.seconds + delay)}")
             row.addText(distanceText(o.metres) + if (o.via.isNotEmpty()) " · via ${o.via.joinToString(", ")}" else "")
-            row.addText(reason(o, plan.options) + if (delay >= 60) " · traffic +${(delay / 60).toInt()} min" else "")
+            row.addText(if (o.firstAction.isNotEmpty()) "At the start · ${o.firstAction}" else reason(o, plan.options) + if (delay >= 60) " · traffic +${(delay / 60).toInt()} min" else "")
             list.addItem(row.build())
         }
         return b.setItemList(list.build())
@@ -77,7 +77,8 @@ class CarPreviewScreen(car: CarContext) : Screen(car) {
 
     private fun go() {
         val to = app.routing.preview.value?.to
-        val error = app.routing.startDrive(app.voice, app.settings.values.value.avoid) { pts -> app.feed.setRoute(pts) }
+        val prefs = app.settings.values.value
+        val error = app.routing.startDrive(app.voice, prefs.avoid, prefs.sectionFrom, prefs.sectionTo) { pts -> app.feed.setRoute(pts) }
         if (error == null) {
             to?.let(app.settings::addRecent)
             screenManager.popToRoot()
