@@ -116,6 +116,9 @@ int main(int argc, char** argv) {
     int steps = 0, actSaid = 0, prepareDue = 0, prepareSaid = 0, reroutes = 0, arrivals = 0, routes = 0, tooClose = 0;
     int camTotal = 0, camWarned = 0, limitDrops = 0, limitWarned = 0;
     std::vector<double> actLead, prepareLead, gaps;
+    // The tightest final prompts, so a failure names the journey and step.
+    std::vector<std::pair<double, std::string>> tight;
+    int cleanReroutesSynthetic = 0;
     for (const auto& j : journeys) {
       if (j.size() < 6) continue;
       const dm::LatLon from{std::stod(j[2]), std::stod(j[3])}, to{std::stod(j[4]), std::stod(j[5])};
@@ -209,6 +212,7 @@ int main(int argc, char** argv) {
         if (act >= 0 && act < reach) {
           ++actSaid;
           actLead.push_back(reach - act);
+          tight.push_back({reach - act, j[0] + " step " + std::to_string(k)});
         } else if (repeatHeard) {
           ++actSaid;
           actLead.push_back(0.0);
@@ -240,6 +244,21 @@ int main(int argc, char** argv) {
     std::printf("  lower speed limits announced: %d of %d drops on the routes\n", limitWarned, limitDrops);
     std::printf("  false reroutes: %d; arrivals said: %d/%d; prompts under 1.5 s apart: %d\n", reroutes, arrivals, routes,
                 tooClose);
+    std::sort(tight.begin(), tight.end());
+    for (size_t i = 0; i < tight.size() && i < 3; ++i)
+      std::printf("  tightest prompt: %s, %.1f s before the junction\n", tight[i].second.c_str(), tight[i].first);
+    // Machine-readable, for tools/ci/check_metrics.py (higher or lower is better is set there).
+    std::printf("METRIC synthetic.routes %d\n", routes);
+    std::printf("METRIC synthetic.steps %d\n", steps);
+    std::printf("METRIC synthetic.spoken_before_junction_pct %.2f\n", 100.0 * actSaid / std::max(1, steps));
+    std::printf("METRIC synthetic.lead_p5_s %.2f\n", pct(actLead, 0.05));
+    std::printf("METRIC synthetic.lead_median_s %.2f\n", pct(actLead, 0.5));
+    std::printf("METRIC synthetic.early_warning_pct %.2f\n", 100.0 * prepareSaid / std::max(1, prepareDue));
+    std::printf("METRIC synthetic.cameras_warned_pct %.2f\n", 100.0 * camWarned / std::max(1, camTotal));
+    std::printf("METRIC synthetic.limits_announced_pct %.2f\n", 100.0 * limitWarned / std::max(1, limitDrops));
+    std::printf("METRIC synthetic.false_reroutes %d\n", reroutes);
+    std::printf("METRIC synthetic.arrivals %d\n", arrivals);
+    std::printf("METRIC synthetic.close_prompts %d\n", tooClose);
     require(actSaid >= 0.99 * steps, "at least 99% of steps spoken before the junction");
     require(pct(actLead, 0.05) >= 2.0, "95% of final prompts at least 2 s before the junction");
     require(prepareSaid >= 0.97 * prepareDue, "early warning on at least 97% of steps with room for one");
@@ -251,6 +270,7 @@ int main(int argc, char** argv) {
     // before any reroute, whether the prompt came before the car got there, and whether the turn
     // on the true path went the same way as the instruction.
     int jTot = 0, jSpoken = 0, turnTot = 0, turnRight = 0;  // clean drives only: the driver followed the plan
+    int cleanReroutes = 0, wrongReroutes = 0, traceArrivals = 0, traceDrives = 0;
     std::vector<double> jLead;
     std::map<std::string, std::pair<dm::LatLon, dm::LatLon>> ends;
     for (const auto& r : readTsv(argv[5]))
@@ -352,6 +372,10 @@ int main(int argc, char** argv) {
         // Each time the driver leaves the new route, planning again is right. Planning
         // again within 8 s of the last time, before the driver could do anything new, is not.
         for (size_t k = 1; k < rerouteTimes.size(); ++k) rapid += rerouteTimes[k] - rerouteTimes[k - 1] < 8.0;
+        if (std::string(v) == "clean") cleanReroutes += static_cast<int>(rerouteTimes.size());
+        else wrongReroutes += static_cast<int>(rerouteTimes.size());
+        traceArrivals += arrived;
+        ++traceDrives;
         std::printf("%-12s %-7s reroutes %2zu, within 8 s of the last %d, arrived %s\n", id.c_str(), v,
                     rerouteTimes.size(), rapid, arrived ? "yes" : "NO");
         require(arrived, id + "-" + v + ": arrival said");
@@ -361,6 +385,14 @@ int main(int argc, char** argv) {
                 jTot, jSpoken, 100.0 * jSpoken / std::max(1, jTot), pct(jLead, 0.5));
     std::printf("true path, turns (30+ degrees): %d; turn direction matches: %d (%.1f%%)\n",
                 turnTot, turnRight, 100.0 * turnRight / std::max(1, turnTot));
+    std::printf("METRIC traces.drives %d\n", traceDrives);
+    std::printf("METRIC traces.arrivals %d\n", traceArrivals);
+    std::printf("METRIC traces.clean_reroutes %d\n", cleanReroutes);
+    std::printf("METRIC traces.wrong_reroutes %d\n", wrongReroutes);
+    std::printf("METRIC traces.junctions %d\n", jTot);
+    std::printf("METRIC traces.spoken_before_junction_pct %.2f\n", 100.0 * jSpoken / std::max(1, jTot));
+    std::printf("METRIC traces.lead_median_s %.2f\n", pct(jLead, 0.5));
+    std::printf("METRIC traces.turn_direction_pct %.2f\n", 100.0 * turnRight / std::max(1, turnTot));
     require(jTot > 0 && jSpoken >= jTot, "true path: every junction on the clean drives spoken before the car got there");
     require(turnTot > 0 && turnRight >= turnTot, "true path: every turn on the clean drives goes the way the car went");
   } else {

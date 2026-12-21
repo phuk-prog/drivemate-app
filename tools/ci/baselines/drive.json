@@ -1,0 +1,97 @@
+{
+  "synthetic.arrivals": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 205.0
+  },
+  "synthetic.cameras_warned_pct": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 100.0
+  },
+  "synthetic.close_prompts": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 1.0
+  },
+  "synthetic.early_warning_pct": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 99.79
+  },
+  "synthetic.false_reroutes": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "synthetic.lead_median_s": {
+    "better": "higher",
+    "tolerance": 0.2,
+    "value": 6.65
+  },
+  "synthetic.lead_p5_s": {
+    "better": "higher",
+    "tolerance": 0.2,
+    "value": 5.92
+  },
+  "synthetic.limits_announced_pct": {
+    "better": "higher",
+    "tolerance": 0.5,
+    "value": 87.16
+  },
+  "synthetic.routes": {
+    "better": "exact",
+    "tolerance": 0,
+    "value": 205.0
+  },
+  "synthetic.spoken_before_junction_pct": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 100.0
+  },
+  "synthetic.steps": {
+    "better": "exact",
+    "tolerance": 0,
+    "value": 6941.0
+  },
+  "traces.arrivals": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 15.0
+  },
+  "traces.clean_reroutes": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 4.0
+  },
+  "traces.drives": {
+    "better": "exact",
+    "tolerance": 0,
+    "value": 15.0
+  },
+  "traces.junctions": {
+    "better": "exact",
+    "tolerance": 0,
+    "value": 24.0
+  },
+  "traces.lead_median_s": {
+    "better": "higher",
+    "tolerance": 0.2,
+    "value": 7.0
+  },
+  "traces.spoken_before_junction_pct": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 100.0
+  },
+  "traces.turn_direction_pct": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 100.0
+  },
+  "traces.wrong_reroutes": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 49.0
+  }
+}
