@@ -1,7 +1,5 @@
 # DriveMate app: working rules
 
-- New here? Read `HANDOVER.md` first (what we are doing and where we are up to). Update it after each merge.
-
 - This repo is the full rebuild of DriveMate, a UK driving navigation app. All of the navigation code (GPS, routing, guidance, map display) is DriveMate's own.
 - The owner (Peter) reads replies on a phone: keep replies short and plain. Make decisions yourself and keep going. Stop only when a step can't be undone and could reasonably go either way.
 - Never push to `main`. Create a branch, push it, open a pull request, and merge it once CI passes.
