@@ -32,6 +32,10 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
     private var inFlight = 0
     private var focused = false
 
+    /** Test hooks: whether the speech engine is ready, and whether this app holds audio focus for speech. */
+    internal val isReady: Boolean get() = ready
+    internal val holdsFocus: Boolean @Synchronized get() = focused
+
     var muted = false
         set(value) {
             field = value
