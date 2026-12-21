@@ -103,7 +103,10 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
     const double end = std::max(s.atM, s.leaveAtM);
     const double gap = n.atM - end;
     // "..., then turn right" when the next step comes within about 10 s.
-    if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
+    // The same instruction again (a junction split into two steps) is not a second move.
+    if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive && n.text == s.text) {
+      // Said once; nothing to add.
+    } else if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
       text += ", then " + lowerFirst(n.text);
       // A short turn immediately followed by another on the same side can
       // fall between fixes. Include both while keeping the instruction short.
@@ -305,6 +308,12 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const int k = s.stepIndex;
   const Step& st = steps[k];
   const double d = s.toStepM;
+  // A straight-on or "Stay on" step with the same wording as the last one said, a short
+  // way back: the driver is still on that road and has heard it. Do not say it again.
+  if (st.type == Maneuver::Continue && d > 5.0 && st.text == lastSpoken_ && st.atM - lastSpokenAtM_ < 400.0) {
+    said_[k] |= kFar | kHalf | kPrepare | kAct;
+    return;
+  }
   // On a roundabout whose instruction was never heard (a late GPS fix, prompts
   // close together): say the exit while there is still time.
   if (d <= 5.0 && st.type == Maneuver::Roundabout && !(said_[k] & kAct) && st.roundaboutExit > 0 &&
@@ -334,6 +343,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     s.say.push_back(text);
     lastSpoken_ = text;
     lastSpokenStep_ = k;
+    lastSpokenAtM_ = steps[k].atM;
     lastPromptT_ = est.t;
   };
 
