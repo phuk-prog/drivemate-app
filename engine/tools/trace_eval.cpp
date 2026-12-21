@@ -1,6 +1,6 @@
 // trace_eval DIR
 //
-// Replays the scorecard's recorded drives (DIR/<route>-<clean|wrong1|wrong2>.csv)
+// Replays the scorecard's drives, simulated phone GPS on other routers' paths (DIR/<route>-<clean|wrong1|wrong2>.csv)
 // through the GPS filter and route matcher and compares them with the truth
 // recorded beside each fix. The planned route for every drive is the true path
 // of that route's clean drive. Prints a score table, then checks the targets
