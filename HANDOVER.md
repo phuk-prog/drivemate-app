@@ -234,3 +234,13 @@ No code change needed. Checked against the targets in the research doc:
 - The trace replay now scores guidance against the true path in each drive: a junction counts when the true car came within 15 m of it before any reroute. On the 24 junctions on the clean drives: 100% had the instruction spoken before the car got there (median lead 7 s), and 24 of 24 turns (30 degrees or more, roundabouts left out) went the way the car went. The wrong-turn drives are left to `trace_eval`.
 - Open finding (not changed): two of the five clean drives reroute. The roundabouts drive reroutes 6 s in, the city drive twice. Either DriveMate's plan starts differently from the path the car took, or the planner chooses other legal roads. Needs a look at the start and first junction.
 - The 205 synthetic journeys still use a simulated car on DriveMate's own route. No real drives exist for them.
+
+### Test metrics and baseline (`tools/ci/check_metrics.py`)
+- `dm_drive_eval` (synthetic and traces) prints `METRIC name value` lines, and names the three tightest prompts (journey and step).
+- CI pipes both drive runs to `drives.out` and runs `check_metrics.py` against `tools/ci/baselines/drive.json`. It prints each metric as BETTER, SAME or WORSE, and fails only on WORSE beyond the tolerance (MISSING fails too).
+- After a reviewed improvement, run `python3 tools/ci/check_metrics.py drives.out tools/ci/baselines/drive.json --update` and commit the baseline.
+- Current baseline: synthetic 100% of 6,941 steps spoken before the junction, 0 false reroutes, 205/205 arrivals. Traces: 24/24 junctions, 4 clean-drive reroutes, 49 reroutes on the wrong-turn drives.
+- Findings from the metrics, not yet acted on:
+  - The tightest synthetic prompt is 0.3 s before the junction (short route, step 1). Worth a metric of the tightest step-1 prompt and a fix to the start prompt timing.
+  - Clean-drive reroutes (4) are the largest real-data issue; they are held at 4 by the baseline, not fixed.
+  - Route planning time is not a CI metric. Adding one needs a tolerance, since CI runners are noisy.
