@@ -45,6 +45,7 @@ class DriveMateApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.drivemate.app.data.CrashLog.install(this)
         gps = GpsSource(this)
         settings = Settings(this)
         online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey })

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.data.Settings
 import com.drivemate.app.engine.Engine
+import com.drivemate.app.data.CrashLog
 import com.drivemate.app.location.TraceRecorder
 import com.drivemate.app.map.FrameStats
 import androidx.compose.runtime.LaunchedEffect
@@ -145,6 +146,18 @@ fun SettingsScreen(
                         .clickable { shareTrace(ctx, latest) },
                     contentAlignment = Alignment.Center,
                 ) { Text("Share latest drive log", color = c.onBrand, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                // Crashes are kept on this phone only; the driver decides whether to share them.
+                val crash = remember { CrashLog.file(ctx).takeIf { it.exists() } }
+                Text(
+                    if (crash == null) "Crash log: none. Nothing has crashed on this phone."
+                    else "Crash log: ${crash.length() / 1000} KB, kept on this phone only.",
+                    color = c.textMuted, fontSize = 13.sp,
+                )
+                if (crash != null) Box(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.surfaceLine, RoundedCornerShape(12.dp))
+                        .clickable { shareFile(ctx, crash, "text/plain", "Share crash log") },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Share crash log", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             }
             Section("About") {
                 Text("DriveMate ${Engine.version}. Our own GPS, routing, guidance and map, offline.", color = c.text, fontSize = 14.sp)
@@ -236,9 +249,12 @@ private fun KeyRow(label: String, key: String, onSet: (String) -> Unit, test: su
 }
 
 /** Sends one drive log out through the system share sheet. */
-private fun shareTrace(context: Context, file: File) {
+private fun shareTrace(context: Context, file: File) = shareFile(context, file, "text/csv", "Share drive log")
+
+/** Sends one file out through the system share sheet. */
+private fun shareFile(context: Context, file: File, mime: String, title: String) {
     val uri = FileProvider.getUriForFile(context, TraceRecorder.AUTHORITY, file)
-    val send = Intent(Intent.ACTION_SEND).setType("text/csv").putExtra(Intent.EXTRA_STREAM, uri)
+    val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "Share drive log"))
+    context.startActivity(Intent.createChooser(send, title))
 }

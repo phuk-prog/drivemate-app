@@ -230,3 +230,8 @@ No code change needed. Checked against the targets in the research doc:
 - Storage (item 30): the offline card shows what the routing and search data take, and has a delete button (two taps; refused during a drive). Map packs already had delete. Re-download is needed after delete.
 - Keys encrypted (item 31): TomTom and HERE keys are now stored encrypted with an AES key in the Android Keystore (`data/SecretBox.kt`). Keys saved before this change are encrypted on the next start. A key that cannot be decrypted (for example after a restore to another phone) reads as blank, so it has to be pasted again.
 - Kotlin only: CI builds and starts the app. Needs a check on a phone: delete and re-download, and that the TomTom key still works after an app restart.
+
+### Bundle 8 (quality, performance and release): items 34–36
+- Routing speed (item 34): measured here on the UK core (release build, 2-core sandbox), 1,000 journeys from `tools/routing/reference/journeys.tsv`: mean 115.7 ms, median 28.2 ms, 95th percentile 456 ms, slowest 4.9 s. The research doc's target was "about 1 ms average planning in CI", which this does not meet. Not changed: the routes are correct (CI's route and hierarchy checks), and a speed-up is an engine change to plan separately, with the slowest journeys looked at first. The 1 ms target needs checking for what it measures.
+- Crash log (item 35): the last crashes are kept on the phone (`crash/last-crash.txt`, about 60 KB at most), with app version, Android version and phone model. Nothing is sent anywhere. Settings → Drive logs has "Share crash log" when there is one.
+- Size budget (item 36): CI fails if the release APK is over 150 MB (prints its size). Release build already in CI (PR #21).
