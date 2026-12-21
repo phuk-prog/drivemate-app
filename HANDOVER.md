@@ -210,3 +210,11 @@ Still open in bundle 2: speed limit changes (no alert when the limit drops); a s
 - Item 21 (dark mode): Night Blue theme and the sunrise/sunset Auto theme already exist.
 - Item 22 (battery of the map): open. The GL view redraws continuously (RENDERMODE_CONTINUOUSLY), even when the map is still. Best candidate: redraw only when something moves. Not changed yet, because it can't be tested without a phone.
 - Item 33 (pan and pinch-zoom): already in the map (detectTransformGestures).
+
+### Bundle 5 (online and traffic): items 15–17, checked
+No code change needed. Checked against the targets in the research doc:
+- No keys, everything offline still works: search uses the offline index first; nearby places come from the offline map and say "add a TomTom or HERE key" when there is no key; routing and guidance never call a service. The emulator start check runs without keys.
+- Traffic every 3 minutes: the loop fetches when the route changes or after 180 s, and checks every 15 s (`DriveMateApp.trafficLoop`).
+- Route line updates straight after a refresh (no extra delay).
+- Online search: offline results show at once, online results follow after a 450 ms pause, with an 8 s network timeout. A new query cancels the old one, so stale results don't appear.
+- Not measurable here: live traffic accuracy and online search time on a good connection. These need a TomTom key pasted into Settings on Peter's phone (never in chat or the repo). Open until that test.
