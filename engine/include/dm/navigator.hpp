@@ -117,6 +117,7 @@ class Navigator {
   double lastPromptT_ = -1e9;
   std::string lastSpoken_;  // the last instruction said, to avoid repeating it
   int lastSpokenStep_ = -1;
+  double lastSpokenAtM_ = -1e9;  // route metres of the last instruction said
   std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act
   std::vector<char> cameraSaid_;  // per speed camera on the route: warned, or passed
   double limitWarnedAtM_ = -1.0;  // along the route, where the last lower limit was announced

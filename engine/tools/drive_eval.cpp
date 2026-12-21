@@ -92,12 +92,22 @@ struct Driver {
   }
 };
 
-// True when step k repeats the instruction of step k-1 and that instruction was just
-// said (a junction split into two identical steps): the driver already has it.
-bool steps_text_equal_prev_heard(const dm::Guidance& g, size_t k, const std::string& heard, double heardT, double reach) {
-  return k >= 1 && g.steps[k].type != dm::Maneuver::Arrive && g.steps[k].text == g.steps[k - 1].text &&
-         g.steps[k].atM - std::max(g.steps[k - 1].atM, g.steps[k - 1].leaveAtM) <= 30.0 &&
-         heard.find(g.steps[k].text) != std::string::npos && reach - heardT < 30.0;
+struct SaidPrompt {
+  size_t step;
+  double atM;
+  std::string text;
+};
+
+// True when the step repeats the latest instruction said before it, a short way back
+// (within 400 m): the driver already has it, and the navigator does not say it again.
+// `said` holds the step prompts in the order they were said.
+bool repeats_latest_said(const std::vector<SaidPrompt>& said, const dm::Step& step, size_t k) {
+  if (step.type == dm::Maneuver::Arrive) return false;
+  for (auto it = said.rbegin(); it != said.rend(); ++it) {
+    if (it->step >= k) continue;  // only prompts for earlier steps
+    return it->text.find(step.text) != std::string::npos && step.atM - it->atM < 400.0;
+  }
+  return false;
 }
 
 }  // namespace
@@ -149,7 +159,7 @@ int main(int argc, char** argv) {
       dm::GpsFilter filter;
       std::map<int, std::vector<std::pair<double, int>>> heard;  // step -> (time, kind 0 early 1 act)
       double lastSay = -1e9;
-      std::string lastHeardText;
+      std::vector<SaidPrompt> saidAt;  // each step prompt said, in order
       double lastHeardT = -1e9;
       bool arrived = false;
       int rr = 0;
@@ -195,7 +205,10 @@ int main(int argc, char** argv) {
             for (size_t at = say.find(", then "); at != std::string::npos; at = say.find(", then ", at + 1)) ++more;
             for (int c = 1; c <= more; ++c) heard[s.stepIndex + c].push_back({t, 1});
           }
-          lastHeardText = say;
+          // Only step prompts count, as in the navigator (camera and limit warnings do not
+          // set its last spoken instruction).
+          if (s.stepIndex >= 0 && say.find("Speed camera") == std::string::npos && say.find("Speed limit ") == std::string::npos)
+            saidAt.push_back({static_cast<size_t>(s.stepIndex), guide.steps[s.stepIndex].atM, say});
           lastHeardT = t;
           if (log.is_open()) log << j[0] << " t=" << t << " to step " << s.stepIndex << " (" << s.toStepM << " m): " << say << "\n";
         }
@@ -218,7 +231,7 @@ int main(int argc, char** argv) {
           if (kind == 0 && early < 0) early = t;
         }
         // The same instruction as the step before, heard just before: the driver already has it.
-        const bool repeatHeard = steps_text_equal_prev_heard(guide, k, lastHeardText, lastHeardT, reach);
+        const bool repeatHeard = repeats_latest_said(saidAt, guide.steps[k], k);
         if (act >= 0 && act < reach) {
           ++actSaid;
           if (k == 1 && guide.steps[k].atM < 50.0) {
@@ -241,7 +254,8 @@ int main(int argc, char** argv) {
         }
         // An early prompt is due when the previous step is at least 40 s earlier.
         const double prev = drv.timeAt(std::max(guide.steps[k - 1].atM, guide.steps[k - 1].leaveAtM));
-        if (reach - prev >= 40.0) {
+        // A repeat of a prompt the driver just had is not owed an early warning.
+        if (reach - prev >= 40.0 && !repeatHeard) {
           ++prepareDue;
           if (early >= 0 && early < reach) {
             ++prepareSaid;
