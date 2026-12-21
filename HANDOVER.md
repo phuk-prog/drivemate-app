@@ -218,3 +218,8 @@ No code change needed. Checked against the targets in the research doc:
 - Route line updates straight after a refresh (no extra delay).
 - Online search: offline results show at once, online results follow after a 450 ms pause, with an 8 s network timeout. A new query cancels the old one, so stale results don't appear.
 - Not measurable here: live traffic accuracy and online search time on a good connection. These need a TomTom key pasted into Settings on Peter's phone (never in chat or the repo). Open until that test.
+
+### Bundle 6 (voice and Android Auto): items 25–27
+- Audio focus (fix): the voice code said other audio ducks while a direction is spoken, but it never asked for audio focus. Now it requests transient may-duck focus while any direction is speaking and releases it when the last one finishes (or is stopped, or the voice is muted). Kotlin only; CI builds it. Needs a check on a phone with music playing.
+- Checked, no change: no animation on the driving or car screens (rule SA-1); no microphone use, so no microphone permission needed; car screens use the same label palette as the phone (contrast checked in bundle 4).
+- Not measurable here: button response within 2 s (DR-1) and content load within 10 s on the Desktop Head Unit or a real car. Needs Peter or a DHU run.
