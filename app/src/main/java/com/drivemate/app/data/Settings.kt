@@ -46,6 +46,9 @@ class Settings(context: Context) {
     private val _values = MutableStateFlow(load())
     val values: StateFlow<Values> = _values.asStateFlow()
 
+    // Saves again on start, so keys stored before encryption were added get sealed too.
+    init { update { it } }
+
     private fun load(): Values {
         fun place(key: String) = prefs.getString(key, null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }
         val recents = prefs.getString("recents", null)?.let { s ->
@@ -65,7 +68,7 @@ class Settings(context: Context) {
             avoidFerries = prefs.getBoolean("avoidFerries", false),
             sectionFrom = place("sectionFrom"), sectionTo = place("sectionTo"),
             home = place("home"), work = place("work"), recents = recents,
-            tomtomKey = prefs.getString("tomtomKey", "")!!, hereKey = prefs.getString("hereKey", "")!!,
+            tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
         )
     }
 
@@ -86,8 +89,8 @@ class Settings(context: Context) {
             .putString("home", v.home?.toJson()?.toString())
             .putString("work", v.work?.toJson()?.toString())
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
-            .putString("tomtomKey", v.tomtomKey)
-            .putString("hereKey", v.hereKey)
+            .putString("tomtomKey", SecretBox.seal(v.tomtomKey))
+            .putString("hereKey", SecretBox.seal(v.hereKey))
             .apply()
     }
 

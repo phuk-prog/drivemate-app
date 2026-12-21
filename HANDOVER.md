@@ -223,3 +223,10 @@ No code change needed. Checked against the targets in the research doc:
 - Audio focus (fix): the voice code said other audio ducks while a direction is spoken, but it never asked for audio focus. Now it requests transient may-duck focus while any direction is speaking and releases it when the last one finishes (or is stopped, or the voice is muted). Kotlin only; CI builds it. Needs a check on a phone with music playing.
 - Checked, no change: no animation on the driving or car screens (rule SA-1); no microphone use, so no microphone permission needed; car screens use the same label palette as the phone (contrast checked in bundle 4).
 - Not measurable here: button response within 2 s (DR-1) and content load within 10 s on the Desktop Head Unit or a real car. Needs Peter or a DHU run.
+
+### Bundle 7 (settings, data and downloads): items 28–31
+- Resume and checksums (item 28): already in routing core, search data and map packs (Range requests; SHA-256 checks).
+- Free-space check (item 29): now in all three. Search data was missing it. Checked against the published search release: the index unpacks to 94,106,696 bytes; the check needs the rest of the download, that unpacked size and a 50 MB margin.
+- Storage (item 30): the offline card shows what the routing and search data take, and has a delete button (two taps; refused during a drive). Map packs already had delete. Re-download is needed after delete.
+- Keys encrypted (item 31): TomTom and HERE keys are now stored encrypted with an AES key in the Android Keystore (`data/SecretBox.kt`). Keys saved before this change are encrypted on the next start. A key that cannot be decrypted (for example after a restore to another phone) reads as blank, so it has to be pasted again.
+- Kotlin only: CI builds and starts the app. Needs a check on a phone: delete and re-download, and that the TomTom key still works after an app restart.

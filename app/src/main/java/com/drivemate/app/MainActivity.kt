@@ -182,7 +182,13 @@ class MainActivity : ComponentActivity() {
                         .isAppearanceLightStatusBars = drive == null && !night
                 }
                 val mapView: @Composable (Modifier, Float) -> Unit = { m, cy -> DriveMap(app.phoneMap, night = night, centerY = cy, modifier = m) }
-                val offline: @Composable () -> Unit = { OfflineDataCard(coreState, searchState, routing.core.onWifi(), routing::download) }
+                val offline: @Composable () -> Unit = {
+                    OfflineDataCard(
+                        coreState, searchState, routing.core.onWifi(), routing::download,
+                        sizeBytes = routing.core.sizeBytes() + routing.searchData.sizeBytes(),
+                        onDelete = { routing.deleteOffline() },
+                    )
+                }
                 val d = drive
                 if (d != null) {
                     val ui by d.ui.collectAsState()

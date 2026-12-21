@@ -33,6 +33,8 @@ class SearchData(context: Context) {
         const val RELEASE = "search-uk-20261220T073839Z"
         const val GZ_SHA256 = "00cae11d81eca27557272dbc8cb17ee3bdfcc6259478ffeaf1bf1775bbbb2b14"
         const val GZ_BYTES = 40_419_362L
+        /** Size of the unpacked index (checked on the published release, 20 Dec 2026). */
+        const val RAW_BYTES = 94_106_696L
         const val RAW_SHA256 = "a71f53e7ba520853dd1333c71e70195becaa2c2561d5d3ba2e328584679b1102"
         private const val URL_GZ = "https://github.com/phuk-prog/drivemate-app/releases/download/$RELEASE/uk.dmsearch.gz"
     }
@@ -45,6 +47,15 @@ class SearchData(context: Context) {
 
     fun installed() = file.exists() && marker.exists() && marker.readText().trim() == RAW_SHA256
 
+    /** Bytes the search index takes on the phone. */
+    fun sizeBytes(): Long = if (folder.exists()) folder.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+
+    /** Removes the search index. */
+    fun delete() {
+        folder.deleteRecursively()
+        _state.value = State.NotInstalled
+    }
+
     suspend fun download() = withContext(Dispatchers.IO) {
         if (installed()) {
             _state.value = State.Ready(file)
@@ -54,6 +65,10 @@ class SearchData(context: Context) {
             folder.mkdirs()
             // Old releases go.
             folder.parentFile?.listFiles()?.filter { it.name != RELEASE }?.forEach { it.deleteRecursively() }
+            // Room for the rest of the download, the unpacked index and a margin (bundle 7, item 29).
+            val haveGz = File(folder, "uk.dmsearch.gz.partial").length().coerceIn(0L, GZ_BYTES)
+            val needed = (GZ_BYTES - haveGz) + RAW_BYTES
+            if (folder.usableSpace < needed + 50_000_000L) throw IOException("Not enough space: ${needed / 1_000_000} MB needed")
             val gz = File(folder, "uk.dmsearch.gz.partial")
             var have = if (gz.length() <= GZ_BYTES) gz.length() else 0L
             _state.value = State.Downloading(have, GZ_BYTES)
