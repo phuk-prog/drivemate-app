@@ -8,7 +8,7 @@
 //   drives along it at the route's own speeds with phone-like GPS error (a
 //   slowly wandering offset, sigma 4 m, as in the scorecard). Every step must be
 //   spoken before the junction; nothing may reroute; arrival must be said.
-// traces: the scorecard's recorded drives (TRACE_DIR/<route>-<variant>.csv) to
+// traces: the scorecard's drives (simulated phone GPS on other routers' paths; TRACE_DIR/<route>-<variant>.csv) to
 //   each route's destination (ROUTES.tsv: id, from lat, from lon, to lat, to lon).
 //   They follow another router's path and include wrong turns, so DriveMate
 //   reroutes each time the driver leaves its route: it must arrive, and must not
@@ -247,6 +247,11 @@ int main(int argc, char** argv) {
     require(arrivals == routes, "arrival said on every drive");
   } else if (mode == "traces" && argc >= 6) {
     const std::string dir = argv[4];
+    // Turn scoring against the true path (bundle 4-8 follow-up): junctions the real car reached
+    // before any reroute, whether the prompt came before the car got there, and whether the turn
+    // on the true path went the same way as the instruction.
+    int jTot = 0, jSpoken = 0, turnTot = 0, turnRight = 0;  // clean drives only: the driver followed the plan
+    std::vector<double> jLead;
     std::map<std::string, std::pair<dm::LatLon, dm::LatLon>> ends;
     for (const auto& r : readTsv(argv[5]))
       if (r.size() >= 5) ends[r[0]] = {{std::stod(r[1]), std::stod(r[2])}, {std::stod(r[3]), std::stod(r[4])}};
@@ -259,9 +264,14 @@ int main(int argc, char** argv) {
         bool started = false, arrived = false;
         int rapid = 0;
         std::vector<double> rerouteTimes;
+        dm::Route planned;                 // the route planned at the start
+        dm::Guidance guidePlanned;         // and its guidance
+        std::map<int, std::vector<double>> actTimes;  // step -> times an instruction for it was spoken
+        std::vector<std::pair<double, dm::LatLon>> truth;  // the real car, from the recorded truth columns
         for (size_t i = 1; i < rows.size(); ++i) {  // row 0 is the header
           const auto& x = rows[i];
           const double t = std::stod(x[0]);
+          if (x.size() >= 9) truth.push_back({t, {std::stod(x[7]), std::stod(x[8])}});
           dm::GpsEstimate e;
           if (x[6] == "1") {
             dm::GpsFix f;
@@ -278,6 +288,8 @@ int main(int argc, char** argv) {
             std::string err;
             started = nav.start(e.pos, fromTo.second, std::nan(""), &err);
             if (!started) break;
+            planned = nav.route();
+            guidePlanned = nav.guidance();
           }
           const dm::NavState s = nav.update(e);
           if (i + 1 == rows.size()) {
@@ -289,8 +301,53 @@ int main(int argc, char** argv) {
             if (log.is_open()) log << id << "-" << v << " t=" << t << ": (new route)\n";
           }
           arrived |= s.arrived;
+          // Instructions for the planned route only: after a reroute the guidance changes.
+          if (rerouteTimes.empty() && s.stepIndex >= 0)
+            for (const auto& say : s.say) {
+              if (say.rfind("In ", 0) == 0) continue;
+              actTimes[s.stepIndex].push_back(t);
+              // "..., then turn right": each "then" names one more step, which counts as spoken too.
+              int more = 0;
+              for (size_t at = say.find(", then "); at != std::string::npos; at = say.find(", then ", at + 1)) ++more;
+              for (int c = 1; c <= more; ++c) actTimes[s.stepIndex + c].push_back(t);
+            }
           if (log.is_open())
             for (const auto& say : s.say) log << id << "-" << v << " t=" << t << ": " << say << "\n";
+        }
+        // Junction scoring on the planned route, against the true path. Only the clean drives follow
+        // the plan; a wrong-turn drive leaves it on purpose (trace_eval scores those).
+        if (std::string(v) == "clean") {
+          const double cut = rerouteTimes.empty() ? 1e18 : rerouteTimes.front();
+          for (size_t k = 1; k + 1 < guidePlanned.steps.size(); ++k) {
+            const auto& st = guidePlanned.steps[k];
+            if (st.point < 0 || st.point >= static_cast<int>(planned.points.size())) continue;
+            if (std::fabs(st.turnDeg) < 30.0) continue;
+            // A roundabout's turn is not a bearing change at one point; its exit is scored by the guidance checks.
+            if (st.type == dm::Maneuver::Roundabout) continue;
+            const dm::LatLon J = planned.points[st.point];
+            size_t hit = truth.size();
+            for (size_t q = 0; q < truth.size(); ++q)
+              if (truth[q].first < cut && dm::distanceM(truth[q].second, J) <= 15.0) { hit = q; break; }
+            if (hit == truth.size()) continue;  // the car never got there on this route
+            ++jTot;
+            const double tj = truth[hit].first;
+            double act = -1;
+            auto it = actTimes.find(static_cast<int>(k));
+            if (it != actTimes.end())
+              for (double a : it->second) if (a < tj && (act < 0 || a < act)) act = a;
+            if (act >= 0) { ++jSpoken; jLead.push_back(tj - act); }
+            // The true turn: direction at about 25 m either side of the junction.
+            size_t a = hit, b = hit;
+            while (a > 0 && dm::distanceM(truth[a].second, J) < 25.0) --a;
+            while (b + 1 < truth.size() && dm::distanceM(truth[b].second, J) < 25.0) ++b;
+            if (a == hit || b == hit) continue;
+            const double in = dm::bearingDeg(truth[a].second, J), out = dm::bearingDeg(J, truth[b].second);
+            const double d = std::fmod(out - in + 540.0, 360.0) - 180.0;  // positive = right
+            if (std::fabs(d) < 30.0) continue;  // the real car went on straight
+            ++turnTot;
+            if ((d > 0) == (st.turnDeg > 0)) ++turnRight;
+            else std::printf("  turn direction differs: %s-%s step %zu, instruction %.0f deg, true path %.0f deg: %s\n", id.c_str(), v, k, st.turnDeg, d, st.text.c_str());
+          }
         }
         // Each time the driver leaves the new route, planning again is right. Planning
         // again within 8 s of the last time, before the driver could do anything new, is not.
@@ -300,6 +357,12 @@ int main(int argc, char** argv) {
         require(arrived, id + "-" + v + ": arrival said");
         require(rapid <= 1, id + "-" + v + ": at most one reroute within 8 s of another");
       }
+    std::printf("true path, junctions reached before any reroute: %d; instruction spoken before the car got there: %d (%.1f%%), median lead %.1f s\n",
+                jTot, jSpoken, 100.0 * jSpoken / std::max(1, jTot), pct(jLead, 0.5));
+    std::printf("true path, turns (30+ degrees): %d; turn direction matches: %d (%.1f%%)\n",
+                turnTot, turnRight, 100.0 * turnRight / std::max(1, turnTot));
+    require(jTot > 0 && jSpoken >= jTot, "true path: every junction on the clean drives spoken before the car got there");
+    require(turnTot > 0 && turnRight >= turnTot, "true path: every turn on the clean drives goes the way the car went");
   } else {
     std::fprintf(stderr, "unknown mode\n");
     return 2;

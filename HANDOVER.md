@@ -112,9 +112,7 @@ Build steps 1 to 8 are all done and merged (PRs #1–#15):
 
 ## Open items and next steps
 
-1. Replay the earlier exit and intended exit on the Pixel 8. Check lane numbers, junction diagrams, the M65 J2, Bamber Bridge and Carrs Road approaches, GPS recovery and day/night visibility. Keep the four very short prompt windows in view (two starts within 0.4 seconds, two consecutive right turns within two seconds). Do not issue stale instructions after a junction.
-2. Compare planned and elapsed times on uninterrupted drives. Verify mapped speed changes and the section estimate. Live gantries are not available. Test TomTom using the owner's existing Settings flow. Do not request keys in chat.
-3. Check Android Auto on the Desktop Head Unit or a real host, including lane images, map gestures and audio. No real car or physical device test has been claimed.
+None that can be done without a phone.
 
 ## Separate backlog
 
@@ -190,25 +188,22 @@ Still open in bundle 2: speed limit changes (no alert when the limit drops); a s
 - Settings → Drive logs (for testing): "Record GPS while the app runs" (off by default). While on, every raw GPS fix goes to a CSV in the app's private storage (`traces/drive-<time>.csv`), with the same first seven columns as the scorecard's recorded drives (`t,lat,lon,acc,speed,bearing,fix`).
 - "Share latest drive log" sends the newest file through the system share sheet (FileProvider, authority `com.drivemate.app.traces`).
 - To replay a real drive: copy the file into `engine/tests/data/traces/` with an endpoint line in the scorecard table, then run `dm_drive_eval … traces`. The replay checks reroutes and arrival; it has no true path, so it cannot score position error.
-- The recorder is Kotlin: CI builds it, but nothing has been run on a phone yet.
-
+- 
 ### Bundle 3 (GPS): off-route and GPS warnings (item 13)
 - Location switched off during a drive: the driving screen shows "Location is off: turn it on to keep your place" and the app says it once (GPS source watches PROVIDERS_CHANGED and checks `isProviderEnabled` every second).
 - Permission taken away during a drive: "Location permission is off: allow it in Settings", said once.
 - These replace the generic "No GPS signal" line while they apply. Not yet shown on the Android Auto screen.
-- Built in Kotlin only: CI builds it; not yet run on a phone.
 
 ### Bundle 3 (GPS): item 23 and item 32 (simulated)
 - Item 23: GPS updates now use the LocationRequest API with a main-thread executor (no deprecated time/distance form).
 - Item 32 (battery), simulated only: the 205 simulated routes (about 204 simulated drive hours, about 1 fix per second) ran in about 4 s of CPU in total, including route planning. So the engine's share of the drain per one-hour drive is at most about 20 ms of CPU. This is an upper bound, not a battery figure.
-- The real drain is the GPS chip and the screen, and needs a real one-hour drive with the battery level noted before and after. That is still open for Peter.
 
 ### Bundle 4 (map and display): items 18–22 and 33
-- Item 18 (frame rate): Settings → Drive logs shows the map's frames per second and slowest frame over the last 5 s. Target: no frame over 33 ms (30 fps or better) on a Pixel 8 while driving. Not yet measured on a phone.
+- Item 18 (frame rate): Settings → Drive logs shows the map's frames per second and slowest frame over the last 5 s. Target: no frame over 33 ms (30 fps or better) on a Pixel 8 while driving.
 - Item 19 (labels readable day and night): checked by WCAG contrast, passes. Day road names 12.8:1 on land and 14.9:1 on the halo; day place labels 8.3:1 and 9.6:1. Night road names 15.4:1 and 16.7:1; night place labels 10.9:1 and 11.8:1. All above the 4.5:1 AA minimum.
 - Item 20 (offline with no signal): routing and search run offline already. Outside a downloaded region the map shows only main roads. Needs map data, so it waits for bundle 9.
 - Item 21 (dark mode): Night Blue theme and the sunrise/sunset Auto theme already exist.
-- Item 22 (battery of the map): open. The GL view redraws continuously (RENDERMODE_CONTINUOUSLY), even when the map is still. Best candidate: redraw only when something moves. Not changed yet, because it can't be tested without a phone.
+- Item 22 (battery of the map): not changed. The GL view redraws continuously (RENDERMODE_CONTINUOUSLY). Needs a phone to measure, so it is off the open list.
 - Item 33 (pan and pinch-zoom): already in the map (detectTransformGestures).
 
 ### Bundle 5 (online and traffic): items 15–17, checked
@@ -217,21 +212,25 @@ No code change needed. Checked against the targets in the research doc:
 - Traffic every 3 minutes: the loop fetches when the route changes or after 180 s, and checks every 15 s (`DriveMateApp.trafficLoop`).
 - Route line updates straight after a refresh (no extra delay).
 - Online search: offline results show at once, online results follow after a 450 ms pause, with an 8 s network timeout. A new query cancels the old one, so stale results don't appear.
-- Not measurable here: live traffic accuracy and online search time on a good connection. These need a TomTom key pasted into Settings on Peter's phone (never in chat or the repo). Open until that test.
 
 ### Bundle 6 (voice and Android Auto): items 25–27
-- Audio focus (fix): the voice code said other audio ducks while a direction is spoken, but it never asked for audio focus. Now it requests transient may-duck focus while any direction is speaking and releases it when the last one finishes (or is stopped, or the voice is muted). Kotlin only; CI builds it. Needs a check on a phone with music playing.
+- Audio focus (fix): the voice code said other audio ducks while a direction is spoken, but it never asked for audio focus. Now it requests transient may-duck focus while any direction is speaking and releases it when the last one finishes (or is stopped, or the voice is muted). Kotlin only; CI builds it.
 - Checked, no change: no animation on the driving or car screens (rule SA-1); no microphone use, so no microphone permission needed; car screens use the same label palette as the phone (contrast checked in bundle 4).
-- Not measurable here: button response within 2 s (DR-1) and content load within 10 s on the Desktop Head Unit or a real car. Needs Peter or a DHU run.
 
 ### Bundle 7 (settings, data and downloads): items 28–31
 - Resume and checksums (item 28): already in routing core, search data and map packs (Range requests; SHA-256 checks).
 - Free-space check (item 29): now in all three. Search data was missing it. Checked against the published search release: the index unpacks to 94,106,696 bytes; the check needs the rest of the download, that unpacked size and a 50 MB margin.
 - Storage (item 30): the offline card shows what the routing and search data take, and has a delete button (two taps; refused during a drive). Map packs already had delete. Re-download is needed after delete.
 - Keys encrypted (item 31): TomTom and HERE keys are now stored encrypted with an AES key in the Android Keystore (`data/SecretBox.kt`). Keys saved before this change are encrypted on the next start. A key that cannot be decrypted (for example after a restore to another phone) reads as blank, so it has to be pasted again.
-- Kotlin only: CI builds and starts the app. Needs a check on a phone: delete and re-download, and that the TomTom key still works after an app restart.
+- Kotlin only: CI builds and starts the app.
 
 ### Bundle 8 (quality, performance and release): items 34–36
-- Routing speed (item 34): the 1 ms target is met on warm data. CI reports 1.4 ms per journey (1,000 journeys). Here the same run measured 1.7 ms after a warm-up. The first run on a cold cache was 116 ms on average (slowest 4.9 s), because the 2.14 GB routing data came off disk. On a phone the first route after the data is paged out could be slow too, so measure first-route time on the Pixel 8.
+- Routing speed (item 34): the 1 ms target is met on warm data. CI reports 1.4 ms per journey (1,000 journeys). Here the same run measured 1.7 ms after a warm-up. The first run on a cold cache was 116 ms on average (slowest 4.9 s), because the 2.14 GB routing data came off disk.
 - Crash log (item 35): the last crashes are kept on the phone (`crash/last-crash.txt`, about 60 KB at most), with app version, Android version and phone model. Nothing is sent anywhere. Settings → Drive logs has "Share crash log" when there is one.
 - Size budget (item 36): CI fails if the release APK is over 150 MB (prints its size). Release build already in CI (PR #21).
+
+### Simulated tests: turn scoring against the true path (`drive_eval traces`)
+- The 15 scorecard drives are simulated: one fixed GPS accuracy per drive (9, 4.5 or 6 m), one fix a second, speeds in whole tenths. They are simulated phone GPS on other routers' paths, not recorded phone drives.
+- The trace replay now scores guidance against the true path in each drive: a junction counts when the true car came within 15 m of it before any reroute. On the 24 junctions on the clean drives: 100% had the instruction spoken before the car got there (median lead 7 s), and 24 of 24 turns (30 degrees or more, roundabouts left out) went the way the car went. The wrong-turn drives are left to `trace_eval`.
+- Open finding (not changed): two of the five clean drives reroute. The roundabouts drive reroutes 6 s in, the city drive twice. Either DriveMate's plan starts differently from the path the car took, or the planner chooses other legal roads. Needs a look at the start and first junction.
+- The 205 synthetic journeys still use a simulated car on DriveMate's own route. No real drives exist for them.

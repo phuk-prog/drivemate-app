@@ -11,7 +11,7 @@
   - Steadily alongside: more than 15 m away (3× accuracy if worse), for 5 fixes. This catches slip roads that run next to the route.
 
 ## Scores
-`engine/tools/trace_eval.cpp` replays the scorecard's 15 recorded drives (from `drivemate-improvements`, map `uk-map-20261202T105716Z-7d3fb1d7c0d7`) against the true path. It runs in CI and fails if a target is missed. Each drive also runs a second time as a "rough" phone: heading off by 6–20°, speed noise, 1% of fixes jumping 60–150 m, and 3% of fixes missing.
+`engine/tools/trace_eval.cpp` replays the scorecard's 15 drives (simulated phone GPS on other routers' paths) (from `drivemate-improvements`, map `uk-map-20261202T105716Z-7d3fb1d7c0d7`) against the true path. It runs in CI and fails if a target is missed. Each drive also runs a second time as a "rough" phone: heading off by 6–20°, speed noise, 1% of fixes jumping 60–150 m, and 3% of fixes missing.
 
 Departure is the last moment the true path was within 5 m of the route before it went more than 20 m away. The old rule is the previous app's off-route test (80 m).
 
