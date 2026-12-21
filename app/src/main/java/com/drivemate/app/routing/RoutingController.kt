@@ -55,6 +55,14 @@ class RoutingController(
     private var planJob: Job? = null
 
     /** Downloads the routing core, then the search file. */
+    /** Removes the offline routing and search data. Not while a drive is running. */
+    fun deleteOffline(): Boolean {
+        if (drive.value != null) return false
+        core.delete()
+        searchData.delete()
+        return true
+    }
+
     fun download(allowMobileData: Boolean) {
         if (job?.isActive == true) return
         job = scope.launch {

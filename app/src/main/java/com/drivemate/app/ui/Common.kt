@@ -17,6 +17,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -151,8 +155,18 @@ fun RoundButton(g: Glyph, description: String, size: Dp = 52.dp, onClick: () -> 
 
 /** The offline data (routing core + search) and its download button. */
 @Composable
-fun OfflineDataCard(core: CoreDownloader.State, search: SearchData.State, onWifi: Boolean, onDownload: (Boolean) -> Unit) {
+fun OfflineDataCard(
+    core: CoreDownloader.State,
+    search: SearchData.State,
+    onWifi: Boolean,
+    onDownload: (Boolean) -> Unit,
+    sizeBytes: Long = 0L,
+    onDelete: () -> Boolean = { false },
+) {
     val c = LocalDmColors.current
+    // Deleting takes two taps: the first arms it, the second removes the data.
+    var armed by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(16.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -181,6 +195,20 @@ fun OfflineDataCard(core: CoreDownloader.State, search: SearchData.State, onWifi
                 colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) {
                 Text(if (onWifi) "Download" else "Download now ($total MB)")
             }
+        }
+        if (ready) {
+            Text("Takes ${sizeBytes / 1_000_000} MB on this phone.", color = c.textMuted, fontSize = 14.sp)
+            Button(
+                onClick = {
+                    if (!armed) armed = true
+                    else { armed = false; refused = !onDelete() }
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+            ) {
+                Text(if (armed) "Tap again to delete (download $total MB to get it back)" else "Delete offline routing and search")
+            }
+            if (refused) Text("Stop the drive before deleting.", color = c.trafficSlow, fontSize = 14.sp)
         }
     }
 }

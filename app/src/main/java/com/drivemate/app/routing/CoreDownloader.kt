@@ -52,6 +52,15 @@ class CoreDownloader(private val context: Context) {
     private val _state = MutableStateFlow<State>(if (installed()) State.Ready(coreFile) else State.NotInstalled)
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /** Bytes the routing data takes on the phone. */
+    fun sizeBytes(): Long = if (folder.exists()) folder.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+
+    /** Removes the routing data (the driver downloads it again to plan routes). */
+    fun delete() {
+        folder.deleteRecursively()
+        _state.value = State.NotInstalled
+    }
+
     fun installed(): Boolean =
         coreFile.exists() && File(folder, MARKER).let { it.exists() && it.readText().trim() == MANIFEST_SHA256 }
 
