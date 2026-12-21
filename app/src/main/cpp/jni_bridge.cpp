@@ -67,11 +67,6 @@ JNIEXPORT jlongArray JNICALL Java_com_drivemate_app_engine_Engine_nativeSunTimes
   return out;
 }
 
-JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Engine_nativeSpokenDistance(JNIEnv* env, jobject,
-                                                                                    jdouble metres) {
-  return toJava(env, dm::ukSpokenDistance(metres));
-}
-
 JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Engine_nativeDistanceM(JNIEnv*, jobject, jdouble lat1,
                                                                                jdouble lon1, jdouble lat2,
                                                                                jdouble lon2) {

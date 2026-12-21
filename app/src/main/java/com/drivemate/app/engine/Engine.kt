@@ -16,9 +16,6 @@ object Engine {
         return DisplayDistance(parts[0], parts[1])
     }
 
-    /** What the voice says after "In": "300 yards", "880 yards". */
-    fun spokenDistance(metres: Double): String = nativeSpokenDistance(metres)
-
     fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double =
         nativeDistanceM(lat1, lon1, lat2, lon2)
 
@@ -52,6 +49,5 @@ object Engine {
     private external fun nativeOpenWays(path: String): Long
     private external fun nativeCloseWays(handle: Long)
     private external fun nativeDisplayDistance(metres: Double): Array<String>
-    private external fun nativeSpokenDistance(metres: Double): String
     private external fun nativeDistanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double
 }
