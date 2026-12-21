@@ -29,6 +29,16 @@
 
 namespace {
 
+// The true position at time t (the last truth sample at or before t).
+dm::LatLon truthNow(const std::vector<std::pair<double, dm::LatLon>>& truth, double t) {
+  dm::LatLon at = truth.empty() ? dm::LatLon{} : truth.front().second;
+  for (const auto& [tt, p] : truth) {
+    if (tt > t) break;
+    at = p;
+  }
+  return at;
+}
+
 std::vector<std::vector<std::string>> readTsv(const std::string& path, char sep = '\t') {
   std::ifstream in(path);
   std::vector<std::vector<std::string>> out;
@@ -118,7 +128,7 @@ int main(int argc, char** argv) {
     std::vector<double> actLead, prepareLead, gaps;
     // The tightest final prompts, so a failure names the journey and step.
     std::vector<std::pair<double, std::string>> tight;
-    int cleanReroutesSynthetic = 0;
+    int startNear = 0, startSaid = 0;  // a first manoeuvre within 50 m of the start: said at the start, no lead possible
     for (const auto& j : journeys) {
       if (j.size() < 6) continue;
       const dm::LatLon from{std::stod(j[2]), std::stod(j[3])}, to{std::stod(j[4]), std::stod(j[5])};
@@ -211,8 +221,13 @@ int main(int argc, char** argv) {
         const bool repeatHeard = steps_text_equal_prev_heard(guide, k, lastHeardText, lastHeardT, reach);
         if (act >= 0 && act < reach) {
           ++actSaid;
-          actLead.push_back(reach - act);
-          tight.push_back({reach - act, j[0] + " step " + std::to_string(k)});
+          if (k == 1 && guide.steps[k].atM < 50.0) {
+            ++startNear;
+            if (act <= 1.0) ++startSaid;
+          } else {
+            actLead.push_back(reach - act);
+            tight.push_back({reach - act, j[0] + " step " + std::to_string(k)});
+          }
         } else if (repeatHeard) {
           ++actSaid;
           actLead.push_back(0.0);
@@ -259,6 +274,7 @@ int main(int argc, char** argv) {
     std::printf("METRIC synthetic.false_reroutes %d\n", reroutes);
     std::printf("METRIC synthetic.arrivals %d\n", arrivals);
     std::printf("METRIC synthetic.close_prompts %d\n", tooClose);
+    std::printf("METRIC synthetic.start_manoeuvre_said_at_start_pct %.2f\n", 100.0 * startSaid / std::max(1, startNear));
     require(actSaid >= 0.99 * steps, "at least 99% of steps spoken before the junction");
     require(pct(actLead, 0.05) >= 2.0, "95% of final prompts at least 2 s before the junction");
     require(prepareSaid >= 0.97 * prepareDue, "early warning on at least 97% of steps with room for one");
@@ -318,7 +334,14 @@ int main(int argc, char** argv) {
           }
           if (s.rerouted) {
             rerouteTimes.push_back(t);
-            if (log.is_open()) log << id << "-" << v << " t=" << t << ": (new route)\n";
+            if (log.is_open()) {
+              // How far the real car was from the route it was on: a real departure, or a planning
+              // problem (the car was on the route and still got a new one).
+              double best = 1e18;
+              for (size_t q = 1; q < planned.points.size(); ++q)
+                best = std::min(best, dm::projectOntoSegment(truthNow(truth, t), planned.points[q - 1], planned.points[q]).distanceM);
+              log << id << "-" << v << " t=" << t << ": (new route; the real car was " << best << " m from the planned route)\n";
+            }
           }
           arrived |= s.arrived;
           // Instructions for the planned route only: after a reroute the guidance changes.
