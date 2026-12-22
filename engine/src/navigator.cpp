@@ -234,11 +234,7 @@ NavState Navigator::update(const GpsEstimate& est) {
                                  (!m.onRoute || m.offsetM > 10.0 || s.remainingM < 200.0);
   const bool atPlace = alternateEntrance ||
                        (finalApproach && s.remainingM < 200.0 && toPlace <= cfg_.arriveWithinM + 10.0);
-  const bool arriveNow = !arrived_ && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace);
-  // A prompt was just said (say "Bear right, then your destination is ahead"): hold the arrival
-  // until the gap has passed, so the two are never spoken on top of each other. It is still said.
-  if (arriveNow && est.t - lastPromptT_ < cfg_.minPromptGapS) return s;
-  if (arriveNow) {
+  if (!arrived_ && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace)) {
     arrived_ = true;
     s.arrived = true;
     s.say.push_back(steps.back().text);
