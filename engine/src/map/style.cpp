@@ -41,7 +41,8 @@ constexpr RoadLook kRoads[kRoadClasses] = {
     {9.5, 0xFFF0B8, 0xC9A94E, 0x5E7499, 0x08111F},
     {8.0, 0xB9E2C0, 0x5F9E6C, 0x4E9A6B, 0x08111F},
     {6.5, 0x9ED6A9, 0x4E8C5C, 0x4E9A6B, 0x08111F},
-    {5.0, 0x86AAEA, 0x3F64B0, 0x6E93E6, 0x08111F},
+    // Motorways: amber, so the blue route line is never mistaken for one.
+    {5.0, 0xF2B45C, 0xA8661A, 0xE0A84A, 0x08111F},
 };
 
 float roadWidth(int cls, double z) {

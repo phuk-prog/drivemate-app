@@ -29,7 +29,7 @@ struct FollowPose {
   double headingDeg = 0;  // the car's
   double bearingDeg = 0;  // the view's (heading-up)
   double zoom = 17;
-  double pitchDeg = 56;
+  double pitchDeg = 45;
   double alongM = 0;      // route progress, for greying the part driven
   double toTurnM = -1;    // to the next turn, or -1
   double turnLengthM = 0; // from the turn's start to its end (round a roundabout)
@@ -42,9 +42,9 @@ struct FollowConfig {
   double zoomTimeS = 1.8;
   double snapM = 250;        // jump straight there when further than this (a new fix after a tunnel)
   double turnZoomM = 300;    // start zooming in this far before a turn...
-  double turnZoomMax = 1.1;  // ...by up to this many zoom levels at the turn
+  double turnZoomMax = 1.5;  // ...by up to this many zoom levels at the turn
   double closeUpZoomMax = 1.6;  // at a fast-road exit
-  double pitchDeg = 56;
+  double pitchDeg = 45;
 };
 
 // Zoom for a speed: close in town, further out on fast roads.
