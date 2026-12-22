@@ -111,4 +111,7 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_drive_eval PRIVATE dm_engine)
   add_executable(dm_guide_eval tools/guide_eval.cpp)
   target_link_libraries(dm_guide_eval PRIVATE dm_engine)
+  # Simulated drives on a road network given on the command line (not run by ctest; needs road data).
+  add_executable(dm_simulated_drive tools/simulated_drive.cpp)
+  target_link_libraries(dm_simulated_drive PRIVATE dm_engine)
 endif()
