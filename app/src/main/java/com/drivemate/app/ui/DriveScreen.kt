@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +23,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -95,7 +100,9 @@ fun DriveScreen(
         DriveMap(map, night = c == NightBlue, centerY = 0.66f, modifier = Modifier.fillMaxSize(), keepClear = keep)
         Box(Modifier.fillMaxWidth().background(Color(0xE609192F)).statusBarsPadding())
         val overview = remember { mutableStateOf(false) }
-        DriveCards(ui, s, step, then, destinationName, nowMs, onEnd, onParking, overview.value) { key, r -> boxes[key] = r }
+        val tripSheet = remember { mutableStateOf(false) }
+        DriveCards(ui, s, step, then, destinationName, nowMs, onParking, overview.value, { tripSheet.value = true }) { key, r -> boxes[key] = r }
+        if (tripSheet.value) TripSheet(destinationName, onEnd) { tripSheet.value = false }
         DisposableEffect(map) { onDispose { if (overview.value) map.follow() } }
         LaunchedEffect(overview.value, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview.value) {
@@ -138,9 +145,9 @@ private fun DriveCards(
     then: Navigation.Step?,
     destinationName: String,
     nowMs: Long,
-    onEnd: () -> Unit,
     onParking: (() -> Unit)?,
     overview: Boolean,
+    onBadge: () -> Unit,
     report: (String, Rect) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -213,7 +220,7 @@ private fun DriveCards(
                         if (!cruise) {
                             val label = when {
                                 ring -> road.ifBlank { sign }
-                                exit || keep -> sign
+                                exit || keep -> road
                                 step.type == Navigation.Maneuver.Arrive -> destinationName
                                 else -> road.ifBlank { step.towards }
                             }
@@ -275,12 +282,14 @@ private fun DriveCards(
                     else -> then.text
                 }
                 Row(
-                    Modifier.reportBox("then", report).background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.reportBox("then", report).fillMaxWidth().background(c.brand, RoundedCornerShape(18.dp)).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Then in ${d.value} ${d.unit}", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    ManeuverIcon(then.type, then.turnDeg, c.text, 30.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
-                    Text(what, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    ManeuverIcon(then.type, then.turnDeg, c.onBrand, 40.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
+                    Column(Modifier.weight(1f)) {
+                        Text("Then in ${d.value} ${d.unit}", color = c.onBrand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(what, color = c.onBrand, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -297,7 +306,7 @@ private fun DriveCards(
                         Text("$distance  ·  ${next.text}", color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            } else if (step.branches.size in 2..5 && s.toStepM > 0 && s.toStepM <= minOf(500.0, s.laneRangeM) &&
+            } else if (!(s.showLanes(ui.gpsLost) && step.laneArrows.isNotEmpty()) && step.branches.size in 2..5 && s.toStepM > 0 && s.toStepM <= minOf(500.0, s.laneRangeM) &&
                 step.type in listOf(Navigation.Maneuver.ExitLeft, Navigation.Maneuver.ExitRight,
                     Navigation.Maneuver.KeepLeft, Navigation.Maneuver.KeepRight, Navigation.Maneuver.Continue)) {
                 JunctionInset(step)
@@ -308,11 +317,6 @@ private fun DriveCards(
             ui.gpsDenied -> StatusLine("Location permission is off: allow it in Settings", c.trafficSlow)
             ui.gpsLost -> StatusLine("No GPS signal: estimating your position", c.trafficSlow)
         }
-        // What is live and what is offline, always visible (bundle 2, item 14).
-        if (!ui.gpsLost && !ui.gpsOff && !ui.gpsDenied) StatusLine(
-            if (ui.trafficDelayS != null) "Live traffic on" else "Offline: maps and guidance on the phone",
-            c.textMuted,
-        )
         if (s?.arrived == true && onParking != null) {
             Button(
                 onClick = onParking, modifier = Modifier.heightIn(min = 52.dp),
@@ -352,20 +356,11 @@ private fun DriveCards(
                     Text("mph", color = if (ui.overLimit) Color.White else c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-            Spacer(Modifier.weight(1f))
-            if (s != null && (s.roadRef.isNotEmpty() || s.roadName.isNotEmpty())) {
-                Row(
-                    Modifier.background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RoadChip(s.roadRef, s.roadRefStyle, 15)
-                    Text(s.roadName, color = c.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
         }
         // ---- arrival bar
         Row(
-            Modifier.fillMaxWidth().reportBox("arrival", report).background(c.surface, RoundedCornerShape(20.dp)).padding(10.dp),
+            Modifier.fillMaxWidth().reportBox("arrival", report).clickable(onClick = onBadge)
+                .background(c.surface, RoundedCornerShape(20.dp)).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // With live traffic (online), the delay ahead is added.
@@ -386,12 +381,36 @@ private fun DriveCards(
                     else -> "Delay under 1 min"
                 }
                 Text(
-                    "$status · $destinationName", color = if (delay != null && delay >= 300) c.trafficSlow else c.textMuted,
+                    status, color = if (delay != null && delay >= 300) c.trafficSlow else c.textMuted,
                     fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Button(onClick = onEnd, colors = ButtonDefaults.buttonColors(containerColor = c.danger.copy(alpha = 0.12f), contentColor = c.text), modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("End", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** Tapping the arrival bar: end the drive, with a confirm step. Add stop and search need route stops (not yet built). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TripSheet(destinationName: String, onEnd: () -> Unit, onDismiss: () -> Unit) {
+    val c = LocalDmColors.current
+    var confirming by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Trip to $destinationName", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (!confirming) {
+                Button(
+                    onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
+                ) { Text("End drive", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+            } else {
+                Text("End this drive now?", color = c.text, fontSize = 16.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text)) { Text("Keep driving") }
+                    Button(onClick = onEnd, modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White)) { Text("End drive") }
+                }
             }
         }
     }
