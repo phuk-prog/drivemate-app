@@ -122,6 +122,18 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "ndk;30.0.16248370" "cmake;4.1.2" > /dev/null
       - name: Build test APK
         run: ./gradlew -PdmVersionCode=${{ github.run_number }} assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - name: Engine and host JNI for the JVM screen tests
+        run: |
+          cmake -S engine -B build/engine -G Ninja
+          cmake --build build/engine --target dm_engine
+          tools/ci/build_host_jni.sh build/hostjni
+      - name: Screen tests on the JVM (Robolectric, no emulator)
+        run: DM_HOST_JNI_DIR="$PWD/build/hostjni" ./gradlew :app:testDebugUnitTest --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen-test-report
+          path: app/build/reports/tests/testDebugUnitTest
       - name: Build release APK (minified, unsigned) - must compile and shrink
         run: ./gradlew assembleRelease --stacktrace
       - name: APK size budget (150 MB, release)

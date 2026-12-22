@@ -6,6 +6,8 @@ composeBom = "2026.12.00"
 activityCompose = "1.13.1"
 coreKtx = "1.20.0"
 lifecycle = "2.11.1"
+robolectric = "4.16"
+testCore = "1.6.1"
 
 [libraries]
 androidx-car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
@@ -19,6 +21,11 @@ compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "testCore" }
+junit = { module = "junit:junit", version = "4.13.2" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
