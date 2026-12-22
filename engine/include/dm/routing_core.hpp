@@ -75,6 +75,11 @@ struct Route {
   double endShortM = 0.0;
 };
 
+// Joins two legs into one route: a ends where b starts (the stop). The shared
+// point is kept once. Exits and choices of b move by the join offset; the join
+// point's own exits and choices are merged. Times and distances add up.
+Route joinRoutes(const Route& a, const Route& b);
+
 class RoutingCore {
  public:
   // Opens and maps the file. Throws RoutingError if it is missing or damaged.

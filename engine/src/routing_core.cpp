@@ -1055,4 +1055,27 @@ bool RoutingCore::segment(int32_t seg, SegmentInfo* out) const {
   return true;
 }
 
+Route joinRoutes(const Route& a, const Route& b) {
+  if (a.points.empty()) return b;
+  if (b.points.empty()) return a;
+  Route r = a;
+  const int offset = static_cast<int>(a.points.size()) - 1;  // b's first point is a's last
+  for (size_t k = 1; k < b.points.size(); ++k) r.points.push_back(b.points[k]);
+  for (size_t k = 1; k < b.nodeIds.size(); ++k) r.nodeIds.push_back(b.nodeIds[k]);
+  for (int64_t w : b.ways) r.ways.push_back(w);
+  for (size_t k = 1; k < b.elapsedS.size(); ++k) r.elapsedS.push_back(a.seconds + b.elapsedS[k]);
+  for (const auto& [index, list] : b.exits) {
+    auto& dst = r.exits[index + offset];
+    dst.insert(dst.end(), list.begin(), list.end());
+  }
+  for (const auto& [index, move] : b.choices) {
+    if (!r.choices.count(index + offset)) r.choices[index + offset] = move;
+  }
+  r.metres = a.metres + b.metres;
+  r.seconds = a.seconds + b.seconds;
+  r.settled = a.settled + b.settled;
+  r.endShortM = b.endShortM;
+  return r;
+}
+
 }  // namespace dm
