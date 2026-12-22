@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -99,6 +101,15 @@ fun DriveScreen(
     Box(Modifier.fillMaxSize().background(c.ground)) {
         DriveMap(map, night = c == NightBlue, centerY = 0.72f, modifier = Modifier.fillMaxSize(), keepClear = keep)
         Box(Modifier.fillMaxWidth().background(Color(0xE609192F)).statusBarsPadding())
+        // A19: road name under the car marker (the car sits at 72% of the height).
+        if (s != null && !s.arrived && !s.offRoute && s.roadName.isNotBlank()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).offset(y = maxHeight * 0.745f)
+                        .background(c.surface, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                ) { Text(s.roadName, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
         val overview = remember { mutableStateOf(false) }
         val tripSheet = remember { mutableStateOf(false) }
         DriveCards(ui, s, step, then, destinationName, nowMs, onParking, overview.value, { tripSheet.value = true }) { key, r -> boxes[key] = r }
