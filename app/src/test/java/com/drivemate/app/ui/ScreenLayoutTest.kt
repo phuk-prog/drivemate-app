@@ -5,17 +5,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.drivemate.app.data.Settings
 import com.drivemate.app.ui.theme.DriveMateTheme
@@ -38,19 +32,7 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenLayoutTest {
     @get:Rule val rule = createComposeRule()
 
-    private val sizes = listOf(360 to 800, 800 to 360, 1280 to 480)
-
-    /** Every text node must lie inside the root's width (with 1 px of slack). */
-    private fun assertNoSidewaysOverflow(label: String) {
-        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
-        val texts = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
-        for (node: SemanticsNode in texts) {
-            val b = node.boundsInRoot
-            val text = node.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } ?: ""
-            assertTrue("$label: \"$text\" runs past the screen (${b.left}..${b.right} of ${root.right})",
-                b.left >= root.left - 1f && b.right <= root.right + 1f)
-        }
-    }
+    private val sizes = SCREEN_SIZES
 
     private fun setScreen(w: Int, h: Int, content: @androidx.compose.runtime.Composable () -> Unit) {
         rule.setContent {
@@ -84,7 +66,7 @@ class ScreenLayoutTest {
         rule.onNodeWithText("Settings").assertIsDisplayed()
         rule.onNodeWithContentDescription("Back").performClick()
         assertTrue("Back should call onBack", back == 1)
-        assertNoSidewaysOverflow("settings ${w}x$h")
+        rule.assertNoSidewaysOverflow("settings ${w}x$h")
     }
 
     // --- Home ---
@@ -118,6 +100,6 @@ class ScreenLayoutTest {
         }
         rule.onNodeWithText("Allow location").assertIsDisplayed().performClick()
         assertTrue("Allow location should call onAllowLocation", allowed == 1)
-        assertNoSidewaysOverflow("home ${w}x$h")
+        rule.assertNoSidewaysOverflow("home ${w}x$h")
     }
 }
