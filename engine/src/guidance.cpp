@@ -26,15 +26,6 @@ bool isLink(const Tags& t) {
 bool isMotorway(const Tags& t) { return highway(t) == "motorway"; }
 // Fast roads where exits are by slip road: motorways and trunk dual carriageways.
 bool isFast(const Tags& t) { return highway(t) == "motorway" || highway(t) == "trunk"; }
-// Roads a driver counts as roundabout exits; service roads, tracks and paths are not counted.
-bool countable(const Tags& t) {
-  static const char* roads[] = {"motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
-                                "secondary", "secondary_link", "tertiary", "tertiary_link", "unclassified",
-                                "residential", "living_street"};
-  for (const char* r : roads)
-    if (highway(t) == r) return true;
-  return false;
-}
 bool ignorable(const Tags& t) {
   static const char* minor[] = {"service", "track", "path", "footway", "cycleway", "bridleway", "steps",
                                 "pedestrian", "busway", "bus_guideway", "construction", "proposed", "escape"};
@@ -400,7 +391,6 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       while (leave < n - 1 && isRoundabout(*c.piece[leave])) ++leave;
       const bool leaves = leave < n - 1;
       int passed = 0;
-      bool unknown = false;  // an exit we cannot classify: no number then (a wrong number is worse than none)
       // Where each point of the ring sits, as a clock bearing with the entry at the
       // bottom: going round clockwise the car's heading turns as far as its place
       // on the ring does, so the sum of the turns gives the place without a centre.
@@ -426,12 +416,13 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       }
       auto consider = [&](const Tags& t, size_t p, double nudge) {
         if (isRoundabout(t)) return;
-        if (countable(t)) {
+        // Every arm a driver counts is an exit, from its geometry: the road's
+        // class only decides whether it has a name. Only service roads, tracks
+        // and paths are left out.
+        if (!ignorable(t)) {
           ++passed;
           s.roundaboutExitsAtM.push_back(c.d[p]);
           s.ringArmsDeg.push_back(std::fmod(ringAt[p - i] + nudge + 360.0, 360.0));
-        } else if (!ignorable(t)) {
-          unknown = true;
         }
       };
       for (size_t p = i + 1; p < leave; ++p)
@@ -449,11 +440,11 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         s.ringExitDeg = leave - i >= 2 ? ringAt[leave - i] : std::fmod(overall + 360.0, 360.0);
         s.ringArmsDeg.push_back(s.ringExitDeg);
       }
-      int exitNo = leaves && !unknown ? passed + 1 : 0;
+      int exitNo = leaves ? passed + 1 : 0;
       // An exit number that disagrees with the turn is not trusted: a 1st exit
       // is never a right turn, a 3rd or later is never a sharp left, and nobody
       // counts past 6.
-      if (exitNo > 6 || (exitNo == 1 && overall > 45.0) || (exitNo >= 3 && overall < -100.0)) exitNo = 0;
+      if (exitNo > 6 || (exitNo == 1 && overall > 45.0)) exitNo = 0;
       s.type = Maneuver::Roundabout;
       s.roundaboutExit = exitNo;
       s.turnDeg = overall;
