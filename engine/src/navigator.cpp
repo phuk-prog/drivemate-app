@@ -194,6 +194,13 @@ NavState Navigator::update(const GpsEstimate& est) {
     if (s.nextCameraM < 0.0) s.nextCameraM = d;
     ++s.camerasAhead;
   }
+  for (double g : guidance_.signalsAtM) {
+    const double d = g - along;
+    if (d < 0.0) continue;
+    if (d > 1000.0) break;
+    if (s.nextSignalM < 0.0) s.nextSignalM = d;
+    ++s.signalsAhead;
+  }
 
   // The next step: the first not yet passed. A roundabout stays current until it is left.
   const auto& steps = guidance_.steps;

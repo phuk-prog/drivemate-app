@@ -40,6 +40,8 @@ struct NavState {
   double lowerLimitInM = 0;
   double nextCameraM = -1;     // to the nearest speed camera ahead (within 2 km), or -1
   int camerasAhead = 0;        // speed cameras ahead within 2 km
+  double nextSignalM = -1;     // to the nearest traffic lights ahead (within 1 km), or -1
+  int signalsAhead = 0;        // traffic lights ahead within 1 km
   double sectionMph = 0;
   bool sectionActive = false;
   double remainingM = 0.0;

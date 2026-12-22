@@ -311,7 +311,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.match.snapped.lat, s.match.snapped.lon, double(refStyle(s.road.refStyle)),
                          s.road.motorway ? 1.0 : 0.0, s.match.alongM,
                          (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0, s.thenGapM, double(s.lowerLimitMph), s.lowerLimitInM, s.sectionMph, s.sectionActive ? 1.0 : 0.0,
-                         s.nextCameraM, double(s.camerasAhead)};
+                         s.nextCameraM, double(s.camerasAhead), s.nextSignalM, double(s.signalsAhead)};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);

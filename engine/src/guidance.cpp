@@ -367,6 +367,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   for (size_t i = 0; i < n; ++i) {
     const Tags* nt = tags.node(route.nodeIds[i]);
     if (nt && nt->get("highway") == "speed_camera") g.camerasAtM.push_back(c.d[i]);
+    if (nt && nt->get("highway") == "traffic_signals") g.signalsAtM.push_back(c.d[i]);
   }
 
   // Depart.

@@ -326,6 +326,12 @@ private fun DriveCards(
             Text(reading, Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
                 color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
+        if (s != null && s.signalsAhead > 0 && !ui.gpsLost && !s.arrived) {
+            val lights = Engine.displayDistance(s.nextSignalM)
+            Text("Traffic lights in ${lights.value} ${lights.unit}",
+                Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
+                color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
         if (s != null && s.camerasAhead > 0 && !ui.gpsLost && !s.arrived) {
             val cam = Engine.displayDistance(s.nextCameraM)
             Text("Speed camera in ${cam.value} ${cam.unit}" + if (s.camerasAhead > 1) " (${s.camerasAhead} ahead)" else "",
