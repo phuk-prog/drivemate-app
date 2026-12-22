@@ -446,6 +446,18 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeStartWith(
   holder(navH)->nav.startWith(p->routes.at(static_cast<size_t>(i)), p->to);
 }
 
+// Adds a stop on the way to the destination. Returns null when planned, else why not.
+JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeAddStop(
+    JNIEnv* env, jobject, jlong navH, jdouble stopLat, jdouble stopLon, jdouble fromLat, jdouble fromLon, jdouble heading) {
+  std::string err;
+  if (!holder(navH)->nav.addStop({stopLat, stopLon}, {fromLat, fromLon}, heading, &err)) return toJava(env, err);
+  return nullptr;
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeClearStop(JNIEnv*, jobject, jlong navH) {
+  holder(navH)->nav.clearStop();
+}
+
 // ---------------------------------------------------------------- search
 JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Search_nativeOpen(JNIEnv* env, jclass, jstring path) {
   const char* c = env->GetStringUTFChars(path, nullptr);

@@ -15,6 +15,7 @@
 // Never after the junction, and never two prompts on top of each other.
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,12 @@ class Navigator {
   bool start(LatLon from, LatLon to, double headingDeg, std::string* error);
   // Starts on a route already planned (the one the driver picked in the preview).
   void startWith(Route route, LatLon to);
+  // Adds a stop on the way to the destination: the route becomes the car to the
+  // stop, then the stop to the destination, and stays so on reroutes until
+  // clearStop(). Plans from `from` (the car's place now).
+  bool addStop(LatLon stop, LatLon from, double headingDeg, std::string* error);
+  void clearStop() { stop_.reset(); }
+  bool hasStop() const { return stop_.has_value(); }
   // Optional direction-specific section selected before driving.
   void setSection(LatLon from, LatLon to) { saved_.from = from; saved_.to = to; }
   // Avoid settings for this and later plans (reroutes).
@@ -100,6 +107,7 @@ class Navigator {
   RouteOptions options_;
   NavigatorConfig cfg_;
   LatLon to_;
+  std::optional<LatLon> stop_;
   SavedSection saved_;
   SectionAverage section_;
   Route route_;

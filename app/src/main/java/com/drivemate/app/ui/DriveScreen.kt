@@ -31,7 +31,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import com.drivemate.app.engine.Search
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -88,6 +93,8 @@ fun DriveScreen(
     ui: DriveController.Ui, destinationName: String, nowMs: Long, map: MapEngine, onEnd: () -> Unit,
     voiceOn: Boolean, toggleVoice: () -> Unit, routePoints: () -> DoubleArray,
     onParking: (() -> Unit)? = null,
+    searchStops: (String) -> List<Search.Result> = { emptyList() },
+    onAddStop: (Search.Result) -> String? = { null },
 ) {
     val c = LocalDmColors.current
     val s = ui.state
@@ -112,8 +119,11 @@ fun DriveScreen(
         }
         val overview = remember { mutableStateOf(false) }
         val tripSheet = remember { mutableStateOf(false) }
-        DriveCards(ui, s, step, then, destinationName, nowMs, onParking, overview.value, { tripSheet.value = true }) { key, r -> boxes[key] = r }
-        if (tripSheet.value) TripSheet(destinationName, onEnd) { tripSheet.value = false }
+        val stopSearch = remember { mutableStateOf(false) }
+        DriveCards(ui, s, step, then, destinationName, nowMs, onParking, overview.value,
+            { stopSearch.value = false; tripSheet.value = true },
+            { stopSearch.value = true; tripSheet.value = true }) { key, r -> boxes[key] = r }
+        if (tripSheet.value) TripSheet(destinationName, onEnd, { tripSheet.value = false }, stopSearch.value, searchStops, onAddStop)
         DisposableEffect(map) { onDispose { if (overview.value) map.follow() } }
         LaunchedEffect(overview.value, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview.value) {
@@ -166,6 +176,7 @@ private fun DriveCards(
     onParking: (() -> Unit)?,
     overview: Boolean,
     onBadge: () -> Unit,
+    onSearch: () -> Unit,
     report: (String, Rect) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -387,9 +398,14 @@ private fun DriveCards(
             if (limit > 0) LimitSign(limit, 36, Modifier.align(Alignment.TopStart))
         }
         // ---- arrival bar
-        // Slim bar: minutes, arrival time, distance (Waze order), larger text.
+        // Slim bar: minutes, arrival time, distance (Waze order), larger text. Search at the left (A18).
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.size(52.dp).background(c.surface, CircleShape).clickable(onClick = onSearch),
+            contentAlignment = Alignment.Center,
+        ) { Text("Stop", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
         Column(
-            Modifier.fillMaxWidth().reportBox("arrival", report).clickable(onClick = onBadge)
+            Modifier.weight(1f).reportBox("arrival", report).clickable(onClick = onBadge)
                 .background(c.surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
             // With live traffic (online), the delay ahead is added.
@@ -410,19 +426,60 @@ private fun DriveCards(
                 Text("Traffic +${(delay / 60).roundToInt()} min", color = if (delay >= 300) c.trafficSlow else c.textMuted, fontSize = 12.sp)
             }
         }
+        }
     }
 }
 
-/** Tapping the arrival bar: end the drive, with a confirm step. Add stop and search need route stops (not yet built). */
+/** Tapping the arrival bar: add a stop (A18), or end the drive with a confirm step. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TripSheet(destinationName: String, onEnd: () -> Unit, onDismiss: () -> Unit) {
+private fun TripSheet(
+    destinationName: String, onEnd: () -> Unit, onDismiss: () -> Unit,
+    startSearching: Boolean, searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
+) {
     val c = LocalDmColors.current
     var confirming by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(startSearching) }
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Search.Result>>(emptyList()) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    // Offline search, off the main thread, a short pause after typing.
+    LaunchedEffect(query, searching) {
+        if (searching) {
+            delay(250)
+            results = withContext(Dispatchers.IO) { searchStops(query) }
+        }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Trip to $destinationName", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            if (!confirming) {
+            if (searching) {
+                // A18: add a stop. Search while driving is for the passenger; the stop is added when chosen.
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    label = { Text("Add a stop") }, modifier = Modifier.fillMaxWidth(),
+                )
+                results.forEach { r ->
+                    Button(
+                        onClick = {
+                            val error = onAddStop(r)
+                            if (error == null) onDismiss() else problem = error
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                    ) { Text("${r.name}${if (r.area.isBlank()) "" else ", ${r.area}"}", fontSize = 15.sp) }
+                }
+                if (query.isNotBlank() && results.isEmpty()) Text("No match", color = c.textMuted, fontSize = 14.sp)
+                problem?.let { Text(it, color = c.trafficSlow, fontSize = 14.sp) }
+                Button(
+                    onClick = { searching = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Back", fontSize = 15.sp) }
+            } else if (!confirming) {
+                Button(
+                    onClick = { searching = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Add a stop", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 Button(
                     onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),

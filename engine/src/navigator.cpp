@@ -28,7 +28,14 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
   o.headingDeg = headingDeg;
   o.wanted = 1;
   try {
-    use(core_.routes(from, to_, o).front());
+    // A stop the car has reached is done.
+    if (stop_ && distanceM(from, *stop_) < 50.0) stop_.reset();
+    if (stop_) {
+      // Car to the stop, then the stop to the destination, as one route.
+      use(joinRoutes(core_.routes(from, *stop_, o).front(), core_.routes(*stop_, to_, o).front()));
+    } else {
+      use(core_.routes(from, to_, o).front());
+    }
   } catch (const RoutingError& e) {
     if (error) *error = e.what();
     return false;
@@ -62,8 +69,23 @@ void Navigator::startWith(Route route, LatLon to) {
   active_ = true;
 }
 
+bool Navigator::addStop(LatLon stop, LatLon from, double headingDeg, std::string* error) {
+  if (!active_) {
+    if (error) *error = "not driving";
+    return false;
+  }
+  const std::optional<LatLon> before = stop_;
+  stop_ = stop;
+  if (!plan(from, headingDeg, error)) {
+    stop_ = before;  // keep the old route if the stop cannot be reached
+    return false;
+  }
+  return true;
+}
+
 bool Navigator::start(LatLon from, LatLon to, double headingDeg, std::string* error) {
   to_ = to;
+  stop_.reset();
   arrived_ = false;
   departSaid_ = false;
   reroutes_ = 0;

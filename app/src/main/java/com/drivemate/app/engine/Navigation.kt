@@ -92,6 +92,16 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         return error
     }
 
+    /** Adds a stop on the way: returns null when the route through it is planned, else why not. */
+    fun addStop(stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, headingDeg: Double = Double.NaN): String? {
+        val error = nativeAddStop(handle, stopLat, stopLon, fromLat, fromLon, headingDeg)
+        if (error == null) steps = readSteps()
+        return error
+    }
+
+    /** Drops the stop; the next reroute goes straight to the destination. */
+    fun clearStop() = nativeClearStop(handle)
+
     fun update(e: GpsFilter.Estimate): State {
         val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting)
         val t = nativeTexts(handle)
@@ -164,4 +174,6 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeSteps(handle: Long): Array<String>
     private external fun nativeRoutePoints(handle: Long): DoubleArray
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
+    private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
+    private external fun nativeClearStop(handle: Long)
 }

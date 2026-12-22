@@ -91,6 +91,10 @@ class RoutingController(
         return runCatching { val (c, w) = openRouting(); Engine.roadAt(c, w, lat, lon, headingDeg) }.getOrDefault("")
     }
 
+    /** Offline place search for a stop, near the car. Call off the main thread. */
+    fun searchStops(text: String, nearLat: Double?, nearLon: Double?): List<Search.Result> =
+        if (text.isBlank()) emptyList() else search(text, nearLat, nearLon).take(6)
+
     /** Offline search near the car (or the last place known). Call off the main thread. */
     fun search(text: String, nearLat: Double?, nearLon: Double?, addresses: List<SavedPlace> = emptyList()): List<Search.Result> {
         val words = text.trim().lowercase().split(Regex("""[ ,]+"""))

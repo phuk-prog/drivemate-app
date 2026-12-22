@@ -47,6 +47,17 @@ class DriveController(
     /** The route's points now (for the traffic refresh). */
     fun routePoints(): DoubleArray = navigation.routePoints()
 
+    /** Adds a stop: the route goes from the car, through the stop, to the destination. Null when planned, else why not. */
+    fun addStop(lat: Double, lon: Double): String? {
+        val s = _ui.value.state ?: return "Waiting for your position"
+        val error = navigation.addStop(lat, lon, s.snappedLat, s.snappedLon)
+        if (error == null) {
+            onRoute(navigation.routePoints())
+            _ui.value = _ui.value.copy(steps = navigation.steps, routeChanged = true)
+        }
+        return error
+    }
+
     /** How far along the route the car is, for the traffic refresh. */
     fun alongM(): Double = _ui.value.state?.alongM ?: 0.0
 
