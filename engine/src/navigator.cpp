@@ -234,7 +234,12 @@ NavState Navigator::update(const GpsEstimate& est) {
                                  (!m.onRoute || m.offsetM > 10.0 || s.remainingM < 200.0);
   const bool atPlace = alternateEntrance ||
                        (finalApproach && s.remainingM < 200.0 && toPlace <= cfg_.arriveWithinM + 10.0);
-  if (!arrived_ && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace)) {
+  const bool arriveNow = !arrived_ && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace);
+  // Still moving and a prompt was just said (e.g. "Bear right, then your destination is ahead"): hold the
+  // arrival for the prompt gap, so the two are not spoken on top of each other. A stopped car, or a
+  // drive that ends, is announced at once, so the arrival is never lost. (Arrival is still said.)
+  if (arriveNow && est.speedMps > 2.0 && est.t - lastPromptT_ < cfg_.minPromptGapS) return s;
+  if (arriveNow) {
     arrived_ = true;
     s.arrived = true;
     s.say.push_back(steps.back().text);
@@ -337,9 +342,20 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     if (level >= kPrepare) said |= kFar | kHalf;
     if (level == kAct) said |= kPrepare;
     // The same instruction just said (a junction split into two steps): do not repeat it.
-    if (level == kAct && text == lastSpoken_ && k == lastSpokenStep_ + 1 && k >= 1 &&
-        steps[k].atM - std::max(steps[k - 1].atM, steps[k - 1].leaveAtM) <= 30.0)
-      return;
+    if (level == kAct && k == lastSpokenStep_ + 1 && k >= 1 &&
+        steps[k].atM - std::max(steps[k - 1].atM, steps[k - 1].leaveAtM) <= 30.0) {
+      // The same instruction just said, or said as the "then" part of the last prompt
+      // ("Turn right, then take the sharp left" and then "Take the sharp left" a second later).
+      if (text == lastSpoken_) return;
+      const size_t then = lastSpoken_.rfind(", then ");
+      if (then != std::string::npos) {
+        const std::string tail = lastSpoken_.substr(then + 7);
+        if (tail.size() == text.size() &&
+            std::equal(tail.begin(), tail.end(), text.begin(),
+                       [](char a, char b) { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); }))
+          return;
+      }
+    }
     s.say.push_back(text);
     lastSpoken_ = text;
     lastSpokenStep_ = k;

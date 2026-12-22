@@ -307,8 +307,20 @@ int main(int argc, char** argv) {
       if (r.size() >= 5) ends[r[0]] = {{std::stod(r[1]), std::stod(r[2])}, {std::stod(r[3]), std::stod(r[4])}};
     for (const auto& [id, fromTo] : ends)
       for (const char* v : {"clean", "wrong1", "wrong2"}) {
-        const auto rows = readTsv(dir + "/" + id + "-" + v + ".csv", ',');
+        auto rows = readTsv(dir + "/" + id + "-" + v + ".csv", ',');
         if (rows.size() < 3) continue;
+        // A recording ends while the car is still moving. A phone keeps sending fixes as the car slows to a
+        // stop, so replay 10 s more: the last position, with the speed falling to zero.
+        {
+          const std::vector<std::string> last = rows.back();
+          const double t0 = std::stod(last[0]), v0 = std::stod(last[4]);
+          for (int k = 1; k <= 10; ++k) {
+            std::vector<std::string> r = last;
+            r[0] = std::to_string(t0 + k);
+            r[4] = std::to_string(v0 * (1.0 - k / 10.0));
+            rows.push_back(r);
+          }
+        }
         dm::Navigator nav(*core, *ways);
         dm::GpsFilter filter;
         bool started = false, arrived = false;
