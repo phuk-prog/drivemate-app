@@ -71,9 +71,9 @@ fun RoadChip(ref: String, style: Navigation.RefStyle, fontSize: Int = 19) {
 }
 
 @Composable
-fun LimitSign(mph: Int, size: Int = 70) {
+fun LimitSign(mph: Int, size: Int = 70, modifier: Modifier = Modifier) {
     Box(
-        Modifier
+        modifier
             .size(size.dp)
             .background(Color.White, CircleShape)
             .border((size / 9).dp, RoadSign.limitRing, CircleShape),
@@ -116,19 +116,26 @@ fun DriveScreen(
                 map.follow()
             }
         }
+        // A12: compass at the top left; tap to return the map to follow the car.
+        Box(
+            Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 56.dp).size(44.dp)
+                .background(c.surface, CircleShape).clickable { map.follow() },
+            contentAlignment = Alignment.Center,
+        ) { Text("N", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+        // A11: round icon buttons stacked on the right, Waze style.
         Column(
             Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).reportBox("tools") { k, r -> boxes[k] = r },
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val colors = ButtonDefaults.buttonColors(containerColor = c.surface, contentColor = c.text)
-            Button(onClick = toggleVoice, colors = colors, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (voiceOn) "Mute" else "Unmute")
+            val roundButton = Modifier.size(52.dp).background(c.surface, CircleShape)
+            Box(roundButton.clickable(onClick = toggleVoice), contentAlignment = Alignment.Center) {
+                Text(if (voiceOn) "Mute" else "Unmute", color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
-            Button(onClick = {
+            Box(roundButton.clickable {
                 overview.value = !overview.value
                 if (!overview.value) map.follow()
-            }, colors = colors, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (overview.value) "Recentre" else "Overview")
+            }, contentAlignment = Alignment.Center) {
+                Text(if (overview.value) "Recentre" else "Overview", color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -197,7 +204,8 @@ private fun DriveCards(
                     cruise -> "Continue on ${s.roadRef}"
                     exit -> (if (s.roadRef.isBlank()) "Take exit" else "Leave ${s.roadRef}") + junction
                     keep -> (if (step.type == Navigation.Maneuver.KeepLeft) "Keep left" else "Keep right") + junction
-                    ring && step.roundaboutExit > 0 -> "${ordinal(step.roundaboutExit)} exit"
+                    // A3/A15: the exit number shows as a ring badge, not as text.
+                    ring && step.roundaboutExit > 0 -> ""
                     ring -> when {
                         step.text.startsWith("Enter") -> "Enter roundabout"
                         step.text.startsWith("Leave") -> "Leave roundabout"
@@ -210,8 +218,15 @@ private fun DriveCards(
                     else -> ""
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ManeuverIcon(if (cruise) Navigation.Maneuver.Continue else step.type, if (cruise) 0.0 else step.turnDeg,
-                        c.onBrand, if (cruise) 48.dp else 60.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+                    if (ring && step.roundaboutExit > 0) {
+                        Box(
+                            Modifier.size(56.dp).border(4.dp, c.onBrand, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("${step.roundaboutExit}", color = c.onBrand, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                    } else {
+                        ManeuverIcon(if (cruise) Navigation.Maneuver.Continue else step.type, if (cruise) 0.0 else step.turnDeg,
+                            c.onBrand, if (cruise) 48.dp else 60.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+                    }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         val d = Engine.displayDistance(s.toStepM) // yards below one mile
                         Text("${d.value} ${d.unit}", color = c.onBrand, fontSize = if (cruise || d.value.length >= 4) 36.sp else 42.sp,
@@ -235,24 +250,8 @@ private fun DriveCards(
                         }
                     }
                 }
-                // The exit counter only at the roundabout itself (on it, or about to enter).
-                if (step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0 && s.toStepM <= 150.0) {
-                    Row(
-                        Modifier.fillMaxWidth().background(Color(0x5904122A), RoundedCornerShape(12.dp)).padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("Exit", color = c.onBrand, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        for (n in 1..step.roundaboutExit) {
-                            val passed = n <= s.roundaboutExitsPassed
-                            val ours = n == step.roundaboutExit
-                            Box(
-                                Modifier.size(34.dp).background(if (ours) Color.White else Color.Transparent, CircleShape)
-                                    .border(2.dp, if (passed) Color(0x66FFFFFF) else Color.White, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) { Text("$n", color = if (ours) c.brand else if (passed) Color(0x99FFFFFF) else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-                        }
-                    }
-                } else if (approaching && step.laneArrows.isNotEmpty()) {
+                // Lane strip only; the roundabout exit counter sits on the turn card (A16 removes the extra bar).
+                if (approaching && step.laneArrows.isNotEmpty()) {
                     Row(
                         Modifier.fillMaxWidth().background(Color(0x5904122A), RoundedCornerShape(12.dp)).padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -281,15 +280,15 @@ private fun DriveCards(
                         "${ordinal(then.roundaboutExit)} exit" + (then.ref.ifEmpty { then.road }.let { if (it.isEmpty()) "" else " \u00B7 $it" })
                     else -> then.text
                 }
+                // A22: slim strip, like Waze's then-line.
                 Row(
-                    Modifier.reportBox("then", report).fillMaxWidth().background(c.brand, RoundedCornerShape(18.dp)).padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Modifier.reportBox("then", report).fillMaxWidth().background(c.surface, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ManeuverIcon(then.type, then.turnDeg, c.onBrand, 40.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
-                    Column(Modifier.weight(1f)) {
-                        Text("Then in ${d.value} ${d.unit}", color = c.onBrand, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(what, color = c.onBrand, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+                    Text("Then", color = c.textMuted, fontSize = 13.sp)
+                    ManeuverIcon(then.type, then.turnDeg, c.text, 22.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
+                    Text("${d.value} ${d.unit} · $what", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -331,16 +330,31 @@ private fun DriveCards(
                 color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
         if (s != null && s.signalsAhead > 0 && !ui.gpsLost && !s.arrived) {
+            // A8: a traffic light drawn at the junction, with the distance beside it.
             val lights = Engine.displayDistance(s.nextSignalM)
-            Text("Traffic lights in ${lights.value} ${lights.unit}",
-                Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
-                color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.background(Color(0xFF111111), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    for (dot in listOf(Color(0xFFEF4444), Color(0xFFFFB020), Color(0xFF22C55E))) {
+                        Box(Modifier.size(7.dp).background(dot, CircleShape))
+                    }
+                }
+                Text("Lights in ${lights.value} ${lights.unit}", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
         }
         if (s != null && s.camerasAhead > 0 && !ui.gpsLost && !s.arrived) {
-            val cam = Engine.displayDistance(s.nextCameraM)
-            Text("Speed camera in ${cam.value} ${cam.unit}" + if (s.camerasAhead > 1) " (${s.camerasAhead} ahead)" else "",
-                Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
-                color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            // A9 and A20: amber camera warning, in feet when close (Waze style), above the bottom bar.
+            val feet = s.nextCameraM * 3.28084
+            val camText = if (feet < 1000) "${(feet / 10).roundToInt() * 10} ft" else {
+                val cam = Engine.displayDistance(s.nextCameraM)
+                "${cam.value} ${cam.unit}"
+            }
+            Text("Speed camera in $camText" + if (s.camerasAhead > 1) " (${s.camerasAhead} ahead)" else "",
+                Modifier.background(c.trafficSlow, RoundedCornerShape(12.dp)).padding(8.dp),
+                color = Color(0xFF111111), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
         if (s != null && s.lowerLimitMph > 0 && !ui.gpsLost && !s.arrived) {
             val ahead = Engine.displayDistance(s.lowerLimitInM)
@@ -349,19 +363,21 @@ private fun DriveCards(
                 color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
         // ---- speed and limit
-        Row(Modifier.reportBox("speed", report), verticalAlignment = Alignment.CenterVertically) {
-            val limit = if (ui.gpsLost) 0 else s?.speedLimitMph ?: 0
-            if (limit > 0) LimitSign(limit, 58)
+        // A7: speed dial with the limit badge on its edge (Waze style).
+        val limit = if (ui.gpsLost) 0 else s?.speedLimitMph ?: 0
+        Box(Modifier.reportBox("speed", report).size(96.dp)) {
             Box(
-                Modifier.padding(start = if (limit > 0) 0.dp else 0.dp)
-                    .background(if (ui.overLimit) RoadSign.limitRing else c.surface, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                Modifier.fillMaxSize()
+                    .background(if (ui.overLimit) RoadSign.limitRing else c.surface, CircleShape)
+                    .border(3.dp, c.surfaceLine, CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${ui.speedMph}", color = if (ui.overLimit) Color.White else c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    Text("${ui.speedMph}", color = if (ui.overLimit) Color.White else c.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     Text("mph", color = if (ui.overLimit) Color.White else c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+            if (limit > 0) LimitSign(limit, 36, Modifier.align(Alignment.TopStart))
         }
         // ---- arrival bar
         // Slim bar: minutes, arrival time, distance (Waze order), larger text.
