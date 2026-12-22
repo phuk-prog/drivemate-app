@@ -364,32 +364,27 @@ private fun DriveCards(
             }
         }
         // ---- arrival bar
-        Row(
+        // Slim bar: minutes, arrival time, distance (Waze order), larger text.
+        Column(
             Modifier.fillMaxWidth().reportBox("arrival", report).clickable(onClick = onBadge)
-                .background(c.surface, RoundedCornerShape(20.dp)).padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .background(c.surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
             // With live traffic (online), the delay ahead is added.
             val secs = if (s?.arrived == true) 0.0 else (s?.remainingS ?: 0.0) + (ui.trafficDelayS ?: 0.0)
             val mins = (secs / 60).roundToInt().coerceAtLeast(if (secs > 0) 1 else 0)
-            val eta = arrivalText(secs)
-            Column {
-                Text(eta, color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                Text("arrive", color = c.textMuted, fontSize = 12.sp)
+            val d = Engine.displayDistance(s?.remainingM ?: 0.0)
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (mins < 60) "$mins min" else "${mins / 60} h ${"%02d".format(mins % 60)}",
+                    color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(arrivalText(secs), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("${d.value} ${d.unit}", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
-            Column(Modifier.weight(1f)) {
-                val d = Engine.displayDistance(s?.remainingM ?: 0.0)
-                Text("${if (mins < 60) "$mins min" else "${mins / 60} h ${"%02d".format(mins % 60)}"} · ${d.value} ${d.unit}", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                val delay = ui.trafficDelayS
-                val status = when {
-                    delay == null -> "Traffic unavailable"
-                    delay >= 60 -> "Traffic +${(delay / 60).roundToInt()} min"
-                    else -> "Delay under 1 min"
-                }
-                Text(
-                    status, color = if (delay != null && delay >= 300) c.trafficSlow else c.textMuted,
-                    fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
+            // No traffic key: say so, rather than a made-up delay (rule B4).
+            val delay = ui.trafficDelayS
+            if (delay == null) {
+                Text("Traffic unavailable", color = c.textMuted, fontSize = 12.sp)
+            } else if (delay >= 60) {
+                Text("Traffic +${(delay / 60).roundToInt()} min", color = if (delay >= 300) c.trafficSlow else c.textMuted, fontSize = 12.sp)
             }
         }
     }
