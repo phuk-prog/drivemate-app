@@ -3,6 +3,7 @@
 // show this frame and where, without overlaps. The app draws the text itself
 // (Android's text engine), so the engine only needs a size estimate.
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,9 @@ struct LabelOptions {
   float roadSize = 13.0f;   // dp
   float refSize = 13.0f;    // dp
   float charWidth = 0.58f;  // average character width, in text sizes
+  // Road names by tier (index 1..4, see TileLabel::tier): a tier shows at and
+  // above its zoom. Set by zoom only, so panning never adds or removes names.
+  std::array<float, 5> roadTierMinZoom{0.0f, 5.5f, 9.5f, 12.5f, 14.5f};
   // Keep clear of these screen rectangles (turn card, speed, the car): x0, y0, x1, y1.
   std::vector<std::array<float, 4>> keepClear;
 };

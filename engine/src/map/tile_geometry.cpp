@@ -60,6 +60,15 @@ float roadRank(std::string_view kind) {
   return -1;
 }
 
+// Which label tier a road belongs to (see TileLabel::tier); 0 for no name.
+uint8_t roadTier(std::string_view kind) {
+  if (kind == "motorway" || kind == "trunk") return 1;
+  if (kind == "primary") return 2;
+  if (kind == "secondary" || kind == "tertiary") return 3;
+  if (kind == "unclassified" || kind == "residential" || kind == "living_street") return 4;
+  return 0;
+}
+
 void addLabels(const Layer& layer, std::string_view name, float scale, int tileZoom, std::vector<TileLabel>& out) {
   const bool streets = name == "street_labels";
   const bool shortbreadPlaces = name == "place_labels";
@@ -78,11 +87,13 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
         const std::string_view ref = f.str("ref");
         if (!ref.empty() && rank >= 5) {
           TileLabel l{TileLabel::Kind::RoadRef, std::string(ref), x, y, a, 20 + rank, 9};
+          l.tier = roadTier(kind);
           out.push_back(std::move(l));
         }
         const std::string_view n = nameOf(f);
         if (!n.empty() && len > 0.022f) {
           TileLabel l{TileLabel::Kind::Road, std::string(n), x, y, a, 10 + rank + len, rank >= 4 ? 13.0f : 15.0f};
+          l.tier = roadTier(kind);
           out.push_back(std::move(l));
         }
       }

@@ -382,6 +382,78 @@ TEST(labels_do_not_overlap_or_repeat) {
   CHECK_EQ(out[1].text, std::string("Far Enough"));
 }
 
+// Road names by tier: a tier shows from its zoom, and not before.
+TEST(road_names_show_by_tier_and_zoom) {
+  auto shows = [](double zoom, uint8_t tier) {
+    Camera c;
+    c.width = 1080;
+    c.height = 2160;
+    c.zoom = zoom;
+    c.pitchDeg = 0;
+    c.update();
+    const int n = 1 << 15;
+    const double tx = Camera::mercX(c.lon) * n, ty = Camera::mercY(c.lat) * n;
+    TileGeometry g;
+    const float fx = static_cast<float>(tx - std::floor(tx)), fy = static_cast<float>(ty - std::floor(ty));
+    g.labels.push_back({TileLabel::Kind::Road, "Named Road", fx, fy, 0, 12, 0, tier});
+    const auto out = placeLabels(c, {{&g, 15, static_cast<int>(tx), static_cast<int>(ty)}}, LabelOptions{});
+    return !out.empty();
+  };
+  CHECK(shows(6, 1));    // motorway and trunk: from far out
+  CHECK(!shows(6, 2));   // A roads: only closer in
+  CHECK(shows(10, 2));
+  CHECK(!shows(10, 3));
+  CHECK(shows(13, 3));
+  CHECK(!shows(13, 4));  // minor roads: close only
+  CHECK(shows(15, 4));
+}
+
+// Panning does not change which names show: the same names stay in the
+// middle of the screen before and after a pan at the same zoom.
+TEST(road_names_do_not_change_when_panning) {
+  Camera c;
+  c.width = 1080;
+  c.height = 2160;
+  c.zoom = 15;
+  c.pitchDeg = 0;
+  c.update();
+  const int n = 1 << 15;
+  const double tx = Camera::mercX(c.lon) * n, ty = Camera::mercY(c.lat) * n;
+  const float fx = static_cast<float>(tx - std::floor(tx)), fy = static_cast<float>(ty - std::floor(ty));
+  TileGeometry g;
+  for (int i = -6; i <= 6; ++i)
+    for (int j = -6; j <= 6; ++j)
+      g.labels.push_back({TileLabel::Kind::Road, "Road " + std::to_string(i * 13 + j), fx + i * 0.4f,
+                          fy + j * 0.12f, 0, static_cast<float>(10 + (i * j + 40) % 7), 0, 4});
+  const std::vector<LabelInput> tiles{{&g, 15, static_cast<int>(tx), static_cast<int>(ty)}};
+  // Pan east by a tenth of the screen: the map moves left by exactly that.
+  const double shift = c.width / 10.0;
+  Camera d = c;
+  d.lon += shift / c.worldSize * 360.0;
+  d.update();
+  const auto a = placeLabels(c, tiles, LabelOptions{});
+  const auto b = placeLabels(d, tiles, LabelOptions{});
+  auto inB = [&](const std::string& t) {
+    for (const auto& l : b)
+      if (l.text == t) return true;
+    return false;
+  };
+  int checked = 0;
+  for (const auto& l : a) {
+    // In the middle of the first view and still well inside the second one.
+    const bool middleA = l.x > 200 && l.x < c.width - 200 && l.y > 200 && l.y < c.height - 200;
+    const double xb = l.x - shift;
+    const bool middleB = xb > 200 && xb < c.width - 200;
+    if (!middleA || !middleB) continue;
+    CHECK(inB(l.text));
+    ++checked;
+  }
+  CHECK(checked >= 3);
+  // Going back gives the same names as before.
+  const auto a2 = placeLabels(c, tiles, LabelOptions{});
+  CHECK_EQ(a.size(), a2.size());
+}
+
 TEST(follow_glides_along_the_route_between_fixes) {
   // A straight road north, 1 km.
   std::vector<dm::LatLon> route;
