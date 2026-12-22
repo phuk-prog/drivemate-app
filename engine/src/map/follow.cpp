@@ -20,7 +20,7 @@ double wrap180(double d) {
 double zoomForSpeed(double v) {
   const double mph = v * 2.236936;
   // (mph, zoom): town streets close up, motorways further out to see ahead.
-  constexpr double kTable[][2] = {{0, 17.4}, {15, 17.4}, {30, 16.9}, {50, 16.3}, {70, 15.7}};
+  constexpr double kTable[][2] = {{0, 17.8}, {15, 17.8}, {30, 17.3}, {50, 16.7}, {70, 16.1}};
   if (mph <= kTable[0][0]) return kTable[0][1];
   for (size_t i = 1; i < std::size(kTable); ++i) {
     if (mph <= kTable[i][0]) {
@@ -127,7 +127,7 @@ FollowPose FollowCamera::frame(double t) {
     boost = maxBoost * std::clamp((reach - pose_.toTurnM) / (reach - 60), 0.0, 1.0);
   // Leave more of a large ring in view at low speed.
   const double zoomCap = boost > 0 && pose_.turnLengthM > 100.0
-      ? std::max(16.2, 18.4 - std::log2(pose_.turnLengthM / 100.0)) : 18.4;
+      ? std::max(16.6, 18.8 - std::log2(pose_.turnLengthM / 100.0)) : 18.8;
   const double zt = std::isnan(zoomOverride_) ? std::min(zoomForSpeed(in_.speedMps) + boost, zoomCap) : zoomOverride_;
   pose_.zoom += (zt - pose_.zoom) * ease(dt, std::isnan(zoomOverride_) ? (boost > 0 ? 0.9 : cfg_.zoomTimeS) : 0.05);
   // Look down progressively at the junction so the exit is easier to distinguish.

@@ -97,7 +97,7 @@ fun DriveScreen(
     val boxes = remember { mutableStateMapOf<String, Rect>() }
     val keep = boxes.filterKeys { it != "then" || then != null }.values.flatMap { listOf(it.left, it.top, it.right, it.bottom) }.toFloatArray()
     Box(Modifier.fillMaxSize().background(c.ground)) {
-        DriveMap(map, night = c == NightBlue, centerY = 0.66f, modifier = Modifier.fillMaxSize(), keepClear = keep)
+        DriveMap(map, night = c == NightBlue, centerY = 0.72f, modifier = Modifier.fillMaxSize(), keepClear = keep)
         Box(Modifier.fillMaxWidth().background(Color(0xE609192F)).statusBarsPadding())
         val overview = remember { mutableStateOf(false) }
         val tripSheet = remember { mutableStateOf(false) }
