@@ -657,7 +657,8 @@ struct MapView::Impl {
       drawLine(cam, altVao, altCount, ax, ay, 0, fillPx * 0.85, c, f, c, f);
     }
     if (routeCount) {
-      drawLine(cam, routeVao, routeCount, ox, oy, prog, fillPx, rgb(day ? 0x1546B8 : 0x0A2E7A),
+      // A5: blue route with a white edge (casing).
+      drawLine(cam, routeVao, routeCount, ox, oy, prog, fillPx, rgb(day ? 0xFFFFFF : 0xE6EEF8),
                rgb(day ? 0x2F7BFF : 0x3D8BFF), rgb(day ? 0x8E99A8 : 0x2A3A55), rgb(day ? 0xB7C0CC : 0x4A5A78));
     }
     // Traffic: the route's own line, recoloured where slow; the part driven stays grey.

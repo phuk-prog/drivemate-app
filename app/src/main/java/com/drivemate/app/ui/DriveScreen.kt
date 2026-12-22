@@ -165,6 +165,20 @@ private fun DriveCards(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // A2: lane strip above the turn card, Waze style (lit lane white, others grey).
+        if (s != null && step != null && !s.arrived && !s.offRoute && s.showLanes(ui.gpsLost) && step.laneArrows.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(12.dp)).padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            ) {
+                step.laneArrows.forEachIndexed { i, a ->
+                    val use = step.laneUse.getOrElse(i) { false }
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        LaneArrow(a, use, Color.White, Color(0xFF555555), straight = step.type == Navigation.Maneuver.Continue)
+                    }
+                }
+            }
+        }
         // ---- turn card
         Column(
             Modifier
@@ -192,7 +206,6 @@ private fun DriveCards(
                 // Distance along the route to this decision, never to the following one.
                 val motorway = s.roadRefStyle == Navigation.RefStyle.Motorway
                 val laneRangeM = s.laneRangeM
-                val approaching = s.showLanes(ui.gpsLost)
                 val exit = step.type == Navigation.Maneuver.ExitLeft || step.type == Navigation.Maneuver.ExitRight
                 val keep = step.type == Navigation.Maneuver.KeepLeft || step.type == Navigation.Maneuver.KeepRight
                 val ring = step.type == Navigation.Maneuver.Roundabout
@@ -246,23 +259,6 @@ private fun DriveCards(
                                     if (detail.isNotBlank()) Text(detail, color = c.onBrand, fontSize = 17.sp,
                                         fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                            }
-                        }
-                    }
-                }
-                // Lane strip only; the roundabout exit counter sits on the turn card (A16 removes the extra bar).
-                if (approaching && step.laneArrows.isNotEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().background(Color(0x5904122A), RoundedCornerShape(12.dp)).padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    ) {
-                        step.laneArrows.forEachIndexed { i, a ->
-                            val use = step.laneUse.getOrElse(i) { false }
-                            Box(
-                                Modifier.size(44.dp).background(if (use) Color.White else Color.Transparent, RoundedCornerShape(8.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                LaneArrow(a, use, c.brand, Color(0xFF9DBCF2), straight = step.type == Navigation.Maneuver.Continue)
                             }
                         }
                     }

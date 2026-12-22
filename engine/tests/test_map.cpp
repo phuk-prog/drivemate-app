@@ -403,9 +403,9 @@ TEST(road_names_show_by_tier_and_zoom) {
   CHECK(!shows(6, 2));   // A roads: only closer in
   CHECK(shows(10, 2));
   CHECK(!shows(10, 3));
-  CHECK(shows(13, 3));
-  CHECK(!shows(13, 4));  // minor roads: close only
-  CHECK(shows(15, 4));
+  // A6: main roads only. Secondary and minor roads are not named at any zoom.
+  CHECK(!shows(13, 3));
+  CHECK(!shows(15, 4));
 }
 
 // Panning does not change which names show: the same names stay in the
@@ -424,7 +424,7 @@ TEST(road_names_do_not_change_when_panning) {
   for (int i = -6; i <= 6; ++i)
     for (int j = -6; j <= 6; ++j)
       g.labels.push_back({TileLabel::Kind::Road, "Road " + std::to_string(i * 13 + j), fx + i * 0.4f,
-                          fy + j * 0.12f, 0, static_cast<float>(10 + (i * j + 40) % 7), 0, 4});
+                          fy + j * 0.12f, 0, static_cast<float>(10 + (i * j + 40) % 7), 0, 2});
   const std::vector<LabelInput> tiles{{&g, 15, static_cast<int>(tx), static_cast<int>(ty)}};
   // Pan east by a tenth of the screen: the map moves left by exactly that.
   const double shift = c.width / 10.0;

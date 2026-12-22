@@ -34,7 +34,8 @@ struct LabelOptions {
   float charWidth = 0.58f;  // average character width, in text sizes
   // Road names by tier (index 1..4, see TileLabel::tier): a tier shows at and
   // above its zoom. Set by zoom only, so panning never adds or removes names.
-  std::array<float, 5> roadTierMinZoom{0.0f, 5.5f, 9.5f, 12.5f, 14.5f};
+  // A6: main roads only (motorway, trunk, A roads); minor roads are not named.
+  std::array<float, 5> roadTierMinZoom{0.0f, 5.5f, 9.5f, 999.0f, 999.0f};
   // Keep clear of these screen rectangles (turn card, speed, the car): x0, y0, x1, y1.
   std::vector<std::array<float, 4>> keepClear;
 };
