@@ -137,4 +137,18 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
+    // JVM screen tests (Robolectric): no emulator needed. The engine's JNI library is built for the host
+    // by tools/ci/build_host_jni.sh and found through DM_HOST_JNI_DIR.
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
+
+android.testOptions.unitTests.isIncludeAndroidResources = true
+
+tasks.withType<Test>().configureEach {
+    systemProperty("java.library.path", System.getenv("DM_HOST_JNI_DIR") ?: "")
 }
