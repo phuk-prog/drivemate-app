@@ -306,7 +306,7 @@ private fun DriveCards(
                         Text("$distance  ·  ${next.text}", color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            } else if (!(approaching && step.laneArrows.isNotEmpty()) && step.branches.size in 2..5 && s.toStepM > 0 && s.toStepM <= minOf(500.0, s.laneRangeM) &&
+            } else if (!(s.showLanes(ui.gpsLost) && step.laneArrows.isNotEmpty()) && step.branches.size in 2..5 && s.toStepM > 0 && s.toStepM <= minOf(500.0, s.laneRangeM) &&
                 step.type in listOf(Navigation.Maneuver.ExitLeft, Navigation.Maneuver.ExitRight,
                     Navigation.Maneuver.KeepLeft, Navigation.Maneuver.KeepRight, Navigation.Maneuver.Continue)) {
                 JunctionInset(step)
