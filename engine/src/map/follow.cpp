@@ -20,7 +20,7 @@ double wrap180(double d) {
 double zoomForSpeed(double v) {
   const double mph = v * 2.236936;
   // (mph, zoom): town streets close up, motorways further out to see ahead.
-  constexpr double kTable[][2] = {{0, 17.8}, {15, 17.8}, {30, 17.3}, {50, 16.7}, {70, 16.1}};
+  constexpr double kTable[][2] = {{0, 17.8}, {15, 17.8}, {30, 17.3}, {50, 16.7}, {70, 16.5}};
   if (mph <= kTable[0][0]) return kTable[0][1];
   for (size_t i = 1; i < std::size(kTable); ++i) {
     if (mph <= kTable[i][0]) {
@@ -126,13 +126,18 @@ FollowPose FollowCamera::frame(double t) {
   if (in_.onRoute && in_.nextTurnAtM >= 0 && pose_.toTurnM >= -15 - pose_.turnLengthM && pose_.toTurnM < reach)
     boost = maxBoost * std::clamp((reach - pose_.toTurnM) / (reach - 60), 0.0, 1.0);
   // Leave more of a large ring in view at low speed.
-  const double zoomCap = boost > 0 && pose_.turnLengthM > 100.0
-      ? std::max(16.6, 18.8 - std::log2(pose_.turnLengthM / 100.0)) : 18.8;
+  // Far from the turn, zoom less so the turn stays in view: 18.8 when close, 18.3 at 300 m.
+  const double farFrac = boost > 0 ? std::clamp((pose_.toTurnM - 60.0) / 240.0, 0.0, 1.0) : 0.0;
+  double zoomCap = 18.8 - 0.5 * farFrac;
+  if (boost > 0 && pose_.turnLengthM > 100.0)
+    zoomCap = std::min(zoomCap, std::max(16.6, 18.8 - std::log2(pose_.turnLengthM / 100.0)));
   const double zt = std::isnan(zoomOverride_) ? std::min(zoomForSpeed(in_.speedMps) + boost, zoomCap) : zoomOverride_;
-  pose_.zoom += (zt - pose_.zoom) * ease(dt, std::isnan(zoomOverride_) ? (boost > 0 ? 0.9 : cfg_.zoomTimeS) : 0.05);
-  // Look down progressively at the junction so the exit is easier to distinguish.
-  const double tilt = std::min(cfg_.pitchDeg, 16.0 * std::min(1.0, boost));
-  pose_.pitchDeg += (cfg_.pitchDeg - tilt - pose_.pitchDeg) * ease(dt, 0.5);
+  pose_.zoom += (zt - pose_.zoom) * ease(dt, std::isnan(zoomOverride_) ? (boost > 0 ? cfg_.turnTimeS : cfg_.zoomTimeS) : 0.05);
+  // Tilt up at the junction (towards junctionPitchDeg) so the turn and the car are both visible.
+  // Plan section 13: this replaces the old drop to 9 degrees, which flattened the view at the turn.
+  const double junctionFrac = std::min(1.0, boost / cfg_.turnZoomMax);
+  const double wantPitch = cfg_.pitchDeg + (cfg_.junctionPitchDeg - cfg_.pitchDeg) * junctionFrac;
+  pose_.pitchDeg += (wantPitch - pose_.pitchDeg) * ease(dt, cfg_.turnTimeS);
   return pose_;
 }
 

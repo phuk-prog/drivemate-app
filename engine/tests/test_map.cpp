@@ -493,6 +493,40 @@ TEST(follow_glides_along_the_route_between_fixes) {
   CHECK_NEAR(p.alongM, 900, 0.5);
 }
 
+TEST(follow_junction_zoom_is_lower_when_the_turn_is_far) {
+  // Plan section 13: the view zooms in less for a turn 150 m away than for one 60 m away,
+  // so the turn stays in view. Speed 0 keeps the cruise zoom fixed at 17.8.
+  std::vector<dm::LatLon> route;
+  for (int i = 0; i <= 10; ++i) route.push_back(dm::destination({51.5, -0.1}, 90, i * 100.0));
+  auto zoomAtTurnDistance = [&](double alongM, double turnM) {
+    FollowCamera f;
+    f.setRoute(route);
+    FollowInput in;
+    in.t = 0;
+    in.pos = route[static_cast<size_t>(alongM / 100.0)];
+    in.speedMps = 0;
+    in.headingDeg = 90;
+    in.onRoute = true;
+    in.alongM = alongM;
+    in.nextTurnAtM = turnM;
+    f.update(in);
+    FollowPose p;
+    for (int i = 1; i <= 400; ++i) p = f.frame(i / 60.0);
+    return p;
+  };
+  const FollowPose far = zoomAtTurnDistance(400, 550);   // 150 m to the turn
+  const FollowPose near = zoomAtTurnDistance(490, 550);  // 60 m to the turn
+  CHECK(far.zoom <= 18.65);
+  CHECK(near.zoom > far.zoom + 0.1);
+  CHECK_NEAR(near.zoom, 18.8, 0.1);
+}
+
+TEST(follow_motorway_zoom_at_70_mph_is_16_5) {
+  // Plan section 13: 16.5 at 70 mph (was 16.1), so the next junction shows sooner.
+  CHECK_NEAR(zoomForSpeed(70 / 2.236936), 16.5, 0.01);
+  CHECK(zoomForSpeed(70 / 2.236936) < zoomForSpeed(30 / 2.236936));  // faster: further out
+}
+
 TEST(follow_turns_the_short_way_round) {
   FollowCamera f;
   FollowInput in;
@@ -551,7 +585,9 @@ TEST(follow_points_along_the_road_and_zooms_in_for_turns) {
   f.update(in);
   for (int i = 1; i <= 300; ++i) p = f.frame(5 + i / 60.0);
   CHECK(p.zoom > far + 0.9);
-  CHECK(p.pitchDeg < cruisePitch - 10);
+  // Plan section 13: at the junction the view tilts up to 35 degrees, not down.
+  CHECK(p.pitchDeg > cruisePitch + 8);
+  CHECK_NEAR(p.pitchDeg, 35, 0.5);
   // Off the route (nearby, not on it): the car's own direction.
   in.t = 11;
   in.onRoute = false;
