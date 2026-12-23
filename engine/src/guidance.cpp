@@ -791,6 +791,24 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     ++k;
   }
 
+  // "At the lights, turn right": the lights are at the turn (OpenStreetMap puts
+  // them at the junction or its stop line). Not when another set comes shortly
+  // before, or the driver could turn there.
+  for (Step& s : g.steps) {
+    switch (s.type) {
+      case Maneuver::Left: case Maneuver::Right: case Maneuver::SharpLeft: case Maneuver::SharpRight:
+      case Maneuver::SlightLeft: case Maneuver::SlightRight: break;
+      default: continue;
+    }
+    const double end = std::max(s.atM, s.leaveAtM) + 10.0;
+    bool before = false;
+    for (const double at : g.signalsAtM) {
+      before |= at >= s.atM - 150.0 && at < s.atM - 30.0;
+      s.atLights |= at >= s.atM - 30.0 && at <= end;
+    }
+    s.atLights &= !before;
+  }
+
   // Arrive.
   {
     Step s;

@@ -18,6 +18,7 @@
   - **Mini-roundabouts**: "At the mini-roundabout, turn right".
   - **Motorways and dual carriageways**: "Take the exit towards A429 Chippenham, Malmesbury" using the signposted destinations, "Join the M4", and "Keep left" where the carriageway splits.
   - **Two turns a few metres apart** (crossing a central reservation) become one instruction.
+  - **"At the lights, turn right"** (voice only): when traffic lights are within 30 m before the turn. Not when another set comes in the 120 m before those, because the driver could turn at the wrong ones.
   - **Lanes**, from the map's `turn:lanes` on one-way approaches, and from the lane file above on two-way ones. The arrows also count when they were painted up to 100 m back with no junction in between. At a roundabout with no lane marked "right", the "ahead" lanes serve the exits past the first (up to 110 degrees round). Straight on along a two-way road gets a card only when the left lane must turn. They are shown only when they actually narrow the choice.
   - **Arrival**: "Your destination is on the left/right".
   - **Road numbers** are drawn in UK sign colours: motorway blue, primary route green, other roads white.

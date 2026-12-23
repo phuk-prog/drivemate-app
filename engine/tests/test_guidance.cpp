@@ -539,3 +539,18 @@ TEST(guidance_checked_lanes_fill_a_one_way_road_without_arrows) {
   const dm::Guidance own = dm::buildGuidance(r, t, at(270, 300), nullptr, &side);
   CHECK(find(own, dm::Maneuver::Left)->lanes.use == std::vector<bool>({true, true, false}));
 }
+
+TEST(guidance_turn_at_the_lights) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "Hollywood Way"}});
+  t.way(2, {{"highway", "primary"}, {"name", "Brinksway"}});
+  auto r = route({at(180, 300), at(180, 100), at(180, 20), kC, at(90, 300)}, {1, 1, 1, 2});
+  r.exits[3] = {{1, 0.0}};
+  r.choices[3] = 2;
+  const auto lit = [&] { return find(dm::buildGuidance(r, t, at(90, 300)), dm::Maneuver::Right)->atLights; };
+  CHECK(!lit());
+  t.node(1002, {{"highway", "traffic_signals"}});  // the stop line, 20 m before the turn
+  CHECK(lit());
+  t.node(1001, {{"highway", "traffic_signals"}});  // another set 80 m before that: which lights?
+  CHECK(!lit());
+}
