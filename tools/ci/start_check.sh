@@ -44,7 +44,7 @@ adb shell pidof "$PKG" > /dev/null || { echo "App is not running"; exit 1; }
 adb shell uiautomator dump /sdcard/ui.xml > /dev/null
 adb shell cat /sdcard/ui.xml > ui.xml
 # Home: the map, "Where to?" (waiting for the offline data here) and the download card.
-grep -q "Search needs the offline data\|Where to?" ui.xml || { echo "Search bar not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
+grep -q "Download first\|Where to?" ui.xml || { echo "Search bar not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
 grep -q "Offline routing and search" ui.xml || { echo "Offline data card not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
 # Settings: the GPS check shows a live estimate (speed in mph) further down.
 tap "Settings" ui.xml

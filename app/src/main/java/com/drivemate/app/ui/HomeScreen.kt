@@ -100,7 +100,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     GlyphIcon(Glyph.Search, c.route, 22.dp)
-                    Text(if (dataReady) "Where to?" else "Search needs the offline data", color = c.text, fontSize = 18.sp,
+                    Text(if (dataReady) "Where to?" else "Download first", color = c.text, fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 RoundButton(Glyph.Gear, "Settings", 54.dp, onSettings)
