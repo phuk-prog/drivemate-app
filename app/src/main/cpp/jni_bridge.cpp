@@ -4,6 +4,8 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <memory>
+#include <mutex>
 #include <optional>
 
 #include <string>
@@ -17,6 +19,7 @@
 #include "dm/map/route_markers.hpp"
 #include "dm/navigator.hpp"
 #include "dm/route_summary.hpp"
+#include "dm/roadside.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/traffic.hpp"
 #include "dm/search/search_index.hpp"
@@ -221,11 +224,24 @@ dm::map::TileJunctions& junctions() {
   return j;
 }
 
+// The UK's speed cameras and average-speed zones, for every navigator. Each
+// keeps the one it started with, so replacing it never pulls it from under a drive.
+std::mutex roadsideMutex;
+std::shared_ptr<const dm::Roadside> roadsideNow;
+std::shared_ptr<const dm::Roadside> roadside() {
+  std::lock_guard<std::mutex> l(roadsideMutex);
+  return roadsideNow;
+}
+
 // The navigator and the state of its last update, so Kotlin can read the texts.
 struct NavHolder {
   dm::Navigator nav;
   dm::NavState last;
-  NavHolder(const dm::RoutingCore& c, const dm::TagSource& t) : nav(c, t) { nav.setJunctions(&junctions()); }
+  std::shared_ptr<const dm::Roadside> side;
+  NavHolder(const dm::RoutingCore& c, const dm::TagSource& t) : nav(c, t), side(roadside()) {
+    nav.setJunctions(&junctions());
+    nav.setRoadside(side.get());
+  }
 };
 NavHolder* holder(jlong h) { return reinterpret_cast<NavHolder*>(h); }
 
@@ -270,6 +286,16 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetMapFile
     env->ReleaseStringUTFChars(js, c);
     env->DeleteLocalRef(js);
   }
+}
+
+// The camera file's text (assets/roadside). Returns how many cameras it holds.
+JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetRoadside(JNIEnv* env, jclass, jbyteArray text) {
+  std::string s(static_cast<size_t>(env->GetArrayLength(text)), '\0');
+  env->GetByteArrayRegion(text, 0, static_cast<jsize>(s.size()), reinterpret_cast<jbyte*>(s.data()));
+  auto r = std::make_shared<const dm::Roadside>(dm::Roadside::parse(s));
+  std::lock_guard<std::mutex> l(roadsideMutex);
+  roadsideNow = r;
+  return static_cast<jint>(r->cameraCount());
 }
 
 // Returns null when started, else the reason there is no route.

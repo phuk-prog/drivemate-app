@@ -1,0 +1,135 @@
+#include "dm/roadside.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <sstream>
+
+namespace dm {
+namespace {
+
+constexpr double kCell = 0.01;
+constexpr double kNearM = 15.0;      // a camera is pinned to the centre line, so the route passes close by
+constexpr double kZoneEndM = 25.0;
+
+int64_t cellKey(int64_t y, int64_t x) { return y * 1000003 + x; }
+int64_t cellOf(double v) { return static_cast<int64_t>(std::floor(v / kCell)); }
+
+double angleBetween(double a, double b) { return std::fabs(std::remainder(a - b, 360.0)); }
+
+}  // namespace
+
+double distanceToPieceM(LatLon p, LatLon a, LatLon b, double* f) {
+  const double ky = 111195.0, kx = ky * std::cos(p.lat * 3.14159265358979323846 / 180.0);
+  const double ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky;
+  const double dx = (b.lon - a.lon) * kx, dy = (b.lat - a.lat) * ky;
+  const double l2 = dx * dx + dy * dy;
+  const double t = l2 > 0 ? std::clamp(-(ax * dx + ay * dy) / l2, 0.0, 1.0) : 0.0;
+  if (f) *f = t;
+  return std::hypot(ax + dx * t, ay + dy * t);
+}
+
+Roadside Roadside::parse(const std::string& text) {
+  Roadside r;
+  std::istringstream in(text);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.size() < 2 || line[1] != '\t') continue;
+    std::vector<double> v;
+    const char* p = line.c_str() + 2;
+    for (char* end = nullptr;; p = end) {
+      const double x = std::strtod(p, &end);
+      if (end == p) break;
+      v.push_back(x);
+    }
+    if (line[0] == 'C' && v.size() >= 5) {
+      const LatLon at{v[0], v[1]};
+      r.cells_[cellKey(cellOf(at.lat), cellOf(at.lon))].push_back(static_cast<int>(r.cameras_.size()));
+      r.cameras_.push_back({at, v[2], v[3] != 0.0, static_cast<int>(v[4])});
+    } else if (line[0] == 'Z' && v.size() >= 5) {
+      r.zones_.push_back({{v[0], v[1]}, {v[2], v[3]}, static_cast<int>(v[4])});
+    }
+  }
+  return r;
+}
+
+std::vector<double> Roadside::camerasOn(const Route& route, const std::vector<double>& pointAtM) const {
+  struct Hit {
+    double distance = 1e9, alongM = 0.0;
+  };
+  std::vector<double> out;
+  // The best place for each camera on each pass; a route can pass one twice.
+  std::unordered_map<int, Hit> open;
+  auto close = [&](int id) {
+    out.push_back(open[id].alongM);
+    open.erase(id);
+  };
+  for (size_t i = 0; i + 1 < route.points.size(); ++i) {
+    const LatLon a = route.points[i], b = route.points[i + 1];
+    const double heading = bearingDeg(a, b);
+    for (auto it = open.begin(); it != open.end();) {
+      const int id = (it++)->first;
+      if (pointAtM[i] > open[id].alongM + 100.0) close(id);
+    }
+    // One square of slack each way: a camera can be pinned just over an edge.
+    const double pad = 0.0003;
+    for (int64_t y = cellOf(std::min(a.lat, b.lat) - pad); y <= cellOf(std::max(a.lat, b.lat) + pad); ++y)
+      for (int64_t x = cellOf(std::min(a.lon, b.lon) - pad); x <= cellOf(std::max(a.lon, b.lon) + pad); ++x) {
+        const auto cell = cells_.find(cellKey(y, x));
+        if (cell == cells_.end()) continue;
+        for (int id : cell->second) {
+          const Camera& c = cameras_[static_cast<size_t>(id)];
+          double f;
+          const double d = distanceToPieceM(c.pos, a, b, &f);
+          if (d > kNearM) continue;
+          const double off = angleBetween(heading, c.bearingDeg);
+          if (off > 40.0 && (c.oneWay || off < 140.0)) continue;
+          Hit& h = open[id];
+          if (d < h.distance) h = {d, pointAtM[i] + f * (pointAtM[i + 1] - pointAtM[i])};
+        }
+      }
+  }
+  while (!open.empty()) close(open.begin()->first);
+  std::sort(out.begin(), out.end());
+  // Two cameras on one pole are one warning.
+  out.erase(std::unique(out.begin(), out.end(), [](double a, double b) { return b - a < 60.0; }), out.end());
+  return out;
+}
+
+std::vector<std::pair<double, double>> Roadside::zonesOn(const Route& route, const std::vector<double>& pointAtM) const {
+  std::vector<std::pair<double, double>> out;
+  if (route.points.size() < 2) return out;
+  double s = 90, w = 180, n = -90, e = -180;
+  for (const LatLon& p : route.points) {
+    s = std::min(s, p.lat);
+    n = std::max(n, p.lat);
+    w = std::min(w, p.lon);
+    e = std::max(e, p.lon);
+  }
+  const double pad = 0.0005;
+  for (const Zone& z : zones_) {
+    auto inside = [&](LatLon p) { return p.lat > s - pad && p.lat < n + pad && p.lon > w - pad && p.lon < e + pad; };
+    if (!inside(z.from) || !inside(z.to)) continue;
+    double from = -1, to = -1, bestFrom = kZoneEndM, bestTo = kZoneEndM;
+    for (size_t i = 0; i + 1 < route.points.size(); ++i) {
+      double f;
+      const double len = pointAtM[i + 1] - pointAtM[i];
+      const double df = distanceToPieceM(z.from, route.points[i], route.points[i + 1], &f);
+      if (df < bestFrom) {
+        bestFrom = df;
+        from = pointAtM[i] + f * len;
+      }
+      const double dt = distanceToPieceM(z.to, route.points[i], route.points[i + 1], &f);
+      if (dt < bestTo) {
+        bestTo = dt;
+        to = pointAtM[i] + f * len;
+      }
+    }
+    // Start then end, and straight through: not one end now and the other an hour later.
+    if (from >= 0 && to > from + 50.0 && to - from < distanceM(z.from, z.to) * 1.6 + 300.0) out.emplace_back(from, to);
+  }
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+}  // namespace dm

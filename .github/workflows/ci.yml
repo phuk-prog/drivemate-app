@@ -63,9 +63,9 @@ jobs:
               print("Average-speed tags present:", data.find(b'"average_speed"') >= 0)
           PY
       - name: Simulated drives (205 routes) - every step spoken in time, no false reroutes
-        run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways synthetic tools/guidance/reference/journeys.tsv --log drives.log | tee drives.out
+        run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways synthetic tools/guidance/reference/journeys.tsv --roadside app/src/main/assets/roadside/uk-cameras.tsv --log drives.log | tee drives.out
       - name: Recorded drives with wrong turns (15) - reroutes and arrival
-        run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways traces engine/tests/data/traces tools/guidance/reference/scorecard-routes.tsv --log traces.log | tee -a drives.out
+        run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways traces engine/tests/data/traces tools/guidance/reference/scorecard-routes.tsv --roadside app/src/main/assets/roadside/uk-cameras.tsv --log traces.log | tee -a drives.out
       - name: Drive metrics against the baseline (better or worse, not just pass or fail)
         run: python3 tools/ci/check_metrics.py drives.out tools/ci/baselines/drive.json
       - name: Search - 17 known searches find the right place, and a route to it (the app's pinned search file)

@@ -18,6 +18,7 @@ add_library(dm_engine STATIC
   src/routing_core.cpp
   src/way_tags.cpp
   src/guidance.cpp
+  src/roadside.cpp
   src/navigator.cpp
   src/route_summary.cpp
   src/traffic.cpp
@@ -84,6 +85,7 @@ if(DM_BUILD_TESTS)
     tests/test_gps.cpp
     tests/test_routing.cpp
     tests/test_guidance.cpp
+    tests/test_roadside.cpp
     tests/test_map.cpp
     tests/test_search.cpp
   )
@@ -112,6 +114,8 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_drive_eval PRIVATE dm_engine)
   add_executable(dm_guide_eval tools/guide_eval.cpp)
   target_link_libraries(dm_guide_eval PRIVATE dm_engine)
+  add_executable(dm_roadside_build tools/roadside_build.cpp)
+  target_link_libraries(dm_roadside_build PRIVATE dm_engine)
   # Simulated drives on a road network given on the command line (not run by ctest; needs road data).
   add_executable(dm_simulated_drive tools/simulated_drive.cpp)
   target_link_libraries(dm_simulated_drive PRIVATE dm_engine)

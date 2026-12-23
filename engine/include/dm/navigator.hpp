@@ -83,6 +83,7 @@ class Navigator {
   void setOptions(const RouteOptions& o) { options_ = o; }
   // Where motorway junction numbers come from (the map packs); may be null. Not owned.
   void setJunctions(const JunctionSource* j) { junctions_ = j; }
+  void setRoadside(const Roadside* r) { roadside_ = r; }
 
   // One GPS estimate (about once a second, and between fixes from the filter's prediction).
   NavState update(const GpsEstimate& est);
@@ -106,6 +107,7 @@ class Navigator {
   const RoutingCore& core_;
   const TagSource& tags_;
   const JunctionSource* junctions_ = nullptr;
+  const Roadside* roadside_ = nullptr;
   RouteOptions options_;
   NavigatorConfig cfg_;
   LatLon to_;

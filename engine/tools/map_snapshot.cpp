@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -32,6 +33,7 @@
 #include "dm/map/follow.hpp"
 #include "dm/map/map_view.hpp"
 #include "dm/map/route_markers.hpp"
+#include "dm/roadside.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/way_tags.hpp"
 
@@ -87,7 +89,7 @@ bool parsePair(const char* s, double* a, double* b) { return std::sscanf(s, "%lf
 int main(int argc, char** argv) {
   try {
     std::vector<std::string> maps;
-    std::string out = "map.png", theme = "night", core, ways;
+    std::string out = "map.png", theme = "night", core, ways, roadside;
     double mph = 25, density = 0;
     dm::map::Camera cam;
     cam.width = 1080;
@@ -110,6 +112,7 @@ int main(int argc, char** argv) {
       else if (a == "--center-y") cam.centerY = std::atof(next());
       else if (a == "--core") core = next();
       else if (a == "--ways") ways = next();
+      else if (a == "--roadside") roadside = next();
       else if (a == "--mph") mph = std::atof(next());
       else if (a == "--density") density = std::atof(next());
       else if (a == "--to") parsePair(next(), &toLat, &toLon);
@@ -199,7 +202,11 @@ int main(int argc, char** argv) {
       }
       if (!ways.empty()) {
         const auto tags = dm::WayTagsFile::open(ways);
-        const dm::Guidance g = dm::buildGuidance(routes.front(), *tags, {toLat, toLon});
+        const dm::Guidance g = [&] {
+          std::ifstream f(roadside, std::ios::binary);
+          const dm::Roadside side = dm::Roadside::parse({std::istreambuf_iterator<char>(f), {}});
+          return dm::buildGuidance(routes.front(), *tags, {toLat, toLon}, nullptr, &side);
+        }();
         const dm::Step* turn = nullptr;
         for (const auto& s : g.steps) {
           std::printf("step %5.0f m  exit %d  lanes %zu  %s\n", s.atM, s.roundaboutExit, s.lanes.arrows.size(), s.text.c_str());
