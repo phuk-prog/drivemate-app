@@ -69,6 +69,7 @@ struct Step {
   std::vector<double> ringArmsDeg;
   double ringExitDeg = -1.0;
   LaneHint lanes;
+  bool atLights = false;    // a turn at traffic lights, and they are the first the driver meets there
   std::vector<double> branches;  // chosen departure first, then alternatives, relative to approach
   bool destinationOnLeft = false;  // Arrive only
   bool destinationSideKnown = false;

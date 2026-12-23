@@ -126,7 +126,7 @@ bool Navigator::routeUsesWayNear(int64_t way, double alongM) const {
 
 std::string Navigator::spoken(int k, bool withChain, double speed) const {
   const Step& s = guidance_.steps[k];
-  std::string text = s.text;
+  std::string text = s.atLights ? "At the lights, " + lowerFirst(s.text) : s.text;
   if (withChain && k + 1 < static_cast<int>(guidance_.steps.size())) {
     const Step& n = guidance_.steps[k + 1];
     const double end = std::max(s.atM, s.leaveAtM);
@@ -429,7 +429,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
       action += ". Speed limit " + std::to_string(s.lowerLimitMph) + " miles per hour ahead";
       limitWarnedAtM_ = s.match.alongM + s.lowerLimitInM;
     }
-    if (!lanes.empty() && !(said & kPrepare) && d >= v * 5.0 && action == st.text)
+    if (!lanes.empty() && !(said & kPrepare) && d >= v * 5.0 && action == spoken(k, false, v))
       speak(kAct, lanes + ". " + action);
     else
       speak(kAct, action);

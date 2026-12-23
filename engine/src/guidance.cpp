@@ -157,7 +157,7 @@ struct Ctx {
       if (k + 1 == i || r.ways[k] != r.ways[k + 1]) {
         std::string v = isOneway(t) ? t.get("turn:lanes") : "";
         if (v.empty() && isOneway(t)) v = t.get("turn:lanes:forward");
-        if (v.empty() && !isOneway(t) && roadside) v = roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1]);
+        if (v.empty() && roadside) v = roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1]);
         if (!v.empty()) return v;
       }
       if (k == 0 || d[i] - d[k] > 100.0 || choicesAt(k) > 1) break;
@@ -789,6 +789,24 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       continue;
     }
     ++k;
+  }
+
+  // "At the lights, turn right": the lights are at the turn (OpenStreetMap puts
+  // them at the junction or its stop line). Not when another set comes shortly
+  // before, or the driver could turn there.
+  for (Step& s : g.steps) {
+    switch (s.type) {
+      case Maneuver::Left: case Maneuver::Right: case Maneuver::SharpLeft: case Maneuver::SharpRight:
+      case Maneuver::SlightLeft: case Maneuver::SlightRight: break;
+      default: continue;
+    }
+    const double end = std::max(s.atM, s.leaveAtM) + 10.0;
+    bool before = false;
+    for (const double at : g.signalsAtM) {
+      before |= at >= s.atM - 150.0 && at < s.atM - 30.0;
+      s.atLights |= at >= s.atM - 30.0 && at <= end;
+    }
+    s.atLights &= !before;
   }
 
   // Arrive.

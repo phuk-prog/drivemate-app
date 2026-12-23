@@ -107,7 +107,8 @@ bool repeats_latest_said(const std::vector<SaidPrompt>& said, const dm::Step& st
   if (step.type == dm::Maneuver::Arrive) return false;
   for (auto it = said.rbegin(); it != said.rend(); ++it) {
     if (it->step >= k) continue;  // only prompts for earlier steps
-    return it->text.find(step.text) != std::string::npos && step.atM - it->atM < 400.0;
+    // Past the first letter: it is "turn right" after "At the lights, ".
+    return it->text.find(step.text.substr(1)) != std::string::npos && step.atM - it->atM < 400.0;
   }
   return false;
 }

@@ -523,3 +523,34 @@ TEST(guidance_roundabout_lanes_without_a_right_arrow) {
   const dm::Step* s = find(g, dm::Maneuver::Roundabout);
   CHECK(s && s->lanes.use == std::vector<bool>({false, true, true}));
 }
+
+TEST(guidance_checked_lanes_fill_a_one_way_road_without_arrows) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "Hollywood Way"}, {"oneway", "yes"}});
+  t.way(2, {{"highway", "primary"}, {"name", "Brinksway"}});
+  auto r = route({at(180, 300), kC, at(270, 300)}, {1, 2});
+  r.exits[1] = {{2, 90.0}};
+  r.choices[1] = 2;
+  const auto side = dm::Roadside::parse("L\t1\t1000\t1001\tleft;right|right\t-\n");
+  const dm::Guidance g = dm::buildGuidance(r, t, at(270, 300), nullptr, &side);
+  CHECK(find(g, dm::Maneuver::Left)->lanes.use == std::vector<bool>({true, false}));
+  // The map's own arrows win.
+  t.way(1, {{"highway", "primary"}, {"name", "Hollywood Way"}, {"oneway", "yes"}, {"turn:lanes", "left|left|right"}});
+  const dm::Guidance own = dm::buildGuidance(r, t, at(270, 300), nullptr, &side);
+  CHECK(find(own, dm::Maneuver::Left)->lanes.use == std::vector<bool>({true, true, false}));
+}
+
+TEST(guidance_turn_at_the_lights) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "Hollywood Way"}});
+  t.way(2, {{"highway", "primary"}, {"name", "Brinksway"}});
+  auto r = route({at(180, 300), at(180, 100), at(180, 20), kC, at(90, 300)}, {1, 1, 1, 2});
+  r.exits[3] = {{1, 0.0}};
+  r.choices[3] = 2;
+  const auto lit = [&] { return find(dm::buildGuidance(r, t, at(90, 300)), dm::Maneuver::Right)->atLights; };
+  CHECK(!lit());
+  t.node(1002, {{"highway", "traffic_signals"}});  // the stop line, 20 m before the turn
+  CHECK(lit());
+  t.node(1001, {{"highway", "traffic_signals"}});  // another set 80 m before that: which lights?
+  CHECK(!lit());
+}
