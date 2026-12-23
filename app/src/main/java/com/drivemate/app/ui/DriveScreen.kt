@@ -374,6 +374,17 @@ private fun DriveCards(
                 Modifier.background(c.trafficSlow, RoundedCornerShape(12.dp)).padding(8.dp),
                 color = Color(0xFF111111), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
+        if (s != null && s.humpsAhead > 0 && !ui.gpsLost && !s.arrived) {
+            // A25: a speed hump or bump ahead, in feet when close, same style as the camera warning.
+            val feet = s.nextHumpM * 3.28084
+            val humpText = if (feet < 1000) "${(feet / 10).roundToInt() * 10} ft" else {
+                val hump = Engine.displayDistance(s.nextHumpM)
+                "${hump.value} ${hump.unit}"
+            }
+            Text("Speed bump in $humpText" + if (s.humpsAhead > 1) " (${s.humpsAhead} ahead)" else "",
+                Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
+                color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
         if (s != null && s.lowerLimitMph > 0 && !ui.gpsLost && !s.arrived) {
             val ahead = Engine.displayDistance(s.lowerLimitInM)
             Text("${s.lowerLimitMph} mph in ${ahead.value} ${ahead.unit}",
