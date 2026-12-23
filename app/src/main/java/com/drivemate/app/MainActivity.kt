@@ -196,6 +196,8 @@ class MainActivity : ComponentActivity() {
                         ui, d.destinationName, System.currentTimeMillis(), app.phoneMap,
                         voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
                         routePoints = d::routePoints,
+                        searchStops = { text -> routing.searchStops(text, ui.state?.snappedLat, ui.state?.snappedLon) },
+                        onAddStop = { r -> d.addStop(r.lat, r.lon) },
                         onEnd = {
                             routing.endDrive()
                             goHome()
