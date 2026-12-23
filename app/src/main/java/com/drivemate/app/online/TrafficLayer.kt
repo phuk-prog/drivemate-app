@@ -23,6 +23,24 @@ object TrafficLayer {
     /** The troubled roads in a tile, for [com.drivemate.app.map.MapEngine.setRoadTraffic]. Throws IOException when damaged. */
     fun readTile(bytes: ByteArray, t: TileId): DoubleArray = nativeReadTile(bytes, t.z, t.x, t.y)
 
+    /** The UK limit for a provider's km/h, or 0. */
+    fun ukLimit(kmh: Double): Int = nativeUkLimit(kmh)
+
+    /** Our word for a provider's lane arrow ("SLIGHT_RIGHT" is "slight_right"), or "". */
+    fun laneArrow(name: String): String = nativeLaneArrow(name)
+
+    /** [RoadFacts] placed along our route: limits as from, to, mph; lanes as from, to with their arrows beside. */
+    class LaidFacts(val limits: DoubleArray, val laneAt: DoubleArray, val lanes: List<String>)
+
+    fun layFacts(ourRoute: DoubleArray, f: RoadFacts): LaidFacts {
+        fun lay(p: List<RoadFacts.Piece>, value: (Int) -> Int) =
+            nativeLay(ourRoute, f.points, IntArray(p.size) { p[it].start }, IntArray(p.size) { p[it].end }, IntArray(p.size, value))
+        val limits = lay(f.limits) { f.limits[it].mph }
+        val at = lay(f.lanes) { it }
+        val n = at.size / 3
+        return LaidFacts(limits, DoubleArray(2 * n) { at[it / 2 * 3 + it % 2] }, List(n) { f.lanes[at[3 * it + 2].toInt()].lanes })
+    }
+
     /** The incidents that matter on our route, for [com.drivemate.app.engine.Navigation.setIncidents]. */
     fun layIncidents(ourRoute: DoubleArray, list: List<OnlineIncident>): DoubleArray {
         val points = DoubleArray(list.sumOf { it.points.size })
@@ -37,6 +55,8 @@ object TrafficLayer {
 
     @JvmStatic private external fun nativeLay(ours: DoubleArray, theirs: DoubleArray, starts: IntArray, ends: IntArray, levels: IntArray): DoubleArray
     @JvmStatic private external fun nativeLevel(magnitude: Int, speedKmh: Double, closed: Boolean): Int
+    @JvmStatic private external fun nativeUkLimit(kmh: Double): Int
+    @JvmStatic private external fun nativeLaneArrow(name: String): String
     @JvmStatic private external fun nativeTiles(lat: Double, lon: Double): IntArray
     @JvmStatic private external fun nativeReadTile(data: ByteArray, z: Int, x: Int, y: Int): DoubleArray
     @JvmStatic private external fun nativeLayIncidents(

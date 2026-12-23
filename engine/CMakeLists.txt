@@ -25,6 +25,7 @@ add_library(dm_engine STATIC
   src/navigator.cpp
   src/route_summary.cpp
   src/traffic.cpp
+  src/provider.cpp
   src/sun.cpp
   src/map/pmtiles.cpp
   src/map/mvt.cpp
@@ -92,6 +93,7 @@ if(DM_BUILD_TESTS)
     tests/test_data_delta.cpp
     tests/test_map.cpp
     tests/test_traffic.cpp
+    tests/test_provider.cpp
     tests/test_search.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)

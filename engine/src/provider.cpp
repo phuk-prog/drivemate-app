@@ -1,0 +1,210 @@
+#include "dm/provider.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "dm/traffic.hpp"
+#include "dm/uk_distance.hpp"
+
+namespace dm {
+namespace {
+
+// -1 left, 0 straight, +1 right: which lanes a step wants.
+int laneDir(const Step& s) {
+  switch (s.type) {
+    case Maneuver::Left: case Maneuver::SlightLeft: case Maneuver::SharpLeft: case Maneuver::KeepLeft: case Maneuver::ExitLeft:
+    case Maneuver::UTurn: return s.type == Maneuver::UTurn ? 1 : -1;
+    case Maneuver::Right: case Maneuver::SlightRight: case Maneuver::SharpRight: case Maneuver::KeepRight: case Maneuver::ExitRight:
+      return 1;
+    case Maneuver::Roundabout: case Maneuver::MiniRoundabout:
+      return s.roundaboutExit == 1 ? -1 : s.turnDeg > 60.0 ? 1 : 0;
+    default: return 0;
+  }
+}
+
+std::string join(const std::vector<std::string>& v) {
+  std::string s;
+  for (size_t i = 0; i < v.size(); ++i) s += (i ? "|" : "") + v[i];
+  return s;
+}
+
+// The same lanes for a driver: a slight right arrow and a right arrow are one marking to argue about.
+std::string plainLanes(const std::vector<std::string>& lanes) {
+  std::vector<std::string> out;
+  for (const std::string& lane : lanes) {
+    std::vector<std::string> arrows;
+    for (size_t at = 0; at <= lane.size();) {
+      const size_t end = std::min(lane.find(';', at), lane.size());
+      std::string a = lane.substr(at, end - at);
+      for (const char* p : {"slight_", "sharp_"})
+        if (a.rfind(p, 0) == 0) a = a.substr(std::string(p).size());
+      arrows.push_back(a);
+      at = end + 1;
+    }
+    std::sort(arrows.begin(), arrows.end());
+    arrows.erase(std::unique(arrows.begin(), arrows.end()), arrows.end());
+    std::string s;
+    for (const auto& a : arrows) s += (s.empty() ? "" : ";") + a;
+    out.push_back(s);
+  }
+  return join(out);
+}
+
+size_t pieceAt(const Guidance& g, double m) {
+  const auto it = std::upper_bound(g.pointAtM.begin(), g.pointAtM.end(), m);
+  const auto i = static_cast<std::ptrdiff_t>(it - g.pointAtM.begin()) - 1;
+  return static_cast<size_t>(std::clamp<std::ptrdiff_t>(i, 0, static_cast<std::ptrdiff_t>(g.pieces.size()) - 1));
+}
+
+LatLon pointAt(const Route& r, const Guidance& g, double m) {
+  const size_t i = pieceAt(g, m);
+  const double len = g.pointAtM[i + 1] - g.pointAtM[i];
+  const double f = len > 0 ? std::clamp((m - g.pointAtM[i]) / len, 0.0, 1.0) : 0.0;
+  return {r.points[i].lat + (r.points[i + 1].lat - r.points[i].lat) * f, r.points[i].lon + (r.points[i + 1].lon - r.points[i].lon) * f};
+}
+
+Difference place(const Route& r, const Guidance& g, double from, double to) {
+  Difference d;
+  d.fromM = from;
+  d.toM = to;
+  d.points.push_back(pointAt(r, g, from));
+  for (size_t i = 0; i < g.pointAtM.size(); ++i)
+    if (g.pointAtM[i] > from + 0.5 && g.pointAtM[i] < to - 0.5) d.points.push_back(r.points[i]);
+  d.points.push_back(pointAt(r, g, to));
+  const size_t k = pieceAt(g, (from + to) / 2);
+  d.headingDeg = bearingDeg(r.points[k], r.points[k + 1]);
+  d.road = g.pieces[k].name.empty() ? g.pieces[k].ref : g.pieces[k].name;
+  d.way = r.ways[k];
+  d.oneWay = g.pieces[k].oneWay;
+  return d;
+}
+
+}  // namespace
+
+int ukLimitMph(double kmh) {
+  if (!(kmh > 0)) return 0;
+  const double mph = kmh / 1.609344;
+  const long near = std::lround(mph / 5.0) * 5;
+  // 30 mph comes as 48 km/h (29.8 mph), sometimes as a round 50 (31.1).
+  return near >= 5 && near <= 70 && std::fabs(mph - static_cast<double>(near)) <= 1.3 ? static_cast<int>(near) : 0;
+}
+
+std::string laneArrow(const std::string& d) {
+  if (d == "STRAIGHT") return "through";
+  if (d == "LEFT_U_TURN" || d == "RIGHT_U_TURN") return "reverse";
+  for (const char* k : {"LEFT", "SLIGHT_LEFT", "SHARP_LEFT", "RIGHT", "SLIGHT_RIGHT", "SHARP_RIGHT"})
+    if (d == k) {
+      std::string s = d;
+      for (char& c : s) c = c == '_' ? '_' : static_cast<char>(c - 'A' + 'a');
+      return s;
+    }
+  return "";
+}
+
+void useAnswers(const Route& route, Guidance& g, const std::vector<Answer>& answers) {
+  if (answers.empty() || route.points.size() < 2) return;
+  const LineOnRoute on(route.points);
+  for (const Answer& a : answers) {
+    for (const bool back : {false, true}) {
+      if (back && (!a.bothWays || a.kind == Difference::Kind::Lanes)) continue;
+      auto line = a.points;
+      if (back) std::reverse(line.begin(), line.end());
+      double from = 0, to = 0;
+      if (!on.lay(line, &from, &to)) continue;
+      if (a.kind == Difference::Kind::Limit) {
+        for (size_t i = 0; i < g.pieces.size(); ++i) {
+          const double mid = (g.pointAtM[i] + g.pointAtM[i + 1]) / 2;
+          if (mid < from || mid > to) continue;
+          g.pieces[i].speedLimitMph = a.mph;
+          g.pieces[i].answered = true;
+        }
+      } else {
+        for (Step& s : g.steps) {
+          if (s.type == Maneuver::Arrive || s.atM < to - 15.0 || s.atM > to + 15.0) continue;
+          s.lanes = lanesFor(a.lanes, laneDir(s));
+          s.lanesAnswered = true;
+        }
+      }
+    }
+  }
+}
+
+std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::vector<LimitStretch>& limits,
+                                    const std::vector<LaneStretch>& lanes) {
+  std::vector<Difference> out;
+  if (route.points.size() < 2 || g.pieces.empty()) return out;
+
+  // Limits: piece by piece. Neighbouring pieces that differ the same way are one difference.
+  auto sorted = limits;
+  std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.fromM < b.fromM; });
+  double from = 0, to = -1;
+  int ours = 0, theirs = 0;
+  int64_t way = 0;
+  auto finish = [&] {
+    // The two maps rarely change a limit at the very same spot: a short one is just that.
+    const double least = ours > 0 ? 150.0 : 400.0;
+    if (theirs > 0 && to - from >= least) {
+      Difference d = place(route, g, from + 20.0, to - 20.0);
+      d.mapMph = ours;
+      d.rank = ours > 0 ? 0 : 2;
+      out.push_back(std::move(d));
+    }
+    theirs = 0;
+  };
+  size_t k = 0;
+  for (size_t i = 0; i < g.pieces.size(); ++i) {
+    const double mid = (g.pointAtM[i] + g.pointAtM[i + 1]) / 2;
+    while (k < sorted.size() && sorted[k].toM < mid) ++k;
+    const int now = k < sorted.size() && sorted[k].fromM <= mid ? sorted[k].mph : 0;
+    RoadPiece& p = g.pieces[i];
+    const bool differs = now > 0 && !p.answered && now != p.speedLimitMph;
+    const std::string& name = p.name.empty() ? p.ref : p.name;
+    const bool same = differs && theirs == now && ours == p.speedLimitMph &&
+                      (route.ways[i] == way || name == (g.pieces[i - 1].name.empty() ? g.pieces[i - 1].ref : g.pieces[i - 1].name));
+    if (!same) finish();
+    if (differs) {
+      if (!same) {
+        from = g.pointAtM[i];
+        ours = p.speedLimitMph;
+        theirs = now;
+      }
+      way = route.ways[i];
+      to = g.pointAtM[i + 1];
+    }
+  }
+  finish();
+  // Only now, so a difference is measured against the map as it was.
+  k = 0;
+  for (size_t i = 0; i < g.pieces.size(); ++i) {
+    const double mid = (g.pointAtM[i] + g.pointAtM[i + 1]) / 2;
+    while (k < sorted.size() && sorted[k].toM < mid) ++k;
+    if (k < sorted.size() && sorted[k].fromM <= mid && sorted[k].mph > 0 && !g.pieces[i].answered) g.pieces[i].speedLimitMph = sorted[k].mph;
+  }
+
+  // Lanes: the provider's last stretch before each step.
+  for (Step& s : g.steps) {
+    if (s.type == Maneuver::Depart || s.type == Maneuver::Arrive || s.lanesAnswered) continue;
+    const LaneStretch* best = nullptr;
+    for (const auto& l : lanes)
+      if (l.toM > s.atM - 60.0 && l.toM < s.atM + 25.0 && (!best || std::fabs(l.toM - s.atM) < std::fabs(best->toM - s.atM))) best = &l;
+    if (!best) continue;
+    const LaneHint& h = best->lanes;
+    const auto wanted = std::count(h.use.begin(), h.use.end(), true);
+    // As with our own: an unmarked lane, or no lane to choose, shows nothing.
+    if (h.arrows.size() < 2 || h.use.size() != h.arrows.size() || wanted == 0 || wanted == static_cast<std::ptrdiff_t>(h.use.size()) ||
+        std::any_of(h.arrows.begin(), h.arrows.end(), [](const std::string& a) { return a.empty(); }))
+      continue;
+    if (plainLanes(s.lanes.arrows) != plainLanes(h.arrows)) {
+      Difference d = place(route, g, std::max(0.0, s.atM - 60.0), s.atM);
+      d.kind = Difference::Kind::Lanes;
+      d.mapLanes = join(s.lanes.arrows);
+      d.rank = s.lanes.arrows.empty() ? 3 : 1;
+      out.push_back(std::move(d));
+    }
+    s.lanes = h;
+  }
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.toM < b.toM; });
+  return out;
+}
+
+}  // namespace dm

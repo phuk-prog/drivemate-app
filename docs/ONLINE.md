@@ -33,6 +33,19 @@ minutes. Shown from 2 miles away on fast roads (1 mile elsewhere); said once, ne
 Checked by `dm_drive_eval ... synthetic ... --trouble` on the 205 UK journeys. TomTom's km/h and metres become
 mph, yards and miles in the app.
 
+## Speed limits and lanes
+Asked for once per route (`sectionType=speedLimit&sectionType=lanes`, through our own points). TomTom's come before
+the map's on the screen, in the voice and in the over-limit warning; with no key, no signal or a key that lacks them,
+the map's are used. km/h becomes the UK sign's mph (`dm::ukLimitMph`); a figure that is no UK limit is ignored. A key that
+refuses one of the two is still used for the other.
+
+## Roads to check
+Where the two disagree on a road the car went along, the place is kept (`dm::useProvider`, `RoadReviews`) and asked
+about after the drive, at most 8 a drive, disagreements before gaps. **What TomTom says is never kept or shown there**: the driver
+says what they saw. The answer beats both maps on this phone from the next drive, and that place is not asked about again.
+Nothing is sent anywhere. Sending to OpenStreetMap waits for TomTom's agreement (their terms bar using the data to help
+make a map database) and, whatever they say, would only ever carry the driver's own answer.
+
 ## Testing a key
 **Settings → Online extras → Test** tries each service once and lists what the key can and cannot do.
 None of this has been run against the real service with a key in CI: tests use a stand-in that answers in the documented formats.
