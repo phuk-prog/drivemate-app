@@ -1,0 +1,34 @@
+name: Map watch
+
+# Are the maps phones download new, whole and there? Looked at from outside the map repository (docs/MAP_UPDATES.md).
+on:
+  schedule:
+    - cron: '37 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  actions: write   # keep this schedule switched on
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: Maps for phones need attention
+    steps:
+      - uses: actions/checkout@v4
+      - name: GitHub switches schedules off after 60 quiet days; switching it on again starts the count afresh
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/map-watch.yml/enable"
+      - name: Look, and raise or clear the alarm
+        run: |
+          ok=yes
+          python3 tools/ci/map_watch.py body.md || ok=no
+          open=$(gh issue list --state open --limit 200 --json number,title --jq '.[] | select(.title == env.TITLE) | .number' | head -1)
+          if [ $ok = no ] && [ -z "$open" ]; then
+            gh issue create --title "$TITLE" --body-file body.md --assignee "$GITHUB_REPOSITORY_OWNER"
+          elif [ $ok = yes ] && [ -n "$open" ]; then
+            gh issue comment "$open" --body-file body.md
+            gh issue close "$open"
+          fi

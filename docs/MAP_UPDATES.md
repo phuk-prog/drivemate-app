@@ -25,3 +25,12 @@ Measured on one real week in December 2026:
 | Names, limits and lanes, same area | 22 MB unpacked | 0.03 MB |
 
 By hand: `dm_data_delta make OLD NEW OUT.delta`, `apply OLD IN.delta NEW`, `pack IN.pmtiles OUT.pmtiles`.
+
+## Keeping them right
+
+- **Watched from outside:** `.github/workflows/map-watch.yml` here reads the published maps every day as a phone would,
+  and raises an issue when they are over ten days old, missing or cut short. The map job has its own alarms.
+- **On the phone:** Settings says so when the newest map there is is over two weeks old.
+- **"Something wrong on the map?"** in Settings saves the place and what is wrong, on the phone only, when parked. "Send"
+  opens the share sheet. Check each against photos or on the spot, then correct it in OpenStreetMap: the next weekly
+  build brings it to every phone.

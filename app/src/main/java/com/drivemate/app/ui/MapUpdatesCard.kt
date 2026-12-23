@@ -38,6 +38,7 @@ fun MapUpdatesCard(ui: MapUpdates.Ui, mapDate: String, onCheck: () -> Unit, onWh
             ui.doing.isNotEmpty() -> ui.doing + (ui.fraction?.let { " · ${(it * 100).toInt()}%" } ?: "…")
             ui.askBytes > 0 -> "A newer map is ready. This one is a full download of ${size(ui.askBytes)}. After it, updates are small."
             ui.problem != null -> ui.problem
+            daysOld(ui.newest) > STALE_DAYS -> "The newest map there is dates from ${day(ui.newest)}. The weekly updates seem to have stopped; your map still works."
             mapDate.isNotEmpty() -> "Your roads are from ${day(mapDate)}." +
                 if (ui.fetchedBytes > 0) " Updated with ${size(ui.fetchedBytes)}." else if (ui.checkedMs > 0) " Up to date." else ""
             else -> "Small updates come by themselves on Wi-Fi while the app is open, never during a drive."
@@ -56,6 +57,12 @@ fun MapUpdatesCard(ui: MapUpdates.Ui, mapDate: String, onCheck: () -> Unit, onWh
         }
     }
 }
+
+private const val STALE_DAYS = 14L
+
+/** Days since [date], 0 when it is not known. */
+private fun daysOld(date: String): Long =
+    runCatching { java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(date.take(10)), LocalDate.now()) }.getOrDefault(0)
 
 private fun day(date: String): String =
     runCatching { LocalDate.parse(date.take(10)).format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.UK)) }.getOrDefault(date)

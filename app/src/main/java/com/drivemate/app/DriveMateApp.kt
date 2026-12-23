@@ -39,6 +39,8 @@ class DriveMateApp : Application() {
     lateinit var online: Online
     lateinit var routing: RoutingController
     lateinit var voice: Voice
+    lateinit var mistakes: com.drivemate.app.data.MapMistakes
+        private set
     lateinit var updates: MapUpdates
         private set
     lateinit var mapPacks: MapPacks
@@ -51,6 +53,7 @@ class DriveMateApp : Application() {
         com.drivemate.app.data.CrashLog.install(this)
         gps = GpsSource(this)
         settings = Settings(this)
+        mistakes = com.drivemate.app.data.MapMistakes(this)
         online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey })
         routing = RoutingController(this, scope, online, pace = { settings.values.value.pace },
             onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } })

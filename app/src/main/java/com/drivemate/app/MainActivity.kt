@@ -33,6 +33,7 @@ import com.drivemate.app.routing.RoutingController
 import com.drivemate.app.ui.DriveScreen
 import com.drivemate.app.ui.GpsCard
 import com.drivemate.app.ui.HomeScreen
+import com.drivemate.app.ui.MapMistakesCard
 import com.drivemate.app.ui.MapUpdatesCard
 import com.drivemate.app.ui.MapsCard
 import com.drivemate.app.ui.OfflineDataCard
@@ -388,6 +389,21 @@ class MainActivity : ComponentActivity() {
                             val updating by app.updates.ui.collectAsState()
                             if (dataReady || mapPacks.installedIds().isNotEmpty())
                                 MapUpdatesCard(updating, routing.core.mapDate, onCheck = { app.updates.check() }, onWhole = { app.updates.check(whole = true) })
+                            val mistakes by app.mistakes.all.collectAsState()
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            MapMistakesCard(
+                                road = e?.let { roadHere }, moving = (e?.speedMps ?: 0.0) > 2.0, saved = mistakes.size,
+                                onSave = { kind ->
+                                    if (e != null) app.mistakes.add(com.drivemate.app.data.MapMistakes.Mistake(kind, roadHere, e.lat, e.lon,
+                                        e.headingDeg.takeIf { !it.isNaN() }, System.currentTimeMillis(), routing.core.mapDate))
+                                },
+                                onUndo = app.mistakes::undo, onClear = app.mistakes::clear,
+                                onSend = {
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(android.content.Intent.EXTRA_TEXT, app.mistakes.text())
+                                    ctx.startActivity(android.content.Intent.createChooser(send, "Send map mistakes"))
+                                },
+                            )
                             MapsCard(packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh, onDownload = mapPacks::download, onDelete = mapPacks::delete)
                         },
                         gpsCard = {
