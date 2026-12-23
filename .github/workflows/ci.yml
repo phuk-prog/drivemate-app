@@ -53,7 +53,7 @@ jobs:
           build/engine/dm_route_eval core/uk.dmcore check check.tsv
       - name: Guidance against the previous app (205 routes)
         run: |
-          build/engine/dm_guide_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/journeys.tsv steps.tsv app/src/main/assets/roadside/uk-lanes.tsv
+          build/engine/dm_guide_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/journeys.tsv steps.tsv app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv
           python3 tools/guidance/compare_old.py steps.tsv
       - name: Report explicit average-speed tags available in this routing release
         run: |
@@ -65,9 +65,9 @@ jobs:
       - name: Journey times - average speeds within 5% of the Department for Transport's
         run: build/engine/dm_eta_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/journeys.tsv
       - name: Simulated drives (205 routes) - every step spoken in time, no false reroutes
-        run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways synthetic tools/guidance/reference/journeys.tsv --roadside app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv --log drives.log | tee drives.out
+        run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways synthetic tools/guidance/reference/journeys.tsv --roadside app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --log drives.log | tee drives.out
       - name: Recorded drives with wrong turns (15) - reroutes and arrival
-        run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways traces engine/tests/data/traces tools/guidance/reference/scorecard-routes.tsv --roadside app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv --log traces.log | tee -a drives.out
+        run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways traces engine/tests/data/traces tools/guidance/reference/scorecard-routes.tsv --roadside app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --log traces.log | tee -a drives.out
       - name: Drive metrics against the baseline (better or worse, not just pass or fail)
         run: python3 tools/ci/check_metrics.py drives.out tools/ci/baselines/drive.json
       - name: Search - 17 known searches find the right place, and a route to it (the app's pinned search file)

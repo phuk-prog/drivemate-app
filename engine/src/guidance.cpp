@@ -157,7 +157,7 @@ struct Ctx {
       if (k + 1 == i || r.ways[k] != r.ways[k + 1]) {
         std::string v = isOneway(t) ? t.get("turn:lanes") : "";
         if (v.empty() && isOneway(t)) v = t.get("turn:lanes:forward");
-        if (v.empty() && !isOneway(t) && roadside) v = roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1]);
+        if (v.empty() && roadside) v = roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1]);
         if (!v.empty()) return v;
       }
       if (k == 0 || d[i] - d[k] > 100.0 || choicesAt(k) > 1) break;

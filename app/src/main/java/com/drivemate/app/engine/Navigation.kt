@@ -172,7 +172,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
         /** The app's roadside files, one after the other. */
         fun roadsideText(assets: android.content.res.AssetManager): ByteArray =
-            listOf("roadside/uk-cameras.tsv", "roadside/uk-lanes.tsv")
+            listOf("roadside/uk-cameras.tsv", "roadside/uk-lanes.tsv", "roadside/uk-lanes-checked.tsv")
                 .map { name -> assets.open(name).use { it.readBytes() } + '\n'.code.toByte() }
                 .reduce { a, b -> a + b }
 

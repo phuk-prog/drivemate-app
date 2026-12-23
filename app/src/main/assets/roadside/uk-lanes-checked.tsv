@@ -1,0 +1,4 @@
+# Lanes read from street photos where OpenStreetMap has no arrows. Only roads whose lane count in OpenStreetMap agrees with the photo.
+# Photos (c) KartaView contributors, CC BY-SA 4.0; roads (c) OpenStreetMap contributors, ODbL 1.0. Remove a line once OpenStreetMap has it.
+# Hollywood Way down to Brinksway, Stockport: left lane "Cheadle, Town Ctre", right lane right only. KartaView photos 1784680633 and 1784680649, 12 Aug 2023.
+L	280508430	27270560	27270559	left;right|right	-
