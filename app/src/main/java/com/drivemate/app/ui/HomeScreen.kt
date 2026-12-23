@@ -50,6 +50,13 @@ data class TripTime(val seconds: Double, val metres: Double) {
 }
 
 /**
+ * The recent places to list under Home and Work. A place is the same as Home or Work only when both its latitude
+ * and its longitude match, so two places on the same line of latitude are both kept.
+ */
+internal fun recentsToShow(home: SavedPlace?, work: SavedPlace?, recents: List<SavedPlace>): List<SavedPlace> =
+    recents.filter { p -> listOfNotNull(home, work).none { it.lat == p.lat && it.lon == p.lon } }
+
+/**
  * Home: the map for looking around, with search and Fuel / Parking / Charging on top, and at the bottom the places
  * you go to most: Home and Work with how long each takes now, then recent places. Until the offline data is on the
  * phone, a card to download it. Sideways or on a wide screen the cards sit on the left.
@@ -135,7 +142,7 @@ fun HomeScreen(
                     PlaceTile(Glyph.Home, "Home", home, home?.let { times[it] }, Modifier.weight(1f)) { if (home != null) onGo(home) else onSetHome() }
                     PlaceTile(Glyph.Work, "Work", work, work?.let { times[it] }, Modifier.weight(1f)) { if (work != null) onGo(work) else onSetWork() }
                 }
-                for (p in recents.filter { it.lat != home?.lat && it.lat != work?.lat }.take(rows))
+                for (p in recentsToShow(home, work, recents).take(rows))
                     RecentRow(p, times[p]) { onGo(p) }
             }
         }
