@@ -68,10 +68,20 @@ class RoutingController(
         return true
     }
 
+    /** The newest routing data there is, for a first download; null when that cannot be found out. Set by the app. */
+    var newestRouting: () -> CoreDownloader.Edition? = { null }
+
+    /** Forgets the open files after an update. They are not closed: a plan may be using them this moment. */
+    @Synchronized
+    fun reopen() {
+        routingCore = null
+        ways = null
+    }
+
     fun download(allowMobileData: Boolean) {
         if (job?.isActive == true) return
         job = scope.launch {
-            core.download(allowMobileData)
+            core.download(allowMobileData, newestRouting)
             if (core.installed() && (allowMobileData || core.onWifi())) searchData.download()
         }
     }

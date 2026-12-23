@@ -22,11 +22,11 @@ import java.util.zip.GZIPInputStream
 import kotlin.coroutines.coroutineContext
 
 /**
- * Downloads the UK routing core that the app is pinned to. The manifest must match [MANIFEST_SHA256]; every part
- * must match its hash in the manifest, and every whole file its own. A stopped download carries on from the last
- * whole part. Wi-Fi only unless the driver says otherwise.
+ * Downloads the UK routing core: the newest one [MapUpdates] knows of, or the one the app is pinned to, whose manifest
+ * must match [MANIFEST_SHA256]. Every part must match its hash in the manifest, and every whole file its own. A stopped
+ * download carries on from the last whole part. Wi-Fi only unless the driver says otherwise.
  */
-class CoreDownloader(private val context: Context) {
+class CoreDownloader(private val context: Context, private val source: ((String) -> InputStream)? = null) {
     sealed interface State {
         data object NotInstalled : State
         data class WaitingForWifi(val bytes: Long) : State
@@ -41,14 +41,22 @@ class CoreDownloader(private val context: Context) {
         const val MANIFEST_SHA256 = "6ef47a7f273ebd48084c4b84d1efd41b4729451410e2c3091939f76b236a139d"
         const val DOWNLOAD_BYTES = 859_632_789L // what the manifest lists, for the button before it is fetched
         private const val BASE = "https://github.com/phuk-prog/Drivemate-map/releases/download/$RELEASE/"
-        private const val MARKER = "installed.txt"
+        const val MARKER = "installed.txt"
+        val VERSION = Regex("[A-Za-z0-9-]+")
     }
 
-    private data class Part(val name: String, val bytes: Long, val raw: Long, val sha256: String)
-    private data class Item(val name: String, val bytes: Long, val sha256: String, val parts: List<Part>)
+    data class Part(val name: String, val bytes: Long, val raw: Long, val sha256: String)
+    data class Item(val name: String, val bytes: Long, val sha256: String, val parts: List<Part>)
 
-    private val folder = File(context.filesDir, "routing/$RELEASE")
-    val coreFile = File(folder, "uk.dmcore")
+    /** A published set of files. [version] names its folder on the phone. */
+    data class Edition(val version: String, val base: String, val items: List<Item>, val marker: String)
+
+    private val root = File(context.filesDir, "routing")
+    private val pointer = File(root, "current.txt")
+    /** The files in use: the pinned release until an update takes over. */
+    var folder = File(root, pointer.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.matches(VERSION) } ?: RELEASE)
+        private set
+    val coreFile get() = File(folder, "uk.dmcore")
     private val _state = MutableStateFlow<State>(if (installed()) State.Ready(coreFile) else State.NotInstalled)
     val state: StateFlow<State> = _state.asStateFlow()
 
@@ -57,12 +65,33 @@ class CoreDownloader(private val context: Context) {
 
     /** Removes the routing data (the driver downloads it again to plan routes). */
     fun delete() {
-        folder.deleteRecursively()
+        root.deleteRecursively()
+        folder = File(root, RELEASE)
         _state.value = State.NotInstalled
     }
 
     fun installed(): Boolean =
-        coreFile.exists() && File(folder, MARKER).let { it.exists() && it.readText().trim() == MANIFEST_SHA256 }
+        coreFile.exists() && File(folder, MARKER).let { it.exists() && (folder.name != RELEASE || it.readText().trim() == MANIFEST_SHA256) }
+
+    /** The day of the map in use, "" for the release the app came with. */
+    val mapDate: String get() = folder.name.takeIf { installed() && it != RELEASE }?.removePrefix("map-").orEmpty()
+
+    /** Starts using a finished folder. The old files go; a drive or a plan that has them open keeps them until it ends. */
+    fun use(edition: Edition) {
+        val old = folder
+        val now = File(root, edition.version)
+        File(now, MARKER).writeText(edition.marker)
+        val next = File(root, "current.txt.new")
+        next.writeText(edition.version)
+        if (!next.renameTo(pointer)) throw IOException("Could not save the new map")
+        folder = now
+        if (old != now) old.deleteRecursively()
+        root.listFiles()?.filter { it.isDirectory && it != now }?.forEach { it.deleteRecursively() }
+        _state.value = State.Ready(coreFile)
+    }
+
+    /** Where an edition's files are put together before [use]. */
+    fun folderFor(edition: Edition) = File(root, edition.version).apply { mkdirs() }
 
     fun onWifi(): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -70,8 +99,8 @@ class CoreDownloader(private val context: Context) {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
-    /** Runs the whole download. Safe to call again after a failure: it resumes. */
-    suspend fun download(allowMobileData: Boolean) = withContext(Dispatchers.IO) {
+    /** Runs the whole download, of [newest] if there is one. Safe to call again after a failure: it resumes. */
+    suspend fun download(allowMobileData: Boolean, newest: () -> Edition? = { null }) = withContext(Dispatchers.IO) {
         if (installed()) {
             _state.value = State.Ready(coreFile)
             return@withContext
@@ -81,53 +110,69 @@ class CoreDownloader(private val context: Context) {
             return@withContext
         }
         try {
-            folder.mkdirs()
-            val manifestBytes = fetch(BASE + "routing-core.json")
-            if (sha256(manifestBytes) != MANIFEST_SHA256) throw IOException("Routing manifest does not match this app")
-            val items = parse(String(manifestBytes))
-            val total = items.sumOf { it.parts.sumOf { p -> p.bytes } }
-            val needed = items.sumOf { it.bytes } + items.maxOf { it.parts.maxOf { p -> p.bytes } }
-            if (folder.usableSpace < needed - items.sumOf { File(folder, it.name + ".partial").length() }) {
-                throw IOException("Not enough space: ${needed / 1_000_000} MB needed")
-            }
-            var done = 0L
-            for (item in items) {
-                done = fetchItem(item, done, total)
-            }
-            _state.value = State.Checking
-            for (item in items) {
-                val f = File(folder, item.name + ".partial")
-                if (f.length() != item.bytes || sha256(f) != item.sha256) {
-                    f.delete()
-                    File(folder, item.name + ".state").delete()
-                    throw IOException("${item.name} is damaged; it will download again")
-                }
-            }
-            for (item in items) {
-                File(folder, item.name + ".partial").renameTo(File(folder, item.name))
-                File(folder, item.name + ".state").delete()
-            }
-            File(folder, MARKER).writeText(MANIFEST_SHA256)
-            _state.value = State.Ready(coreFile)
+            fetchWhole(newest() ?: pinned())
         } catch (e: IOException) {
             _state.value = State.Failed(e.message ?: "Download failed")
         }
     }
 
-    private suspend fun fetchItem(item: Item, doneBefore: Long, total: Long): Long {
+    private fun pinned(): Edition {
+        val manifest = fetch(BASE + "routing-core.json")
+        if (sha256(manifest) != MANIFEST_SHA256) throw IOException("Routing manifest does not match this app")
+        return Edition(RELEASE, BASE, parse(JSONObject(String(manifest)).getJSONArray("files")), MANIFEST_SHA256)
+    }
+
+    /** Downloads every file of an edition whole, checks them, and starts using them. */
+    suspend fun fetchWhole(edition: Edition) {
+        val folder = folderFor(edition)
+        val items = edition.items
+        val total = items.sumOf { it.parts.sumOf { p -> p.bytes } }
+        val needed = items.sumOf { it.bytes } + items.maxOf { it.parts.maxOf { p -> p.bytes } }
+        if (folder.usableSpace < needed - items.sumOf { File(folder, it.name + ".partial").length() }) {
+            throw IOException("Not enough space: ${needed / 1_000_000} MB needed")
+        }
+        var done = 0L
+        for (item in items) done = fetchItem(edition, item, done, total)
+        _state.value = State.Checking
+        for (item in items) finish(edition, item)
+        use(edition)
+    }
+
+    /** One small file of an edition, whole. */
+    suspend fun fetchOne(edition: Edition, item: Item) {
+        fetchItem(edition, item, 0, item.parts.sumOf { it.bytes }, quiet = true)
+        finish(edition, item)
+    }
+
+    private fun finish(edition: Edition, item: Item) {
+        val folder = folderFor(edition)
+        val f = File(folder, item.name + ".partial")
+        if (f.length() != item.bytes || sha256(f) != item.sha256) {
+            f.delete()
+            File(folder, item.name + ".state").delete()
+            throw IOException("${item.name} is damaged; it will download again")
+        }
+        if (!f.renameTo(File(folder, item.name))) throw IOException("Could not save ${item.name}")
+        File(folder, item.name + ".state").delete()
+    }
+
+    private suspend fun fetchItem(edition: Edition, item: Item, doneBefore: Long, total: Long, quiet: Boolean = false): Long {
+        val folder = folderFor(edition)
+        if (File(folder, item.name).length() == item.bytes) File(folder, item.name).renameTo(File(folder, item.name + ".partial"))
         val out = File(folder, item.name + ".partial")
         val stateFile = File(folder, item.name + ".state")
         var have = stateFile.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 0
         val length = item.parts.take(have).sumOf { it.raw }
+        if (out.length() == item.bytes && have == 0) have = item.parts.size // finished before, and checked again at the end
         if (out.length() < length) have = 0
         // Cut back to the last whole part.
-        FileOutputStream(out, true).channel.use { it.truncate(if (have == 0) 0 else length) }
+        FileOutputStream(out, true).channel.use { it.truncate(item.parts.take(have).sumOf { it.raw }) }
         var done = doneBefore + item.parts.take(have).sumOf { it.bytes }
-        _state.value = State.Downloading(done, total)
+        if (!quiet) _state.value = State.Downloading(done, total)
         for (k in have until item.parts.size) {
             coroutineContext.ensureActive()
             val part = item.parts[k]
-            val packed = fetch(BASE + part.name)
+            val packed = fetch(edition.base + part.name)
             if (packed.size.toLong() != part.bytes || sha256(packed) != part.sha256) {
                 throw IOException("Routing file part ${part.name} is damaged")
             }
@@ -148,14 +193,14 @@ class CoreDownloader(private val context: Context) {
             if (raw != part.raw) throw IOException("Routing file part ${part.name} is damaged")
             stateFile.writeText((k + 1).toString())
             done += part.bytes
-            _state.value = State.Downloading(done, total)
+            if (!quiet) _state.value = State.Downloading(done, total)
         }
         return done
     }
 
-    private fun parse(json: String): List<Item> {
-        val files = JSONObject(json).getJSONArray("files")
-        return (0 until files.length()).map { i ->
+    /** The "files" list of a manifest. */
+    fun parse(files: org.json.JSONArray): List<Item> =
+        (0 until files.length()).map { i ->
             val f = files.getJSONObject(i)
             val parts = f.getJSONArray("parts")
             Item(
@@ -168,9 +213,9 @@ class CoreDownloader(private val context: Context) {
                 },
             ).also { if (it.name.contains('/') || it.name.startsWith(".")) throw IOException("Unexpected routing file") }
         }
-    }
 
     private fun fetch(url: String): ByteArray {
+        source?.let { return it(url).use { i -> i.readBytes() } }
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 30_000
         c.readTimeout = 60_000
@@ -187,7 +232,7 @@ class CoreDownloader(private val context: Context) {
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
-    private fun sha256(file: File): String {
+    fun sha256(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->
             val buf = ByteArray(1 shl 20)

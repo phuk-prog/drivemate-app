@@ -75,6 +75,26 @@ class MapPacks(private val context: Context, private val scope: CoroutineScope, 
     fun installedFiles(): List<File> =
         folder.listFiles { f -> f.name.endsWith(".pmtiles") }?.sortedBy { it.name }.orEmpty()
 
+    // ---- for MapUpdates ----
+
+    fun file(id: String) = File(folder, "$id.pmtiles")
+    fun installedIds() = installedFiles().map { it.name.removeSuffix(".pmtiles") }.toSet()
+
+    /** A catalogue fetched elsewhere. Throws IOException or JSONException when it is not a good one. */
+    fun accept(text: String) {
+        val packs = parse(text)
+        cachedCatalogue.writeText(text)
+        setPacks(packs)
+    }
+
+    /** A region's file was replaced: the map must open it again. */
+    fun changed() {
+        scope.launch(Dispatchers.Main) { onChanged() }
+    }
+
+    /** Downloads a region again, whole. The old file stays in use until the new one is checked. */
+    suspend fun replace(pack: Pack) = fetchPack(pack)
+
     fun refresh() {
         if (_ui.value.loading) return
         _ui.value = _ui.value.copy(loading = true)

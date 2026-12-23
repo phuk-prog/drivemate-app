@@ -170,11 +170,12 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** The UK's speed cameras, average-speed zones and two-way roads' turn lanes ([roadsideText]); returns how many cameras. Used by drives started after it. */
         fun setRoadside(text: ByteArray): Int = nativeSetRoadside(text)
 
-        /** The app's roadside files, one after the other. */
-        fun roadsideText(assets: android.content.res.AssetManager): ByteArray =
-            listOf("roadside/uk-cameras.tsv", "roadside/uk-lanes.tsv", "roadside/uk-lanes-checked.tsv")
-                .map { name -> assets.open(name).use { it.readBytes() } + '\n'.code.toByte() }
-                .reduce { a, b -> a + b }
+        /** The roadside files, one after the other: from [newer] (they match its roads) where it has them, else the app's. */
+        fun roadsideText(assets: android.content.res.AssetManager, newer: java.io.File? = null): ByteArray =
+            listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv").map { name ->
+                val file = newer?.let { java.io.File(it, name) }?.takeIf { it.exists() }
+                (file?.readBytes() ?: assets.open("roadside/$name").use { it.readBytes() }) + '\n'.code.toByte()
+            }.reduce { a, b -> a + b }
 
         @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
         @JvmStatic private external fun nativeSetRoadside(text: ByteArray): Int

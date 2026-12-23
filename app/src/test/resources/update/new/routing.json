@@ -1,0 +1,91 @@
+{
+ "attribution": "(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
+ "base": "https://github.com/phuk-prog/Drivemate-map/releases/download/routing-20261222/",
+ "date": "2026-12-22",
+ "files": [
+  {
+   "bytes": 234532,
+   "name": "uk.dmcore",
+   "parts": [
+    {
+     "bytes": 110500,
+     "name": "uk.dmcore.000.gz",
+     "raw": 234532,
+     "sha256": "18600205cff6cd0b5a65124a9a4b7ae25ef65237dbc2eb533a81503950defbcd"
+    }
+   ],
+   "sha256": "cf24f711a67cdd65e5a877ffd7f67e79b100b90110ee0c80c7b71cb34d6dc05e"
+  },
+  {
+   "bytes": 35965,
+   "name": "uk.dmcore.ways",
+   "parts": [
+    {
+     "bytes": 9944,
+     "name": "uk.dmcore.ways.000.gz",
+     "raw": 35965,
+     "sha256": "81ee1739a4beb534252e062cbcc20e1025e2a61188025aad43262b888d9fc92e"
+    }
+   ],
+   "sha256": "b9b84fc5165e2140ffed6188db488bfd0fbdc0b8e64802deef8d2c03f958303e"
+  },
+  {
+   "bytes": 43,
+   "name": "uk-cameras.tsv",
+   "parts": [
+    {
+     "bytes": 63,
+     "name": "uk-cameras.tsv.000.gz",
+     "raw": 43,
+     "sha256": "c01f9fb521a93988fad6e67ae23e437cc00a1c1a04494be288e85caf91630a8f"
+    }
+   ],
+   "sha256": "475ff35f236fae200c1598df4a7507053291aa64a5de2737f5e4a15be591d1f5"
+  },
+  {
+   "bytes": 43,
+   "name": "uk-lanes.tsv",
+   "parts": [
+    {
+     "bytes": 63,
+     "name": "uk-lanes.tsv.000.gz",
+     "raw": 43,
+     "sha256": "c01f9fb521a93988fad6e67ae23e437cc00a1c1a04494be288e85caf91630a8f"
+    }
+   ],
+   "sha256": "475ff35f236fae200c1598df4a7507053291aa64a5de2737f5e4a15be591d1f5"
+  }
+ ],
+ "format": 1,
+ "order": {
+  "bytes": 8328,
+  "name": "uk.dmcore.order",
+  "parts": [
+   {
+    "bytes": 4426,
+    "name": "uk.dmcore.order.000.gz",
+    "raw": 8328,
+    "sha256": "d5d60e06d7dfbd6d2ba0309f18bb20e57b4e53c1586a5c9dde287e8277a95ed0"
+   }
+  ],
+  "sha256": "695836e5104aaac73d0d7d513e065fa25d5794062359f2c2b1daa8298232b54f"
+ },
+ "steps": [
+  {
+   "bytes": 14450,
+   "from": "cdd154cd4cc94bdea1f2f89fa3a8b5eeca9d912fecfcd9765139042bb0f1f4df",
+   "name": "uk.dmcore",
+   "sha256": "65fc3d652208adcafe4ef67745240afd90340de2d570ce5c597a8725371c60e1",
+   "to": "cf24f711a67cdd65e5a877ffd7f67e79b100b90110ee0c80c7b71cb34d6dc05e",
+   "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/routing-20261222/uk.dmcore.delta"
+  },
+  {
+   "bytes": 978,
+   "from": "c3d73a6cfb2c98ed1848acc9953c9cc1a9421ea8561773daa82df487395cde17",
+   "name": "uk.dmcore.ways",
+   "sha256": "30420d8d1de56b5bab1ec9e245025e083478e2918ba0cd53d31f6696018dc6f5",
+   "to": "b9b84fc5165e2140ffed6188db488bfd0fbdc0b8e64802deef8d2c03f958303e",
+   "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/routing-20261222/uk.dmcore.ways.delta"
+  }
+ ]
+}
