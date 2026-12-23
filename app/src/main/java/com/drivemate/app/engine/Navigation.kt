@@ -69,6 +69,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** The nearest traffic lights ahead (metres, within 1 km), or -1; and how many are ahead. */
         val nextSignalM: Double = -1.0,
         val signalsAhead: Int = 0,
+        /** The nearest speed hump or bump ahead (metres, within 500 m), or -1; and how many are ahead. */
+        val nextHumpM: Double = -1.0,
+        val humpsAhead: Int = 0,
     ) {
         val laneRangeM: Double get() = when {
             roadRefStyle == RefStyle.Motorway -> 1609.344
@@ -118,6 +121,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             lowerLimitMph = v[18].toInt(), lowerLimitInM = v[19], sectionMph = v[20], sectionActive = v[21] != 0.0,
             nextCameraM = v.getOrElse(22) { -1.0 }, camerasAhead = v.getOrElse(23) { 0.0 }.toInt(),
             nextSignalM = v.getOrElse(24) { -1.0 }, signalsAhead = v.getOrElse(25) { 0.0 }.toInt(),
+            nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
         )
     }
 

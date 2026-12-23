@@ -216,6 +216,13 @@ NavState Navigator::update(const GpsEstimate& est) {
     if (s.nextCameraM < 0.0) s.nextCameraM = d;
     ++s.camerasAhead;
   }
+  for (double g : guidance_.humpsAtM) {
+    const double d = g - along;
+    if (d < 0.0) continue;
+    if (d > 500.0) break;
+    if (s.nextHumpM < 0.0) s.nextHumpM = d;
+    ++s.humpsAhead;
+  }
   for (double g : guidance_.signalsAtM) {
     const double d = g - along;
     if (d < 0.0) continue;
