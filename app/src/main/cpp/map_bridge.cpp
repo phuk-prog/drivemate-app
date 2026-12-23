@@ -11,6 +11,7 @@
 
 #include "dm/map/follow.hpp"
 #include "dm/map/map_view.hpp"
+#include "dm/map/route_markers.hpp"
 
 namespace {
 
@@ -19,6 +20,9 @@ struct MapHolder {
   std::mutex followMutex;
   dm::map::FollowCamera follow;
   std::vector<dm::map::ScreenLabel> labels;  // GL thread only
+  std::vector<dm::map::ScreenMarker> marks;  // GL thread only
+  std::vector<dm::map::RouteMarker> markers;  // on the route; under followMutex
+  std::string nextRoad;                       // named on the plate after the turn; under followMutex
   double lastProgress = -1;
   double arrowAt = -2;  // the turn the arrow is drawn for (-1 none)
   double arrowKey = 0;  // its length (zoom), to redraw when it changes
@@ -96,6 +100,36 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetRoute(JNIEn
   m->arrowAt = -1;
   std::lock_guard<std::mutex> l(m->followMutex);
   m->follow.setRoute(pts);
+  m->markers.clear();
+  m->nextRoad.clear();
+}
+
+// Cameras, lights, bumps and the destination on the route: kinds (MarkerKind)
+// and metres along it. Call after nativeSetRoute.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetMarkers(JNIEnv* env, jclass, jlong h,
+                                                                            jintArray kinds, jdoubleArray along) {
+  const jsize n = std::min(env->GetArrayLength(kinds), env->GetArrayLength(along));
+  std::vector<jint> k(static_cast<size_t>(n));
+  std::vector<double> a(static_cast<size_t>(n));
+  env->GetIntArrayRegion(kinds, 0, n, k.data());
+  env->GetDoubleArrayRegion(along, 0, n, a.data());
+  MapHolder* m = holder(h);
+  std::lock_guard<std::mutex> l(m->followMutex);
+  m->markers.clear();
+  for (size_t i = 0; i < k.size(); ++i) {
+    const auto at = m->follow.routeSlice(a[i] - 0.5, a[i] + 0.5);
+    if (!at.empty()) m->markers.push_back({static_cast<dm::map::MarkerKind>(k[i]), a[i], at.back(), {}});
+  }
+}
+
+// The road after the next turn, for the plate on the map ("" for none).
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetNextRoad(JNIEnv* env, jclass, jlong h,
+                                                                             jbyteArray utf8) {
+  std::string s(static_cast<size_t>(env->GetArrayLength(utf8)), '\0');
+  env->GetByteArrayRegion(utf8, 0, static_cast<jsize>(s.size()), reinterpret_cast<jbyte*>(s.data()));
+  MapHolder* m = holder(h);
+  std::lock_guard<std::mutex> l(m->followMutex);
+  m->nextRoad = std::move(s);
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIEnv*, jclass, jlong h, jdouble t, jdouble lat,
@@ -224,7 +258,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetBrowse(JNIE
                                                                            jdouble zoom) {
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);
-  m->follow.setPitch(browse ? 20.0 : 56.0);
+  m->follow.setBrowse(browse);
   m->follow.setZoomOverride(browse ? zoom : std::nan(""));
 }
 
@@ -312,6 +346,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
       m->ready = true;
     }
   }
+  m->view.setDensity(density);
   dm::map::LabelOptions lo;
   lo.density = density;
   if (keepClear) {
@@ -323,6 +358,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
       lo.keepClear.push_back({v[k], v[k + 1], v[k + 2], v[k + 3]});
     }
   }
+  const auto cards = lo.keepClear;
   // Keep road names and numbers off the turn arrow.
   if (!m->arrowPts.empty()) {
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
@@ -338,6 +374,31 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     const float pad = 14 * density;
     if (x1 >= x0) lo.keepClear.push_back({x0 - pad, y0 - pad, x1 + pad, y1 + pad});
   }
+  // Cameras, lights and bumps on the road, and the plate naming the next road.
+  // Not while the whole route is shown, except the destination.
+  {
+    dm::map::MarkerOptions mo;
+    mo.density = density;
+    mo.keepClear = cards;  // not the arrow: lights at the turn belong on it
+    mo.carAlongM = pose.alongM;
+    std::vector<dm::map::RouteMarker> marks;
+    bool overview;
+    {
+      std::lock_guard<std::mutex> v(m->viewMutex);
+      overview = m->overview;
+    }
+    std::lock_guard<std::mutex> l(m->followMutex);
+    for (const auto& k : m->markers)
+      if (!overview || k.kind == dm::map::MarkerKind::Destination) marks.push_back(k);
+    if (!overview && !m->nextRoad.empty() && pose.toTurnM > 0 && pose.toTurnM < 500) {
+      const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
+      const double at = pose.alongM + pose.toTurnM + pose.turnLengthM + 70 * scale;
+      const auto p = m->follow.routeSlice(at - 0.5, at + 0.5);
+      if (!p.empty()) marks.push_back({dm::map::MarkerKind::NextRoad, at, p.back(), m->nextRoad});
+    }
+    m->marks = dm::map::placeMarkers(cam, marks, mo);
+  }
+  for (const auto& k : m->marks) lo.keepClear.push_back(dm::map::markerBox(k));
   m->view.setLabelOptions(lo);
   try {
     m->view.render(cam);
@@ -354,6 +415,10 @@ JNIEXPORT jfloatArray JNICALL Java_com_drivemate_app_map_MapEngine_nativeLabelDa
   std::vector<float> v;
   v.reserve(ls.size() * 6);
   for (const auto& l : ls) v.insert(v.end(), {static_cast<float>(l.kind), l.x, l.y, l.angle, l.size, l.alpha});
+  // Then the markers on the route, most important last so it is drawn on top.
+  const auto& ms = holder(h)->marks;
+  for (auto k = ms.rbegin(); k != ms.rend(); ++k)
+    v.insert(v.end(), {static_cast<float>(k->kind), k->x, k->y, 0.0f, k->size, k->alpha});
   jfloatArray out = env->NewFloatArray(static_cast<jsize>(v.size()));
   env->SetFloatArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
   return out;
@@ -365,6 +430,11 @@ JNIEXPORT jbyteArray JNICALL Java_com_drivemate_app_map_MapEngine_nativeLabelTex
   std::string all;
   for (const auto& l : holder(h)->labels) {
     all += l.text;
+    all.push_back('\0');
+  }
+  const auto& ms = holder(h)->marks;
+  for (auto k = ms.rbegin(); k != ms.rend(); ++k) {
+    all += k->text;
     all.push_back('\0');
   }
   jbyteArray out = env->NewByteArray(static_cast<jsize>(all.size()));

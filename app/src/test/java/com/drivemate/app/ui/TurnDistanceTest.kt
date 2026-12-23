@@ -5,27 +5,23 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** Plan section 14, C2: the last 0.1 mile before a turn is in feet; further out, yards and miles. */
+/** Distances as on UK road signs: yards up to half a mile, then miles. Never feet. */
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) // one sandbox for all, so the engine loads once
 @org.robolectric.annotation.Config(application = ScreenTestApp::class, sdk = [34])
 class TurnDistanceTest {
-    @Test
-    fun zero_is_zero_feet() {
-        assertEquals("0 ft", turnDistanceText(0.0))
+    @Test fun yards_when_close() {
+        assertEquals("0 yds", turnDistanceText(0.0))
+        assertEquals("70 yds", turnDistanceText(64.0))
+        assertEquals("150 yds", turnDistanceText(137.0))
+        assertEquals("870 yds", turnDistanceText(795.0))
     }
 
-    @Test
-    fun a_hundred_metres_is_about_330_feet_rounded_to_ten() {
-        // 100 m is 328 ft, rounded to the nearest 10 ft.
-        assertEquals("330 ft", turnDistanceText(100.0))
+    @Test fun miles_from_half_a_mile() {
+        assertEquals("0.5 mi", turnDistanceText(804.672))
+        assertEquals("0.9 mi", turnDistanceText(1472.0)) // was "1610 yds"
+        assertEquals("1 mi", turnDistanceText(1609.344))
+        assertEquals("1.4 mi", turnDistanceText(2253.0))
+        assertEquals("12 mi", turnDistanceText(19312.0))
     }
-
-    @Test
-    fun just_under_a_tenth_of_a_mile_is_still_feet() {
-        // 160.9 m is 528 ft, rounded to 530.
-        assertEquals("530 ft", turnDistanceText(160.9))
-    }
-
-    // Beyond 0.1 mile the helper calls the native engine for yards or miles. Robolectric
-    // cannot load that library, so that side of the boundary is not tested here.
 }

@@ -334,7 +334,7 @@ class MainActivity : ComponentActivity() {
                             onSelect = routing::select,
                             onGo = {
                                 val to = p?.to
-                                startError = routing.startDrive(voice, v.avoid, v.sectionFrom, v.sectionTo) { pts -> feed.setRoute(pts) }
+                                startError = routing.startDrive(voice, v.avoid, v.sectionFrom, v.sectionTo) { pts, marks -> feed.setRoute(pts, marks) }
                                 if (startError == null) {
                                     to?.let(settings::addRecent)
                                     feed.setAlternatives(null)

@@ -20,6 +20,7 @@ import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
 import com.drivemate.app.DriveMateApp
 import com.drivemate.app.map.MapEngine
+import com.drivemate.app.map.RouteMarkers
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
@@ -155,6 +156,7 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
         private val text = Paint(Paint.ANTI_ALIAS_FLAG)
         private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
         private val box = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val mark = Paint(Paint.ANTI_ALIAS_FLAG)
 
         fun draw(l: MapEngine.Labels, v: Rect, density: Float) {
             val b = bitmap?.takeIf { it.width == width && it.height == height }
@@ -166,6 +168,10 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
                 val kind = l.data[i * 6].toInt()
                 val size = l.data[i * 6 + 4]
                 val alpha = (l.data[i * 6 + 5] * 255).toInt().coerceIn(0, 255)
+                if (kind >= RouteMarkers.CAMERA) {
+                    RouteMarkers.draw(c, mark, kind, l.texts[i], l.data[i * 6 + 1], l.data[i * 6 + 2], size, alpha, night)
+                    continue
+                }
                 c.save()
                 c.translate(l.data[i * 6 + 1], l.data[i * 6 + 2])
                 c.rotate(Math.toDegrees(l.data[i * 6 + 3].toDouble()).toFloat())

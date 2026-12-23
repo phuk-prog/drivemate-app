@@ -58,7 +58,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre }
 
 @Composable
 fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
@@ -111,6 +111,37 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                 val p = androidx.compose.ui.graphics.Path().apply {
                     moveTo(w * 0.58f, w * 0.1f); lineTo(w * 0.28f, w * 0.56f); lineTo(w * 0.5f, w * 0.56f)
                     lineTo(w * 0.42f, w * 0.9f); lineTo(w * 0.72f, w * 0.44f); lineTo(w * 0.5f, w * 0.44f); close()
+                }
+                drawPath(p, color, style = Stroke(width = st.width, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            }
+            Glyph.Sound, Glyph.Muted -> {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.12f, w * 0.38f); lineTo(w * 0.28f, w * 0.38f); lineTo(w * 0.5f, w * 0.2f)
+                    lineTo(w * 0.5f, w * 0.8f); lineTo(w * 0.28f, w * 0.62f); lineTo(w * 0.12f, w * 0.62f); close()
+                }
+                drawPath(p, color, style = Stroke(width = st.width, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                if (g == Glyph.Sound) {
+                    for (r in listOf(0.16f, 0.32f)) drawArc(color, -48f, 96f, false, Offset(w * (0.56f - r), w * (0.5f - r)),
+                        androidx.compose.ui.geometry.Size(w * 2 * r, w * 2 * r), style = st)
+                } else {
+                    drawLine(color, Offset(w * 0.64f, w * 0.38f), Offset(w * 0.88f, w * 0.62f), st.width, StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.88f, w * 0.38f), Offset(w * 0.64f, w * 0.62f), st.width, StrokeCap.Round)
+                }
+            }
+            Glyph.Route -> {
+                // The whole way: a start, a winding road and an end.
+                drawCircle(color, w * 0.1f, Offset(w * 0.24f, w * 0.8f), style = st)
+                drawCircle(color, w * 0.1f, Offset(w * 0.76f, w * 0.2f), style = st)
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.36f, w * 0.8f); lineTo(w * 0.62f, w * 0.8f)
+                    cubicTo(w * 0.88f, w * 0.8f, w * 0.88f, w * 0.5f, w * 0.62f, w * 0.5f); lineTo(w * 0.38f, w * 0.5f)
+                    cubicTo(w * 0.12f, w * 0.5f, w * 0.12f, w * 0.2f, w * 0.38f, w * 0.2f); lineTo(w * 0.64f, w * 0.2f)
+                }
+                drawPath(p, color, style = st)
+            }
+            Glyph.Recentre -> {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.5f, w * 0.12f); lineTo(w * 0.82f, w * 0.86f); lineTo(w * 0.5f, w * 0.7f); lineTo(w * 0.18f, w * 0.86f); close()
                 }
                 drawPath(p, color, style = Stroke(width = st.width, join = androidx.compose.ui.graphics.StrokeJoin.Round))
             }

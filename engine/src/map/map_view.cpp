@@ -73,10 +73,12 @@ layout(location = 1) in vec2 a_normal;
 layout(location = 2) in float a_dist;
 uniform mat4 u_matrix;
 uniform float u_half;
+uniform float u_farW;  // beyond this depth the line stops getting thinner
 out highp float v_dist;
 void main() {
   v_dist = a_dist;
-  gl_Position = u_matrix * vec4(a_pos + a_normal * u_half, 0.0, 1.0);
+  float w = (u_matrix * vec4(a_pos, 0.0, 1.0)).w;
+  gl_Position = u_matrix * vec4(a_pos + a_normal * u_half * max(1.0, w / u_farW), 0.0, 1.0);
 }
 )";
 
@@ -106,7 +108,7 @@ GLuint compile(GLenum type, const char* src) {
 
 struct Program {
   GLuint id = 0;
-  GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1;
+  GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1, farW = -1;
   void build(const char* vs, const char* fs) {
     const GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
     id = glCreateProgram();
@@ -123,6 +125,7 @@ struct Program {
     half = glGetUniformLocation(id, "u_half");
     passed = glGetUniformLocation(id, "u_passed");
     progress = glGetUniformLocation(id, "u_progress");
+    farW = glGetUniformLocation(id, "u_farW");
   }
 };
 
@@ -238,6 +241,7 @@ struct MapView::Impl {
   // --- set from any thread, read on the GL thread
   std::mutex stateMutex;
   Theme theme = Theme::Night;
+  double density = 2.625;
   std::vector<RouteVertex> routeVerts;
   std::vector<uint32_t> routeIdx;
   double routeOx = 0, routeOy = 0;
@@ -584,6 +588,8 @@ struct MapView::Impl {
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
 
+    // Roads and other lines grow with the screen's sharpness, up to twice.
+    const double roadScale = std::clamp(density * 0.6, 1.0, 2.0);
     std::vector<Mat4> matrices;
     matrices.reserve(items.size());
     for (const Item& it : items) matrices.push_back(cam.tileMatrix(it.tile->z, it.tile->x, it.tile->y));
@@ -602,7 +608,7 @@ struct MapView::Impl {
         const GlTile& g = gl[t];
         glStencilFunc(GL_EQUAL, static_cast<GLint>(i + 1), 0xFF);
         setMatrix(prog.matrix, matrices[i]);
-        if (isLine) glUniform1f(prog.half, static_cast<float>(0.5 * p.widthPx / cam.tilePixels(t->z)));
+        if (isLine) glUniform1f(prog.half, static_cast<float>(0.5 * p.widthPx * roadScale / cam.tilePixels(t->z)));
         glBindVertexArray(g.vao[isLine ? 1 : 0]);
         glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(r.count), GL_UNSIGNED_INT,
                        reinterpret_cast<void*>(static_cast<uintptr_t>(r.first) * 4));
@@ -612,7 +618,7 @@ struct MapView::Impl {
 
     drawRoute(cam, th);
     drawHaze(cam, th);
-    drawCar(cam, th);
+    drawCar(cam);
     glBindVertexArray(0);
 
     // Labels from the tiles drawn (each data tile once).
@@ -638,11 +644,15 @@ struct MapView::Impl {
     glUseProgram(route.id);
     setMatrix(route.matrix, m);
     glUniform1f(route.progress, static_cast<float>(prog));
+    // The depth at the car; the line keeps at least 45% of its width beyond it.
+    const double cx = Camera::mercX(cam.lon) * cam.worldSize, cy = Camera::mercY(cam.lat) * cam.worldSize;
+    const double carW = cam.matrix[3] * cx + cam.matrix[7] * cy + cam.matrix[15];
+    glUniform1f(route.farW, static_cast<float>(std::max(carW, 1e-6) / 0.45));
     glBindVertexArray(vao);
     // Casing, then the line.
     setColor(route.color, casing);
     setColor(route.passed, passedCasing);
-    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + (vao == arrowVao ? 8 : 4)) * unitsPerPx));
+    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + (vao == arrowVao ? 5.0 : 4.0) * density) * unitsPerPx));
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
     setColor(route.color, fillC);
     setColor(route.passed, passedFill);
@@ -662,8 +672,8 @@ struct MapView::Impl {
       ty = arrowOy;
       prog = progress;
     }
-    // Wider when zoomed out a little, so it stays easy to see.
-    const double fillPx = std::clamp(4.0 + (cam.zoom - 10) * 1.6, 6.0, 14.0);
+    // In dp: 5 for the whole route at once, up to 17 (wider than any road) in the driving view.
+    const double fillPx = std::clamp(5.0 + (cam.zoom - 12.5) * 2.4, 5.0, 17.0) * density;
     const bool day = th == Theme::Day;
     if (altCount) {
       const Rgba c = rgb(day ? 0x8796AD : 0x23324A), f = rgb(day ? 0xA9B9D2 : 0x4C6286);
@@ -682,9 +692,9 @@ struct MapView::Impl {
                rgb(day ? 0x8E99A8 : 0x2A3A55), rgb(day ? 0xB7C0CC : 0x4A5A78));
     }
     if (arrowCount) {
-      // White with a dark edge, on top of the route.
-      const Rgba edge = rgb(day ? 0x073DA5 : 0x1048AD), white = rgb(0xFFFFFF);
-      drawLine(cam, arrowVao, arrowCount, tx, ty, -1, fillPx * 1.35, edge, white, edge, white);
+      // White with a near-black navy edge, on top of the route: clear on white roads too.
+      const Rgba edge = rgb(0x0B1B33), white = rgb(0xFFFFFF);
+      drawLine(cam, arrowVao, arrowCount, tx, ty, -1, fillPx * 0.9, edge, white, edge, white);
     }
   }
 
@@ -706,7 +716,7 @@ struct MapView::Impl {
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   }
 
-  void drawCar(const Camera& cam, Theme th) {
+  void drawCar(const Camera& cam) {
     double lat, lon, heading;
     {
       std::lock_guard<std::mutex> l(stateMutex);
@@ -718,7 +728,7 @@ struct MapView::Impl {
     const double wx = Camera::mercX(lon) * cam.worldSize, wy = Camera::mercY(lat) * cam.worldSize;
     Mat4 m = multiply(cam.matrix, translateMatrix(wx, wy, 0));
     m = multiply(m, rotateZMatrix(heading * kPi / 180));
-    const double size = 38;  // pixels, half the arrow's length
+    const double size = 21 * density;  // half the arrow's length
     glUseProgram(fill.id);
     glBindVertexArray(carVao);
     // Outline, then the arrow.
@@ -726,7 +736,7 @@ struct MapView::Impl {
     setColor(fill.color, rgb(0xFFFFFF));
     glDrawArrays(GL_TRIANGLES, 0, 6);
     setMatrix(fill.matrix, multiply(m, scaleMatrix(size, size, 1)));
-    setColor(fill.color, rgb(th == Theme::Day ? 0x1757E0 : 0x3D8BFF));
+    setColor(fill.color, rgb(0x0B2350));  // navy: stands out on the blue route, day and night
     glDrawArrays(GL_TRIANGLES, 0, 6);
   }
 
@@ -801,6 +811,11 @@ int MapView::dataZoomAt(double lat, double lon) const {
   for (const auto& s : d_->sources)
     if (mx >= s->mx0 && mx <= s->mx1 && my >= s->my0 && my <= s->my1) z = std::max(z, s->file->maxZoom());
   return z;
+}
+
+void MapView::setDensity(float density) {
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->density = std::clamp(static_cast<double>(density), 0.75, 5.0);
 }
 
 void MapView::setTheme(Theme t) {
@@ -924,9 +939,10 @@ void MapView::setTurnArrow(const std::vector<LatLon>& pts) {
       dy /= l;
       const float nx = -dy, ny = dx;
       const uint32_t v = static_cast<uint32_t>(verts.size());
-      verts.push_back({bx, by, nx * 2.3f, ny * 2.3f, 0});
-      verts.push_back({bx, by, -nx * 2.3f, -ny * 2.3f, 0});
-      verts.push_back({bx, by, dx * 3.2f, dy * 3.2f, 0});
+      // Its base sits a little back, so the edge goes all the way round it.
+      verts.push_back({bx, by, nx * 2.3f - dx * 0.8f, ny * 2.3f - dy * 0.8f, 0});
+      verts.push_back({bx, by, -nx * 2.3f - dx * 0.8f, -ny * 2.3f - dy * 0.8f, 0});
+      verts.push_back({bx, by, dx * 2.6f, dy * 2.6f, 0});
       idx.insert(idx.end(), {v, v + 1, v + 2});
     }
   }

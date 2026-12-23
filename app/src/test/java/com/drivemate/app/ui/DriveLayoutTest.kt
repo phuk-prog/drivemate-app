@@ -1,0 +1,178 @@
+package com.drivemate.app.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.drivemate.app.engine.Navigation
+import com.drivemate.app.engine.Navigation.Maneuver
+import com.drivemate.app.map.RouteMarkers
+import com.drivemate.app.routing.DriveController
+import com.drivemate.app.ui.theme.DriveMateTheme
+import com.drivemate.app.ui.theme.ThemeChoice
+import java.io.File
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The driving screen on the JVM, without the map engine: nothing may cover the turn panel, the text must fit,
+ * and the buttons must do what they say. With DM_SHOTS set to a folder of dm_map_snapshot pictures, each
+ * screen is also drawn over the real map and saved there, to check the design by eye.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = ScreenTestApp::class, sdk = [34], qualifiers = "w412dp-h915dp-420dpi")
+class DriveLayoutTest {
+    @get:Rule val rule = createComposeRule()
+
+    private fun step(type: Maneuver, turn: Double, road: String, ref: String = "", text: String = road, exit: Int = 0,
+        lanes: List<String> = emptyList(), use: List<Boolean> = emptyList(), branches: List<Double> = emptyList()) =
+        Navigation.Step(type, exit, road, ref, if (ref.isEmpty()) Navigation.RefStyle.None else Navigation.RefStyle.Primary,
+            "", text, lanes, use, turn, 1000.0, ringArmsDeg = if (exit > 0) listOf(282.0, 20.0, 95.0) else emptyList(),
+            ringExitDeg = if (exit > 0) 282.0 else -1.0, branches = branches)
+
+    private val state = Navigation.State(
+        active = true, stepIndex = 1, toStepM = 137.0, thenIndex = -1, roundaboutExitsPassed = 0, speedLimitMph = 30,
+        remainingM = 660.0, remainingS = 120.0, offRoute = false, rerouted = false, arrived = false, roadName = "Stockport Road",
+        roadRef = "A560", roadRefStyle = Navigation.RefStyle.Primary, say = emptyList(), snappedLat = 53.4, snappedLon = -2.2,
+        alongM = 863.0, onRoute = true,
+    )
+    private val depart = step(Maneuver.Depart, 0.0, "", text = "Head west")
+    private val carrs = step(Maneuver.Roundabout, -70.0, "Carrs Road", exit = 1,
+        lanes = listOf("through", "through", "through"), use = listOf(true, false, false))
+    private val margarets = step(Maneuver.Right, 90.0, "St Margarets Road")
+
+    private var ended = 0
+    private var muted = 0
+    private var followed = 0
+
+    private fun show(ui: DriveController.Ui, w: Int = 412, h: Int = 915, night: Boolean = false, shot: String = "", out: String = shot) {
+        rule.setContent {
+            DriveMateTheme(if (night) ThemeChoice.Night else ThemeChoice.Day) {
+                Box(Modifier.size(w.dp, h.dp)) {
+                    DriveLayout(ui, "2 Yew Street", 0L, { ended++ }, true, { muted++ }, null, { emptyList() }, { null },
+                        follow = { followed++ }, showRoute = {}) { mapPicture(shot, night)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) } }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val dir = System.getenv("DM_SHOTS") ?: return
+        if (out.isEmpty()) return
+        File(dir, "screen-$out.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** The engine's picture of the road with the app's own road icons on it, or null when there is none. */
+    private fun mapPicture(name: String, night: Boolean): Bitmap? {
+        val f = File(System.getenv("DM_SHOTS") ?: return null, "$name.png").takeIf { name.isNotEmpty() && it.exists() } ?: return null
+        val b = BitmapFactory.decodeFile(f.path).copy(Bitmap.Config.ARGB_8888, true)
+        val marks = JSONArray(File("${f.path}.labels.json").readText())
+        for (i in 0 until marks.length()) marks.getJSONObject(i).let {
+            if (it.getInt("kind") >= RouteMarkers.CAMERA) RouteMarkers.draw(Canvas(b), Paint(), it.getInt("kind"), it.getString("text"),
+                it.getDouble("x").toFloat(), it.getDouble("y").toFloat(), it.getDouble("size").toFloat(), (it.getDouble("alpha") * 255).toInt(), night)
+        }
+        return b
+    }
+
+    private fun bounds(description: String) = rule.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot
+
+    private fun check(label: String) {
+        rule.assertNoSidewaysOverflow(label)
+        val distance = rule.onNodeWithText("150 yds").fetchSemanticsNode().boundsInRoot
+        for (d in listOf("Compass", "Mute", "Overview", "End drive", "Add a stop"))
+            assertFalse("$label: $d covers the distance", bounds(d).overlaps(distance))
+        for (d in listOf("Compass", "Mute", "Overview"))
+            assertFalse("$label: $d is under the trip bar", bounds(d).overlaps(bounds("End drive")))
+    }
+
+    private val approach = DriveController.Ui(state = state.copy(nextCameraM = 300.0, camerasAhead = 1), steps = listOf(depart, carrs),
+        speedMph = 23, headingDeg = 231.0)
+
+    @Test fun portrait_day() { show(approach, shot = "carrs-d"); check("day") }
+    @Test fun portrait_night() { show(approach, night = true, shot = "carrs-n"); check("night") }
+    @Test fun small_phone() { show(approach, 360, 640); check("360x640") }
+    @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun landscape() { show(approach, 800, 360, shot = "land"); check("800x360") }
+    @Test @Config(qualifiers = "w1280dp-h480dp-160dpi") fun wide() { show(approach, 1280, 480); check("1280x480") }
+
+    @Test fun then_and_bump() {
+        val left = step(Maneuver.Left, -90.0, "Gladville Drive")
+        show(DriveController.Ui(state = state.copy(toStepM = 97.0, thenIndex = 2, thenGapM = 100.0, speedLimitMph = 20, roadName = "Carrs Road",
+            nextHumpM = 45.0, humpsAhead = 3, remainingM = 281.0, remainingS = 60.0), steps = listOf(depart, margarets, left), speedMph = 24, overLimit = true, headingDeg = 118.0),
+            night = true, shot = "marg-n")
+        rule.onNodeWithText("Then").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Speed bump").assertIsDisplayed()
+    }
+
+    @Test fun cruising() {
+        show(DriveController.Ui(state = state.copy(toStepM = 1472.0, lowerLimitMph = 20, lowerLimitInM = 180.0, remainingM = 2414.0, remainingS = 290.0),
+            steps = listOf(depart, step(Maneuver.KeepLeft, -30.0, "Hollywood Way", "A560", branches = listOf(-20.0, 15.0))), speedMph = 28, headingDeg = 229.0), shot = "far-d")
+        rule.onNodeWithText("0.9 mi").assertIsDisplayed()
+    }
+
+    @Test fun arriving_says_which_side() {
+        show(DriveController.Ui(state = state.copy(toStepM = 73.0), steps = listOf(depart,
+            step(Maneuver.Arrive, 0.0, "", text = "You have arrived. Your destination is on the left"))), shot = "arrive")
+        rule.onNodeWithText("Arrive, on your left").assertIsDisplayed()
+        rule.onNodeWithText("2 Yew Street").assertIsDisplayed()
+    }
+
+    @Test fun end_asks_first() {
+        show(approach)
+        rule.onNodeWithContentDescription("End drive").performClick()
+        rule.onNodeWithText("End this drive now?").assertIsDisplayed()
+        assertEquals(0, ended)
+        rule.onNodeWithText("End drive").performClick()
+        assertEquals(1, ended)
+    }
+
+    @Test fun compass_and_mute_work() {
+        show(approach)
+        rule.onNodeWithContentDescription("Compass").performClick()
+        rule.onNodeWithContentDescription("Mute").performClick()
+        assertEquals(1, followed)
+        assertEquals(1, muted)
+    }
+
+    @Test fun one_warning_the_most_important() {
+        val all = state.copy(nextCameraM = 300.0, camerasAhead = 1, lowerLimitMph = 20, lowerLimitInM = 100.0, sectionActive = true, sectionMph = 29.0,
+            nextHumpM = 50.0, humpsAhead = 1, nextSignalM = 20.0, signalsAhead = 1)
+        assertEquals("980 ft", warningFor(all)!!.text)
+        assertEquals(20, warningFor(all.copy(camerasAhead = 0))!!.limitMph)
+        assertEquals("Average 29 mph", warningFor(all.copy(camerasAhead = 0, lowerLimitMph = 0))!!.text)
+        assertEquals(RouteMarkers.HUMP, warningFor(all.copy(camerasAhead = 0, lowerLimitMph = 0, sectionActive = false))!!.kind)
+        assertNull("lights need no words", warningFor(all.copy(camerasAhead = 0, lowerLimitMph = 0, sectionActive = false, humpsAhead = 0)))
+        assertNull("a camera a mile off can wait", warningFor(state.copy(nextCameraM = 1500.0, camerasAhead = 1)))
+    }
+
+    @Test fun every_road_icon_draws() {
+        for (kind in RouteMarkers.CAMERA..RouteMarkers.NEXT_ROAD) {
+            val b = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
+            RouteMarkers.draw(Canvas(b), Paint(), kind, "Carrs Road", 200f, 150f, 40f, 255, false)
+            assertTrue("icon $kind is blank", (0 until 400).any { x -> (0 until 200).any { y -> b.getPixel(x, y) != 0 } })
+        }
+    }
+}

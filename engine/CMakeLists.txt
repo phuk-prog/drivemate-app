@@ -30,6 +30,7 @@ add_library(dm_engine STATIC
   src/map/camera.cpp
   src/map/labels.cpp
   src/map/follow.cpp
+  src/map/route_markers.cpp
   src/map/junctions.cpp
   src/search/text.cpp
   src/search/search_index.cpp

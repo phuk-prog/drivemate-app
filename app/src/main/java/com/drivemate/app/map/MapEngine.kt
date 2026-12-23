@@ -50,6 +50,15 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** Route points as lat, lon, lat, lon, ...; null clears the route. */
     fun setRoute(latLon: DoubleArray?) = nativeSetRoute(handle, latLon)
 
+    /** Things on the route, as [RouteMarkers] kind and metres along it, in pairs. Call after [setRoute]. */
+    fun setMarkers(pairs: DoubleArray) {
+        val n = pairs.size / 2
+        nativeSetMarkers(handle, IntArray(n) { pairs[2 * it].toInt() }, DoubleArray(n) { pairs[2 * it + 1] })
+    }
+
+    /** The road after the next turn, shown on a plate there; "" for none. */
+    fun setNextRoad(name: String) = nativeSetNextRoad(handle, name.toByteArray(Charsets.UTF_8))
+
     /** Other routes, drawn grey under the route (route preview); null clears them. */
     fun setAlternatives(routes: List<DoubleArray>?) = nativeSetAlternatives(handle, routes?.toTypedArray())
 
@@ -150,6 +159,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeClearFiles(h: Long)
         @JvmStatic private external fun nativeSetNight(h: Long, night: Boolean)
         @JvmStatic private external fun nativeSetRoute(h: Long, latLon: DoubleArray?)
+        @JvmStatic private external fun nativeSetMarkers(h: Long, kinds: IntArray, along: DoubleArray)
+        @JvmStatic private external fun nativeSetNextRoad(h: Long, utf8: ByteArray)
         @JvmStatic private external fun nativeUpdateCar(
             h: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, onRoute: Boolean, along: Double,
             nextTurnAt: Double, nextTurnEnd: Double, closeUp: Boolean,
