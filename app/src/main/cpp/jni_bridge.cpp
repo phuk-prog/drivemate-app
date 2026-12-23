@@ -311,7 +311,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.match.snapped.lat, s.match.snapped.lon, double(refStyle(s.road.refStyle)),
                          s.road.motorway ? 1.0 : 0.0, s.match.alongM,
                          (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0, s.thenGapM, double(s.lowerLimitMph), s.lowerLimitInM, s.sectionMph, s.sectionActive ? 1.0 : 0.0,
-                         s.nextCameraM, double(s.camerasAhead)};
+                         s.nextCameraM, double(s.camerasAhead), s.nextSignalM, double(s.signalsAhead),
+                         s.nextHumpM, double(s.humpsAhead)};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -444,6 +445,18 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeStartWith(
   PlanHolder* p = plan(planH);
   holder(navH)->nav.setOptions(avoidOptions(avoid));
   holder(navH)->nav.startWith(p->routes.at(static_cast<size_t>(i)), p->to);
+}
+
+// Adds a stop on the way to the destination. Returns null when planned, else why not.
+JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeAddStop(
+    JNIEnv* env, jobject, jlong navH, jdouble stopLat, jdouble stopLon, jdouble fromLat, jdouble fromLon, jdouble heading) {
+  std::string err;
+  if (!holder(navH)->nav.addStop({stopLat, stopLon}, {fromLat, fromLon}, heading, &err)) return toJava(env, err);
+  return nullptr;
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeClearStop(JNIEnv*, jobject, jlong navH) {
+  holder(navH)->nav.clearStop();
 }
 
 // ---------------------------------------------------------------- search

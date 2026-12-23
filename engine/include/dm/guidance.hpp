@@ -89,6 +89,8 @@ struct Guidance {
   std::vector<double> pointAtM;       // distance from the start at each route point
   std::vector<RoadPiece> pieces;      // one per piece (points - 1)
   std::vector<double> camerasAtM;     // speed cameras on the route
+  std::vector<double> signalsAtM;     // traffic lights on the route (static OSM signals)
+  std::vector<double> humpsAtM;       // speed humps, tables and bumps on the route
 };
 
 // Lane numbers run left to right in the UK.

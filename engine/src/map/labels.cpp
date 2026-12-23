@@ -11,7 +11,8 @@ constexpr float kPi = 3.14159265f;
 
 struct Candidate {
   const TileLabel* label;
-  float x, y, angle, rank, size, alpha;
+  float x, y, angle, size, alpha;
+  double wx, wy;  // world anchor: a fixed place on the map, for a stable order
 };
 
 struct Box {
@@ -21,9 +22,15 @@ struct Box {
 
 }  // namespace
 
+// Which labels show depends on the zoom and the map, not on where the screen
+// is. Labels are chosen over a margin around the screen, in an order that does
+// not depend on the camera, and only those with their centre on screen are
+// returned. Panning therefore changes nothing except at the margin's edge, and
+// the names are the same when the map is moved back.
 std::vector<ScreenLabel> placeLabels(const Camera& cam, const std::vector<LabelInput>& tiles, const LabelOptions& opt) {
   std::vector<Candidate> cands;
   const float w = static_cast<float>(cam.width), h = static_cast<float>(cam.height);
+  const float mx = w * 0.5f, my = h * 0.5f;  // the margin around the screen
   for (const LabelInput& in : tiles) {
     const double size = cam.tilePixels(in.z);
     for (const TileLabel& l : in.tile->labels) {
@@ -31,16 +38,18 @@ std::vector<ScreenLabel> placeLabels(const Camera& cam, const std::vector<LabelI
       const double wx = (in.x + l.x) * size, wy = (in.y + l.y) * size;
       double sx, sy;
       if (!cam.project(wx, wy, &sx, &sy)) continue;
-      if (sx < -50 || sx > w + 50 || sy < 0 || sy > h + 50) continue;
+      if (sx < -mx || sx > w + mx || sy < -my || sy > h + my) continue;
       // Ground distance compared with the camera's: far labels are smaller,
-      // fade, and only the important ones stay.
+      // fade, and only the important ones stay. Only sizes and fades use it,
+      // never the order, so panning cannot change which names are chosen.
       const double dx = wx - cam.eyeX, dy = wy - cam.eyeY;
       const double dist = std::sqrt(dx * dx + dy * dy + cam.eyeZ * cam.eyeZ) / cam.cameraDistance;
-      // Far away only towns and cities; road names only fairly close.
       if (dist > 4.5) continue;
       if (l.kind == TileLabel::Kind::Place && l.rank < 30 && dist > 2.4) continue;
-      if (l.kind == TileLabel::Kind::Road && dist > 1.9) continue;
-      if (l.kind == TileLabel::Kind::RoadRef && dist > 2.6) continue;
+      // Road names and numbers: by road tier and zoom.
+      if (l.kind != TileLabel::Kind::Place) {
+        if (l.tier < 1 || l.tier > 4 || cam.zoom < opt.roadTierMinZoom[l.tier]) continue;
+      }
       float angle = 0;
       if (l.kind == TileLabel::Kind::Road) {
         // Screen direction of the road at the anchor.
@@ -56,11 +65,16 @@ std::vector<ScreenLabel> placeLabels(const Camera& cam, const std::vector<LabelI
                                                          : opt.refSize;
       const float shrink = static_cast<float>(std::clamp(1.25 - 0.25 * dist, 0.75, 1.0));
       const float alpha = static_cast<float>(std::clamp((4.5 - dist) / 1.5, 0.0, 1.0));
-      cands.push_back({&l, static_cast<float>(sx), static_cast<float>(sy), angle,
-                       l.rank - static_cast<float>(dist) * 4, dp * opt.density * shrink, alpha});
+      cands.push_back({&l, static_cast<float>(sx), static_cast<float>(sy), angle, dp * opt.density * shrink, alpha, wx, wy});
     }
   }
-  std::sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) { return a.rank > b.rank; });
+  // Camera-independent order: rank, then the name, then the place on the map.
+  std::sort(cands.begin(), cands.end(), [](const Candidate& a, const Candidate& b) {
+    if (a.label->rank != b.label->rank) return a.label->rank > b.label->rank;
+    if (a.label->text != b.label->text) return a.label->text < b.label->text;
+    if (a.wx != b.wx) return a.wx < b.wx;
+    return a.wy < b.wy;
+  });
 
   std::vector<Box> taken;
   for (const auto& k : opt.keepClear) taken.push_back({k[0], k[1], k[2], k[3]});
@@ -83,7 +97,6 @@ std::vector<ScreenLabel> placeLabels(const Camera& cam, const std::vector<LabelI
     const float cs = std::fabs(std::cos(c.angle)), sn = std::fabs(std::sin(c.angle));
     const float bw = tw * cs + th * sn, bh = tw * sn + th * cs;
     const Box b{c.x - bw / 2, c.y - bh / 2, c.x + bw / 2, c.y + bh / 2};
-    if (b.x0 < 0 || b.x1 > w || b.y0 < 0 || b.y1 > h) continue;
     bool clash = false;
     for (const Box& t : taken)
       if (b.hits(t)) {
@@ -93,9 +106,11 @@ std::vector<ScreenLabel> placeLabels(const Camera& cam, const std::vector<LabelI
     if (clash) continue;
     taken.push_back(b);
     seen.push_back({c.x, c.y});
-    out.push_back({c.label->kind, c.label->text, c.x, c.y, c.angle, c.size, c.alpha});
     if (c.label->kind == TileLabel::Kind::Place) ++places;
-    if (out.size() >= 32) break;
+    if (c.x < 0 || c.x > w || c.y < 0 || c.y > h) continue;  // placed, but drawn only on screen
+    out.push_back({c.label->kind, c.label->text, c.x, c.y, c.angle, c.size, c.alpha});
+    // A safety limit only: a full cap would make the names depend on the margin.
+    if (out.size() >= 400) break;
   }
   return out;
 }

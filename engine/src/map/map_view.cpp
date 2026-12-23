@@ -202,12 +202,13 @@ struct MapView::Impl {
   int nextSourceId = 0;
   uint64_t sourcesVersion = 0;
   std::deque<TileKey> queue;
-  bool busy = false, stop = false;
+  int busy = 0;  // tiles being built right now
+  bool stop = false;
   std::vector<std::pair<TileKey, std::shared_ptr<BuiltTile>>> results;
   uint64_t resultsVersion = 0;  // the sources version the results were made with
   std::mutex cacheMutex;        // the data-tile cache below, and GL eviction
   std::unordered_map<SourceKey, std::weak_ptr<BuiltTile>, SourceKeyHash> dataCache;
-  std::thread worker;
+  std::vector<std::thread> workers;  // a few, so tiles build in parallel
 
   // --- GL thread only
   bool glReady = false;
@@ -252,14 +253,17 @@ struct MapView::Impl {
   bool carVisible = false;
   double carLat = 0, carLon = 0, carHeading = 0;
 
-  Impl() { worker = std::thread([this] { loop(); }); }
+  Impl() {
+    const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 3u);
+    for (unsigned i = 0; i < n; ++i) workers.emplace_back([this] { loop(); });
+  }
   ~Impl() {
     {
       std::lock_guard<std::mutex> l(mutex);
       stop = true;
     }
     wake.notify_all();
-    worker.join();
+    for (auto& w : workers) w.join();
     if (glReady) {
       for (auto& [p, g] : gl) freeGl(g);
       glDeleteProgram(fill.id);
@@ -286,7 +290,7 @@ struct MapView::Impl {
         if (stop) return;
         key = queue.front();
         queue.pop_front();
-        busy = true;
+        ++busy;
         srcs = sources;
         version = sourcesVersion;
       }
@@ -299,7 +303,7 @@ struct MapView::Impl {
       {
         std::lock_guard<std::mutex> l(mutex);
         if (version == sourcesVersion) results.emplace_back(key, std::move(built));
-        busy = false;
+        --busy;
       }
       idle.notify_all();
     }
@@ -653,7 +657,8 @@ struct MapView::Impl {
       drawLine(cam, altVao, altCount, ax, ay, 0, fillPx * 0.85, c, f, c, f);
     }
     if (routeCount) {
-      drawLine(cam, routeVao, routeCount, ox, oy, prog, fillPx, rgb(day ? 0x1546B8 : 0x0A2E7A),
+      // A5: blue route with a white edge (casing).
+      drawLine(cam, routeVao, routeCount, ox, oy, prog, fillPx, rgb(day ? 0xFFFFFF : 0xE6EEF8),
                rgb(day ? 0x2F7BFF : 0x3D8BFF), rgb(day ? 0x8E99A8 : 0x2A3A55), rgb(day ? 0xB7C0CC : 0x4A5A78));
     }
     // Traffic: the route's own line, recoloured where slow; the part driven stays grey.
@@ -977,7 +982,7 @@ void MapView::setLabelOptions(const LabelOptions& o) { d_->labelOptions = o; }
 
 void MapView::waitIdle() {
   std::unique_lock<std::mutex> l(d_->mutex);
-  d_->idle.wait(l, [&] { return d_->queue.empty() && !d_->busy; });
+  d_->idle.wait(l, [&] { return d_->queue.empty() && d_->busy == 0; });
 }
 
 MapView::Stats MapView::stats() const {

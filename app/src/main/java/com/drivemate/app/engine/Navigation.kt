@@ -66,6 +66,12 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** The nearest speed camera ahead (metres), or -1; and how many are ahead within 2 km. */
         val nextCameraM: Double = -1.0,
         val camerasAhead: Int = 0,
+        /** The nearest traffic lights ahead (metres, within 1 km), or -1; and how many are ahead. */
+        val nextSignalM: Double = -1.0,
+        val signalsAhead: Int = 0,
+        /** The nearest speed hump or bump ahead (metres, within 500 m), or -1; and how many are ahead. */
+        val nextHumpM: Double = -1.0,
+        val humpsAhead: Int = 0,
     ) {
         val laneRangeM: Double get() = when {
             roadRefStyle == RefStyle.Motorway -> 1609.344
@@ -89,6 +95,16 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         return error
     }
 
+    /** Adds a stop on the way: returns null when the route through it is planned, else why not. */
+    fun addStop(stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, headingDeg: Double = Double.NaN): String? {
+        val error = nativeAddStop(handle, stopLat, stopLon, fromLat, fromLon, headingDeg)
+        if (error == null) steps = readSteps()
+        return error
+    }
+
+    /** Drops the stop; the next reroute goes straight to the destination. */
+    fun clearStop() = nativeClearStop(handle)
+
     fun update(e: GpsFilter.Estimate): State {
         val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting)
         val t = nativeTexts(handle)
@@ -104,6 +120,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             thenGapM = v.getOrElse(17) { 0.0 },
             lowerLimitMph = v[18].toInt(), lowerLimitInM = v[19], sectionMph = v[20], sectionActive = v[21] != 0.0,
             nextCameraM = v.getOrElse(22) { -1.0 }, camerasAhead = v.getOrElse(23) { 0.0 }.toInt(),
+            nextSignalM = v.getOrElse(24) { -1.0 }, signalsAhead = v.getOrElse(25) { 0.0 }.toInt(),
+            nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
         )
     }
 
@@ -160,4 +178,6 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeSteps(handle: Long): Array<String>
     private external fun nativeRoutePoints(handle: Long): DoubleArray
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
+    private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
+    private external fun nativeClearStop(handle: Long)
 }

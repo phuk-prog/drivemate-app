@@ -4,9 +4,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,9 +25,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import com.drivemate.app.engine.Search
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -66,9 +78,9 @@ fun RoadChip(ref: String, style: Navigation.RefStyle, fontSize: Int = 19) {
 }
 
 @Composable
-fun LimitSign(mph: Int, size: Int = 70) {
+fun LimitSign(mph: Int, size: Int = 70, modifier: Modifier = Modifier) {
     Box(
-        Modifier
+        modifier
             .size(size.dp)
             .background(Color.White, CircleShape)
             .border((size / 9).dp, RoadSign.limitRing, CircleShape),
@@ -81,6 +93,8 @@ fun DriveScreen(
     ui: DriveController.Ui, destinationName: String, nowMs: Long, map: MapEngine, onEnd: () -> Unit,
     voiceOn: Boolean, toggleVoice: () -> Unit, routePoints: () -> DoubleArray,
     onParking: (() -> Unit)? = null,
+    searchStops: (String) -> List<Search.Result> = { emptyList() },
+    onAddStop: (Search.Result) -> String? = { null },
 ) {
     val c = LocalDmColors.current
     val s = ui.state
@@ -92,10 +106,24 @@ fun DriveScreen(
     val boxes = remember { mutableStateMapOf<String, Rect>() }
     val keep = boxes.filterKeys { it != "then" || then != null }.values.flatMap { listOf(it.left, it.top, it.right, it.bottom) }.toFloatArray()
     Box(Modifier.fillMaxSize().background(c.ground)) {
-        DriveMap(map, night = c == NightBlue, centerY = 0.66f, modifier = Modifier.fillMaxSize(), keepClear = keep)
+        DriveMap(map, night = c == NightBlue, centerY = 0.72f, modifier = Modifier.fillMaxSize(), keepClear = keep)
         Box(Modifier.fillMaxWidth().background(Color(0xE609192F)).statusBarsPadding())
+        // A19: road name under the car marker (the car sits at 72% of the height).
+        if (s != null && !s.arrived && !s.offRoute && s.roadName.isNotBlank()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).offset(y = maxHeight * 0.745f)
+                        .background(c.surface, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                ) { Text(s.roadName, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
         val overview = remember { mutableStateOf(false) }
-        DriveCards(ui, s, step, then, destinationName, nowMs, onEnd, onParking, overview.value) { key, r -> boxes[key] = r }
+        val tripSheet = remember { mutableStateOf(false) }
+        val stopSearch = remember { mutableStateOf(false) }
+        DriveCards(ui, s, step, then, destinationName, nowMs, onParking, overview.value,
+            { stopSearch.value = false; tripSheet.value = true },
+            { stopSearch.value = true; tripSheet.value = true }) { key, r -> boxes[key] = r }
+        if (tripSheet.value) TripSheet(destinationName, onEnd, { tripSheet.value = false }, stopSearch.value, searchStops, onAddStop)
         DisposableEffect(map) { onDispose { if (overview.value) map.follow() } }
         LaunchedEffect(overview.value, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview.value) {
@@ -109,19 +137,26 @@ fun DriveScreen(
                 map.follow()
             }
         }
+        // A12: compass at the top left; tap to return the map to follow the car.
+        Box(
+            Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 56.dp).size(44.dp)
+                .background(c.surface, CircleShape).clickable { map.follow() },
+            contentAlignment = Alignment.Center,
+        ) { Text("N", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+        // A11: round icon buttons stacked on the right, Waze style.
         Column(
             Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).reportBox("tools") { k, r -> boxes[k] = r },
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val colors = ButtonDefaults.buttonColors(containerColor = c.surface, contentColor = c.text)
-            Button(onClick = toggleVoice, colors = colors, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (voiceOn) "Mute" else "Unmute")
+            val roundButton = Modifier.size(52.dp).background(c.surface, CircleShape)
+            Box(roundButton.clickable(onClick = toggleVoice), contentAlignment = Alignment.Center) {
+                Text(if (voiceOn) "Mute" else "Unmute", color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
-            Button(onClick = {
+            Box(roundButton.clickable {
                 overview.value = !overview.value
                 if (!overview.value) map.follow()
-            }, colors = colors, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (overview.value) "Recentre" else "Overview")
+            }, contentAlignment = Alignment.Center) {
+                Text(if (overview.value) "Recentre" else "Overview", color = c.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -138,9 +173,10 @@ private fun DriveCards(
     then: Navigation.Step?,
     destinationName: String,
     nowMs: Long,
-    onEnd: () -> Unit,
     onParking: (() -> Unit)?,
     overview: Boolean,
+    onBadge: () -> Unit,
+    onSearch: () -> Unit,
     report: (String, Rect) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -151,6 +187,20 @@ private fun DriveCards(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // A2: lane strip above the turn card, Waze style (lit lane white, others grey).
+        if (s != null && step != null && !s.arrived && !s.offRoute && s.showLanes(ui.gpsLost) && step.laneArrows.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().background(Color.Black, RoundedCornerShape(12.dp)).padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            ) {
+                step.laneArrows.forEachIndexed { i, a ->
+                    val use = step.laneUse.getOrElse(i) { false }
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        LaneArrow(a, use, Color.White, Color(0xFF555555), straight = step.type == Navigation.Maneuver.Continue)
+                    }
+                }
+            }
+        }
         // ---- turn card
         Column(
             Modifier
@@ -178,7 +228,6 @@ private fun DriveCards(
                 // Distance along the route to this decision, never to the following one.
                 val motorway = s.roadRefStyle == Navigation.RefStyle.Motorway
                 val laneRangeM = s.laneRangeM
-                val approaching = s.showLanes(ui.gpsLost)
                 val exit = step.type == Navigation.Maneuver.ExitLeft || step.type == Navigation.Maneuver.ExitRight
                 val keep = step.type == Navigation.Maneuver.KeepLeft || step.type == Navigation.Maneuver.KeepRight
                 val ring = step.type == Navigation.Maneuver.Roundabout
@@ -190,7 +239,8 @@ private fun DriveCards(
                     cruise -> "Continue on ${s.roadRef}"
                     exit -> (if (s.roadRef.isBlank()) "Take exit" else "Leave ${s.roadRef}") + junction
                     keep -> (if (step.type == Navigation.Maneuver.KeepLeft) "Keep left" else "Keep right") + junction
-                    ring && step.roundaboutExit > 0 -> "${ordinal(step.roundaboutExit)} exit"
+                    // A3/A15: the exit number shows as a ring badge, not as text.
+                    ring && step.roundaboutExit > 0 -> ""
                     ring -> when {
                         step.text.startsWith("Enter") -> "Enter roundabout"
                         step.text.startsWith("Leave") -> "Leave roundabout"
@@ -203,8 +253,15 @@ private fun DriveCards(
                     else -> ""
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ManeuverIcon(if (cruise) Navigation.Maneuver.Continue else step.type, if (cruise) 0.0 else step.turnDeg,
-                        c.onBrand, if (cruise) 48.dp else 60.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+                    if (ring && step.roundaboutExit > 0) {
+                        Box(
+                            Modifier.size(56.dp).border(4.dp, c.onBrand, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("${step.roundaboutExit}", color = c.onBrand, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                    } else {
+                        ManeuverIcon(if (cruise) Navigation.Maneuver.Continue else step.type, if (cruise) 0.0 else step.turnDeg,
+                            c.onBrand, if (cruise) 48.dp else 60.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+                    }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         val d = Engine.displayDistance(s.toStepM) // yards below one mile
                         Text("${d.value} ${d.unit}", color = c.onBrand, fontSize = if (cruise || d.value.length >= 4) 36.sp else 42.sp,
@@ -213,7 +270,7 @@ private fun DriveCards(
                         if (!cruise) {
                             val label = when {
                                 ring -> road.ifBlank { sign }
-                                exit || keep -> sign
+                                exit || keep -> road
                                 step.type == Navigation.Maneuver.Arrive -> destinationName
                                 else -> road.ifBlank { step.towards }
                             }
@@ -224,39 +281,6 @@ private fun DriveCards(
                                     if (detail.isNotBlank()) Text(detail, color = c.onBrand, fontSize = 17.sp,
                                         fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
-                            }
-                        }
-                    }
-                }
-                // The exit counter only at the roundabout itself (on it, or about to enter).
-                if (step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0 && s.toStepM <= 150.0) {
-                    Row(
-                        Modifier.fillMaxWidth().background(Color(0x5904122A), RoundedCornerShape(12.dp)).padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("Exit", color = c.onBrand, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        for (n in 1..step.roundaboutExit) {
-                            val passed = n <= s.roundaboutExitsPassed
-                            val ours = n == step.roundaboutExit
-                            Box(
-                                Modifier.size(34.dp).background(if (ours) Color.White else Color.Transparent, CircleShape)
-                                    .border(2.dp, if (passed) Color(0x66FFFFFF) else Color.White, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) { Text("$n", color = if (ours) c.brand else if (passed) Color(0x99FFFFFF) else Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-                        }
-                    }
-                } else if (approaching && step.laneArrows.isNotEmpty()) {
-                    Row(
-                        Modifier.fillMaxWidth().background(Color(0x5904122A), RoundedCornerShape(12.dp)).padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    ) {
-                        step.laneArrows.forEachIndexed { i, a ->
-                            val use = step.laneUse.getOrElse(i) { false }
-                            Box(
-                                Modifier.size(44.dp).background(if (use) Color.White else Color.Transparent, RoundedCornerShape(8.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                LaneArrow(a, use, c.brand, Color(0xFF9DBCF2), straight = step.type == Navigation.Maneuver.Continue)
                             }
                         }
                     }
@@ -274,13 +298,15 @@ private fun DriveCards(
                         "${ordinal(then.roundaboutExit)} exit" + (then.ref.ifEmpty { then.road }.let { if (it.isEmpty()) "" else " \u00B7 $it" })
                     else -> then.text
                 }
+                // A22: slim strip, like Waze's then-line.
                 Row(
-                    Modifier.reportBox("then", report).background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.reportBox("then", report).fillMaxWidth().background(c.surface, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Then in ${d.value} ${d.unit}", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    ManeuverIcon(then.type, then.turnDeg, c.text, 30.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
-                    Text(what, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Then", color = c.textMuted, fontSize = 13.sp)
+                    ManeuverIcon(then.type, then.turnDeg, c.text, 22.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
+                    Text("${d.value} ${d.unit} · $what", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -297,7 +323,7 @@ private fun DriveCards(
                         Text("$distance  ·  ${next.text}", color = c.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            } else if (step.branches.size in 2..5 && s.toStepM > 0 && s.toStepM <= minOf(500.0, s.laneRangeM) &&
+            } else if (!(s.showLanes(ui.gpsLost) && step.laneArrows.isNotEmpty()) && step.branches.size in 2..5 && s.toStepM > 0 && s.toStepM <= minOf(500.0, s.laneRangeM) &&
                 step.type in listOf(Navigation.Maneuver.ExitLeft, Navigation.Maneuver.ExitRight,
                     Navigation.Maneuver.KeepLeft, Navigation.Maneuver.KeepRight, Navigation.Maneuver.Continue)) {
                 JunctionInset(step)
@@ -308,11 +334,6 @@ private fun DriveCards(
             ui.gpsDenied -> StatusLine("Location permission is off: allow it in Settings", c.trafficSlow)
             ui.gpsLost -> StatusLine("No GPS signal: estimating your position", c.trafficSlow)
         }
-        // What is live and what is offline, always visible (bundle 2, item 14).
-        if (!ui.gpsLost && !ui.gpsOff && !ui.gpsDenied) StatusLine(
-            if (ui.trafficDelayS != null) "Live traffic on" else "Offline: maps and guidance on the phone",
-            c.textMuted,
-        )
         if (s?.arrived == true && onParking != null) {
             Button(
                 onClick = onParking, modifier = Modifier.heightIn(min = 52.dp),
@@ -326,9 +347,41 @@ private fun DriveCards(
             Text(reading, Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
                 color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
+        if (s != null && s.signalsAhead > 0 && !ui.gpsLost && !s.arrived) {
+            // A8: a traffic light drawn at the junction, with the distance beside it.
+            val lights = Engine.displayDistance(s.nextSignalM)
+            Row(Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.background(Color(0xFF111111), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    for (dot in listOf(Color(0xFFEF4444), Color(0xFFFFB020), Color(0xFF22C55E))) {
+                        Box(Modifier.size(7.dp).background(dot, CircleShape))
+                    }
+                }
+                Text("Lights in ${lights.value} ${lights.unit}", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
         if (s != null && s.camerasAhead > 0 && !ui.gpsLost && !s.arrived) {
-            val cam = Engine.displayDistance(s.nextCameraM)
-            Text("Speed camera in ${cam.value} ${cam.unit}" + if (s.camerasAhead > 1) " (${s.camerasAhead} ahead)" else "",
+            // A9 and A20: amber camera warning, in feet when close (Waze style), above the bottom bar.
+            val feet = s.nextCameraM * 3.28084
+            val camText = if (feet < 1000) "${(feet / 10).roundToInt() * 10} ft" else {
+                val cam = Engine.displayDistance(s.nextCameraM)
+                "${cam.value} ${cam.unit}"
+            }
+            Text("Speed camera in $camText" + if (s.camerasAhead > 1) " (${s.camerasAhead} ahead)" else "",
+                Modifier.background(c.trafficSlow, RoundedCornerShape(12.dp)).padding(8.dp),
+                color = Color(0xFF111111), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        if (s != null && s.humpsAhead > 0 && !ui.gpsLost && !s.arrived) {
+            // A25: a speed hump or bump ahead, in feet when close, same style as the camera warning.
+            val feet = s.nextHumpM * 3.28084
+            val humpText = if (feet < 1000) "${(feet / 10).roundToInt() * 10} ft" else {
+                val hump = Engine.displayDistance(s.nextHumpM)
+                "${hump.value} ${hump.unit}"
+            }
+            Text("Speed bump in $humpText" + if (s.humpsAhead > 1) " (${s.humpsAhead} ahead)" else "",
                 Modifier.background(c.surface, RoundedCornerShape(12.dp)).padding(8.dp),
                 color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
@@ -339,59 +392,117 @@ private fun DriveCards(
                 color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
         // ---- speed and limit
-        Row(Modifier.reportBox("speed", report), verticalAlignment = Alignment.CenterVertically) {
-            val limit = if (ui.gpsLost) 0 else s?.speedLimitMph ?: 0
-            if (limit > 0) LimitSign(limit, 58)
+        // A7: speed dial with the limit badge on its edge (Waze style).
+        val limit = if (ui.gpsLost) 0 else s?.speedLimitMph ?: 0
+        Box(Modifier.reportBox("speed", report).size(96.dp)) {
             Box(
-                Modifier.padding(start = if (limit > 0) 0.dp else 0.dp)
-                    .background(if (ui.overLimit) RoadSign.limitRing else c.surface, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                Modifier.fillMaxSize()
+                    .background(if (ui.overLimit) RoadSign.limitRing else c.surface, CircleShape)
+                    .border(3.dp, c.surfaceLine, CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${ui.speedMph}", color = if (ui.overLimit) Color.White else c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    Text("${ui.speedMph}", color = if (ui.overLimit) Color.White else c.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     Text("mph", color = if (ui.overLimit) Color.White else c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-            Spacer(Modifier.weight(1f))
-            if (s != null && (s.roadRef.isNotEmpty() || s.roadName.isNotEmpty())) {
-                Row(
-                    Modifier.background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    RoadChip(s.roadRef, s.roadRefStyle, 15)
-                    Text(s.roadName, color = c.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            if (limit > 0) LimitSign(limit, 36, Modifier.align(Alignment.TopStart))
         }
         // ---- arrival bar
-        Row(
-            Modifier.fillMaxWidth().reportBox("arrival", report).background(c.surface, RoundedCornerShape(20.dp)).padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        // Slim bar: minutes, arrival time, distance (Waze order), larger text. Search at the left (A18).
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.size(52.dp).background(c.surface, CircleShape).clickable(onClick = onSearch),
+            contentAlignment = Alignment.Center,
+        ) { Text("Stop", color = c.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+        Column(
+            Modifier.weight(1f).reportBox("arrival", report).clickable(onClick = onBadge)
+                .background(c.surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
             // With live traffic (online), the delay ahead is added.
             val secs = if (s?.arrived == true) 0.0 else (s?.remainingS ?: 0.0) + (ui.trafficDelayS ?: 0.0)
             val mins = (secs / 60).roundToInt().coerceAtLeast(if (secs > 0) 1 else 0)
-            val eta = arrivalText(secs)
-            Column {
-                Text(eta, color = c.text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                Text("arrive", color = c.textMuted, fontSize = 12.sp)
+            val d = Engine.displayDistance(s?.remainingM ?: 0.0)
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (mins < 60) "$mins min" else "${mins / 60} h ${"%02d".format(mins % 60)}",
+                    color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(arrivalText(secs), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("${d.value} ${d.unit}", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
-            Column(Modifier.weight(1f)) {
-                val d = Engine.displayDistance(s?.remainingM ?: 0.0)
-                Text("${if (mins < 60) "$mins min" else "${mins / 60} h ${"%02d".format(mins % 60)}"} · ${d.value} ${d.unit}", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                val delay = ui.trafficDelayS
-                val status = when {
-                    delay == null -> "Traffic unavailable"
-                    delay >= 60 -> "Traffic +${(delay / 60).roundToInt()} min"
-                    else -> "Delay under 1 min"
-                }
-                Text(
-                    "$status · $destinationName", color = if (delay != null && delay >= 300) c.trafficSlow else c.textMuted,
-                    fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            // No traffic key: say so, rather than a made-up delay (rule B4).
+            val delay = ui.trafficDelayS
+            if (delay == null) {
+                Text("Traffic unavailable", color = c.textMuted, fontSize = 12.sp)
+            } else if (delay >= 60) {
+                Text("Traffic +${(delay / 60).roundToInt()} min", color = if (delay >= 300) c.trafficSlow else c.textMuted, fontSize = 12.sp)
+            }
+        }
+        }
+    }
+}
+
+/** Tapping the arrival bar: add a stop (A18), or end the drive with a confirm step. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TripSheet(
+    destinationName: String, onEnd: () -> Unit, onDismiss: () -> Unit,
+    startSearching: Boolean, searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
+) {
+    val c = LocalDmColors.current
+    var confirming by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(startSearching) }
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Search.Result>>(emptyList()) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    // Offline search, off the main thread, a short pause after typing.
+    LaunchedEffect(query, searching) {
+        if (searching) {
+            delay(250)
+            results = withContext(Dispatchers.IO) { searchStops(query) }
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Trip to $destinationName", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (searching) {
+                // A18: add a stop. Search while driving is for the passenger; the stop is added when chosen.
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    label = { Text("Add a stop") }, modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            Button(onClick = onEnd, colors = ButtonDefaults.buttonColors(containerColor = c.danger.copy(alpha = 0.12f), contentColor = c.text), modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("End", fontWeight = FontWeight.Bold)
+                results.forEach { r ->
+                    Button(
+                        onClick = {
+                            val error = onAddStop(r)
+                            if (error == null) onDismiss() else problem = error
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                    ) { Text("${r.name}${if (r.area.isBlank()) "" else ", ${r.area}"}", fontSize = 15.sp) }
+                }
+                if (query.isNotBlank() && results.isEmpty()) Text("No match", color = c.textMuted, fontSize = 14.sp)
+                problem?.let { Text(it, color = c.trafficSlow, fontSize = 14.sp) }
+                Button(
+                    onClick = { searching = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Back", fontSize = 15.sp) }
+            } else if (!confirming) {
+                Button(
+                    onClick = { searching = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Add a stop", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                Button(
+                    onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
+                ) { Text("End drive", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+            } else {
+                Text("End this drive now?", color = c.text, fontSize = 16.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text)) { Text("Keep driving") }
+                    Button(onClick = onEnd, modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White)) { Text("End drive") }
+                }
             }
         }
     }
