@@ -58,6 +58,16 @@ TEST(roadside_cameras_on_the_route_and_not_beside_it) {
   CHECK_EQ(down.size(), static_cast<size_t>(2));  // 1200 m (its own way) and 700 m (both ways)
 }
 
+TEST(roadside_lanes_facing_the_driver_on_a_two_way_road) {
+  const auto side = dm::Roadside::parse("L\t7\t100\t200\tleft|through;right\t-\nL\t8\t5\t5\tleft|right\tleft|right\n");
+  CHECK_EQ(side.laneRoadCount(), static_cast<size_t>(2));
+  CHECK_EQ(side.lanesTowards(7, 200), std::string("left|through;right"));
+  CHECK(side.lanesTowards(7, 100).empty());  // nothing painted that way
+  CHECK(side.lanesTowards(7, 150).empty());  // part way along: not the junction the arrows are for
+  CHECK(side.lanesTowards(8, 5).empty());    // a loop has no ends
+  CHECK(side.lanesTowards(9, 200).empty());
+}
+
 TEST(roadside_average_zone_is_measured_one_way) {
   const auto side = dm::Roadside::parse(zone(north(400), north(1600)));
   OneRoad t;

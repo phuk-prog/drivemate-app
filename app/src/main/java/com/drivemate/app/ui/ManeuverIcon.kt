@@ -116,6 +116,26 @@ private fun DrawScope.turn(angleDeg: Double, color: Color, stroke: Stroke, corne
     head(tip, angleDeg, color, stroke)
 }
 
+// One way out of a lane shared by several: they part from the same stem, straight on tallest.
+private fun DrawScope.branch(angleDeg: Double, color: Color, stroke: Stroke, stemX: Float) {
+    val w = size.width
+    val r = Math.toRadians(angleDeg)
+    val d = Offset(sin(r).toFloat(), -cos(r).toFloat())
+    val straight = angleDeg == 0.0
+    val corner = Offset(stemX, w * (if (straight) 0.4f else 0.6f))
+    val tip = if (straight) Offset(stemX, w * 0.04f) else corner + d * (w * 0.5f)
+    val bend = w * 0.12f
+    val end = tip - d * (stroke.width * 1.8f)
+    val p = Path().apply {
+        moveTo(stemX, w * 0.93f)
+        lineTo(stemX, corner.y + bend)
+        (corner + d * bend).let { quadraticTo(corner.x, corner.y, it.x, it.y) }
+        lineTo(end.x, end.y)
+    }
+    drawPath(p, color, style = stroke)
+    head(tip, angleDeg, color, stroke)
+}
+
 // Leaving a motorway: the main road carries straight on (faint); the slip road
 // peels off gently to that side, as it looks from the driver's seat.
 private fun DrawScope.slipRoad(left: Boolean, color: Color, stroke: Stroke) {
@@ -186,6 +206,10 @@ fun LaneArrow(arrows: String, use: Boolean, color: Color, dim: Color, size: Dp =
         val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         // Paint the through arrow last so its shared stem stays prominent.
         val parts = arrows.split(';').sortedBy { straight && it == "through" }
+        // A shared lane: one stem, set away from the side it turns to.
+        val lefts = parts.count { "left" in it }
+        val rights = parts.count { "right" in it }
+        val stemX = w * (0.5f + 0.14f * (lefts.coerceAtMost(1) - rights.coerceAtMost(1)))
         for (p in parts) {
             val col = if (use && (!straight || p == "through")) color else dim
             val angle = when {
@@ -198,7 +222,7 @@ fun LaneArrow(arrows: String, use: Boolean, color: Color, dim: Color, size: Dp =
                 p.contains("reverse") -> 180.0
                 else -> 0.0
             }
-            turn(angle, col, stroke)
+            if (parts.size == 1) turn(angle, col, stroke) else branch(angle, col, stroke, stemX)
         }
     }
 }

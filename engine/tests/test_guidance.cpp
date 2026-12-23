@@ -3,6 +3,7 @@
 
 #include "check.hpp"
 #include "dm/guidance.hpp"
+#include "dm/roadside.hpp"
 #include "dm/trip_time.hpp"
 #include "dm/route_summary.hpp"
 #include "dm/way_tags.hpp"
@@ -461,4 +462,64 @@ TEST(pace_is_learned_slowly_and_ignores_odd_drives) {
   odd.push_back(3.5);  // a stop at the shops does not count
   CHECK_NEAR(dm::learnedPace(odd), 1.10, 0.001);
   CHECK(dm::learnedPace(std::vector<double>(50, 1.8)) <= 1.35);
+}
+
+TEST(guidance_lanes_on_two_way_roads) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "Carrs Road"}});
+  t.way(2, {{"highway", "residential"}, {"name", "Kings Road"}});
+  t.way(3, {{"highway", "primary"}, {"name", "Carrs Road"}});
+  // Way 1 was drawn away from the junction (node 1001), so its "backward" lanes face us.
+  const auto lanes = [](const char* facing) {
+    return dm::Roadside::parse(std::string("L\t1\t1001\t1000\tright|through\t") + facing + "\n");
+  };
+  const auto side = lanes("left;through|right");
+  auto r = route({at(180, 300), kC, at(90, 300)}, {1, 2});
+  r.exits[1] = {{3, 0.0}};
+  r.choices[1] = 2;
+  const auto g = dm::buildGuidance(r, t, at(90, 300), nullptr, &side);
+  const dm::Step* s = find(g, dm::Maneuver::Right);
+  CHECK(s != nullptr);
+  if (s) CHECK(s->lanes.use == std::vector<bool>({false, true}));
+  // Without the lane file the map cannot say which way they face: show none.
+  const auto without = dm::buildGuidance(r, t, at(90, 300));
+  CHECK(find(without, dm::Maneuver::Right)->lanes.arrows.empty());
+
+  // An unmarked lane: no panel at all.
+  const auto bare = lanes("none|right");
+  const auto b = dm::buildGuidance(r, t, at(90, 300), nullptr, &bare);
+  CHECK(find(b, dm::Maneuver::Right)->lanes.arrows.empty());
+
+  // The arrows count when the last metres to the junction are a piece without them...
+  auto split = route({at(180, 300), at(180, 15), kC, at(90, 300)}, {1, 3, 2});
+  split.exits[2] = {{3, 0.0}};
+  split.choices[2] = 2;
+  const auto near = dm::Roadside::parse("L\t1\t1000\t1001\tleft;through|right\t-\n");
+  CHECK(!find(dm::buildGuidance(split, t, at(90, 300), nullptr, &near), dm::Maneuver::Right)->lanes.arrows.empty());
+  // ...but not when they were painted for a junction before it.
+  split.choices[1] = 2;
+  CHECK(find(dm::buildGuidance(split, t, at(90, 300), nullptr, &near), dm::Maneuver::Right)->lanes.arrows.empty());
+
+  // Straight on: no card for a right-turn pocket, one when the left lane must turn.
+  auto on = route({at(180, 300), kC, at(0, 300)}, {1, 3});
+  on.exits[1] = {{2, 90.0}};
+  on.choices[1] = 2;
+  const auto pocket = lanes("through|right"), trap = lanes("left|through");
+  CHECK(find(dm::buildGuidance(on, t, at(0, 300), nullptr, &pocket), dm::Maneuver::Continue) == nullptr);
+  CHECK(find(dm::buildGuidance(on, t, at(0, 300), nullptr, &trap), dm::Maneuver::Continue) != nullptr);
+}
+
+TEST(guidance_roundabout_lanes_without_a_right_arrow) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "South Road"}, {"oneway", "yes"}, {"turn:lanes", "left|through|through"}});
+  t.way(10, {{"highway", "primary"}, {"junction", "roundabout"}});
+  t.way(2, {{"highway", "residential"}, {"name", "West Street"}});
+  t.way(4, {{"highway", "secondary"}, {"name", "East Road"}});
+  auto r = route({at(180, 300), at(180, 20), at(270, 20), at(0, 20), at(90, 20), at(90, 300)}, {1, 10, 10, 10, 4});
+  r.exits[2] = {{2, 270.0}};
+  r.choices[2] = 2;
+  r.choices[4] = 2;
+  const auto g = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* s = find(g, dm::Maneuver::Roundabout);
+  CHECK(s && s->lanes.use == std::vector<bool>({false, true, true}));
 }

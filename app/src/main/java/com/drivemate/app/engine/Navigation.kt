@@ -167,10 +167,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** The region map packs that hold motorway junction numbers (replaces the list). */
         fun setMapFiles(paths: List<String>) = nativeSetMapFiles(paths.toTypedArray())
 
-        /** The UK's speed cameras and average-speed zones ([ROADSIDE_ASSET]); returns how many cameras. Used by drives started after it. */
+        /** The UK's speed cameras, average-speed zones and two-way roads' turn lanes ([roadsideText]); returns how many cameras. Used by drives started after it. */
         fun setRoadside(text: ByteArray): Int = nativeSetRoadside(text)
 
-        const val ROADSIDE_ASSET = "roadside/uk-cameras.tsv"
+        /** The app's roadside files, one after the other. */
+        fun roadsideText(assets: android.content.res.AssetManager): ByteArray =
+            listOf("roadside/uk-cameras.tsv", "roadside/uk-lanes.tsv")
+                .map { name -> assets.open(name).use { it.readBytes() } + '\n'.code.toByte() }
+                .reduce { a, b -> a + b }
 
         @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
         @JvmStatic private external fun nativeSetRoadside(text: ByteArray): Int

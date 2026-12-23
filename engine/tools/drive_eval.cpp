@@ -125,17 +125,10 @@ int main(int argc, char** argv) {
   std::ofstream log;
   for (int i = 4; i + 1 < argc; ++i)
     if (std::string(argv[i]) == "--log") log.open(argv[i + 1]);
-  // The app's camera file, so the drives warn as the app does.
+  // The app's camera and lane files, so the drives warn as the app does.
   dm::Roadside roadside;
   for (int i = 4; i + 1 < argc; ++i)
-    if (std::string(argv[i]) == "--roadside") {
-      std::ifstream f(argv[i + 1], std::ios::binary);
-      if (!f) {
-        std::fprintf(stderr, "cannot read %s\n", argv[i + 1]);
-        return 2;
-      }
-      roadside = dm::Roadside::parse({std::istreambuf_iterator<char>(f), {}});
-    }
+    if (std::string(argv[i]) == "--roadside") roadside = dm::Roadside::read(argv[i + 1]);
   int failed = 0;
   auto require = [&](bool ok, const std::string& what) {
     if (!ok) {

@@ -9,6 +9,7 @@
 ## What it does
 - **Journey times** (`engine/src/trip_time.cpp`): the speed people drive each road when it is clear, plus the usual delay: lights (15 s a junction), roundabouts, turns, crossings, bumps and traffic by road type, scaled by the time of day. Set so the averages match the Department for Transport's for Great Britain, year to March 2026 (urban A roads 17.6 mph, rural 34.4, motorways and trunk 56.6); `dm_eta_eval` checks that in CI. The time-of-day pattern is theirs for weekdays; the weekend one is an estimate. With a TomTom key the live delay is added to clear roads instead. The app also learns the driver's own pace from finished drives (from the eighth on; the last 20 ratios, on the phone only; Settings can clear them). Routes in the preview are ordered by these times.
 - **Speed cameras and average-speed zones** (`engine/src/roadside.cpp`): most cameras are mapped beside the road, so the road details file has only a third of them. `app/src/main/assets/roadside/uk-cameras.tsv` has them all (3,558 cameras, 42 zones, 109 KB), each pinned to its road and, where OpenStreetMap says so, to one direction. Rebuild it from a UK extract (the `uk-map-*` release in Drivemate-map): `tools/roadside/extract.py uk.osm.pbf cams.tsv`, then `dm_roadside_build uk.dmcore uk.dmcore.ways cams.tsv app/src/main/assets/roadside/uk-cameras.tsv`. (c) OpenStreetMap contributors, ODbL.
+- **Turn lanes on two-way roads** (`Roadside::lanesTowards`): the road details file has `turn:lanes:forward/backward` but not which way a road was drawn, so it cannot say which arrows face the driver. `app/src/main/assets/roadside/uk-lanes.tsv` (13,086 roads, 200 KB zipped) gives the node at each end. Rebuild with `tools/roadside/lanes.py uk.osm.pbf app/src/main/assets/roadside/uk-lanes.tsv`. Lanes are never guessed: where OpenStreetMap has none, none are shown. (c) OpenStreetMap contributors, ODbL.
 - **Road details** (`engine/src/way_tags.cpp`): reads `uk.dmcore.ways` (formats 1 and 2), which holds names, road numbers, lanes and speed limits per road, plus traffic lights, cameras and mini-roundabouts per point. Memory-mapped, with its own small JSON reader.
 - **Instructions** (`engine/src/guidance.cpp`), UK wording:
   - **Only where there's a real choice.** Bends, name changes and side roads peeling off get no instruction when you simply follow the road. Exceptions include a forced turn, a mapped through-lane decision and an earlier fast-road split before the intended exit.
@@ -16,7 +17,7 @@
   - **Mini-roundabouts**: "At the mini-roundabout, turn right".
   - **Motorways and dual carriageways**: "Take the exit towards A429 Chippenham, Malmesbury" using the signposted destinations, "Join the M4", and "Keep left" where the carriageway splits.
   - **Two turns a few metres apart** (crossing a central reservation) become one instruction.
-  - **Lanes**, from the map's `turn:lanes`, only on one-way approaches, where the direction is known. They are shown only when they actually narrow the choice.
+  - **Lanes**, from the map's `turn:lanes` on one-way approaches, and from the lane file above on two-way ones. The arrows also count when they were painted up to 100 m back with no junction in between. At a roundabout with no lane marked "right", the "ahead" lanes serve the exits past the first (up to 110 degrees round). Straight on along a two-way road gets a card only when the left lane must turn. They are shown only when they actually narrow the choice.
   - **Arrival**: "Your destination is on the left/right".
   - **Road numbers** are drawn in UK sign colours: motorway blue, primary route green, other roads white.
 - **Distances** use yards below one mile, then miles. This includes Android Auto and speech.
@@ -46,6 +47,5 @@
 
 ## Known gaps
 - **No motorway junction numbers** ("J17") in the road details file yet: that needs the map build (`export.py`) to keep `motorway_junction` refs.
-- **Two-way roads' lanes** need the way's direction (routing core format 4 records it). With format 3 they are not shown, rather than shown wrong.
 - **Speed cameras, average-speed zones and arrival-time accuracy** need real drives and DMWAYS02. Cameras on the route are already collected (`Guidance::camerasAtM`) for the "Road ahead" rail in step 6.
 - **The 11 prompts under 1.5 s apart** (out of about 12,000) are final prompts that follow a chained one. They are harmless, but worth tidying.

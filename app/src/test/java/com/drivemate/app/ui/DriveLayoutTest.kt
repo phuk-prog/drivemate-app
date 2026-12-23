@@ -118,6 +118,18 @@ class DriveLayoutTest {
     @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun landscape() { show(approach, 800, 360, shot = "land"); check("800x360") }
     @Test @Config(qualifiers = "w1280dp-h480dp-160dpi") fun wide() { show(approach, 1280, 480); check("1280x480") }
 
+    @Test fun lanes_on_a_two_way_road() {
+        val exit = step(Maneuver.Right, 90.0, "Park Lane", lanes = listOf("left;through", "through", "through;right", "right"), use = listOf(false, false, true, true))
+        show(approach.copy(steps = listOf(depart, exit)), shot = "carrs-d", out = "lanes"); check("lanes")
+    }
+    @Test fun eight_lanes_fit_a_small_phone() {
+        val wide = step(Maneuver.Right, 90.0, "Park Lane", lanes = List(8) { if (it < 6) "through" else "right" }, use = List(8) { it > 5 })
+        show(approach.copy(steps = listOf(depart, wide)), 360, 640)
+        val row = rule.onNodeWithContentDescription("Lanes").fetchSemanticsNode()
+        assertTrue("the outside lane is on the screen", 8 * 30 + 7 * 6 <= 360 && row.boundsInRoot.right <= rule.onRoot().fetchSemanticsNode().boundsInRoot.right)
+        check("eight lanes")
+    }
+
     @Test fun then_and_bump() {
         val left = step(Maneuver.Left, -90.0, "Gladville Drive")
         show(DriveController.Ui(state = state.copy(toStepM = 97.0, thenIndex = 2, thenGapM = 100.0, speedLimitMph = 20, roadName = "Carrs Road",

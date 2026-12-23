@@ -58,7 +58,7 @@ class DriveMateApp : Application() {
         reloadMaps()
         scope.launch(Dispatchers.IO) {
             com.drivemate.app.engine.Engine.version // loads the native library
-            Navigation.setRoadside(assets.open(Navigation.ROADSIDE_ASSET).use { it.readBytes() })
+            Navigation.setRoadside(Navigation.roadsideText(assets))
         }
         scope.launch { settings.values.collect { voice.muted = !it.voice } }
         startGpsIfAllowed()

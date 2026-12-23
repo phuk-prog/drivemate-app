@@ -203,8 +203,7 @@ int main(int argc, char** argv) {
       if (!ways.empty()) {
         const auto tags = dm::WayTagsFile::open(ways);
         const dm::Guidance g = [&] {
-          std::ifstream f(roadside, std::ios::binary);
-          const dm::Roadside side = dm::Roadside::parse({std::istreambuf_iterator<char>(f), {}});
+          const dm::Roadside side = dm::Roadside::read(roadside);
           return dm::buildGuidance(routes.front(), *tags, {toLat, toLon}, nullptr, &side);
         }();
         const dm::Step* turn = nullptr;

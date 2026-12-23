@@ -17,5 +17,5 @@ What the owner saw on the road, and what changed.
 
 ## Not in this step
 
-- **Lane arrows on two-way roads.** OSM tags them per way direction (`turn:lanes:forward/backward`); knowing which way the car drives a way needs routing core format 4 with the "stored against the way's order" flag. The only published core (release 5) is format 3. Building and publishing a format-4 core is a separate job in drivemate-improvements / Drivemate-map.
+- **Lane arrows on two-way roads.** Done without a format-4 core: `roadside/uk-lanes.tsv` gives the node at each end of the road, so the app knows which arrows face the driver (see GUIDANCE.md).
 - **Separate junction close-up panel.** The main map zooms in further at fast-road exits instead of a second map window.
