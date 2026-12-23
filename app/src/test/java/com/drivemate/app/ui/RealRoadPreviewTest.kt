@@ -42,7 +42,7 @@ class RealRoadPreviewTest {
     private val to = SavedPlace("Wells Station", "Wells", 51.2180, -2.6330)
 
     private fun road(name: String): String =
-        requireNotNull(javaClass.classLoader.getResource("roads/$name")) { "missing test road data: $name" }.path
+        requireNotNull(javaClass.classLoader!!.getResource("roads/$name")) { "missing test road data: $name" }.path
 
     @Before fun plan() {
         core = RoutingCore.open(road("wells.dmcore"))
