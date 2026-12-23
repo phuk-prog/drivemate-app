@@ -1,4 +1,5 @@
 #include "dm/navigator.hpp"
+#include "dm/trip_time.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -45,7 +46,7 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
 
 void Navigator::use(Route r) {
   Guidance g = buildGuidance(r, tags_, to_, junctions_, roadside_);
-  etaElapsedS_ = driveTiming(r, g);
+  etaElapsedS_ = driveTiming(r, g, conditions_);
   section_ = {};
   saved_.match(r, g);
   route_ = std::move(r);
@@ -100,6 +101,12 @@ int Navigator::pieceAt(double alongM) const {
   const auto it = std::upper_bound(d.begin(), d.end(), alongM);
   int i = static_cast<int>(it - d.begin()) - 1;
   return std::clamp(i, 0, static_cast<int>(guidance_.pieces.size()) - 1);
+}
+
+void Navigator::setConditions(const TripConditions& c) {
+  if (c == conditions_) return;
+  conditions_ = c;
+  if (!route_.points.empty()) etaElapsedS_ = driveTiming(route_, guidance_, c);
 }
 
 double Navigator::elapsedAt(double alongM) const {

@@ -296,33 +296,6 @@ std::string laneAdvice(const LaneHint& lanes) {
   return "Use lanes " + std::to_string(use.front()) + " to " + std::to_string(use.back());
 }
 
-std::vector<double> driveTiming(const Route& r, const Guidance& g) {
-  auto elapsed = r.elapsedS;
-  // Keep the router's slower estimates. Cap optimistic segment speeds and
-  // account for slowing at turns. These planning assumptions are not speed limits.
-  if (r.elapsedS.size() == g.pointAtM.size() && !g.pieces.empty()) {
-    std::vector<double> pause(r.elapsedS.size(), 0.0);
-    for (const Step& step : g.steps) {
-      switch (step.type) {
-        case Maneuver::Roundabout: pause[step.point] = 8.0; break;
-        case Maneuver::MiniRoundabout:
-        case Maneuver::Left: case Maneuver::Right:
-        case Maneuver::SharpLeft: case Maneuver::SharpRight:
-        case Maneuver::UTurn: pause[step.point] = 5.0; break;
-        default: break;
-      }
-    }
-    for (size_t i = 1; i < r.elapsedS.size(); ++i) {
-      const RoadPiece& road = g.pieces[i - 1];
-      const double metres = g.pointAtM[i] - g.pointAtM[i - 1];
-      const double capMph = road.speedLimitMph > 0 ? road.speedLimitMph * 0.90 : 63.0;
-      const double original = r.elapsedS[i] - r.elapsedS[i - 1];
-      elapsed[i] = elapsed[i - 1] + std::max(original, metres / (capMph * 0.44704)) + pause[i];
-    }
-  }
-  return elapsed;
-}
-
 int lowerLimitAhead(const Guidance& g, size_t piece, double alongM, double& distanceM) {
   distanceM = 0;
   const int current = g.pieces.at(piece).speedLimitMph;
@@ -366,12 +339,18 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     // Do not infer a section from a pair of unrelated speed cameras.
     p.averageZone = t->get("enforcement") == "average_speed" || t->get("average_speed") == "yes";
     p.motorway = isMotorway(*t) || highway(*t) == "motorway_link";
+    const std::string& hw = highway(*t);
+    p.kind = hw == "primary" || hw == "trunk" || hw == "primary_link" || hw == "trunk_link" ? RoadKind::ARoad
+             : hw == "secondary" || hw == "tertiary" || hw == "secondary_link" || hw == "tertiary_link" ? RoadKind::Main
+                                                                                                         : RoadKind::Minor;
+    p.dual = p.speedLimitMph >= 50 && t->get("oneway") == "yes";
     g.pieces.push_back(p);
   }
   for (size_t i = 0; i < n; ++i) {
     const Tags* nt = tags.node(route.nodeIds[i]);
     if (nt && nt->get("highway") == "speed_camera") g.camerasAtM.push_back(c.d[i]);
     if (nt && nt->get("highway") == "traffic_signals") g.signalsAtM.push_back(c.d[i]);
+    if (nt && nt->get("highway") == "crossing") g.crossingsAtM.push_back(c.d[i]);
     // A25: speed humps, tables and bumps (OSM traffic_calming on the node).
     if (nt) {
       const std::string calming = nt->get("traffic_calming");

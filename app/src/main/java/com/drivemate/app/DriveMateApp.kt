@@ -49,7 +49,8 @@ class DriveMateApp : Application() {
         gps = GpsSource(this)
         settings = Settings(this)
         online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey })
-        routing = RoutingController(this, scope, online)
+        routing = RoutingController(this, scope, online, pace = { settings.values.value.pace },
+            onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } })
         voice = Voice(this)
         phoneMap = MapEngine(this)
         feed.add(phoneMap)

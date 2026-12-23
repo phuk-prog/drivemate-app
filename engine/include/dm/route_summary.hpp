@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "dm/guidance.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/way_tags.hpp"
 
@@ -12,12 +13,13 @@ namespace dm {
 
 struct RouteSummary {
   double metres = 0, seconds = 0;
+  double quietSeconds = 0;  // on clear roads, for adding a live traffic delay to
   std::vector<std::string> via;  // up to 2 road numbers (or names), in driving order
   std::string firstAction;  // immediate turn to show before the driver starts
   double motorwayM = 0;
   bool toll = false, ferry = false;
 };
 
-RouteSummary summarizeRoute(const Route& r, const TagSource& tags);
+RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripConditions& conditions = {});
 
 }  // namespace dm

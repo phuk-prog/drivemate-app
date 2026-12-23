@@ -34,11 +34,14 @@ class Settings(context: Context) {
         val home: SavedPlace? = null,
         val work: SavedPlace? = null,
         val recents: List<SavedPlace> = emptyList(),
+        /** The last drives, each its real time over ours, for better arrival times. Nothing about where or when. */
+        val driveRatios: List<Double> = emptyList(),
         /** Online extras: the driver's own keys, kept on this phone only. Empty: offline only. */
         val tomtomKey: String = "",
         val hereKey: String = "",
     ) {
         /** Avoid flags for the engine: 1 motorways, 2 tolls, 4 ferries. */
+        val pace: Double get() = if (driveRatios.isEmpty()) 1.0 else com.drivemate.app.engine.Engine.learnedPace(driveRatios)
         val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0)
     }
 
@@ -68,6 +71,7 @@ class Settings(context: Context) {
             avoidFerries = prefs.getBoolean("avoidFerries", false),
             sectionFrom = place("sectionFrom"), sectionTo = place("sectionTo"),
             home = place("home"), work = place("work"), recents = recents,
+            driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
             tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
         )
     }
@@ -88,6 +92,7 @@ class Settings(context: Context) {
             .putString("sectionTo", v.sectionTo?.toJson()?.toString())
             .putString("home", v.home?.toJson()?.toString())
             .putString("work", v.work?.toJson()?.toString())
+            .putString("driveRatios", v.driveRatios.joinToString(","))
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
             .putString("tomtomKey", SecretBox.seal(v.tomtomKey))
             .putString("hereKey", SecretBox.seal(v.hereKey))

@@ -22,6 +22,7 @@
 #include "dm/roadside.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/traffic.hpp"
+#include "dm/trip_time.hpp"
 #include "dm/search/search_index.hpp"
 #include "dm/sun.hpp"
 #include "dm/way_tags.hpp"
@@ -288,6 +289,22 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetMapFile
   }
 }
 
+// What the arrival time allows for: the usual delay for the time, and the driver's own pace.
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetConditions(JNIEnv*, jobject, jlong h, jdouble busyness,
+                                                                                  jdouble pace) {
+  holder(h)->nav.setConditions({busyness, pace});
+}
+
+JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Engine_nativeTypicalBusyness(JNIEnv*, jobject, jint weekday, jdouble hour) {
+  return dm::typicalBusyness(weekday, hour);
+}
+
+JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Engine_nativeLearnedPace(JNIEnv* env, jobject, jdoubleArray ratios) {
+  std::vector<double> v(static_cast<size_t>(env->GetArrayLength(ratios)));
+  env->GetDoubleArrayRegion(ratios, 0, static_cast<jsize>(v.size()), v.data());
+  return dm::learnedPace(v);
+}
+
 // The camera file's text (assets/roadside). Returns how many cameras it holds.
 JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetRoadside(JNIEnv* env, jclass, jbyteArray text) {
   std::string s(static_cast<size_t>(env->GetArrayLength(text)), '\0');
@@ -431,7 +448,8 @@ dm::RouteOptions avoidOptions(int avoid) {
 // Up to 3 routes for the preview. Throws IOException when there is no route.
 JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv* env, jclass, jlong coreH, jlong waysH,
                                                                         jdouble fromLat, jdouble fromLon, jdouble toLat,
-                                                                        jdouble toLon, jdouble heading, jint avoid) {
+                                                                        jdouble toLon, jdouble heading, jint avoid,
+                                                                        jdouble busyness, jdouble pace) {
   auto p = std::make_unique<PlanHolder>();
   p->to = {toLat, toLon};
   dm::RouteOptions o = avoidOptions(avoid);
@@ -440,7 +458,18 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
   try {
     p->routes = core(coreH)->routes({fromLat, fromLon}, {toLat, toLon}, o);
     const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
-    for (const auto& r : p->routes) p->summaries.push_back(dm::summarizeRoute(r, *tags));
+    std::vector<std::pair<dm::RouteSummary, dm::Route>> all;
+    for (auto& r : p->routes) {
+      auto s = dm::summarizeRoute(r, *tags, {busyness, pace});
+      all.emplace_back(std::move(s), std::move(r));
+    }
+    // Quickest first by the time it really takes: lights and busy roads can make the router's favourite slower.
+    std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first.seconds < b.first.seconds; });
+    p->routes.clear();
+    for (auto& [s, r] : all) {
+      p->summaries.push_back(std::move(s));
+      p->routes.push_back(std::move(r));
+    }
   } catch (const std::exception& e) {
     throwIo(env, e.what());
     return 0;
@@ -454,12 +483,12 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Planner_nativeCount(JNIEnv*
   return static_cast<jint>(plan(h)->routes.size());
 }
 
-// metres, seconds, motorway metres, toll (0/1), ferry (0/1)
+// metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeInfo(JNIEnv* env, jclass, jlong h, jint i) {
   const auto& s = plan(h)->summaries.at(static_cast<size_t>(i));
-  const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0};
-  jdoubleArray out = env->NewDoubleArray(5);
-  env->SetDoubleArrayRegion(out, 0, 5, v);
+  const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0, s.quietSeconds};
+  jdoubleArray out = env->NewDoubleArray(6);
+  env->SetDoubleArrayRegion(out, 0, 6, v);
   return out;
 }
 

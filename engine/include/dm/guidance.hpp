@@ -75,6 +75,16 @@ struct Step {
   std::string text;         // the instruction as shown and spoken, e.g. "Turn left onto Bedminster Parade"
 };
 
+// What a journey time allows for (trip_time.hpp).
+struct TripConditions {
+  double busyness = 1.0;  // the usual delay for the time of day, against the all-day average
+  double pace = 1.0;      // this driver's own times against ours, learned on the phone
+  bool operator==(const TripConditions&) const = default;
+};
+
+// How big a road is, for how fast people drive on it.
+enum class RoadKind { Minor, Main, ARoad };
+
 // Per piece of the route (between point i and i+1): what the driver is on.
 struct RoadPiece {
   std::string name, ref;
@@ -82,6 +92,8 @@ struct RoadPiece {
   int speedLimitMph = 0;
   bool motorway = false;
   bool averageZone = false;
+  RoadKind kind = RoadKind::Minor;
+  bool dual = false;  // a one-way carriageway of a fast road
 };
 
 struct Guidance {
@@ -91,6 +103,7 @@ struct Guidance {
   std::vector<double> camerasAtM;     // speed cameras on the route
   std::vector<double> signalsAtM;     // traffic lights on the route (static OSM signals)
   std::vector<double> humpsAtM;       // speed humps, cushions, tables and bumps on the route
+  std::vector<double> crossingsAtM;   // pedestrian crossings on the route
   std::vector<double> averageFromM;   // where average-speed zones start (also in camerasAtM)
 };
 
@@ -110,8 +123,6 @@ struct SectionAverage {
   double sample(bool valid, double along, double time);
 };
 
-// Cumulative ETA estimates kept separate from the original route timing.
-std::vector<double> driveTiming(const Route& r, const Guidance& g);
 // Only the first transition within 200 m, never across an unknown section.
 int lowerLimitAhead(const Guidance& g, size_t piece, double alongM, double& distanceM);
 

@@ -30,7 +30,12 @@ class RoutingController(
     context: Context,
     private val scope: CoroutineScope,
     private val online: com.drivemate.app.online.Online,
+    /** The driver's own pace, learned from their drives, and where a finished drive's result goes. */
+    private val pace: () -> Double = { 1.0 },
+    private val onLearned: (Double) -> Unit = {},
 ) {
+    private fun conditions() = com.drivemate.app.engine.TripConditions.now(pace())
+
     /** The route preview: up to three routes to [to], one [selected]. */
     data class Preview(
         val to: SavedPlace,
@@ -96,7 +101,7 @@ class RoutingController(
         if (!core.installed()) return null
         return runCatching {
             val (c, w) = openRouting()
-            Planner.plan(c, w, lat, lon, to.lat, to.lon, Double.NaN, avoid).use { p ->
+            Planner.plan(c, w, lat, lon, to.lat, to.lon, Double.NaN, avoid, conditions()).use { p ->
                 p.options.firstOrNull()?.let { com.drivemate.app.ui.TripTime(it.seconds, it.metres) }
             }
         }.getOrNull()
@@ -139,7 +144,7 @@ class RoutingController(
             val result = withContext(Dispatchers.Default) {
                 try {
                     val (c, w) = openRouting()
-                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid), planning = false)
+                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions()), planning = false)
                 } catch (e: IOException) {
                     Preview(to, error = e.message ?: "No route", planning = false)
                 }
@@ -183,7 +188,7 @@ class RoutingController(
             _drive.value?.close()
             val delay = p.traffic[p.selected]?.delayS
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
-                plan.options[p.selected].seconds + (delay ?: 0.0), delay)
+                plan.options[p.selected].secondsWith(delay), delay, pace(), onLearned)
             closePreview()
             null
         } catch (e: IOException) {

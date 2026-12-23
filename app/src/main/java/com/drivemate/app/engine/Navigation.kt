@@ -134,6 +134,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** The current route's points as lat, lon, lat, lon, ... Read again after a start and after a reroute. */
     fun routePoints(): DoubleArray = nativeRoutePoints(handle)
 
+    /** What the arrival time allows for, from the next [update] on. */
+    fun setConditions(c: TripConditions) = nativeSetConditions(handle, c.busyness, c.pace)
+
     /** Cameras, lights, bumps and the destination on the route: map marker kind and metres along it, in pairs. */
     fun routeMarkers(): DoubleArray = nativeRouteMarkers(handle)
 
@@ -186,6 +189,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeTexts(handle: Long): Array<String>
     private external fun nativeSteps(handle: Long): Array<String>
     private external fun nativeRoutePoints(handle: Long): DoubleArray
+    private external fun nativeSetConditions(handle: Long, busyness: Double, pace: Double)
     private external fun nativeRouteMarkers(handle: Long): DoubleArray
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?

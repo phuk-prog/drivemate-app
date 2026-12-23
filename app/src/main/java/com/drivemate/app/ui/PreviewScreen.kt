@@ -98,7 +98,7 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, selected: Bo
     ) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(durationText(o.seconds + (delayS ?: 0.0)), color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(durationText(o.secondsWith(delayS)), color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 val extra = ((o.seconds - all.first().seconds) / 60).roundToInt()
                 if (o.index > 0 && extra != 0 && delayS == null) Text(if (extra > 0) "+$extra min" else "$extra min", color = c.textMuted, fontSize = 15.sp)
             }
@@ -114,7 +114,7 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, selected: Bo
         }
         Column(horizontalAlignment = Alignment.End) {
             Text("Arrive", color = c.textMuted, fontSize = 13.sp)
-            Text(arrivalText(o.seconds + (delayS ?: 0.0)), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(arrivalText(o.secondsWith(delayS)), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

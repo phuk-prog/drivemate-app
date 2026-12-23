@@ -37,6 +37,14 @@ object Engine {
     @Throws(java.io.IOException::class)
     internal fun openRoutingCore(path: String): Long = nativeOpenRoutingCore(path)
 
+    /** The usual traffic delay at this time against the all-day average; [weekday] 0 Monday to 6 Sunday, [hour] 0 to 24. */
+    fun typicalBusyness(weekday: Int, hour: Double): Double = nativeTypicalBusyness(weekday, hour)
+
+    /** The driver's pace from their last drives, each the real time over ours. */
+    fun learnedPace(ratios: List<Double>): Double = nativeLearnedPace(ratios.toDoubleArray())
+
+    private external fun nativeTypicalBusyness(weekday: Int, hour: Double): Double
+    private external fun nativeLearnedPace(ratios: DoubleArray): Double
     private external fun nativeVersion(): String
     private external fun nativeRoadAt(core: Long, ways: Long, lat: Double, lon: Double, heading: Double): ByteArray
     private external fun nativeSunTimes(lat: Double, lon: Double, ms: Long): LongArray

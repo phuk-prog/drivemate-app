@@ -64,8 +64,9 @@ class CarPreviewScreen(car: CarContext) : Screen(car) {
             .setOnSelectedListener { i -> app.routing.select(i) }
             .setSelectedIndex(p.selected.coerceIn(0, plan.options.size - 1))
         for (o in plan.options) {
-            val delay = p.traffic[o.index]?.delayS ?: 0.0
-            val row = Row.Builder().setTitle("${durationText(o.seconds + delay)} · arrive ${arrivalText(o.seconds + delay)}")
+            val live = p.traffic[o.index]?.delayS
+            val delay = live ?: 0.0
+            val row = Row.Builder().setTitle("${durationText(o.secondsWith(live))} · arrive ${arrivalText(o.secondsWith(live))}")
             row.addText(distanceText(o.metres) + if (o.via.isNotEmpty()) " · via ${o.via.joinToString(", ")}" else "")
             row.addText(if (o.firstAction.isNotEmpty()) "At the start · ${o.firstAction}" else reason(o, plan.options) + if (delay >= 60) " · traffic +${(delay / 60).toInt()} min" else "")
             list.addItem(row.build())
