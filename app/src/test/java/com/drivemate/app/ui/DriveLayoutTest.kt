@@ -119,7 +119,7 @@ class DriveLayoutTest {
     @Test @Config(qualifiers = "w1280dp-h480dp-160dpi") fun wide() { show(approach, 1280, 480); check("1280x480") }
 
     @Test fun lanes_on_a_two_way_road() {
-        val exit = step(Maneuver.Right, 90.0, "Park Lane", lanes = listOf("left;through", "through", "right"), use = listOf(false, false, true))
+        val exit = step(Maneuver.Right, 90.0, "Park Lane", lanes = listOf("left;through", "through", "through;right", "right"), use = listOf(false, false, true, true))
         show(approach.copy(steps = listOf(depart, exit)), shot = "carrs-d", out = "lanes"); check("lanes")
     }
     @Test fun eight_lanes_fit_a_small_phone() {
