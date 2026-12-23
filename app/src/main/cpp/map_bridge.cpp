@@ -247,6 +247,23 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTraffic(JNI
   m->view.setTraffic(lines);
 }
 
+// Troubled roads round about, as TrafficLayer.nativeReadTile gives them.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetRoadTraffic(JNIEnv* env, jclass, jlong h, jdoubleArray roads) {
+  std::vector<double> v(static_cast<size_t>(env->GetArrayLength(roads)));
+  env->GetDoubleArrayRegion(roads, 0, static_cast<jsize>(v.size()), v.data());
+  std::vector<dm::FlowLine> lines;
+  for (size_t i = 0; i + 2 < v.size();) {
+    dm::FlowLine l;
+    l.level = static_cast<int>(v[i]);
+    l.oneSide = v[i + 1] != 0;
+    const auto n = static_cast<size_t>(v[i + 2]);
+    i += 3;
+    for (size_t k = 0; k < n && i + 1 < v.size(); ++k, i += 2) l.points.push_back({v[i], v[i + 1]});
+    lines.push_back(std::move(l));
+  }
+  holder(h)->view.setRoadTraffic(lines);
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetZoom(JNIEnv*, jclass, jlong h, jdouble zoom) {
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);

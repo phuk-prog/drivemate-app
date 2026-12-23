@@ -81,6 +81,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
         nativeSetTraffic(handle, DoubleArray(n) { stretches[3 * it] }, DoubleArray(n) { stretches[3 * it + 1] }, IntArray(n) { stretches[3 * it + 2].toInt() })
     }
 
+    /** Troubled roads round about ([com.drivemate.app.online.RoadTraffic]), under the route; empty clears. */
+    fun setRoadTraffic(roads: DoubleArray) = nativeSetRoadTraffic(handle, roads)
+
     /** Back to following the car. */
     fun pointAt(x: Float, y: Float) = nativePointAt(handle, x, y)
     fun gesture(x: Float, y: Float, dx: Float, dy: Float, scale: Float) = nativeGesture(handle, x, y, dx, dy, scale)
@@ -174,6 +177,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeFollow(h: Long)
         @JvmStatic private external fun nativeSetBrowse(h: Long, browse: Boolean, zoom: Double)
         @JvmStatic private external fun nativeSetTraffic(h: Long, from: DoubleArray, to: DoubleArray, levels: IntArray)
+        @JvmStatic private external fun nativeSetRoadTraffic(h: Long, roads: DoubleArray)
         @JvmStatic private external fun nativeContextLost(h: Long)
         @JvmStatic private external fun nativeRender(
             h: Long, t: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray,

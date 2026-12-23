@@ -131,7 +131,7 @@ fun SettingsScreen(
             }
             Section("Online extras") {
                 Text(
-                    "Optional. With your own key: live traffic on the route and in arrival times, online search, " +
+                    "Optional. With your own key: live traffic on the roads, crashes and closures ahead, arrival times with delays, online search, " +
                         "and how many EV chargers are free. Keys stay on this phone. Without one, everything works offline.",
                     color = c.textMuted, fontSize = 14.sp,
                 )
@@ -177,6 +177,7 @@ fun SettingsScreen(
             }
             Section("About") {
                 Text("DriveMate ${Engine.version}. Our own GPS, routing, guidance and map, offline.", color = c.text, fontSize = 14.sp)
+                if (v.tomtomKey.isNotBlank()) Text("Live traffic © TomTom.", color = c.textMuted, fontSize = 13.sp)
                 Text(
                     "Map data © OpenStreetMap contributors. Contains OS data © Crown copyright and database right.",
                     color = c.textMuted, fontSize = 13.sp,
@@ -235,7 +236,7 @@ private fun KeyRow(label: String, key: String, onSet: (String) -> Unit, test: su
             if (key.isBlank()) "Not set" else "Set · ending ${key.trim().takeLast(4)}",
             color = c.textMuted, fontSize = 14.sp,
         )
-        status?.let { Text(it, color = if (it.endsWith("works")) c.ok else c.danger, fontSize = 14.sp) }
+        status?.let { Text(it, color = if (it.endsWith("works") || it.startsWith("Works")) c.ok else c.danger, fontSize = 14.sp) }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = {
                 val cm = context.getSystemService(android.content.ClipboardManager::class.java)

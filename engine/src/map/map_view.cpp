@@ -21,6 +21,8 @@ namespace dm::map {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+// Slow, then stopped or closed. The orange is deeper than the motorways' and darker for eyes that miss red.
+constexpr uint32_t kTrafficColour[2] = {0xF26A0A, 0xA81616};
 constexpr double kRouteUnits = 16777216.0;  // route coordinates: Mercator x 2^24, from the route's origin
 
 // ---------------------------------------------------------------- shaders
@@ -227,10 +229,14 @@ struct MapView::Impl {
   GLuint arrowVao = 0, arrowVbo = 0, arrowIbo = 0;
   GLsizei arrowCount = 0;
   bool arrowDirty = false;
-  // Live traffic on the route: [0] slow (amber), [1] stopped (dark red).
+  // Live traffic on the route: [0] slow (orange), [1] stopped (dark red).
   GLuint trafficVao[2] = {0, 0}, trafficVbo[2] = {0, 0}, trafficIbo[2] = {0, 0};
   GLsizei trafficCount[2] = {0, 0};
   bool trafficDirty = false;
+  // The same on the other roads.
+  GLuint roadsVao[2] = {0, 0}, roadsVbo[2] = {0, 0}, roadsIbo[2] = {0, 0};
+  GLsizei roadsCount[2] = {0, 0};
+  bool roadsDirty = false;
   std::unordered_map<TileKey, Entry, TileKeyHash> entries;
   std::unordered_map<const BuiltTile*, GlTile> gl;
   uint64_t frame = 0, seenVersion = 0;
@@ -253,6 +259,9 @@ struct MapView::Impl {
   double arrowOx = 0, arrowOy = 0;
   std::vector<RouteVertex> trafficVerts[2];
   std::vector<uint32_t> trafficIdx[2];
+  std::vector<RouteVertex> roadsVerts[2];
+  std::vector<uint32_t> roadsIdx[2];
+  double roadsOx = 0, roadsOy = 0;
   double progress = 0;
   bool carVisible = false;
   double carLat = 0, carLon = 0, carHeading = 0;
@@ -274,11 +283,12 @@ struct MapView::Impl {
       glDeleteProgram(line.id);
       glDeleteProgram(route.id);
       glDeleteProgram(haze.id);
-      GLuint vaos[] = {quadVao, carVao, routeVao, altVao, arrowVao, trafficVao[0], trafficVao[1]};
-      glDeleteVertexArrays(7, vaos);
+      GLuint vaos[] = {quadVao, carVao, routeVao, altVao, arrowVao, trafficVao[0], trafficVao[1], roadsVao[0], roadsVao[1]};
+      glDeleteVertexArrays(9, vaos);
       GLuint bufs[] = {quadVbo, carVbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo,
-                       trafficVbo[0], trafficVbo[1], trafficIbo[0], trafficIbo[1]};
-      glDeleteBuffers(12, bufs);
+                       trafficVbo[0], trafficVbo[1], trafficIbo[0], trafficIbo[1],
+                       roadsVbo[0], roadsVbo[1], roadsIbo[0], roadsIbo[1]};
+      glDeleteBuffers(16, bufs);
     }
   }
 
@@ -392,6 +402,9 @@ struct MapView::Impl {
     glGenVertexArrays(2, trafficVao);
     glGenBuffers(2, trafficVbo);
     glGenBuffers(2, trafficIbo);
+    glGenVertexArrays(2, roadsVao);
+    glGenBuffers(2, roadsVbo);
+    glGenBuffers(2, roadsIbo);
     glGenVertexArrays(1, &arrowVao);
     glGenBuffers(1, &arrowVbo);
     glGenBuffers(1, &arrowIbo);
@@ -465,7 +478,9 @@ struct MapView::Impl {
     if (arrowDirty) arrowCount = uploadLine(arrowVao, arrowVbo, arrowIbo, arrowVerts, arrowIdx);
     if (trafficDirty)
       for (int k = 0; k < 2; ++k) trafficCount[k] = uploadLine(trafficVao[k], trafficVbo[k], trafficIbo[k], trafficVerts[k], trafficIdx[k]);
-    routeDirty = altDirty = arrowDirty = trafficDirty = false;
+    if (roadsDirty)
+      for (int k = 0; k < 2; ++k) roadsCount[k] = uploadLine(roadsVao[k], roadsVbo[k], roadsIbo[k], roadsVerts[k], roadsIdx[k]);
+    routeDirty = altDirty = arrowDirty = trafficDirty = roadsDirty = false;
   }
 
   bool render(const Camera& cam) {
@@ -493,7 +508,7 @@ struct MapView::Impl {
     bool dirty;
     {
       std::lock_guard<std::mutex> l(stateMutex);
-      dirty = routeDirty || altDirty || arrowDirty || trafficDirty;
+      dirty = routeDirty || altDirty || arrowDirty || trafficDirty || roadsDirty;
     }
     if (dirty) uploadRoutes();
 
@@ -616,6 +631,7 @@ struct MapView::Impl {
     }
     glDisable(GL_STENCIL_TEST);
 
+    drawRoadTraffic(cam, th);
     drawRoute(cam, th);
     drawHaze(cam, th);
     drawCar(cam);
@@ -652,12 +668,31 @@ struct MapView::Impl {
     // Casing, then the line.
     setColor(route.color, casing);
     setColor(route.passed, passedCasing);
-    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + (vao == arrowVao ? 5.0 : 4.0) * density) * unitsPerPx));
+    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + (vao == arrowVao ? 5.0 : vao == roadsVao[0] || vao == roadsVao[1] ? 2.0 : 4.0) * density) * unitsPerPx));
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
     setColor(route.color, fillC);
     setColor(route.passed, passedFill);
     glUniform1f(route.half, static_cast<float>(0.5 * fillPx * unitsPerPx));
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
+  }
+
+  // The colours of trouble on the roads round about: narrower than the route, which stays on top.
+  void drawRoadTraffic(const Camera& cam, Theme th) {
+    if (cam.zoom < 11.0) return;
+    double ox, oy;
+    {
+      std::lock_guard<std::mutex> l(stateMutex);
+      ox = roadsOx;
+      oy = roadsOy;
+    }
+    const double px = std::clamp(3.0 + (cam.zoom - 13.0) * 1.6, 2.5, 9.0) * density;
+    // An edge, so a slow motorway stands out from an ordinary one.
+    const Rgba edge = rgb(th == Theme::Day ? 0xFFFFFF : 0x0A1424);
+    for (int k = 0; k < 2; ++k) {
+      if (!roadsCount[k]) continue;
+      const Rgba c = rgb(kTrafficColour[k]);
+      drawLine(cam, roadsVao[k], roadsCount[k], ox, oy, -1, px, edge, c, edge, c);
+    }
   }
 
   void drawRoute(const Camera& cam, Theme th) {
@@ -687,7 +722,7 @@ struct MapView::Impl {
     // Traffic: the route's own line, recoloured where slow; the part driven stays grey.
     for (int k = 0; k < 2; ++k) {
       if (!trafficCount[k] || !routeCount) continue;
-      const Rgba f = rgb(k == 0 ? 0xF0A020 : 0xB3261E);
+      const Rgba f = rgb(kTrafficColour[k]);
       drawLine(cam, trafficVao[k], trafficCount[k], ox, oy, prog, fillPx, rgb(day ? 0x1546B8 : 0x0A2E7A), f,
                rgb(day ? 0x8E99A8 : 0x2A3A55), rgb(day ? 0xB7C0CC : 0x4A5A78));
     }
@@ -829,14 +864,16 @@ namespace {
 // (normals round a unit circle), so the line is smooth at any angle instead
 // of the jagged square corners that overlapping square ends leave at tight bends.
 void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::vector<RouteVertex>& verts,
-                    std::vector<uint32_t>& idx, double startDist = 0) {
+                    std::vector<uint32_t>& idx, double startDist = 0, float left = 0) {
   constexpr int kFan = 12;
-  auto fan = [&](float x, float y, float d) {
+  // `left`: how many half widths to move the line to its left (y runs down the map).
+  auto fan = [&](float x, float y, float d, float tx, float ty) {
+    const float sx = ty * left, sy = -tx * left;
     const uint32_t c = static_cast<uint32_t>(verts.size());
-    verts.push_back({x, y, 0, 0, d});
+    verts.push_back({x, y, sx, sy, d});
     for (int k = 0; k < kFan; ++k) {
       const float a = static_cast<float>(2 * kPi * k / kFan);
-      verts.push_back({x, y, std::cos(a), std::sin(a), d});
+      verts.push_back({x, y, std::cos(a) + sx, std::sin(a) + sy, d});
     }
     for (int k = 0; k < kFan; ++k)
       idx.insert(idx.end(), {c, c + 1 + static_cast<uint32_t>(k), c + 1 + static_cast<uint32_t>((k + 1) % kFan)});
@@ -855,12 +892,13 @@ void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::v
     const float tx = dx / l, ty = dy / l, nx = -ty, ny = tx;
     const float d0 = static_cast<float>(dist), d1 = static_cast<float>(dist + seg);
     // A round join where the line bends more than a few degrees (and a round start).
-    if (!any || lastTx * tx + lastTy * ty < 0.9986f) fan(ax, ay, d0);
+    if (!any || lastTx * tx + lastTy * ty < 0.9986f) fan(ax, ay, d0, tx, ty);
     const uint32_t v = static_cast<uint32_t>(verts.size());
-    verts.push_back({ax, ay, nx, ny, d0});
-    verts.push_back({ax, ay, -nx, -ny, d0});
-    verts.push_back({bx, by, nx, ny, d1});
-    verts.push_back({bx, by, -nx, -ny, d1});
+    const float sx = ty * left, sy = -tx * left;
+    verts.push_back({ax, ay, nx + sx, ny + sy, d0});
+    verts.push_back({ax, ay, -nx + sx, -ny + sy, d0});
+    verts.push_back({bx, by, nx + sx, ny + sy, d1});
+    verts.push_back({bx, by, -nx + sx, -ny + sy, d1});
     idx.insert(idx.end(), {v, v + 1, v + 2, v + 1, v + 3, v + 2});
     dist += seg;
     lastTx = tx;
@@ -870,7 +908,7 @@ void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::v
   if (any) {
     const auto& b = pts.back();
     fan(static_cast<float>((Camera::mercX(b.lon) - ox) * kRouteUnits),
-        static_cast<float>((Camera::mercY(b.lat) - oy) * kRouteUnits), static_cast<float>(dist));
+        static_cast<float>((Camera::mercY(b.lat) - oy) * kRouteUnits), static_cast<float>(dist), lastTx, lastTy);
   }
 }
 }  // namespace
@@ -976,6 +1014,32 @@ void MapView::setTraffic(const std::vector<TrafficLine>& lines) {
   d_->trafficDirty = true;
 }
 
+void MapView::setRoadTraffic(const std::vector<FlowLine>& lines) {
+  std::vector<RouteVertex> verts[2];
+  std::vector<uint32_t> idx[2];
+  double ox = 0, oy = 0;
+  bool first = true;
+  for (const auto& t : lines) {
+    if (t.points.size() < 2) continue;
+    if (first) {
+      ox = Camera::mercX(t.points[0].lon);
+      oy = Camera::mercY(t.points[0].lat);
+      first = false;
+    }
+    const int k = t.level >= 2 ? 1 : 0;
+    // One direction of a two-way road is drawn on its own (left) side of it.
+    buildRouteLine(t.points, ox, oy, verts[k], idx[k], 0, t.oneSide ? 1.0f : 0.0f);
+  }
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  for (int k = 0; k < 2; ++k) {
+    d_->roadsVerts[k] = std::move(verts[k]);
+    d_->roadsIdx[k] = std::move(idx[k]);
+  }
+  d_->roadsOx = ox;
+  d_->roadsOy = oy;
+  d_->roadsDirty = true;
+}
+
 void MapView::setRouteProgress(double m) {
   std::lock_guard<std::mutex> l(d_->stateMutex);
   d_->progress = m;
@@ -1005,6 +1069,7 @@ void MapView::contextLost() {
   d.altDirty = true;
   d.arrowDirty = true;
   d.trafficDirty = true;
+  d.roadsDirty = true;
 }
 const std::vector<ScreenLabel>& MapView::labels() const { return d_->labels; }
 void MapView::setLabelOptions(const LabelOptions& o) { d_->labelOptions = o; }

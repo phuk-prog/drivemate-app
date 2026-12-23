@@ -7,7 +7,8 @@ repo or the APK.
 
 | With | What it adds |
 |---|---|
-| TomTom key | Live traffic: the route line turns amber (slow) or dark red (stopped, closed) where TomTom reports delays; arrival times and route-preview times include the delay ("Traffic +6 min"). Refreshed every 3 minutes while driving and right after a new route. Online search results under the offline ones. Nearby fuel/parking/EV from TomTom, with how many EV chargers are free now. |
+| TomTom key | Live traffic: the route line turns orange (slow) or dark red (stopped, closed) where TomTom reports delays; arrival times and route-preview times include the delay ("Traffic +6 min"). Refreshed every 3 minutes while driving and right after a new route. Online search results under the offline ones. Nearby fuel/parking/EV from TomTom, with how many EV chargers are free now. |
+| TomTom key | Other roads around the car are coloured the same way, only where there is trouble. Crashes, breakdowns, closures, roadworks and queues ahead on the route: one warning on the screen and said once. |
 | HERE key | Online search and nearby places (if there is no TomTom key). |
 
 ## How traffic stays on our route
@@ -18,6 +19,23 @@ not swap in its own way. Its slow pieces are between its own points; the engine
 points that left our route by more than 60 m are dropped. Level: closures,
 major delays (magnitude 3+) or under 12 km/h → stopped; the rest slow.
 Owner decision kept: traffic colours the line and the times, it does not reroute.
+
+## Roads around the car
+`RoadTraffic` keeps nine vector flow tiles (zoom 13, about 5 miles across), each fetched when missing or
+2.5 minutes old, only on a drive or with the app on screen. After 10 minutes with no news a colour is taken off.
+The engine (`dm::readFlowTile`) keeps slow (under 65% of the clear-road speed), stopped (under 35%) and closed
+roads; one direction of a two-way road is drawn on its own side.
+
+## Trouble ahead
+Incident details for the next 15 miles or so are asked for with the route traffic. `dm::layIncidents` keeps those
+on our road **going our way**, joins a queue to what causes it, and drops roadworks and queues costing under 2
+minutes. Shown from 2 miles away on fast roads (1 mile elsewhere); said once, never just before a turn.
+Checked by `dm_drive_eval ... synthetic ... --trouble` on the 205 UK journeys. TomTom's km/h and metres become
+mph, yards and miles in the app.
+
+## Testing a key
+**Settings → Online extras → Test** tries each service once and lists what the key can and cannot do.
+None of this has been run against the real service with a key in CI: tests use a stand-in that answers in the documented formats.
 
 ## Nearby
 Fuel, Parking and EV charging buttons on Home (near you) and "Parking near

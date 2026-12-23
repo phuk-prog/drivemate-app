@@ -91,6 +91,7 @@ if(DM_BUILD_TESTS)
     tests/test_roadside.cpp
     tests/test_data_delta.cpp
     tests/test_map.cpp
+    tests/test_traffic.cpp
     tests/test_search.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)

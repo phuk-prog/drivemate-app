@@ -47,6 +47,8 @@ class DriveMateApp : Application() {
     val feed = MapFeed()
     lateinit var phoneMap: MapEngine
     private var trafficJob: Job? = null
+    /** DriveMate is on the phone's screen: only then, or on a drive, is traffic fetched. */
+    val onScreen = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     override fun onCreate() {
         super.onCreate()
@@ -111,6 +113,7 @@ class DriveMateApp : Application() {
                 feed.updateCar(e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, false, 0.0)
             }
         }
+        scope.launch { roadTrafficLoop() }
         // While driving: keep going with the screen off (foreground service), and live traffic.
         scope.launch {
             routing.drive.collect { d ->
@@ -159,6 +162,8 @@ class DriveMateApp : Application() {
                 lastFetch = now
                 val rest = restOfRoute(pts, d.alongM())
                 val t = if (rest.size >= 4) withContext(Dispatchers.IO) { online.traffic(rest) } else null
+                val laid = if (rest.size >= 4) withContext(Dispatchers.IO) { troubleOn(pts, rest) } else null
+                if (routing.drive.value === d && laid != null) d.setIncidents(pts, laid)
                 if (routing.drive.value === d && pts.contentEquals(d.routePoints())) {
                     feed.setTraffic(if (t == null) DoubleArray(0) else TrafficLayer.lay(pts, t))
                     d.setTrafficDelay(t?.delayS)
@@ -166,9 +171,39 @@ class DriveMateApp : Application() {
             } else if (!online.canTraffic && lastRoute != null) {
                 lastRoute = null
                 d.setTrafficDelay(null)
+                d.setIncidents(d.routePoints(), DoubleArray(0))
                 feed.setTraffic(DoubleArray(0))
             }
             delay(15_000)
+        }
+    }
+
+    /** Crashes, closures and queues on the next 15 miles or so of the route; null when there is no answer. */
+    private fun troubleOn(route: DoubleArray, rest: DoubleArray): DoubleArray? {
+        var s = rest[0]; var n = rest[0]; var w = rest[1]; var e = rest[1]
+        var done = 0.0
+        for (i in 1 until rest.size / 2) {
+            val dy = (rest[2 * i] - rest[2 * i - 2]) * 111_320.0
+            val dx = (rest[2 * i + 1] - rest[2 * i - 1]) * 111_320.0 * Math.cos(Math.toRadians(rest[2 * i]))
+            done += Math.hypot(dx, dy)
+            s = minOf(s, rest[2 * i]); n = maxOf(n, rest[2 * i]); w = minOf(w, rest[2 * i + 1]); e = maxOf(e, rest[2 * i + 1])
+            if (done > 25_000) break
+        }
+        return TrafficLayer.layIncidents(route, online.incidents(s - 0.002, w - 0.003, n + 0.002, e + 0.003) ?: return null)
+    }
+
+    /** Colours for the roads around the car, wherever there is trouble: on a drive, or while the app is on screen. */
+    private suspend fun roadTrafficLoop() {
+        val roads = com.drivemate.app.online.RoadTraffic(SystemClock::elapsedRealtime, online::roadTraffic)
+        while (true) {
+            val e = gps.state.value.estimate
+            if (!online.canTraffic) {
+                roads.clear()
+                feed.setRoadTraffic(DoubleArray(0))
+            } else if (e != null && (onScreen.value || routing.drive.value != null)) {
+                feed.setRoadTraffic(withContext(Dispatchers.IO) { roads.refresh(e.lat, e.lon) })
+            }
+            delay(20_000)
         }
     }
 

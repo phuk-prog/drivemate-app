@@ -442,22 +442,35 @@ private fun RoadAhead(ui: DriveController.Ui, s: Navigation.State) {
     }
 }
 
-/** One warning: a [RouteMarkers] picture, or a lower limit's sign, and its words. */
-internal data class Warning(val kind: Int, val text: String, val limitMph: Int = 0, val urgent: Boolean = false)
+/** One warning: a [RouteMarkers] picture, a lower limit's sign or live trouble's sign, and its words. */
+internal data class Warning(
+    val kind: Int, val text: String, val limitMph: Int = 0, val urgent: Boolean = false,
+    /** Live trouble: what it is ("Queue: crash"); [text] then says how far and how long. */
+    val trouble: String = "", val closed: Boolean = false,
+)
 
 /**
- * The one warning to show now, most important first: a camera, a lower limit, the average speed being measured,
- * a speed bump. Traffic lights are drawn at the junction itself, so they need no words here.
+ * The one warning to show now, most important first: live trouble close by, a camera, a lower limit, the average
+ * speed being measured, live trouble further on, a speed bump. Traffic lights are drawn at the junction itself, so they need no words here.
  */
 internal fun warningFor(s: Navigation.State): Warning? = when {
+    s.trouble.isNotEmpty() && s.troubleInM in 0.0..TROUBLE_NEAR_M -> troubleWarning(s)
     s.camerasAhead > 0 && s.nextCameraM in 0.0..CAMERA_M ->
         Warning(RouteMarkers.CAMERA, cameraDistanceText(s.nextCameraM), urgent = true)
     s.lowerLimitMph > 0 -> Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph)
     s.sectionActive -> Warning(RouteMarkers.CAMERA, if (s.sectionMph > 0) "Average ${s.sectionMph.roundToInt()} mph" else "Measuring average…")
+    s.trouble.isNotEmpty() && s.troubleInM >= 0 -> troubleWarning(s)
     s.humpsAhead > 0 && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
     else -> null
 }
 
+private fun troubleWarning(s: Navigation.State): Warning {
+    val mins = (s.troubleDelayS / 60).roundToInt()
+    return Warning(0, turnDistanceText(s.troubleInM) + if (mins >= 1) " · +$mins min" else "", urgent = true,
+        trouble = s.trouble, closed = s.roadClosed)
+}
+
+private const val TROUBLE_NEAR_M = 804.672 // half a mile
 private const val CAMERA_M = 804.672 // half a mile
 private const val HUMP_M = 183.0     // 200 yards
 
@@ -471,6 +484,7 @@ internal fun cameraDistanceText(metres: Double): String {
 private fun WarningPill(w: Warning, modifier: Modifier) {
     val c = LocalDmColors.current
     val name = when {
+        w.trouble.isNotEmpty() -> "Trouble ahead"
         w.limitMph > 0 -> "Lower limit"
         w.kind == RouteMarkers.HUMP -> "Speed bump"
         else -> "Speed camera"
@@ -482,14 +496,42 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
             .semantics { contentDescription = name },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (w.limitMph > 0) LimitSign(w.limitMph, 42) else Canvas(Modifier.size(42.dp)) {
+        if (w.trouble.isNotEmpty()) TroubleSign(w.closed) else if (w.limitMph > 0) LimitSign(w.limitMph, 42) else Canvas(Modifier.size(42.dp)) {
             drawIntoCanvas {
                 RouteMarkers.draw(it.nativeCanvas, android.graphics.Paint(), w.kind, "", size.width / 2, size.height / 2, size.width * 0.92f, 255, false)
             }
         }
-        Text(w.text, color = if (w.urgent) Color(0xFF0B1B33) else c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val ink = if (w.urgent) Color(0xFF0B1B33) else c.text
+        if (w.trouble.isEmpty()) {
+            Text(w.text, color = ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else Column {
+            Text(w.trouble, color = ink, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(w.text, color = ink, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
+}
+
+/** As on UK roads: a red triangle for a danger, a red disc with a white bar for a closed road. */
+@Composable
+private fun TroubleSign(closed: Boolean) = Canvas(Modifier.size(42.dp)) {
+    val w = size.width
+    val red = RoadSign.limitRing
+    if (closed) {
+        drawCircle(Color.White, w * 0.48f)
+        drawCircle(red, w * 0.44f)
+        drawRect(Color.White, androidx.compose.ui.geometry.Offset(w * 0.2f, w * 0.42f), androidx.compose.ui.geometry.Size(w * 0.6f, w * 0.16f))
+        return@Canvas
+    }
+    fun triangle(inset: Float) = androidx.compose.ui.graphics.Path().apply {
+        moveTo(w / 2, w * 0.06f + inset * 1.9f)
+        lineTo(w * 0.98f - inset * 1.6f, w * 0.92f - inset)
+        lineTo(w * 0.02f + inset * 1.6f, w * 0.92f - inset)
+        close()
+    }
+    drawPath(triangle(0f), red)
+    drawPath(triangle(w * 0.1f), Color.White)
+    drawRect(Color.Black, androidx.compose.ui.geometry.Offset(w * 0.465f, w * 0.38f), androidx.compose.ui.geometry.Size(w * 0.07f, w * 0.22f))
+    drawCircle(Color.Black, w * 0.045f, androidx.compose.ui.geometry.Offset(w / 2, w * 0.68f))
 }
 
 /** A7, C6: the speed, with the limit's sign on the dial's edge, clear of the digits. Red when over the limit. */

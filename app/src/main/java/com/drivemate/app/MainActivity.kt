@@ -73,6 +73,16 @@ class MainActivity : ComponentActivity() {
 
     private fun hasLocation() = app.hasLocation()
 
+    override fun onStart() {
+        super.onStart()
+        (application as DriveMateApp).onScreen.value = true
+    }
+
+    override fun onStop() {
+        (application as DriveMateApp).onScreen.value = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

@@ -12,6 +12,7 @@
 #include "dm/map/camera.hpp"
 #include "dm/map/labels.hpp"
 #include "dm/map/style.hpp"
+#include "dm/traffic.hpp"
 
 namespace dm::map {
 
@@ -44,7 +45,7 @@ class MapView {
   // The next turn drawn on the route as a white arrow (the route from a little
   // before the turn to a little after, the head at the end); empty: none.
   void setTurnArrow(const std::vector<LatLon>& points);
-  // Live traffic: stretches of the route recoloured, amber (level 1) or dark
+  // Live traffic: stretches of the route recoloured, orange (level 1) or dark
   // red (level 2). `startM`: where the stretch starts along the route.
   struct TrafficLine {
     std::vector<LatLon> points;
@@ -52,6 +53,8 @@ class MapView {
     int level = 1;
   };
   void setTraffic(const std::vector<TrafficLine>& lines);          // greys out the part driven
+  // Slow, stopped and closed roads round about, drawn on the roads and under the route.
+  void setRoadTraffic(const std::vector<FlowLine>& lines);
   void setCar(bool visible, double lat, double lon, double headingDeg);
 
   // Draws one frame. `cam` must be update()d. Returns true when every tile

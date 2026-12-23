@@ -8,6 +8,9 @@
 //   drives along it at the route's own speeds with phone-like GPS error (a
 //   slowly wandering offset, sigma 4 m, as in the scorecard). Every step must be
 //   spoken before the junction; nothing may reroute; arrival must be said.
+//   With --trouble, live trouble (crashes with queues, a closed road, and one on
+//   the other carriageway) is put on each route, as an online provider reports it:
+//   each must be said once, in time, without spoiling a turn prompt.
 // traces: the scorecard's drives (simulated phone GPS on other routers' paths; TRACE_DIR/<route>-<variant>.csv) to
 //   each route's destination (ROUTES.tsv: id, from lat, from lon, to lat, to lon).
 //   They follow another router's path and include wrong turns, so DriveMate
@@ -130,6 +133,8 @@ int main(int argc, char** argv) {
   dm::Roadside roadside;
   for (int i = 4; i + 1 < argc; ++i)
     if (std::string(argv[i]) == "--roadside") roadside = dm::Roadside::read(argv[i + 1]);
+  bool trouble = false;
+  for (int i = 4; i < argc; ++i) trouble |= std::string(argv[i]) == "--trouble";
   int failed = 0;
   auto require = [&](bool ok, const std::string& what) {
     if (!ok) {
@@ -145,6 +150,8 @@ int main(int argc, char** argv) {
     std::vector<double> actLead, prepareLead, gaps;
     // The tightest final prompts, so a failure names the journey and step.
     std::vector<std::pair<double, std::string>> tight;
+    int troubleDue = 0, troubleSaid = 0, troubleTwice = 0, troubleLate = 0, troubleWrong = 0;
+    std::vector<double> troubleLead;
     int startNear = 0, startSaid = 0;  // a first manoeuvre within 50 m of the start: said at the start, no lead possible
     for (const auto& j : journeys) {
       if (j.size() < 6) continue;
@@ -160,6 +167,32 @@ int main(int argc, char** argv) {
       const dm::Route route = nav.route();  // copy: the navigator may replace its route
       const dm::Guidance guide = nav.guidance();
       const Driver drv(route);
+      std::vector<dm::RouteIncident> laid;
+      std::vector<int> laidSaid;
+      if (trouble) {
+        // A provider's line: our road moved 4 m, in pieces.
+        auto piece = [&](double a, double b) {
+          std::vector<dm::LatLon> v;
+          for (size_t i = 0; i < drv.at.size(); ++i)
+            if (drv.at[i] >= a && drv.at[i] <= b) v.push_back(dm::destination(route.points[i], 45, 4));
+          return v;
+        };
+        std::vector<dm::Incident> list;
+        for (double at = 3000; at + 2500 < route.metres; at += 9000) {
+          list.push_back({piece(at, at + 1200), 6, 240});
+          list.push_back({piece(at + 1300, at + 1500), 1, 0});
+          auto other = piece(at + 4000, at + 4800);  // the same road, the other way
+          std::reverse(other.begin(), other.end());
+          if (at + 4800 < route.metres && other.size() > 1) list.push_back({other, 1, 300});
+        }
+        if (route.metres > 2500) list.push_back({piece(route.metres - 700, route.metres - 400), 8, 0});
+        laid = dm::layIncidents(route.points, list);
+        for (const auto& i : laid)
+          for (double at = 3000; at + 4800 < route.metres; at += 9000)
+            if (i.fromM > at + 3900 && i.fromM < at + 4900 && i.kind == dm::IncidentKind::Crash) ++troubleWrong;
+        laidSaid.assign(laid.size(), 0);
+        nav.setIncidents(laid);
+      }
       std::mt19937 rng(static_cast<unsigned>(std::hash<std::string>{}(j[0])));
       std::normal_distribution<double> n01(0, 1);
       double ex = 0, ey = 0;
@@ -204,6 +237,17 @@ int main(int argc, char** argv) {
           if (t - lastSay < 1.5) ++tooClose;
           gaps.push_back(t - lastSay);
           lastSay = t;
+          if (s.incidentInM >= 0 && say == dm::incidentSpoken(s.incident, s.incidentInM)) {
+            for (size_t i = 0; i < laid.size(); ++i)
+              if (laid[i].fromM == s.incident.fromM) {
+                if (laidSaid[i]++) ++troubleTwice;
+                const double lead = drv.timeAt(laid[i].fromM) - t;
+                troubleLead.push_back(lead);
+                if (lead < 4.0) ++troubleLate;
+              }
+            if (log.is_open()) log << j[0] << " t=" << t << " TROUBLE: " << say << "\n";
+            continue;
+          }
           const bool act = say.rfind("In ", 0) != 0;
           if (s.stepIndex >= 0) heard[s.stepIndex].push_back({t, act ? 1 : 0});
           // "..., then turn right": the step after is spoken too.
@@ -230,6 +274,11 @@ int main(int argc, char** argv) {
         }
       }
       arrivals += arrived;
+      if (rr == 0)
+        for (int n : laidSaid) {
+          ++troubleDue;
+          troubleSaid += n > 0;
+        }
       for (size_t k = 1; k + 1 < guide.steps.size(); ++k) {
         ++steps;
         const double reach = drv.timeAt(guide.steps[k].atM);
@@ -281,6 +330,13 @@ int main(int argc, char** argv) {
     std::printf("  lower speed limits announced: %d of %d drops on the routes\n", limitWarned, limitDrops);
     std::printf("  false reroutes: %d; arrivals said: %d/%d; prompts under 1.5 s apart: %d\n", reroutes, arrivals, routes,
                 tooClose);
+    if (trouble) {
+      std::printf("  live trouble said: %d of %d, median %.0f s ahead, twice %d, too late %d, on the other carriageway %d\n",
+                  troubleSaid, troubleDue, pct(troubleLead, 0.5), troubleTwice, troubleLate, troubleWrong);
+      require(troubleDue > 0 && troubleSaid >= 0.97 * troubleDue, "at least 97% of live trouble said");
+      require(troubleTwice == 0 && troubleLate == 0 && troubleWrong == 0, "live trouble said once, in time, on our side only");
+      require(tooClose == 0, "no prompt on top of another");
+    }
     std::sort(tight.begin(), tight.end());
     for (size_t i = 0; i < tight.size() && i < 3; ++i)
       std::printf("  tightest prompt: %s, %.1f s before the junction\n", tight[i].second.c_str(), tight[i].first);

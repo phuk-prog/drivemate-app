@@ -378,7 +378,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.road.motorway ? 1.0 : 0.0, s.match.alongM,
                          (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0, s.thenGapM, double(s.lowerLimitMph), s.lowerLimitInM, s.sectionMph, s.sectionActive ? 1.0 : 0.0,
                          s.nextCameraM, double(s.camerasAhead), s.nextSignalM, double(s.signalsAhead),
-                         s.nextHumpM, double(s.humpsAhead)};
+                         s.nextHumpM, double(s.humpsAhead),
+                         double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -410,10 +411,11 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRo
   return out;
 }
 
-// From the last update: [road name, road number, then what to say, one entry each].
+// From the last update: [road name, road number, live trouble ahead in words, then what to say, one entry each].
 JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeTexts(JNIEnv* env, jobject, jlong h) {
   const dm::NavState& s = holder(h)->last;
-  std::vector<std::string> v = {s.road.name, s.road.ref};
+  std::vector<std::string> v = {s.road.name, s.road.ref,
+                                s.incident.kind == dm::IncidentKind::None ? "" : dm::incidentTitle(s.incident)};
   v.insert(v.end(), s.say.begin(), s.say.end());
   return strings(env, v);
 }
@@ -641,6 +643,75 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_online_TrafficLayer_native
 JNIEXPORT jint JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeLevel(JNIEnv*, jclass, jint magnitude,
                                                                             jdouble speedKmh, jboolean closed) {
   return dm::trafficLevel(magnitude, speedKmh, closed);
+}
+
+namespace {
+jdoubleArray doubles(JNIEnv* env, const std::vector<double>& v) {
+  jdoubleArray r = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(r, 0, static_cast<jsize>(v.size()), v.data());
+  return r;
+}
+}  // namespace
+
+// The tiles of road traffic to have around a place: zoom, x, y for each, the car's own first.
+JNIEXPORT jintArray JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeTiles(JNIEnv* env, jclass, jdouble lat, jdouble lon) {
+  std::vector<jint> v;
+  for (const auto& t : dm::flowTilesAround({lat, lon})) v.insert(v.end(), {t.z, t.x, t.y});
+  jintArray r = env->NewIntArray(static_cast<jsize>(v.size()));
+  env->SetIntArrayRegion(r, 0, static_cast<jsize>(v.size()), v.data());
+  return r;
+}
+
+// The troubled roads in one tile, each as: level, one side only (0/1), number of points, then lat, lon, ...
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeReadTile(JNIEnv* env, jclass, jbyteArray data,
+                                                                                       jint z, jint x, jint y) {
+  std::string bytes(static_cast<size_t>(env->GetArrayLength(data)), '\0');
+  env->GetByteArrayRegion(data, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+  std::vector<double> v;
+  try {
+    for (const auto& l : dm::readFlowTile(std::move(bytes), z, x, y)) {
+      v.insert(v.end(), {static_cast<double>(l.level), l.oneSide ? 1.0 : 0.0, static_cast<double>(l.points.size())});
+      for (const auto& p : l.points) v.insert(v.end(), {p.lat, p.lon});
+    }
+  } catch (const std::exception& e) {
+    throwIo(env, e.what());
+    return nullptr;
+  }
+  return doubles(env, v);
+}
+
+// A provider's incidents (points one after another, `counts` for each) onto our route:
+// from, to, kind, queue (0/1), delay in seconds for each one worth a warning.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeLayIncidents(
+    JNIEnv* env, jclass, jdoubleArray route, jdoubleArray points, jintArray counts, jintArray categories, jdoubleArray delays) {
+  const auto n = static_cast<size_t>(env->GetArrayLength(counts));
+  std::vector<jint> c(n), k(n);
+  std::vector<double> d(n);
+  env->GetIntArrayRegion(counts, 0, static_cast<jsize>(n), c.data());
+  env->GetIntArrayRegion(categories, 0, static_cast<jsize>(n), k.data());
+  env->GetDoubleArrayRegion(delays, 0, static_cast<jsize>(n), d.data());
+  const auto all = latLons(env, points);
+  std::vector<dm::Incident> list;
+  size_t at = 0;
+  for (size_t i = 0; i < n; ++i) {
+    const size_t end = std::min(all.size(), at + static_cast<size_t>(std::max(0, c[i])));
+    list.push_back({{all.begin() + static_cast<std::ptrdiff_t>(at), all.begin() + static_cast<std::ptrdiff_t>(end)}, k[i], d[i]});
+    at = end;
+  }
+  std::vector<double> v;
+  for (const auto& i : dm::layIncidents(latLons(env, route), list))
+    v.insert(v.end(), {i.fromM, i.toM, static_cast<double>(static_cast<int>(i.kind)), i.queue ? 1.0 : 0.0, i.delayS});
+  return doubles(env, v);
+}
+
+// What nativeLayIncidents returned, for the current route.
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetIncidents(JNIEnv* env, jobject, jlong h, jdoubleArray laid) {
+  std::vector<double> v(static_cast<size_t>(env->GetArrayLength(laid)));
+  env->GetDoubleArrayRegion(laid, 0, static_cast<jsize>(v.size()), v.data());
+  std::vector<dm::RouteIncident> list;
+  for (size_t i = 0; i + 4 < v.size(); i += 5)
+    list.push_back({v[i], v[i + 1], static_cast<dm::IncidentKind>(static_cast<int>(v[i + 2])), v[i + 3] != 0, v[i + 4]});
+  holder(h)->nav.setIncidents(std::move(list));
 }
 
 // Places of these kinds (newline-separated UTF-8) near a point, as for nativeQuery.
