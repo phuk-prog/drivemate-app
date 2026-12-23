@@ -12,8 +12,8 @@ class DriveController(
     private val navigation: Navigation,
     private val voice: Voice,
     val destinationName: String,
-    /** Called with the route's points (lat, lon, ...) at the start and after every new route. */
-    private val onRoute: (DoubleArray) -> Unit = {},
+    /** Called with the route's points (lat, lon, ...) and what is on it, at the start and after every new route. */
+    private val onRoute: (points: DoubleArray, markers: DoubleArray) -> Unit = { _, _ -> },
     private val toLat: Double = 0.0,
     private val toLon: Double = 0.0,
     private val plannedSeconds: Double = 0.0,
@@ -27,6 +27,8 @@ class DriveController(
         val steps: List<Navigation.Step> = emptyList(),
         val speedMph: Int = 0,
         val overLimit: Boolean = false,
+        /** The way the car points, for the compass. */
+        val headingDeg: Double = 0.0,
         val newRouteUntil: Long = 0L,
         val gpsLost: Boolean = false,
         /** Location services are off: no GPS at all until the driver turns them on. */
@@ -52,7 +54,7 @@ class DriveController(
         val s = _ui.value.state ?: return "Waiting for your position"
         val error = navigation.addStop(lat, lon, s.snappedLat, s.snappedLon)
         if (error == null) {
-            onRoute(navigation.routePoints())
+            onRoute(navigation.routePoints(), navigation.routeMarkers())
             _ui.value = _ui.value.copy(steps = navigation.steps, routeChanged = true)
         }
         return error
@@ -70,14 +72,14 @@ class DriveController(
     private var wasOver = false
 
     init {
-        onRoute(navigation.routePoints())
+        onRoute(navigation.routePoints(), navigation.routeMarkers())
     }
 
     fun onEstimate(e: GpsFilter.Estimate, nowMs: Long) {
         val s = navigation.update(e)
         if (s.rerouted) {
             trafficDelay = null // it was for the old route
-            onRoute(navigation.routePoints())
+            onRoute(navigation.routePoints(), navigation.routeMarkers())
         }
         s.say.forEach(voice::say)
         val mph = (e.speedMps * 2.236936).toInt()
@@ -94,6 +96,7 @@ class DriveController(
             steps = navigation.steps,
             speedMph = mph,
             overLimit = over,
+            headingDeg = if (e.speedMps > 1.5 && !e.headingDeg.isNaN()) e.headingDeg else prev.headingDeg,
             newRouteUntil = if (s.rerouted) nowMs + 4000 else prev.newRouteUntil,
             gpsLost = e.coasting,
             trafficDelayS = trafficDelay,

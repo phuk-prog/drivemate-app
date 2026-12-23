@@ -160,7 +160,7 @@ class RoutingController(
     }
 
     /** Drives the selected route of the preview. Returns null, or why it could not start. */
-    fun startDrive(voice: Voice, avoid: Int, sectionFrom: SavedPlace? = null, sectionTo: SavedPlace? = null, onRoute: (DoubleArray) -> Unit): String? {
+    fun startDrive(voice: Voice, avoid: Int, sectionFrom: SavedPlace? = null, sectionTo: SavedPlace? = null, onRoute: (DoubleArray, DoubleArray) -> Unit): String? {
         val p = _preview.value ?: return "No route"
         val plan = p.plan ?: return p.error ?: "Still planning"
         return try {

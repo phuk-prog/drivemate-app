@@ -6,7 +6,7 @@
 | Home | The map following you. "Where to?", Home and Work, the last 3 places. Until the offline data is on the phone, a card to download it (routing 860 MB + search 40 MB, Wi-Fi unless you say otherwise). |
 | Search | Offline, as you type: places, streets, postcodes, named places to go (shops, stations, attractions, fuel …). Nearest first. Also used to set Home and Work. |
 | Route preview | Up to 3 routes on the map (the picked one blue, others grey). Each card: time, extra minutes, distance, the main roads ("via M5, A38"), why ("Fastest", "Less motorway", "Shortest, 2 mi less"), tolls/ferries, arrival time. Go starts the drive on exactly that route. |
-| Driving | Turn card, lanes, next step, speed and limit, arrival time; the 3D map behind. "You have arrived" with the side. End goes Home. |
+| Driving | One navy panel: lanes, the turn, then the turn after it. On the map: the route, a white arrow and a plate naming the next road at the turn, and icons for cameras, traffic lights, speed bumps and the destination (`RouteMarkers.kt`, placed by `engine/src/map/route_markers.cpp`). Speed with the limit, and beside it the one warning that matters most: camera, lower limit, average speed, speed bump. Bar: search, minutes / arrival / distance, end (asks first). Sideways or on a wide screen the panel sits on the left. |
 | Settings | Day / Night / Auto, spoken directions, avoid motorways / tolls / ferries (used for the preview and every reroute), Home / Work / recent places, offline data, detailed maps, a GPS check, attributions. |
 
 Settings and places stay on the phone (`SharedPreferences`).
@@ -32,3 +32,7 @@ Press and hold the Home map to save a named or numbered address locally. Search 
 Pan and pinch on the map. The view recentres after eight seconds. Overview shows the road ahead, with the next two decisions after the current one when available. The separate junction inset exaggerates the spacing of mapped branches while preserving their order. It is a diagram, not a lane count.
 
 To measure a section, press and hold its start and end in order on Home before driving. The start and end must each match the selected route within 25 metres, at least 100 metres apart along the route. Ambiguous matches and excessive detours are ignored. Settings clears the section. The average covers matched GPS samples, resets on signal loss or rerouting and is an estimate. No camera enforcement or complete national zone coverage is implied.
+
+## Seeing the driving screen without a phone
+
+`dm_map_snapshot --map england.pmtiles --core uk.dmcore --ways uk.dmcore.ways --at LAT,LON --to LAT,LON --drive METRES --mph 23 --size 1082x2402 --center-y 0.72 --theme day --out carrs-d.png` draws the driver's view and prints the steps. Put pictures named as in `DriveLayoutTest` in a folder, set `DM_SHOTS` to it and run the screen tests: the real screen is drawn over the real map and saved as `screen-*.png` (the lanes and warnings in those tests are examples).

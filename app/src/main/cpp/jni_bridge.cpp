@@ -14,6 +14,7 @@
 #include "dm/geo.hpp"
 #include "dm/gps_filter.hpp"
 #include "dm/map/junctions.hpp"
+#include "dm/map/route_markers.hpp"
 #include "dm/navigator.hpp"
 #include "dm/route_summary.hpp"
 #include "dm/routing_core.hpp"
@@ -316,6 +317,20 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
+  return out;
+}
+
+// Things on the current route for the map: MarkerKind and metres along it, in pairs.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRouteMarkers(JNIEnv* env, jobject, jlong h) {
+  const dm::Guidance& g = holder(h)->nav.guidance();
+  std::vector<double> v;
+  auto add = [&](dm::map::MarkerKind k, double at) { v.insert(v.end(), {static_cast<double>(k), at}); };
+  for (double at : g.camerasAtM) add(dm::map::MarkerKind::Camera, at);
+  for (double at : g.signalsAtM) add(dm::map::MarkerKind::Signal, at);
+  for (double at : g.humpsAtM) add(dm::map::MarkerKind::Hump, at);
+  if (!g.pointAtM.empty()) add(dm::map::MarkerKind::Destination, g.pointAtM.back());
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
   return out;
 }
 

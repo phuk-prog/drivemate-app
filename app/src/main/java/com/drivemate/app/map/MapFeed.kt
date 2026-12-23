@@ -11,6 +11,8 @@ class MapFeed {
     private val maps = mutableListOf<MapEngine>()
     private var files: List<File> = emptyList()
     private var route: DoubleArray? = null
+    private var markers = DESTINATION_ONLY
+    private var nextRoad = ""
     private var alternatives: List<DoubleArray>? = null
     private var traffic = DoubleArray(0)
     private var overview: Triple<List<DoubleArray>, Float, Float>? = null
@@ -21,6 +23,8 @@ class MapFeed {
         maps += m
         m.loadFiles(files)
         m.setRoute(route)
+        m.setMarkers(if (route == null) DoubleArray(0) else markers)
+        m.setNextRoad(nextRoad)
         m.setAlternatives(alternatives)
         m.setTraffic(traffic)
         overview?.let { (r, t, b) -> m.showRoutes(r, t, b) } ?: m.follow()
@@ -39,10 +43,23 @@ class MapFeed {
     }
 
     @Synchronized
-    fun setRoute(latLon: DoubleArray?) {
+    fun setRoute(latLon: DoubleArray?, marks: DoubleArray = DESTINATION_ONLY) {
         route = latLon
+        markers = marks
+        nextRoad = ""
         traffic = DoubleArray(0)
-        maps.forEach { it.setRoute(latLon) }
+        maps.forEach {
+            it.setRoute(latLon)
+            it.setMarkers(if (latLon == null) DoubleArray(0) else marks)
+        }
+    }
+
+    /** The road after the next turn, for the plate on the map. */
+    @Synchronized
+    fun setNextRoad(name: String) {
+        if (name == nextRoad) return
+        nextRoad = name
+        maps.forEach { it.setNextRoad(name) }
     }
 
     @Synchronized
@@ -78,5 +95,10 @@ class MapFeed {
     ) {
         car = { it.updateCar(tSeconds, lat, lon, speedMps, headingDeg, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp) }
         maps.forEach(car)
+    }
+
+    private companion object {
+        /** Just the pin at the end of the route (its distance is past any route's end). */
+        val DESTINATION_ONLY = doubleArrayOf(RouteMarkers.DESTINATION.toDouble(), 1e8)
     }
 }

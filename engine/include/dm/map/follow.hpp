@@ -63,8 +63,12 @@ class FollowCamera {
   FollowPose frame(double t);
   // Freezes zoom at this level (the driver pinched), or NaN for automatic.
   void setZoomOverride(double zoom) { zoomOverride_ = zoom; }
-  // Tilt of the view (eased): 56 while driving, flatter for looking around.
-  void setPitch(double deg) { cfg_.pitchDeg = deg; }
+  // Tilt of the view (eased): the driving tilts above, or flat and steady for
+  // looking around.
+  void setBrowse(bool on) {
+    cfg_.pitchDeg = on ? 20.0 : FollowConfig{}.pitchDeg;
+    cfg_.junctionPitchDeg = on ? 20.0 : FollowConfig{}.junctionPitchDeg;
+  }
 
  private:
   LatLon routeAt(double alongM, double* headingDeg) const;

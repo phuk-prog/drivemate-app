@@ -31,6 +31,9 @@ class MapView {
   void clearSources();
 
   void setTheme(Theme t);
+  // Screen pixels per dp: the route and roads are drawn to a size the driver
+  // sees, not a number of pixels, so they are as clear on a sharp phone.
+  void setDensity(float density);
   // The most detailed zoom any map file has at this point (10 for the UK
   // overview, 14 in a downloaded region, 0 with none).
   int dataZoomAt(double lat, double lon) const;

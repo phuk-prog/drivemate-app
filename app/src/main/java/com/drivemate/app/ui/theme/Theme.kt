@@ -29,7 +29,7 @@ data class DmColors(
 val NightBlue = DmColors(
     ground = Color(0xFF08111F),
     surface = Color(0xFF0F1E33),
-    surfaceLine = Color(0xFF1E3352),
+    surfaceLine = Color(0xFF35527D),
     text = Color(0xFFEAF1FF),
     textMuted = Color(0xFFA9BCD8),
     brand = Color(0xFF1F3A5F),

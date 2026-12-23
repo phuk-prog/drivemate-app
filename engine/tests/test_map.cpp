@@ -15,6 +15,7 @@
 #include "dm/map/follow.hpp"
 #include "dm/traffic.hpp"
 #include "dm/map/labels.hpp"
+#include "dm/map/route_markers.hpp"
 #include "dm/map/mvt.hpp"
 #include "dm/map/pmtiles.hpp"
 #include "dm/map/style.hpp"
@@ -452,6 +453,62 @@ TEST(road_names_do_not_change_when_panning) {
   // Going back gives the same names as before.
   const auto a2 = placeLabels(c, tiles, LabelOptions{});
   CHECK_EQ(a.size(), a2.size());
+}
+
+// Cameras, lights and bumps on the road: only what is ahead and near enough,
+// never under a card or on top of something more important.
+TEST(route_markers_show_what_is_ahead) {
+  Camera c;
+  c.width = 1080;
+  c.height = 2400;
+  c.zoom = 17;
+  c.pitchDeg = 25;
+  c.centerY = 0.72;
+  c.update();
+  auto at = [&](double metres) { return dm::destination({c.lat, c.lon}, 0, metres); };
+  const std::vector<RouteMarker> all{{MarkerKind::Camera, 1100, at(100), ""}, {MarkerKind::Signal, 1104, at(104), ""},
+                                     {MarkerKind::Hump, 1200, at(200), ""},   {MarkerKind::Hump, 900, at(-100), ""},
+                                     {MarkerKind::Camera, 4000, at(150), ""}};
+  MarkerOptions o;
+  o.carAlongM = 1000;
+  auto count = [](const std::vector<ScreenMarker>& v, MarkerKind k) {
+    return std::count_if(v.begin(), v.end(), [&](const auto& m) { return m.kind == k; });
+  };
+  auto out = placeMarkers(c, all, o);
+  CHECK_EQ(count(out, MarkerKind::Camera), 1);  // the one 3 km off waits
+  CHECK_EQ(count(out, MarkerKind::Signal), 0);  // under the camera: the camera matters more
+  CHECK_EQ(count(out, MarkerKind::Hump), 1);    // the one behind is gone
+  for (size_t i = 0; i < out.size(); ++i) {
+    const auto a = markerBox(out[i]);
+    for (size_t j = i + 1; j < out.size(); ++j) {
+      const auto b = markerBox(out[j]);
+      CHECK(!(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
+    }
+  }
+  o.keepClear.push_back({0, 0, 1080, 2400});
+  CHECK(placeMarkers(c, all, o).empty());
+}
+
+// The driving tilt is the one in the settings above, not a steeper one, after looking around on Home.
+TEST(driving_tilt_comes_back_after_browsing) {
+  FollowCamera f;
+  f.setBrowse(true);
+  FollowInput in;
+  in.pos = {51.5, -0.1};
+  f.update(in);
+  FollowPose p;
+  auto settle = [&](double from) {
+    for (int k = 0; k < 100; ++k) {
+      in.t = from + k * 0.1;
+      f.update(in);
+      p = f.frame(in.t);
+    }
+  };
+  settle(0);
+  CHECK(std::fabs(p.pitchDeg - 20) < 0.5);
+  f.setBrowse(false);
+  settle(10);
+  CHECK(std::fabs(p.pitchDeg - FollowConfig{}.pitchDeg) < 0.5);
 }
 
 TEST(follow_glides_along_the_route_between_fixes) {

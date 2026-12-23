@@ -8,6 +8,10 @@
 //
 // With --core and --to, a route is planned from --at; the car is placed
 // --drive metres along it, heading its way, and the camera follows it.
+//
+// With --ways uk.dmcore.ways as well, the picture is the driver's view: the
+// app's own camera at --mph, the next turn's arrow, and cameras, lights and
+// bumps on the road. The steps are printed.
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -24,9 +28,12 @@
 #include <string>
 #include <vector>
 
+#include "dm/guidance.hpp"
 #include "dm/map/follow.hpp"
 #include "dm/map/map_view.hpp"
+#include "dm/map/route_markers.hpp"
 #include "dm/routing_core.hpp"
+#include "dm/way_tags.hpp"
 
 namespace {
 
@@ -80,7 +87,8 @@ bool parsePair(const char* s, double* a, double* b) { return std::sscanf(s, "%lf
 int main(int argc, char** argv) {
   try {
     std::vector<std::string> maps;
-    std::string out = "map.png", theme = "night", core;
+    std::string out = "map.png", theme = "night", core, ways;
+    double mph = 25, density = 0;
     dm::map::Camera cam;
     cam.width = 1080;
     cam.height = 2160;
@@ -101,6 +109,9 @@ int main(int argc, char** argv) {
       else if (a == "--size") std::sscanf(next(), "%dx%d", &cam.width, &cam.height);
       else if (a == "--center-y") cam.centerY = std::atof(next());
       else if (a == "--core") core = next();
+      else if (a == "--ways") ways = next();
+      else if (a == "--mph") mph = std::atof(next());
+      else if (a == "--density") density = std::atof(next());
       else if (a == "--to") parsePair(next(), &toLat, &toLon);
       else if (a == "--drive") drive = std::atof(next());
       else if (a == "--car") car = true;
@@ -146,7 +157,10 @@ int main(int argc, char** argv) {
     glBindFramebuffer(GL_FRAMEBUFFER, fbo);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color);
 
+    if (density <= 0) density = w / 412.0;  // a Pixel 8 is ~412 dp wide
+    std::vector<dm::map::RouteMarker> markers;
     dm::map::MapView view;
+    view.setDensity(static_cast<float>(density));
     for (const auto& m : maps) view.addSource(m);
     view.setTheme(theme == "day" ? dm::map::Theme::Day : dm::map::Theme::Night);
 
@@ -183,16 +197,66 @@ int main(int argc, char** argv) {
         f.setRoute(pts);
         view.setTurnArrow(f.routeSlice(arrowAt - 30, arrowAt + arrowLen + 22));
       }
+      if (!ways.empty()) {
+        const auto tags = dm::WayTagsFile::open(ways);
+        const dm::Guidance g = dm::buildGuidance(routes.front(), *tags, {toLat, toLon});
+        const dm::Step* turn = nullptr;
+        for (const auto& s : g.steps) {
+          std::printf("step %5.0f m  exit %d  lanes %zu  %s\n", s.atM, s.roundaboutExit, s.lanes.arrows.size(), s.text.c_str());
+          if (!turn && s.atM > drive && s.type != dm::Maneuver::Arrive && s.type != dm::Maneuver::Continue) turn = &s;
+        }
+        dm::map::FollowCamera follow;
+        follow.setRoute(pts);
+        dm::map::FollowInput in;
+        in.pos = {cam.lat, cam.lon};
+        in.headingDeg = cam.bearingDeg;
+        in.onRoute = true;
+        in.alongM = drive;
+        in.speedMps = mph * 0.44704;
+        if (turn) {
+          in.nextTurnAtM = turn->atM;
+          if (turn->leaveAtM > turn->atM) in.nextTurnEndM = turn->leaveAtM;
+        }
+        dm::map::FollowPose pose;
+        for (int k = 0; k < 200; ++k) {  // let the easing settle, standing still in time
+          in.t = k * 0.1;
+          follow.update(in);
+          pose = follow.frame(in.t);
+        }
+        cam.zoom = pose.zoom;
+        cam.pitchDeg = pose.pitchDeg;
+        cam.bearingDeg = pose.bearingDeg;
+        auto add = [&](dm::map::MarkerKind kind, double at, const std::string& text = "") {
+          const auto p = follow.routeSlice(at - 0.5, at + 0.5);
+          if (!p.empty()) markers.push_back({kind, at, p.back(), text});
+        };
+        for (double at : g.camerasAtM) add(dm::map::MarkerKind::Camera, at);
+        for (double at : g.signalsAtM) add(dm::map::MarkerKind::Signal, at);
+        for (double at : g.humpsAtM) add(dm::map::MarkerKind::Hump, at);
+        add(dm::map::MarkerKind::Destination, g.pointAtM.back());
+        if (turn && turn->atM - drive < 500) {
+          const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
+          const double end = std::max(turn->atM, turn->leaveAtM);
+          view.setTurnArrow(follow.routeSlice(turn->atM - 30 * scale, end + 22 * scale));
+          add(dm::map::MarkerKind::NextRoad, end + 70 * scale, turn->road);
+        }
+        std::printf("view zoom %.2f pitch %.0f; %zu cameras %zu lights %zu bumps\n", cam.zoom, cam.pitchDeg,
+                    g.camerasAtM.size(), g.signalsAtM.size(), g.humpsAtM.size());
+      }
       car = true;
       std::printf("route %.0f m, %.0f s; car at %.5f,%.5f heading %.0f\n", routes.front().metres,
                   routes.front().seconds, cam.lat, cam.lon, cam.bearingDeg);
     }
     view.setCar(car, cam.lat, cam.lon, cam.bearingDeg);
     dm::map::LabelOptions lo;
-    lo.density = static_cast<float>(w) / 412.0f;  // a Pixel 8 is ~412 dp wide
-    view.setLabelOptions(lo);
-
+    lo.density = static_cast<float>(density);
     cam.update();
+    dm::map::MarkerOptions mo;
+    mo.density = lo.density;
+    mo.carAlongM = drive;
+    const auto marks = dm::map::placeMarkers(cam, markers, mo);
+    for (const auto& m : marks) lo.keepClear.push_back(dm::map::markerBox(m));
+    view.setLabelOptions(lo);
     glBindFramebuffer(GL_FRAMEBUFFER, msFbo);
     // Render until every tile is loaded and uploaded.
     bool done = false;
@@ -230,7 +294,14 @@ int main(int argc, char** argv) {
       const auto& l = labels[i];
       lj << "  {\"kind\": " << static_cast<int>(l.kind) << ", \"text\": \"" << jsonEscape(l.text) << "\", \"x\": " << l.x
          << ", \"y\": " << l.y << ", \"angle\": " << l.angle << ", \"size\": " << l.size << ", \"alpha\": " << l.alpha
-         << "}" << (i + 1 < labels.size() ? "," : "") << "\n";
+         << "}" << (i + 1 < labels.size() || !marks.empty() ? "," : "") << "\n";
+    }
+    // The markers, most important last (drawn on top), as the app gets them.
+    for (size_t i = marks.size(); i-- > 0;) {
+      const auto& m = marks[i];
+      lj << "  {\"kind\": " << static_cast<int>(m.kind) << ", \"text\": \"" << jsonEscape(m.text) << "\", \"x\": " << m.x
+         << ", \"y\": " << m.y << ", \"angle\": 0, \"size\": " << m.size << ", \"alpha\": " << m.alpha << "}"
+         << (i ? "," : "") << "\n";
     }
     lj << "]\n";
     eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

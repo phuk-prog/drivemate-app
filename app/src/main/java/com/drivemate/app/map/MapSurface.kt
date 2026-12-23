@@ -205,6 +205,12 @@ private class LabelOverlay(context: Context) : View(context) {
             val size = d[i * 6 + 4]
             val alpha = (d[i * 6 + 5] * 255).toInt().coerceIn(0, 255)
             val s = labels.texts[i]
+            if (kind >= RouteMarkers.CAMERA) {
+                RouteMarkers.draw(canvas, chip, kind, s, x, y, size, alpha, night)
+                chip.reset()
+                chip.isAntiAlias = true
+                continue
+            }
             canvas.save()
             canvas.translate(x, y)
             if (angle != 0f) canvas.rotate(angle)
