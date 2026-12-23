@@ -81,8 +81,9 @@ class DriveMateApp : Application() {
                                 it.type != Navigation.Maneuver.Arrive
                         }
                         val turnAt = turn?.atM ?: -1.0
-                        // Round a roundabout to its exit; a slip road is shown by its start.
-                        val turnEnd = if (turn?.type == Navigation.Maneuver.Roundabout && turn.leaveAtM > turn.atM) turn.leaveAtM else -1.0
+                        // Round a roundabout to its exit, or round a long turn; a slip road is shown by its start.
+                        val slip = turn?.type == Navigation.Maneuver.ExitLeft || turn?.type == Navigation.Maneuver.ExitRight
+                        val turnEnd = if (turn != null && !slip && turn.leaveAtM > turn.atM) turn.leaveAtM else -1.0
                         val closeUp = turn != null && (turn.type == Navigation.Maneuver.ExitLeft || turn.type == Navigation.Maneuver.ExitRight ||
                             ((turn.type == Navigation.Maneuver.KeepLeft || turn.type == Navigation.Maneuver.KeepRight) && n.roadRefStyle != Navigation.RefStyle.Other))
                         feed.setNextRoad(turn?.let { it.road.ifBlank { it.ref } }.orEmpty())
