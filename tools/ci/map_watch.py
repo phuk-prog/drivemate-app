@@ -23,8 +23,9 @@ def fetch(url):
 
 
 def size(url):
-    with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60) as r:
-        return int(r.headers["Content-Length"])
+    # One byte, not a HEAD request: the servers behind GitHub's downloads refuse those.
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-0"}), timeout=60) as r:
+        return int(r.headers["Content-Range"].rsplit("/", 1)[1]) if r.status == 206 else int(r.headers["Content-Length"])
 
 
 def files(listing):
