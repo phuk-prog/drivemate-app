@@ -19,6 +19,7 @@
 #include "dm/map/route_markers.hpp"
 #include "dm/navigator.hpp"
 #include "dm/route_summary.hpp"
+#include "dm/data_delta.hpp"
 #include "dm/roadside.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/traffic.hpp"
@@ -134,6 +135,27 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Engine_nativeOpenRoutingCo
   } catch (const std::exception& e) {
     throwIo(env, e.what());
     return 0;
+  }
+}
+
+// ---- Small map updates ----
+
+JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_Engine_nativeApplyDelta(JNIEnv* env, jobject, jstring old,
+                                                                                jstring delta, jstring to, jobject progress) {
+  auto text = [&](jstring s) {
+    const char* p = env->GetStringUTFChars(s, nullptr);
+    std::string v(p);
+    env->ReleaseStringUTFChars(s, p);
+    return v;
+  };
+  const jmethodID at = env->GetMethodID(env->GetObjectClass(progress), "at", "(D)Z");
+  try {
+    return dm::applyDelta(text(old), text(delta), text(to), [&](double done) {
+      return env->CallBooleanMethod(progress, at, done) == JNI_TRUE && !env->ExceptionCheck();
+    });
+  } catch (const std::exception& e) {
+    if (!env->ExceptionCheck()) throwIo(env, e.what());
+    return JNI_FALSE;
   }
 }
 

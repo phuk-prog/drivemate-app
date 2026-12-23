@@ -14,6 +14,7 @@ import com.drivemate.app.location.TraceRecorder
 import com.drivemate.app.map.MapEngine
 import com.drivemate.app.map.MapFeed
 import com.drivemate.app.map.MapPacks
+import com.drivemate.app.update.MapUpdates
 import com.drivemate.app.online.Online
 import com.drivemate.app.online.TrafficLayer
 import com.drivemate.app.routing.RoutingController
@@ -38,6 +39,8 @@ class DriveMateApp : Application() {
     lateinit var online: Online
     lateinit var routing: RoutingController
     lateinit var voice: Voice
+    lateinit var updates: MapUpdates
+        private set
     lateinit var mapPacks: MapPacks
     val feed = MapFeed()
     lateinit var phoneMap: MapEngine
@@ -56,10 +59,16 @@ class DriveMateApp : Application() {
         feed.add(phoneMap)
         mapPacks = MapPacks(this, scope) { reloadMaps() }
         reloadMaps()
+        updates = MapUpdates(scope, routing.core, mapPacks, driving = { routing.drive.value != null }, onWifi = routing.core::onWifi, onNewRouting = {
+            routing.reopen()
+            loadRoadside()
+        })
+        routing.newestRouting = updates::newestRouting
         scope.launch(Dispatchers.IO) {
             com.drivemate.app.engine.Engine.version // loads the native library
-            Navigation.setRoadside(Navigation.roadsideText(assets))
+            loadRoadside()
         }
+        scope.launch { updates.watch() }
         scope.launch { settings.values.collect { voice.muted = !it.voice } }
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
@@ -121,6 +130,9 @@ class DriveMateApp : Application() {
         gps.recorder = if (settings.values.value.recordDrives) TraceRecorder(File(filesDir, TraceRecorder.DIR)) else null
         gps.start()
     }
+
+    /** Cameras and lanes: the ones that came with the routing data, else the ones in the app. */
+    private fun loadRoadside() = Navigation.setRoadside(Navigation.roadsideText(assets, routing.core.folder))
 
     fun reloadMaps() {
         scope.launch(Dispatchers.IO) {

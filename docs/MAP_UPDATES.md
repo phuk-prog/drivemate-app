@@ -1,0 +1,27 @@
+# Map updates
+
+The maps are rebuilt every week in Drivemate-map (`tools/updates/README.md` there). A phone fetches only what changed.
+
+- **When:** while the app is open, on Wi-Fi, every six hours at most; or "Check for updates" in Settings. Never during a
+  drive: a drive stops it, and it carries on afterwards with what it already has.
+- **What:** the routing data, with its cameras and lanes, and the detailed regions that are on this phone.
+- **How** (`engine/src/data_delta.cpp`): a delta says which parts of the new file are in the old one, and holds the rest.
+  Roads are matched by what they are, not by their number, because one new road renumbers every road after it. Map
+  squares are patched inside their compression, so `gzip_same.cpp` packs them again: it gives the same bytes on every
+  device, which Android's own zlib does not promise. **Never change its output**: phones and the map builder must agree
+  (`gzip_is_readable_and_never_changes`).
+- **Safety:** the new file must match the published SHA-256 before it replaces the old one. A damaged or stopped update
+  leaves the map as it was.
+- **Asking first:** a phone whose map no delta leads from (older than ten weeks, or the release 5 data in format 3) needs
+  the whole file. The app says how big it is and waits for the button.
+
+Measured on one real week in December 2026:
+
+| | Whole file | Update |
+|---|---|---|
+| North West England, pictures | 245 MB | 0.7 MB |
+| London, pictures | 128 MB | 0.5 MB |
+| Route network, 53.0 to 54.0 N, 3.2 to 1.8 W (a sixth of UK roads) | 84 MB | 1.4 MB |
+| Names, limits and lanes, same area | 22 MB unpacked | 0.03 MB |
+
+By hand: `dm_data_delta make OLD NEW OUT.delta`, `apply OLD IN.delta NEW`, `pack IN.pmtiles OUT.pmtiles`.

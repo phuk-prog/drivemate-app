@@ -43,6 +43,19 @@ object Engine {
     /** The driver's pace from their last drives, each the real time over ours. */
     fun learnedPace(ratios: List<Double>): Double = nativeLearnedPace(ratios.toDoubleArray())
 
+    /**
+     * Builds the new map file [to] from [old] and a small update. False when [stop] said to stop. Throws IOException
+     * when the update is damaged or for another file. Takes seconds to minutes: call off the main thread.
+     */
+    @Throws(java.io.IOException::class)
+    fun applyDelta(old: String, delta: String, to: String, progress: DeltaProgress): Boolean = nativeApplyDelta(old, delta, to, progress)
+
+    fun interface DeltaProgress {
+        /** Gets 0 to 1 now and then; return false to stop. */
+        fun at(done: Double): Boolean
+    }
+
+    private external fun nativeApplyDelta(old: String, delta: String, to: String, progress: DeltaProgress): Boolean
     private external fun nativeTypicalBusyness(weekday: Int, hour: Double): Double
     private external fun nativeLearnedPace(ratios: DoubleArray): Double
     private external fun nativeVersion(): String

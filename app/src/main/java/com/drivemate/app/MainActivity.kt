@@ -33,6 +33,7 @@ import com.drivemate.app.routing.RoutingController
 import com.drivemate.app.ui.DriveScreen
 import com.drivemate.app.ui.GpsCard
 import com.drivemate.app.ui.HomeScreen
+import com.drivemate.app.ui.MapUpdatesCard
 import com.drivemate.app.ui.MapsCard
 import com.drivemate.app.ui.OfflineDataCard
 import com.drivemate.app.ui.PreviewScreen
@@ -384,6 +385,9 @@ class MainActivity : ComponentActivity() {
                         mapsCard = {
                             val packs by mapPacks.ui.collectAsState()
                             val e = gpsState.estimate
+                            val updating by app.updates.ui.collectAsState()
+                            if (dataReady || mapPacks.installedIds().isNotEmpty())
+                                MapUpdatesCard(updating, routing.core.mapDate, onCheck = { app.updates.check() }, onWhole = { app.updates.check(whole = true) })
                             MapsCard(packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh, onDownload = mapPacks::download, onDelete = mapPacks::delete)
                         },
                         gpsCard = {
