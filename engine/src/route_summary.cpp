@@ -16,6 +16,9 @@ RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripCon
     s.seconds = driveTiming(r, g, conditions).back();
     s.quietSeconds = driveTiming(r, g, {kQuietRoads, conditions.pace}).back();
     if (g.steps.size() >= 3 && g.steps[1].atM <= 30.0) s.firstAction = g.steps[1].text;
+    s.cameras = static_cast<int>(g.camerasAtM.size());
+    s.signals = static_cast<int>(g.signalsAtM.size());
+    s.humps = static_cast<int>(g.humpsAtM.size());
   }
   struct Use {
     double metres = 0;

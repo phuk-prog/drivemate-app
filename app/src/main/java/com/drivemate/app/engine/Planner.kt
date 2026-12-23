@@ -30,6 +30,12 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         val firstAction: String = "",
         /** On clear roads: what a live traffic delay is added to. */
         val quietSeconds: Double = seconds,
+        /** Speed cameras and average-speed zones on the route. */
+        val cameras: Int = 0,
+        /** Traffic lights on the route. */
+        val signals: Int = 0,
+        /** Speed humps, cushions and tables on the route. */
+        val humps: Int = 0,
     ) {
         /** The journey time: with the live delay when there is one, else with the usual delay for the time of day. */
         fun secondsWith(liveDelayS: Double?): Double = if (liveDelayS == null) seconds else quietSeconds + liveDelayS
@@ -37,7 +43,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
 
     val options: List<Option> = (0 until nativeCount(handle)).map { i ->
         val v = nativeInfo(handle, i)
-        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i), v[5])
+        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i), v[5], v[6].toInt(), v[7].toInt(), v[8].toInt())
     }
 
     override fun close() {

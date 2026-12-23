@@ -39,6 +39,13 @@ fun reason(o: Planner.Option, all: List<Planner.Option>): String {
     return "Another way"
 }
 
+/** What is on a route, in short: "4 cameras · 2 bumps · 6 lights", or "" when there is nothing to say. */
+internal fun routeCueText(cameras: Int, humps: Int, signals: Int): String = listOfNotNull(
+    if (cameras > 0) "$cameras camera${if (cameras == 1) "" else "s"}" else null,
+    if (humps > 0) "$humps bump${if (humps == 1) "" else "s"}" else null,
+    if (signals > 0) "$signals light${if (signals == 1) "" else "s"}" else null,
+).joinToString(" · ")
+
 /** The route preview: the routes on the map, one card each, and Go. */
 @Composable
 fun PreviewScreen(
@@ -71,6 +78,10 @@ fun PreviewScreen(
                     plan == null -> Text(preview.error ?: "No route", color = c.danger, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
                     else -> {
                         for (o in plan.options) RouteCard(o, plan.options, o.index == preview.selected, preview.traffic[o.index]?.delayS) { onSelect(o.index) }
+                        plan.options.getOrNull(preview.selected)?.let { o ->
+                            val on = routeCueText(o.cameras, o.humps, o.signals)
+                            if (on.isNotEmpty()) Text("On this route: $on", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
                         plan.options.getOrNull(preview.selected)?.firstAction?.takeIf { it.isNotBlank() }?.let {
                             Text("At the start · $it", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
