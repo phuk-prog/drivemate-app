@@ -53,17 +53,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** "Day map until 15:54 (sunset)" for the Auto theme; "" for a fixed theme. */
-private fun lightLine(choice: com.drivemate.app.ui.theme.ThemeChoice, sun: Engine.Sun, nowMs: Long): String {
-    if (choice != com.drivemate.app.ui.theme.ThemeChoice.Auto || sun.alwaysUp || sun.alwaysDown) return ""
-    val fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault())
-    return when {
-        nowMs < sun.riseMs -> "Night map until ${fmt.format(java.time.Instant.ofEpochMilli(sun.riseMs))} (sunrise)"
-        nowMs < sun.setMs -> "Day map until ${fmt.format(java.time.Instant.ofEpochMilli(sun.setMs))} (sunset)"
-        else -> "Night map (after sunset)"
-    }
-}
-
 class MainActivity : ComponentActivity() {
     private val app get() = application as DriveMateApp
     private val gps get() = app.gps
@@ -125,6 +114,29 @@ class MainActivity : ComponentActivity() {
                     kotlinx.coroutines.delay(5_000)
                 }
             }
+            // Home: how long to Home, Work and the last places from here. Worked out again after two minutes or 300 m.
+            var times by remember { mutableStateOf<Map<SavedPlace, com.drivemate.app.ui.TripTime>>(emptyMap()) }
+            LaunchedEffect(dataReady, screen, drive == null, v.home, v.work, v.recents, v.avoid) {
+                if (!dataReady || screen != Screen.Home || drive != null) return@LaunchedEffect
+                val places = (listOfNotNull(v.home, v.work) + v.recents.take(4)).distinct()
+                var atLat = 0.0
+                var atLon = 0.0
+                var atMs = 0L
+                while (true) {
+                    val e = gps.state.value.estimate
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (e != null && (atMs == 0L || now - atMs > 120_000 || Engine.distanceM(atLat, atLon, e.lat, e.lon) > 300.0)) {
+                        atLat = e.lat
+                        atLon = e.lon
+                        atMs = now
+                        for (p in places) {
+                            val t = withContext(Dispatchers.Default) { routing.tripTime(p, e.lat, e.lon, v.avoid) }
+                            times = if (t == null) times - p else times + (p to t)
+                        }
+                    }
+                    kotlinx.coroutines.delay(3_000)
+                }
+            }
             // Recent places saved before postcodes had a town: add it once.
             LaunchedEffect(dataReady, v.recents) {
                 if (!dataReady || v.recents.none { it.area.isBlank() }) return@LaunchedEffect
@@ -181,7 +193,9 @@ class MainActivity : ComponentActivity() {
                     androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                         .isAppearanceLightStatusBars = drive == null && !night
                 }
-                val mapView: @Composable (Modifier, Float) -> Unit = { m, cy -> DriveMap(app.phoneMap, night = night, centerY = cy, modifier = m) }
+                val mapView: @Composable (Modifier, Float, FloatArray) -> Unit = { m, cy, keep ->
+                    DriveMap(app.phoneMap, night = night, centerY = cy, modifier = m, keepClear = keep)
+                }
                 val offline: @Composable () -> Unit = {
                     OfflineDataCard(
                         coreState, searchState, routing.core.onWifi(), routing::download,
@@ -280,12 +294,13 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = screen != Screen.Home) { goHome() }
                 when (screen) {
                     Screen.Home -> HomeScreen(
-                        map = { m -> mapView(m.pointerInput(app.phoneMap) {
+                        map = { m, keep -> mapView(m.pointerInput(app.phoneMap) {
                             detectTapGestures(onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
-                        }, 0.55f) },
-                        home = v.home, work = v.work, estimate = gpsState.estimate,
+                        }, 0.48f, keep) },
+                        home = v.home, work = v.work, recents = v.recents, times = times, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
-                        whereLine = listOf(roadHere, lightLine(v.theme, sun, nowMs)).filter { it.isNotEmpty() }.joinToString(" \u00B7 "),
+                        whereLine = roadHere,
+                        onRecentre = { app.phoneMap.recentre(); homeZoom = 15.8 },
                         onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
                             ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
@@ -328,7 +343,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Preview -> {
                         val p = preview
                         PreviewScreen(
-                            map = { m -> mapView(m, 0.5f) },
+                            map = { m -> mapView(m, 0.5f, FloatArray(0)) },
                             preview = p ?: RoutingController.Preview(SavedPlace("", "", 0.0, 0.0), planning = false, error = startError),
                             startError = startError,
                             onSelect = routing::select,

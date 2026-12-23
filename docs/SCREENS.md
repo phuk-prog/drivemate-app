@@ -3,7 +3,7 @@
 ## Screens
 | Screen | What it does |
 |---|---|
-| Home | The map following you. "Where to?", Home and Work, the last 3 places. Until the offline data is on the phone, a card to download it (routing 860 MB + search 40 MB, Wi-Fi unless you say otherwise). |
+| Home | The map for looking around, "Where to?", Fuel / Parking / Charging. At the bottom: the road you are on, Home and Work with the minutes from here and arrival time (planned offline, again after two minutes or 300 m), then the last places. Zoom and back-to-me buttons. Until the offline data is on the phone, a card to download it (routing 860 MB + search 40 MB, Wi-Fi unless you say otherwise). |
 | Search | Offline, as you type: places, streets, postcodes, named places to go (shops, stations, attractions, fuel …). Nearest first. Also used to set Home and Work. |
 | Route preview | Up to 3 routes on the map (the picked one blue, others grey). Each card: time, extra minutes, distance, the main roads ("via M5, A38"), why ("Fastest", "Less motorway", "Shortest, 2 mi less"), tolls/ferries, arrival time. Go starts the drive on exactly that route. |
 | Driving | One navy panel: lanes, the turn, then the turn after it. On the map: the route, a white arrow and a plate naming the next road at the turn, and icons for cameras, traffic lights, speed bumps and the destination (`RouteMarkers.kt`, placed by `engine/src/map/route_markers.cpp`). Speed with the limit, and beside it the one warning that matters most: camera, lower limit, average speed, speed bump. Bar: search, minutes / arrival / distance, end (asks first). Sideways or on a wide screen the panel sits on the left. |

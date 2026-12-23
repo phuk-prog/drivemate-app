@@ -91,6 +91,17 @@ class RoutingController(
         return runCatching { val (c, w) = openRouting(); Engine.roadAt(c, w, lat, lon, headingDeg) }.getOrDefault("")
     }
 
+    /** How long it takes from here to [to] by the best route, offline; null when there is none. Call off the main thread. */
+    fun tripTime(to: SavedPlace, lat: Double, lon: Double, avoid: Int): com.drivemate.app.ui.TripTime? {
+        if (!core.installed()) return null
+        return runCatching {
+            val (c, w) = openRouting()
+            Planner.plan(c, w, lat, lon, to.lat, to.lon, Double.NaN, avoid).use { p ->
+                p.options.firstOrNull()?.let { com.drivemate.app.ui.TripTime(it.seconds, it.metres) }
+            }
+        }.getOrNull()
+    }
+
     /** Offline place search for a stop, near the car. Call off the main thread. */
     fun searchStops(text: String, nearLat: Double?, nearLon: Double?): List<Search.Result> =
         if (text.isBlank()) emptyList() else search(text, nearLat, nearLon).take(6)
