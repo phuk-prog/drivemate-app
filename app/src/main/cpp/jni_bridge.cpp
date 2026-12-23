@@ -505,12 +505,13 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Planner_nativeCount(JNIEnv*
   return static_cast<jint>(plan(h)->routes.size());
 }
 
-// metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads
+// metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads, cameras, signals, humps
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeInfo(JNIEnv* env, jclass, jlong h, jint i) {
   const auto& s = plan(h)->summaries.at(static_cast<size_t>(i));
-  const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0, s.quietSeconds};
-  jdoubleArray out = env->NewDoubleArray(6);
-  env->SetDoubleArrayRegion(out, 0, 6, v);
+  const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0, s.quietSeconds,
+                       static_cast<double>(s.cameras), static_cast<double>(s.signals), static_cast<double>(s.humps)};
+  jdoubleArray out = env->NewDoubleArray(9);
+  env->SetDoubleArrayRegion(out, 0, 9, v);
   return out;
 }
 

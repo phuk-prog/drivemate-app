@@ -18,6 +18,9 @@ struct RouteSummary {
   std::string firstAction;  // immediate turn to show before the driver starts
   double motorwayM = 0;
   bool toll = false, ferry = false;
+  int cameras = 0;  // speed cameras and average-speed zones on the route
+  int signals = 0;  // traffic lights on the route
+  int humps = 0;    // speed humps, cushions and tables on the route
 };
 
 RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripConditions& conditions = {});
