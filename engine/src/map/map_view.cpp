@@ -514,7 +514,7 @@ struct MapView::Impl {
         if (!it->second.tile) continue;  // nothing here
         const auto& t = it->second.tile;
         if (!gl.count(t.get())) {
-          if (uploads >= 16) {
+          if (uploads >= 32) {
             complete = false;
           } else {
             upload(t);
@@ -537,10 +537,23 @@ struct MapView::Impl {
         }
       }
     }
+    // Each missing tile's parent is asked for too, after the tiles themselves:
+    // a parent that is already loaded stands in at once, so the area is not blank.
+    std::vector<TileKey> requests = missing;
+    if (!missing.empty()) {
+      std::unordered_set<TileKey, TileKeyHash> asked(missing.begin(), missing.end());
+      for (const TileKey& k : missing) {
+        if (k.z <= 0) continue;
+        const TileKey p = parentAt(k, k.z - 1);
+        if (entries.count(p) || asked.count(p)) continue;
+        asked.insert(p);
+        requests.push_back(p);
+      }
+    }
     {
       std::lock_guard<std::mutex> l(mutex);
       queue.clear();
-      for (const TileKey& k : missing) queue.push_back(k);
+      for (const TileKey& k : requests) queue.push_back(k);
     }
     if (!missing.empty()) wake.notify_one();
     if (items.size() > 254) items.resize(254);
