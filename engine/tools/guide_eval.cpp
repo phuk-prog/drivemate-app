@@ -12,6 +12,7 @@
 #include <string>
 
 #include "dm/guidance.hpp"
+#include "dm/roadside.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/way_tags.hpp"
 
@@ -42,11 +43,12 @@ const char* typeName(dm::Maneuver m) {
 
 int main(int argc, char** argv) {
   if (argc < 5) {
-    std::fprintf(stderr, "usage: guide_eval CORE WAYS JOURNEYS.tsv OUT.tsv\n");
+    std::fprintf(stderr, "usage: guide_eval CORE WAYS JOURNEYS.tsv OUT.tsv [ROADSIDE.tsv,...]\n");
     return 2;
   }
   auto core = dm::RoutingCore::open(argv[1]);
   auto ways = dm::WayTagsFile::open(argv[2]);
+  const dm::Roadside roadside = argc > 5 ? dm::Roadside::read(argv[5]) : dm::Roadside{};
   std::ifstream in(argv[3]);
   std::ofstream out(argv[4]);
   std::string line;
@@ -64,7 +66,7 @@ int main(int argc, char** argv) {
     const dm::LatLon to{std::stod(c), std::stod(d)};
     try {
       const auto r = core->routes({std::stod(a), std::stod(b)}, to, {}).front();
-      const dm::Guidance g = dm::buildGuidance(r, *ways, to);
+      const dm::Guidance g = dm::buildGuidance(r, *ways, to, nullptr, &roadside);
       // DM_DEBUG=id:metres prints the raw junction facts within 80 m of that point.
       if (const char* dbg = std::getenv("DM_DEBUG")) {
         const std::string want(dbg);

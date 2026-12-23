@@ -1,8 +1,10 @@
 #pragma once
-// Speed cameras and average-speed zones for the whole UK, from OpenStreetMap,
-// each pinned to its road. Most cameras are mapped beside the road, not on it,
-// so the road details file does not have them; this small file (built by
-// tools/roadside_build.cpp) does, and ships inside the app.
+// Speed cameras, average-speed zones and the turn lanes of two-way roads for the
+// whole UK, from OpenStreetMap. Most cameras are mapped beside the road, not on
+// it, so the road details file does not have them, and it does not say which way
+// a two-way road was drawn, so not which lanes face the driver. Two small files
+// do, and ship inside the app: cameras pinned to their road
+// (tools/roadside_build.cpp) and lanes (tools/roadside/lanes.py).
 
 #include <cstdint>
 #include <string>
@@ -28,15 +30,27 @@ class Roadside {
   };
   // Reads the file's text. Lines it does not know are skipped (a newer file).
   static Roadside parse(const std::string& text);
+  // The same from files, comma separated (for the tools). Throws RoutingError if one cannot be read.
+  static Roadside read(const std::string& paths);
 
   // What the route passes, in metres along it (`pointAtM`: distance at each point).
   std::vector<double> camerasOn(const Route& route, const std::vector<double>& pointAtM) const;
   std::vector<std::pair<double, double>> zonesOn(const Route& route, const std::vector<double>& pointAtM) const;
 
+  // The turn lanes (as in OpenStreetMap's turn:lanes) facing a driver who comes
+  // to `node` along the two-way road `way`; "" when not known.
+  const std::string& lanesTowards(int64_t way, int64_t node) const;
+
+  size_t laneRoadCount() const { return lanes_.size(); }
   size_t cameraCount() const { return cameras_.size(); }
   size_t zoneCount() const { return zones_.size(); }
 
  private:
+  struct Lanes {
+    int64_t first = 0, last = 0;
+    std::string forward, backward;
+  };
+  std::unordered_map<int64_t, Lanes> lanes_;
   std::vector<Camera> cameras_;
   std::vector<Zone> zones_;
   std::unordered_map<int64_t, std::vector<int>> cells_;  // cameras by 0.01 degree square

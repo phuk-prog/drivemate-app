@@ -1,5 +1,7 @@
 #include "dm/roadside.hpp"
 
+#include <iterator>
+#include <fstream>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -35,6 +37,16 @@ Roadside Roadside::parse(const std::string& text) {
   std::string line;
   while (std::getline(in, line)) {
     if (line.size() < 2 || line[1] != '\t') continue;
+    if (line[0] == 'L') {
+      std::istringstream f(line.substr(2));
+      std::string way, first, last, forward, backward;
+      if (std::getline(f, way, '\t') && std::getline(f, first, '\t') && std::getline(f, last, '\t') &&
+          std::getline(f, forward, '\t') && std::getline(f, backward, '\t'))
+        r.lanes_[std::strtoll(way.c_str(), nullptr, 10)] = {std::strtoll(first.c_str(), nullptr, 10),
+                                                             std::strtoll(last.c_str(), nullptr, 10),
+                                                             forward == "-" ? "" : forward, backward == "-" ? "" : backward};
+      continue;
+    }
     std::vector<double> v;
     const char* p = line.c_str() + 2;
     for (char* end = nullptr;; p = end) {
@@ -51,6 +63,27 @@ Roadside Roadside::parse(const std::string& text) {
     }
   }
   return r;
+}
+
+Roadside Roadside::read(const std::string& paths) {
+  std::string text, path;
+  std::istringstream list(paths);
+  while (std::getline(list, path, ',')) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) throw RoutingError("cannot read " + path);
+    text.append(std::istreambuf_iterator<char>(f), {});
+    text += '\n';
+  }
+  return parse(text);
+}
+
+const std::string& Roadside::lanesTowards(int64_t way, int64_t node) const {
+  static const std::string none;
+  const auto it = lanes_.find(way);
+  if (it == lanes_.end() || it->second.first == it->second.last) return none;  // a loop has no ends
+  if (node == it->second.last) return it->second.forward;
+  if (node == it->second.first) return it->second.backward;
+  return none;
 }
 
 std::vector<double> Roadside::camerasOn(const Route& route, const std::vector<double>& pointAtM) const {

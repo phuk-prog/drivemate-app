@@ -306,11 +306,12 @@ private fun GuidancePanel(
             Row(
                 Modifier.fillMaxWidth().background(Color(0xFF0B1B33)).padding(vertical = 8.dp)
                     .semantics { contentDescription = "Lanes" },
-                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                // Six lanes or more: closer and smaller, so the outside one stays on the card.
+                horizontalArrangement = Arrangement.spacedBy(if (step.laneArrows.size > 5) 6.dp else 14.dp, Alignment.CenterHorizontally),
             ) {
                 step.laneArrows.forEachIndexed { i, a ->
                     val use = step.laneUse.getOrElse(i) { false }
-                    LaneArrow(a, use, Color.White, Color(0xFF5B6B84), size = 38.dp, straight = step.type == Navigation.Maneuver.Continue)
+                    LaneArrow(a, use, Color.White, Color(0xFF5B6B84), size = if (step.laneArrows.size > 5) 30.dp else 38.dp, straight = step.type == Navigation.Maneuver.Continue)
                 }
             }
         }

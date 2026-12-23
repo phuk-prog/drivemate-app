@@ -16,7 +16,7 @@ import org.robolectric.annotation.GraphicsMode
 class RoadsideAssetTest {
     @Test fun camera_file_ships_and_loads() {
         Engine.version // loads the native library
-        val text = RuntimeEnvironment.getApplication().assets.open(Navigation.ROADSIDE_ASSET).use { it.readBytes() }
+        val text = Navigation.roadsideText(RuntimeEnvironment.getApplication().assets)
         assertTrue("attribution is kept", String(text, 0, 200).contains("OpenStreetMap contributors"))
         assertTrue("the UK has thousands of cameras", Navigation.setRoadside(text) > 3000)
     }

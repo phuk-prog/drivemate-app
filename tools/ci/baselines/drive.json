@@ -12,12 +12,12 @@
   "synthetic.close_prompts": {
     "better": "lower",
     "tolerance": 0,
-    "value": 1.0
+    "value": 0.0
   },
   "synthetic.early_warning_pct": {
     "better": "higher",
     "tolerance": 0,
-    "value": 99.79
+    "value": 99.76
   },
   "synthetic.false_reroutes": {
     "better": "lower",
@@ -52,7 +52,7 @@
   "synthetic.steps": {
     "better": "exact",
     "tolerance": 0,
-    "value": 6933.0
+    "value": 6968.0
   },
   "traces.arrivals": {
     "better": "higher",
