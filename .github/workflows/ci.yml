@@ -40,7 +40,7 @@ jobs:
       - run: python3 tools/routing/fetch_core.py core
       - run: |
           cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_map_snapshot dm_search_eval
+          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_eta_eval dm_map_snapshot dm_search_eval
       - name: 1,000 journeys, same routes as the previous app
         run: |
           build/engine/dm_route_eval core/uk.dmcore route tools/routing/reference/journeys.tsv routes.tsv
@@ -62,6 +62,8 @@ jobs:
           with open("core/uk.dmcore.ways", "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
               print("Average-speed tags present:", data.find(b'"average_speed"') >= 0)
           PY
+      - name: Journey times - average speeds within 5% of the Department for Transport's
+        run: build/engine/dm_eta_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/journeys.tsv
       - name: Simulated drives (205 routes) - every step spoken in time, no false reroutes
         run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways synthetic tools/guidance/reference/journeys.tsv --roadside app/src/main/assets/roadside/uk-cameras.tsv --log drives.log | tee drives.out
       - name: Recorded drives with wrong turns (15) - reroutes and arrival

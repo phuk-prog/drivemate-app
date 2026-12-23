@@ -18,6 +18,10 @@ class DriveController(
     private val toLon: Double = 0.0,
     private val plannedSeconds: Double = 0.0,
     initialDelay: Double? = null,
+    /** The driver's pace when the drive began. */
+    private val pace: Double = 1.0,
+    /** At the end of a drive that kept to its route: its real time over ours at pace 1. */
+    private val onLearned: (Double) -> Unit = {},
 ) {
     data class Ui(
         val state: Navigation.State? = null,
@@ -70,12 +74,18 @@ class DriveController(
     }
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var wasOver = false
+    private var movingSince = 0L
+    private var learned = false
 
     init {
         onRoute(navigation.routePoints(), navigation.routeMarkers())
     }
 
     fun onEstimate(e: GpsFilter.Estimate, nowMs: Long) {
+        // With live traffic its delay is added to clear roads; without, the usual delay for the time is in the time.
+        val now = com.drivemate.app.engine.TripConditions.now(pace)
+        navigation.setConditions(if (trafficDelay == null) now else now.copy(busyness = com.drivemate.app.engine.TripConditions.QUIET))
+        if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
         val s = navigation.update(e)
         if (s.rerouted) {
             trafficDelay = null // it was for the old route
@@ -88,6 +98,12 @@ class DriveController(
         if (over && !wasOver) voice.chime()
         wasOver = over
         val prev = _ui.value
+        if (s.arrived && !learned) {
+            learned = true
+            // Only a whole drive on one route says how good our time was. Not one with a stop added or a new route.
+            val took = (android.os.SystemClock.elapsedRealtime() - movingSince) / 1000.0
+            if (movingSince > 0 && !prev.routeChanged && !s.rerouted && plannedSeconds >= 180.0) onLearned(took / (plannedSeconds / pace))
+        }
         _ui.value = Ui(
             state = s,
             plannedS = plannedSeconds,

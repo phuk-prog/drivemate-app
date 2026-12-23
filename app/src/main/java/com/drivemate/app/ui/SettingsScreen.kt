@@ -43,6 +43,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
 import java.io.File
+import kotlin.math.roundToInt
 
 /** Settings: look, voice, routes to avoid, saved places, offline data, maps, GPS check, about. */
 @Composable
@@ -89,6 +90,21 @@ fun SettingsScreen(
                 Toggle("Avoid motorways", v.avoidMotorways) { on -> onChange { it.copy(avoidMotorways = on) } }
                 Toggle("Avoid tolls", v.avoidTolls) { on -> onChange { it.copy(avoidTolls = on) } }
                 Toggle("Avoid ferries", v.avoidFerries) { on -> onChange { it.copy(avoidFerries = on) } }
+            }
+            Section("Arrival times") {
+                val n = v.driveRatios.size
+                val change = ((v.pace - 1) * 100).roundToInt()
+                Text(
+                    if (n == 0) "Worked out from the roads, their lights and the time of day. DriveMate also learns from your own drives as you finish them, on this phone only."
+                    else if (n < 8) "Learning from your drives: $n of the 8 needed before it changes any times. Kept on this phone only."
+                    else "Learned from your last $n drives: " + when {
+                        change > 0 -> "$change% longer than usual."
+                        change < 0 -> "${-change}% shorter than usual."
+                        else -> "about as usual."
+                    } + " Kept on this phone only.",
+                    color = c.textMuted, fontSize = 14.sp,
+                )
+                if (n > 0) TextButton(onClick = { onChange { it.copy(driveRatios = emptyList()) } }) { Text("Start learning again", color = c.route) }
             }
             Section("Places") {
                 SavedLine("Home", v.home?.let { "${it.name}${if (it.area.isNotEmpty()) ", " + it.area else ""}" }) { onChange { it.copy(home = null) } }

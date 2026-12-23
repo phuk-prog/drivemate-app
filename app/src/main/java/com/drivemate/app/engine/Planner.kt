@@ -2,7 +2,19 @@ package com.drivemate.app.engine
 
 import java.io.IOException
 
-/** Up to three routes for the route preview, kept until one is picked to drive. */
+/** What a journey time allows for: the usual delay for the time of day, and this driver's own pace. */
+data class TripConditions(val busyness: Double = 1.0, val pace: Double = 1.0) {
+    companion object {
+        /** Clear roads: for adding a live traffic delay to. */
+        const val QUIET = 0.44
+
+        /** Now, on this phone's clock, to the nearest ten minutes. */
+        fun now(pace: Double, at: java.time.LocalDateTime = java.time.LocalDateTime.now()) =
+            TripConditions(Engine.typicalBusyness(at.dayOfWeek.value - 1, (at.hour * 6 + at.minute / 10) / 6.0), pace)
+    }
+}
+
+/** Up to three routes for the route preview, quickest first, kept until one is picked to drive. */
 class Planner private constructor(internal var handle: Long, val toLat: Double, val toLon: Double) : AutoCloseable {
     data class Option(
         val index: Int,
@@ -16,11 +28,16 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         /** lat, lon, lat, lon, ... for the map. */
         val points: DoubleArray,
         val firstAction: String = "",
-    )
+        /** On clear roads: what a live traffic delay is added to. */
+        val quietSeconds: Double = seconds,
+    ) {
+        /** The journey time: with the live delay when there is one, else with the usual delay for the time of day. */
+        fun secondsWith(liveDelayS: Double?): Double = if (liveDelayS == null) seconds else quietSeconds + liveDelayS
+    }
 
     val options: List<Option> = (0 until nativeCount(handle)).map { i ->
         val v = nativeInfo(handle, i)
-        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i))
+        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i), v[5])
     }
 
     override fun close() {
@@ -35,13 +52,15 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         @Throws(IOException::class)
         fun plan(
             core: RoutingCore, ways: WayDetails, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double,
-            headingDeg: Double, avoid: Int,
+            headingDeg: Double, avoid: Int, conditions: TripConditions = TripConditions(),
         ): Planner = Planner(
-            nativePlan(core.nativeHandle, ways.nativeHandle, fromLat, fromLon, toLat, toLon, headingDeg, avoid), toLat, toLon,
+            nativePlan(core.nativeHandle, ways.nativeHandle, fromLat, fromLon, toLat, toLon, headingDeg, avoid,
+                conditions.busyness, conditions.pace), toLat, toLon,
         )
 
         @JvmStatic private external fun nativePlan(
             core: Long, ways: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double, avoid: Int,
+            busyness: Double, pace: Double,
         ): Long
         @JvmStatic private external fun nativeFree(h: Long)
         @JvmStatic private external fun nativeCount(h: Long): Int

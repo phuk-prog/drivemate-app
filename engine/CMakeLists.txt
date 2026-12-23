@@ -19,6 +19,7 @@ add_library(dm_engine STATIC
   src/way_tags.cpp
   src/guidance.cpp
   src/roadside.cpp
+  src/trip_time.cpp
   src/navigator.cpp
   src/route_summary.cpp
   src/traffic.cpp
@@ -114,6 +115,9 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_drive_eval PRIVATE dm_engine)
   add_executable(dm_guide_eval tools/guide_eval.cpp)
   target_link_libraries(dm_guide_eval PRIVATE dm_engine)
+  # Average speeds against the Department for Transport's.
+  add_executable(dm_eta_eval tools/eta_eval.cpp)
+  target_link_libraries(dm_eta_eval PRIVATE dm_engine)
   add_executable(dm_roadside_build tools/roadside_build.cpp)
   target_link_libraries(dm_roadside_build PRIVATE dm_engine)
   # Simulated drives on a road network given on the command line (not run by ctest; needs road data).

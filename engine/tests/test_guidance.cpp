@@ -3,6 +3,7 @@
 
 #include "check.hpp"
 #include "dm/guidance.hpp"
+#include "dm/trip_time.hpp"
 #include "dm/route_summary.hpp"
 #include "dm/way_tags.hpp"
 
@@ -225,8 +226,14 @@ TEST(drive_timing_and_lower_limit_lookahead) {
   const auto eta = dm::driveTiming(r, g);
   CHECK_NEAR(dm::summarizeRoute(r, t).seconds, eta.back(), 0.001);
   CHECK_EQ(r.elapsedS[1], 5.0);
-  CHECK_NEAR(eta[1], 300.0 / (45 * 0.44704) + 5, 0.1);
-  CHECK_NEAR(eta.back() - eta[1], 40, 0.1);
+  // 300 m of A road at a 43 mph clear-road speed with its usual delay, then the turn into the side road.
+  CHECK_NEAR(eta[1], 300 / 1609.344 * (3600 / 43.0 + 14) + 9 + 3, 0.1);
+  CHECK_NEAR(eta.back() - eta[1], 40, 0.1);  // the router has the side road slower: kept
+  // Busier takes longer, quieter less, and a slower driver longer still.
+  CHECK(dm::driveTiming(r, g, {1.4, 1.0}).back() > eta.back());
+  CHECK(dm::driveTiming(r, g, {dm::kQuietRoads, 1.0}).back() < eta.back());
+  CHECK_NEAR(dm::driveTiming(r, g, {1.0, 1.2}).back(), eta.back() * 1.2, 0.01);
+  CHECK(dm::summarizeRoute(r, t).quietSeconds < dm::summarizeRoute(r, t).seconds);
   double gap = 0;
   CHECK_EQ(dm::lowerLimitAhead(g, 0, 0, gap), 0);
   CHECK_EQ(dm::lowerLimitAhead(g, 0, 150, gap), 30);
@@ -414,4 +421,44 @@ TEST(guidance_the_slip_before_a_turn_is_part_of_the_turn) {
   CHECK_EQ(s->text, std::string("Turn right onto the A560"));
   CHECK(std::fabs(s->atM - 300) < 2);        // from where the slip starts...
   CHECK(std::fabs(s->leaveAtM - 318) < 2);   // ...until the turn is made
+}
+
+TEST(trip_time_lights_bumps_and_the_time_of_day) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "Stockport Road"}, {"ref", "A560"}, {"maxspeed", "30 mph"}});
+  std::vector<dm::LatLon> pts;
+  for (int i = 0; i <= 10; ++i) pts.push_back(at(0, i * 100.0));
+  const auto r = route(pts, std::vector<int64_t>(10, 1));
+  const double clear = dm::driveTiming(r, dm::buildGuidance(r, t, pts.back())).back();
+  t.node(1004, {{"highway", "traffic_signals"}});
+  const double lights = dm::driveTiming(r, dm::buildGuidance(r, t, pts.back())).back();
+  CHECK_NEAR(lights - clear, 15, 0.1);
+  t.node(1007, {{"traffic_calming", "hump"}});
+  CHECK_NEAR(dm::driveTiming(r, dm::buildGuidance(r, t, pts.back())).back() - lights, 1.5, 0.1);
+  // Rush hour is the slowest, night the quickest, Sunday morning quiet.
+  CHECK(dm::typicalBusyness(1, 17) > dm::typicalBusyness(1, 12));
+  CHECK(dm::typicalBusyness(1, 8) > dm::typicalBusyness(1, 12));
+  CHECK(dm::typicalBusyness(1, 3) < 0.5);
+  CHECK(dm::typicalBusyness(6, 8) < dm::typicalBusyness(1, 8));
+  CHECK_NEAR(dm::typicalBusyness(1, 24), dm::typicalBusyness(2, 0), 0.01);
+  // The published periods: 7-10 is 1.16 times the average, 10-16 1.08, 16-19 1.35.
+  auto mean = [](double from, double to) {
+    double sum = 0;
+    for (int k = 0; k < 60; ++k) sum += dm::typicalBusyness(2, from + (to - from) * (k + 0.5) / 60);
+    return sum / 60;
+  };
+  CHECK_NEAR(mean(7, 10), 1.16, 0.06);
+  CHECK_NEAR(mean(10, 16), 1.08, 0.06);
+  CHECK_NEAR(mean(16, 19), 1.35, 0.06);
+}
+
+TEST(pace_is_learned_slowly_and_ignores_odd_drives) {
+  CHECK_EQ(dm::learnedPace({}), 1.0);
+  CHECK_EQ(dm::learnedPace(std::vector<double>(7, 1.3)), 1.0);                 // too few to go on
+  CHECK_NEAR(dm::learnedPace(std::vector<double>(8, 1.2)), 1.10, 0.001);       // a pattern: half way
+  CHECK(dm::learnedPace(std::vector<double>(20, 1.2)) > 1.14);                 // a habit: most of the way
+  std::vector<double> odd(8, 1.2);
+  odd.push_back(3.5);  // a stop at the shops does not count
+  CHECK_NEAR(dm::learnedPace(odd), 1.10, 0.001);
+  CHECK(dm::learnedPace(std::vector<double>(50, 1.8)) <= 1.35);
 }
