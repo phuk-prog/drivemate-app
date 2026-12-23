@@ -365,3 +365,53 @@ TEST(guidance_straight_middle_lanes_only_when_needed) {
   t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "left|none|right"}});
   CHECK(!find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::Continue));
 }
+
+// Hollywood Way into Brinksway, Stockport: a right turn at the lights drawn as
+// five small bends, with the same road number on both sides. It was not said.
+TEST(guidance_a_long_curve_onto_another_street_is_a_turn) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "Hollywood Way"}, {"ref", "A560"}, {"oneway", "yes"}});
+  t.way(2, {{"highway", "primary"}, {"name", "Brinksway"}, {"ref", "A560"}, {"oneway", "yes"}});
+  t.way(3, {{"highway", "primary"}, {"name", "Brinksway"}, {"ref", "A560"}});
+  std::vector<dm::LatLon> pts{at(180, 300), kC};
+  double heading = 0;
+  for (double bend : {14.0, 19.0, 13.0, 29.0}) {
+    heading += bend;
+    pts.push_back(dm::destination(pts.back(), heading, 8));
+  }
+  pts.push_back(dm::destination(pts.back(), heading, 300));
+  auto r = route(pts, {1, 2, 2, 2, 2, 2});
+  r.exits[1] = {{3, 262.0}};  // the other way along Brinksway
+  r.choices[1] = 2;
+  const auto g = dm::buildGuidance(r, t, pts.back());
+  const dm::Step* s = find(g, dm::Maneuver::Right);
+  CHECK(s != nullptr);
+  if (s) CHECK_EQ(s->road, std::string("Brinksway"));
+  CHECK_EQ(g.steps.size(), static_cast<size_t>(3));  // said once
+  // The same curve with no other street there is just a bend.
+  r.exits.clear();
+  r.choices.clear();
+  CHECK(find(dm::buildGuidance(r, t, pts.back()), dm::Maneuver::Right) == nullptr);
+}
+
+// Edgeley Road into Stockport Road: "keep right" 18 m before "turn right" is one turn.
+TEST(guidance_the_slip_before_a_turn_is_part_of_the_turn) {
+  FakeTags t;
+  t.way(1, {{"highway", "secondary"}, {"name", "Edgeley Road"}, {"ref", "B5465"}, {"oneway", "yes"}});
+  t.way(2, {{"highway", "primary"}, {"name", "Stockport Road"}, {"ref", "A560"}});
+  const auto slip = dm::destination(kC, 27, 18);
+  const auto far = dm::destination(slip, 110, 300);
+  auto r = route({at(180, 300), kC, slip, far}, {1, 1, 2});
+  r.exits[1] = {{1, 347.0}};
+  r.choices[1] = 2;
+  r.exits[2] = {{2, 290.0}};
+  r.choices[2] = 2;
+  const auto g = dm::buildGuidance(r, t, far);
+  CHECK(find(g, dm::Maneuver::KeepRight) == nullptr);
+  const dm::Step* s = find(g, dm::Maneuver::Right);
+  CHECK(s != nullptr);
+  if (!s) return;
+  CHECK_EQ(s->text, std::string("Turn right onto the A560"));
+  CHECK(std::fabs(s->atM - 300) < 2);        // from where the slip starts...
+  CHECK(std::fabs(s->leaveAtM - 318) < 2);   // ...until the turn is made
+}

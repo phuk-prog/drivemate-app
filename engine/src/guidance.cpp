@@ -134,6 +134,18 @@ struct Ctx {
     if (distanceM(r.points[i], after) < 3.0) return bearingDeg(r.points[i], r.points[i + 1]);
     return bearingDeg(r.points[i], after);
   }
+  // A turn made as a long curve: the change of heading from i to where the curve
+  // is done (45 to 70 m on), when no single bend on the way is sharp enough to be
+  // a turn of its own. 0 when there is no such curve.
+  double curveFrom(size_t i) const {
+    if (d[i] + 70.0 > d.back()) return 0.0;
+    for (size_t k = i; k + 1 < r.points.size() && d[k] <= d[i] + 70.0; ++k) {
+      if (k == 0) continue;
+      const double bend = norm180(bearingDeg(r.points[k], r.points[k + 1]) - bearingDeg(r.points[k - 1], r.points[k]));
+      if (std::fabs(bend) > 40.0) return 0.0;
+    }
+    return norm180(bearingDeg(along(d[i] + 45.0), along(d[i] + 70.0)) - inBearing(i));
+  }
   const std::vector<RouteExit>& exitsAt(size_t i) const {
     static const std::vector<RouteExit> none;
     auto it = r.exits.find(static_cast<int>(i));
@@ -573,6 +585,28 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     bool overMinor = true;
     for (const auto& o : others) overMinor &= isLink(*o.second) || highway(*o.second) == "service" ||
                                              (isFast(in) && !isFast(*o.second));
+    // Turning onto another street by a long curve at a crossroads (Hollywood Way
+    // into Brinksway: both the A560, 75 degrees in five small bends). Each bend
+    // looks like following the road; to the driver it is a turn.
+    if (std::fabs(turn) < 60.0 && !isFast(in) && !isFast(out) && !nameOf(in).empty() && !nameOf(out).empty() &&
+        nameOf(in) != nameOf(out)) {
+      const double curve = c.curveFrom(i);
+      bool crossroads = false;
+      for (const auto& o : others)
+        crossroads |= !isLink(*o.second) && highway(*o.second) != "service" && std::fabs(o.first) > 45.0;
+      if (crossroads && std::fabs(curve) >= 55.0 && std::fabs(curve) < 150.0) {
+        const bool left = curve < 0;
+        fillRoad(s, out);
+        s.type = left ? Maneuver::Left : Maneuver::Right;
+        s.turnDeg = curve;
+        s.leaveAtM = c.d[i] + 45.0;
+        s.branches.clear();
+        s.text = std::string("Turn ") + (left ? "left" : "right") + onto(out);
+        s.lanes = lanesFor(in, dirOf(curve));
+        g.steps.push_back(s);
+        continue;
+      }
+    }
     if (straightest && std::fabs(turn) < 60.0 && (sameRoad || (overMinor && !isLink(out) && std::fabs(turn) < 30.0))) {
       // A through lane can be in the middle, or shared with an exit. Never
       // infer lane numbers from the side of a slip road.
@@ -691,6 +725,20 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     if (a.type == Maneuver::Continue && b.type == a.type && a.text == b.text &&
         a.ref == b.ref && a.lanes.arrows == b.lanes.arrows && a.lanes.use == b.lanes.use &&
         b.atM - a.atM < 30.0) {
+      g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
+      continue;
+    }
+    // Keeping left into the short slip of a left turn is part of that turn, not
+    // something to do first: say the turn, from where the slip starts.
+    const int keep = a.type == Maneuver::KeepLeft ? -1 : a.type == Maneuver::KeepRight ? 1 : 0;
+    if (keep != 0 && keep == side(b.type) && b.atM - a.atM < 60.0 && a.junction.empty() &&
+        !isFast(*c.piece[static_cast<size_t>(a.point) - 1])) {
+      Step merged = b;
+      merged.point = a.point;
+      merged.atM = a.atM;
+      merged.leaveAtM = b.atM;
+      if (merged.lanes.arrows.empty()) merged.lanes = a.lanes;
+      g.steps[k] = merged;
       g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
       continue;
     }
