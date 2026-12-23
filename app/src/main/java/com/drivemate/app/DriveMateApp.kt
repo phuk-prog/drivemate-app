@@ -55,6 +55,10 @@ class DriveMateApp : Application() {
         feed.add(phoneMap)
         mapPacks = MapPacks(this, scope) { reloadMaps() }
         reloadMaps()
+        scope.launch(Dispatchers.IO) {
+            com.drivemate.app.engine.Engine.version // loads the native library
+            Navigation.setRoadside(assets.open(Navigation.ROADSIDE_ASSET).use { it.readBytes() })
+        }
         scope.launch { settings.values.collect { voice.muted = !it.voice } }
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.

@@ -90,7 +90,8 @@ struct Guidance {
   std::vector<RoadPiece> pieces;      // one per piece (points - 1)
   std::vector<double> camerasAtM;     // speed cameras on the route
   std::vector<double> signalsAtM;     // traffic lights on the route (static OSM signals)
-  std::vector<double> humpsAtM;       // speed humps, tables and bumps on the route
+  std::vector<double> humpsAtM;       // speed humps, cushions, tables and bumps on the route
+  std::vector<double> averageFromM;   // where average-speed zones start (also in camerasAtM)
 };
 
 // Lane numbers run left to right in the UK.
@@ -116,6 +117,8 @@ int lowerLimitAhead(const Guidance& g, size_t piece, double alongM, double& dist
 
 // Motorway junction numbers, when the routing core's road details lack them
 // (the map packs have them as labels). Returns "" when none is near.
+class Roadside;  // speed cameras and zones not in the road details (roadside.hpp)
+
 class JunctionSource {
  public:
   virtual ~JunctionSource() = default;
@@ -126,7 +129,7 @@ class JunctionSource {
 // (for "your destination is on the left"). Throws RoutingError if the road
 // details do not match the route.
 Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destination,
-                       const JunctionSource* junctions = nullptr);
+                       const JunctionSource* junctions = nullptr, const Roadside* roadside = nullptr);
 
 // "1st", "2nd", "3rd", "4th", ...
 std::string ordinal(int n);

@@ -44,7 +44,7 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
 }
 
 void Navigator::use(Route r) {
-  Guidance g = buildGuidance(r, tags_, to_, junctions_);
+  Guidance g = buildGuidance(r, tags_, to_, junctions_, roadside_);
   etaElapsedS_ = driveTiming(r, g);
   section_ = {};
   saved_.match(r, g);
@@ -307,7 +307,9 @@ void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
     if (d > reach) return;  // the rest are further on
     if (est.t - lastPromptT_ < cfg_.minPromptGapS) return;
     cameraSaid_[i] = 1;
-    s.say.push_back("Speed camera ahead");
+    const auto& zones = guidance_.averageFromM;
+    const bool average = std::any_of(zones.begin(), zones.end(), [&](double z) { return std::fabs(z - cams[i]) < 60.0; });
+    s.say.push_back(average ? "Average speed cameras ahead" : "Speed camera ahead");
     lastPromptT_ = est.t;
     return;
   }

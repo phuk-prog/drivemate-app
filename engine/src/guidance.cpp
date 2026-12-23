@@ -1,4 +1,5 @@
 #include "dm/guidance.hpp"
+#include "dm/roadside.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -344,7 +345,7 @@ std::string ordinal(int n) {
 }
 
 Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destination,
-                       const JunctionSource* junctions) {
+                       const JunctionSource* junctions, const Roadside* roadside) {
   if (route.points.size() < 2 || route.ways.size() + 1 != route.points.size() ||
       route.nodeIds.size() != route.points.size())
     throw RoutingError("Route is incomplete");
@@ -375,9 +376,25 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     if (nt) {
       const std::string calming = nt->get("traffic_calming");
       if (calming.find("hump") != std::string::npos || calming.find("table") != std::string::npos ||
-          calming.find("bump") != std::string::npos)
+          calming.find("bump") != std::string::npos || calming.find("cushion") != std::string::npos)
         g.humpsAtM.push_back(c.d[i]);
     }
+  }
+  if (roadside) {
+    std::vector<double> more = roadside->camerasOn(route, c.d);
+    for (const auto& [from, to] : roadside->zonesOn(route, c.d)) {
+      g.averageFromM.push_back(from);
+      more.push_back(from);
+      // The app measures the average speed from here to the end of the zone.
+      for (size_t i = 0; i + 1 < n; ++i)
+        if (c.d[i] >= from - 1.0 && c.d[i] < to) g.pieces[i].averageZone = true;
+    }
+    // Not twice for one the road details have as well.
+    for (double at : more) {
+      const bool known = std::any_of(g.camerasAtM.begin(), g.camerasAtM.end(), [&](double k) { return std::fabs(k - at) < 60.0; });
+      if (!known) g.camerasAtM.push_back(at);
+    }
+    std::sort(g.camerasAtM.begin(), g.camerasAtM.end());
   }
 
   // Depart.

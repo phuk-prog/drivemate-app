@@ -7,6 +7,7 @@
 - Check the CI prompt review lines for steps with no action prompt before a junction. The check measures generated instructions, not when a speech synthesiser finishes playing them.
 
 ## What it does
+- **Speed cameras and average-speed zones** (`engine/src/roadside.cpp`): most cameras are mapped beside the road, so the road details file has only a third of them. `app/src/main/assets/roadside/uk-cameras.tsv` has them all (3,558 cameras, 42 zones, 109 KB), each pinned to its road and, where OpenStreetMap says so, to one direction. Rebuild it from a UK extract (the `uk-map-*` release in Drivemate-map): `tools/roadside/extract.py uk.osm.pbf cams.tsv`, then `dm_roadside_build uk.dmcore uk.dmcore.ways cams.tsv app/src/main/assets/roadside/uk-cameras.tsv`. (c) OpenStreetMap contributors, ODbL.
 - **Road details** (`engine/src/way_tags.cpp`): reads `uk.dmcore.ways` (formats 1 and 2), which holds names, road numbers, lanes and speed limits per road, plus traffic lights, cameras and mini-roundabouts per point. Memory-mapped, with its own small JSON reader.
 - **Instructions** (`engine/src/guidance.cpp`), UK wording:
   - **Only where there's a real choice.** Bends, name changes and side roads peeling off get no instruction when you simply follow the road. Exceptions include a forced turn, a mapped through-lane decision and an earlier fast-road split before the intended exit.

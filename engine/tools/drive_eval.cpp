@@ -18,12 +18,14 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <random>
 #include <sstream>
 #include <string>
 #include <vector>
 
+#include "dm/roadside.hpp"
 #include "dm/gps_filter.hpp"
 #include "dm/navigator.hpp"
 
@@ -123,6 +125,17 @@ int main(int argc, char** argv) {
   std::ofstream log;
   for (int i = 4; i + 1 < argc; ++i)
     if (std::string(argv[i]) == "--log") log.open(argv[i + 1]);
+  // The app's camera file, so the drives warn as the app does.
+  dm::Roadside roadside;
+  for (int i = 4; i + 1 < argc; ++i)
+    if (std::string(argv[i]) == "--roadside") {
+      std::ifstream f(argv[i + 1], std::ios::binary);
+      if (!f) {
+        std::fprintf(stderr, "cannot read %s\n", argv[i + 1]);
+        return 2;
+      }
+      roadside = dm::Roadside::parse({std::istreambuf_iterator<char>(f), {}});
+    }
   int failed = 0;
   auto require = [&](bool ok, const std::string& what) {
     if (!ok) {
@@ -143,6 +156,7 @@ int main(int argc, char** argv) {
       if (j.size() < 6) continue;
       const dm::LatLon from{std::stod(j[2]), std::stod(j[3])}, to{std::stod(j[4]), std::stod(j[5])};
       dm::Navigator nav(*core, *ways);
+      nav.setRoadside(&roadside);
       std::string err;
       if (!nav.start(from, to, std::nan(""), &err)) {
         std::printf("%s: no route (%s)\n", j[0].c_str(), err.c_str());
@@ -191,7 +205,7 @@ int main(int argc, char** argv) {
         arrived |= s.arrived;
         if (nav.reroutes() > 0) break;  // the rest no longer matches this route
         for (const std::string& say : s.say) {
-          if (say.find("Speed camera") != std::string::npos) ++camWarned;
+          if (say.find("peed camera") != std::string::npos) ++camWarned;
           if (say.find("Speed limit ") != std::string::npos) ++limitWarned;
           if (t - lastSay < 1.5) ++tooClose;
           gaps.push_back(t - lastSay);
@@ -207,7 +221,7 @@ int main(int argc, char** argv) {
           }
           // Only step prompts count, as in the navigator (camera and limit warnings do not
           // set its last spoken instruction).
-          if (s.stepIndex >= 0 && say.find("Speed camera") == std::string::npos && say.find("Speed limit ") == std::string::npos)
+          if (s.stepIndex >= 0 && say.find("peed camera") == std::string::npos && say.find("Speed limit ") == std::string::npos)
             saidAt.push_back({static_cast<size_t>(s.stepIndex), guide.steps[s.stepIndex].atM, say});
           lastHeardT = t;
           if (log.is_open()) log << j[0] << " t=" << t << " to step " << s.stepIndex << " (" << s.toStepM << " m): " << say << "\n";
@@ -322,6 +336,7 @@ int main(int argc, char** argv) {
           }
         }
         dm::Navigator nav(*core, *ways);
+        nav.setRoadside(&roadside);
         dm::GpsFilter filter;
         bool started = false, arrived = false;
         int rapid = 0;
