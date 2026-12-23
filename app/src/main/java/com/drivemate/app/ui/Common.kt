@@ -2,6 +2,7 @@ package com.drivemate.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -178,7 +179,7 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
 fun RoundButton(g: Glyph, description: String, size: Dp = 52.dp, onClick: () -> Unit) {
     val c = LocalDmColors.current
     Box(
-        Modifier.size(size).clip(CircleShape).background(c.surface).clickable(onClick = onClick)
+        Modifier.size(size).clip(CircleShape).background(c.surface).border(1.5.dp, c.surfaceLine, CircleShape).clickable(onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) { GlyphIcon(g, c.text) }

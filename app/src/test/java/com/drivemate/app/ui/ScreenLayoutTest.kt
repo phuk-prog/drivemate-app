@@ -72,15 +72,15 @@ class ScreenLayoutTest {
     // --- Home ---
 
     @Test fun home_portrait() = homeAt(0)
-    @Test fun home_landscape() = homeAt(1)
-    @Test fun home_wide() = homeAt(2)
+    @Test @Config(qualifiers = "w800dp-h360dp") fun home_landscape() = homeAt(1)
+    @Test @Config(qualifiers = "w1280dp-h480dp") fun home_wide() = homeAt(2)
 
     private fun homeAt(i: Int) {
         val (w, h) = sizes[i]
         var allowed = 0
         setScreen(w, h) {
             HomeScreen(
-                map = { Box(it.fillMaxSize()) },
+                map = { m, _ -> Box(m.fillMaxSize()) },
                 home = null,
                 work = null,
                 estimate = null,
