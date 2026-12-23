@@ -359,6 +359,13 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     const Tags* nt = tags.node(route.nodeIds[i]);
     if (nt && nt->get("highway") == "speed_camera") g.camerasAtM.push_back(c.d[i]);
     if (nt && nt->get("highway") == "traffic_signals") g.signalsAtM.push_back(c.d[i]);
+    // A25: speed humps, tables and bumps (OSM traffic_calming on the node).
+    if (nt) {
+      const std::string calming = nt->get("traffic_calming");
+      if (calming.find("hump") != std::string::npos || calming.find("table") != std::string::npos ||
+          calming.find("bump") != std::string::npos)
+        g.humpsAtM.push_back(c.d[i]);
+    }
   }
 
   // Depart.

@@ -43,6 +43,8 @@ struct NavState {
   int camerasAhead = 0;        // speed cameras ahead within 2 km
   double nextSignalM = -1;     // to the nearest traffic lights ahead (within 1 km), or -1
   int signalsAhead = 0;        // traffic lights ahead within 1 km
+  double nextHumpM = -1;       // to the nearest speed hump or bump ahead (within 500 m), or -1
+  int humpsAhead = 0;          // humps and bumps ahead within 500 m
   double sectionMph = 0;
   bool sectionActive = false;
   double remainingM = 0.0;
