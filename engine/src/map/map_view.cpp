@@ -663,7 +663,7 @@ struct MapView::Impl {
       prog = progress;
     }
     // Wider when zoomed out a little, so it stays easy to see.
-    const double fillPx = std::clamp(4.0 + (cam.zoom - 10) * 1.6, 4.0, 14.0);
+    const double fillPx = std::clamp(4.0 + (cam.zoom - 10) * 1.6, 6.0, 14.0);
     const bool day = th == Theme::Day;
     if (altCount) {
       const Rgba c = rgb(day ? 0x8796AD : 0x23324A), f = rgb(day ? 0xA9B9D2 : 0x4C6286);

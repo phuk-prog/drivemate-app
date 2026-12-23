@@ -263,8 +263,8 @@ private fun DriveCards(
                             c.onBrand, if (cruise) 48.dp else 60.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        val d = Engine.displayDistance(s.toStepM) // yards below one mile
-                        Text("${d.value} ${d.unit}", color = c.onBrand, fontSize = if (cruise || d.value.length >= 4) 36.sp else 42.sp,
+                        val dText = turnDistanceText(s.toStepM) // yards below one mile, feet for the last 0.1 mile (C2)
+                        Text(dText, color = c.onBrand, fontSize = if (cruise || dText.substringBefore(' ').length >= 4) 36.sp else 42.sp,
                             fontWeight = FontWeight.Bold, maxLines = 1)
                         if (action.isNotBlank()) Text(action, color = c.onBrand, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         if (!cruise) {
@@ -291,13 +291,9 @@ private fun DriveCards(
         when {
             s != null && nowMs < ui.newRouteUntil -> StatusLine("New route", c.text)
             s?.offRoute == true -> Unit
-            then != null && s?.arrived != true -> {
-                val d = Engine.displayDistance(s!!.thenGapM)
-                val what = when {
-                    then.type == Navigation.Maneuver.Roundabout && then.roundaboutExit > 0 ->
-                        "${ordinal(then.roundaboutExit)} exit" + (then.ref.ifEmpty { then.road }.let { if (it.isEmpty()) "" else " \u00B7 $it" })
-                    else -> then.text
-                }
+            // C4: the arrival is not a next turn, so it is not shown here (the bottom bar shows it).
+            then != null && s?.arrived != true && then.type != Navigation.Maneuver.Arrive -> {
+                // C1: arrow and distance only, like Waze's then-line; the full text stays on the main card.
                 // A22: slim strip, like Waze's then-line.
                 Row(
                     Modifier.reportBox("then", report).fillMaxWidth().background(c.surface, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -305,7 +301,7 @@ private fun DriveCards(
                 ) {
                     Text("Then", color = c.textMuted, fontSize = 13.sp)
                     ManeuverIcon(then.type, then.turnDeg, c.text, 22.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
-                    Text("${d.value} ${d.unit} · $what", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    Text(turnDistanceText(s!!.thenGapM), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
             }
@@ -406,7 +402,8 @@ private fun DriveCards(
                     Text("mph", color = if (ui.overLimit) Color.White else c.textMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
-            if (limit > 0) LimitSign(limit, 36, Modifier.align(Alignment.TopStart))
+            // C6: the sign sits on the top-right edge of the dial, clear of the speed digits.
+            if (limit > 0) LimitSign(limit, 36, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-6).dp))
         }
         // ---- arrival bar
         // Slim bar: minutes, arrival time, distance (Waze order), larger text. Search at the left (A18).
@@ -552,8 +549,12 @@ private fun StatusLine(text: String, color: Color) {
     )
 }
 
-private fun ordinal(n: Int): String {
-    val t = n % 100
-    val suffix = if (t in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
-    return "$n$suffix"
+/**
+ * C2 (plan section 14): the last 0.1 mile before a turn is shown in feet, as Waze does;
+ * otherwise yards and miles. This overrides the units rule for turns: Peter's call, recorded in the plan.
+ */
+internal fun turnDistanceText(metres: Double): String {
+    if (metres in 0.0..160.9) return "${(metres * 3.28084 / 10).roundToInt() * 10} ft"
+    val d = Engine.displayDistance(metres)
+    return "${d.value} ${d.unit}"
 }

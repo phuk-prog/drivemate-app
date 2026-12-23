@@ -46,14 +46,16 @@ constexpr RoadLook kRoads[kRoadClasses] = {
 };
 
 float roadWidth(int cls, double z) {
+  // Plan section 13: primary, trunk and motorway 30% wider at zoom 14 and 16, so they stand out zoomed out.
+  constexpr double kBig = 1.3;
   switch (cls) {
     case 0: return stops(z, {{14, 1.0f}, {16, 3.5f}, {18, 9.0f}});
     case 1: return stops(z, {{12, 0.6f}, {14, 2.5f}, {16, 7.0f}, {18, 17.0f}});
     case 2: return stops(z, {{10, 0.6f}, {12, 1.6f}, {14, 4.5f}, {16, 10.0f}, {18, 23.0f}});
     case 3: return stops(z, {{9, 0.6f}, {12, 2.0f}, {14, 5.0f}, {16, 11.0f}, {18, 25.0f}});
-    case 4: return stops(z, {{7, 0.6f}, {10, 1.4f}, {12, 2.6f}, {14, 6.0f}, {16, 12.5f}, {18, 27.0f}});
-    case 5: return stops(z, {{6, 0.6f}, {10, 1.6f}, {12, 2.8f}, {14, 6.5f}, {16, 13.0f}, {18, 28.0f}});
-    default: return stops(z, {{5, 0.7f}, {8, 1.2f}, {10, 1.9f}, {12, 3.2f}, {14, 7.0f}, {16, 14.0f}, {18, 30.0f}});
+    case 4: return stops(z, {{7, 0.6f}, {10, 1.4f}, {12, 2.6f}, {14, float(6.0 * kBig)}, {16, float(12.5 * kBig)}, {18, 27.0f}});
+    case 5: return stops(z, {{6, 0.6f}, {10, 1.6f}, {12, 2.8f}, {14, float(6.5 * kBig)}, {16, float(13.0 * kBig)}, {18, 28.0f}});
+    default: return stops(z, {{5, 0.7f}, {8, 1.2f}, {10, 1.9f}, {12, 3.2f}, {14, float(7.0 * kBig)}, {16, float(14.0 * kBig)}, {18, 30.0f}});
   }
 }
 

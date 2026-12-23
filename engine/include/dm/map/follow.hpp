@@ -39,12 +39,14 @@ struct FollowConfig {
   double maxPredictS = 1.6;  // move on at most this long past the last update
   double posTimeS = 0.18;    // easing time constants
   double headingTimeS = 0.45;
-  double zoomTimeS = 1.8;
+  double zoomTimeS = 1.2;    // zoom easing when cruising (1.2 s in and out, see plan section 13)
+  double turnTimeS = 1.2;    // zoom and tilt easing into and out of a junction
   double snapM = 250;        // jump straight there when further than this (a new fix after a tunnel)
   double turnZoomM = 300;    // start zooming in this far before a turn...
   double turnZoomMax = 1.5;  // ...by up to this many zoom levels at the turn
   double closeUpZoomMax = 1.6;  // at a fast-road exit
   double pitchDeg = 25;
+  double junctionPitchDeg = 35;  // tilt up at a junction, so the turn and the car are both visible
 };
 
 // Zoom for a speed: close in town, further out on fast roads.
