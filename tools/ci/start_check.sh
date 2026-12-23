@@ -47,6 +47,10 @@ adb shell cat /sdcard/ui.xml > ui.xml
 grep -q "Download first\|Where to?" ui.xml || { echo "Search bar not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
 grep -q "Offline routing and search" ui.xml || { echo "Offline data card not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
 # Settings: the GPS check shows a live estimate (speed in mph) further down.
+# Fixes keep coming while it looks: on a slow machine 8 of them ran out before the page was read.
+(while true; do adb emu geo fix "$(awk -v r="$RANDOM" 'BEGIN { printf "%.5f", -2.5826 - r % 5 * 0.00001 }')" 51.4494 > /dev/null 2>&1 || true; sleep 1; done) &
+FIXES=$!
+trap 'kill $FIXES 2>/dev/null || true; adb logcat -d > logcat.txt 2>/dev/null || true' EXIT
 tap "Settings" ui.xml
 sleep 2
 read -r W H < <(adb shell wm size | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
