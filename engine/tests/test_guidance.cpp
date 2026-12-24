@@ -727,3 +727,58 @@ TEST(guidance_staggered_crossroads_is_straight_over) {
   CHECK_EQ(h.steps.size(), static_cast<size_t>(4));
   CHECK(h.steps[1].type == dm::Maneuver::Left && h.steps[2].type == dm::Maneuver::Right);
 }
+
+// A motorway with four lanes, the left one leaving at the exit, and the route staying on.
+TEST(guidance_staying_on_a_motorway_past_a_lane_that_leaves) {
+  FakeTags t;
+  const auto m6 = [&](int64_t id, const char* lanes, const char* paint) {
+    std::vector<std::pair<std::string, std::string>> kv{{"highway", "motorway"}, {"ref", "M6"}, {"oneway", "yes"}, {"lanes", lanes}};
+    if (*paint) kv.push_back({"turn:lanes", paint});
+    t.way(id, kv);
+  };
+  t.way(9, {{"highway", "motorway_link"}, {"oneway", "yes"}, {"lanes", "1"}});
+  // 3 km before the exit, `wideM` before it, the exit, 3 km after it.
+  const auto drive = [&](double wideM) {
+    auto r = route({at(180, 3000), at(180, wideM), kC, at(0, 3000)}, {1, 2, 3});
+    r.exits[2] = {{9, 352.0}};
+    r.choices[2] = 2;
+    return dm::buildGuidance(r, t, r.points.back());
+  };
+  const std::vector<bool> rightThree{false, true, true, true};
+  m6(3, "3", "");
+  // Four lanes for miles: whoever is in the left one must move. No turn: lanes, and a word.
+  for (const char* paint : {"", "slight_left|through|through|through"}) {
+    m6(1, "4", "");
+    m6(2, "4", paint);
+    const auto g = drive(1200);
+    CHECK_EQ(g.steps.size(), static_cast<size_t>(2));
+    CHECK_EQ(g.passes.size(), static_cast<size_t>(1));
+    if (g.passes.empty()) continue;
+    CHECK(g.passes[0].lanes.use == rightThree);
+    CHECK(g.passes[0].say);
+    CHECK_EQ(g.passes[0].road, std::string("the M6"));
+    CHECK_EQ(dm::laneAdvice(g.passes[0].lanes), std::string("Use the right three lanes"));
+  }
+  // Three lanes, and a fourth that opens for the exit: nobody is in it. Shown from where it opens, and not said.
+  m6(1, "3", "");
+  auto g = drive(500);
+  CHECK_EQ(g.passes.size(), static_cast<size_t>(1));
+  if (!g.passes.empty()) {
+    CHECK(!g.passes[0].say);
+    CHECK_NEAR(g.passes[0].fromM, 2500, 5);
+  }
+  // It opens just before the exit: not worth a flash.
+  CHECK(drive(150).passes.empty());
+  // Open for over half a mile, people have moved into it.
+  g = drive(1200);
+  CHECK(g.passes.size() == 1 && g.passes[0].say);
+  // Joined the motorway on the lane that leaves next.
+  t.way(1, {{"highway", "motorway_link"}, {"oneway", "yes"}, {"lanes", "1"}});
+  g = drive(500);
+  CHECK(!g.passes.empty() && g.passes.back().say);
+  // Four lanes on both sides of the exit: nothing to know.
+  m6(1, "4", "");
+  m6(2, "4", "");
+  m6(3, "4", "");
+  CHECK(drive(1200).passes.empty());
+}

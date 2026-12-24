@@ -109,6 +109,7 @@ struct LanePass {
   int point = 0;
   LaneHint lanes;
   bool say = false;
+  double fromM = 0.0;  // not on the screen before here: the lanes that leave have only just begun
   std::string road;  // the road carried on along: "the A34", "Coronation Road" or ""
 };
 

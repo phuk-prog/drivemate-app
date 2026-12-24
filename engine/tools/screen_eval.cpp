@@ -30,12 +30,12 @@ double pct(std::vector<double> v, double q) {
 
 struct Score {
   int drives = 0, arrived = 0, panels = 0, flickers = 0, lanePanels = 0, laneShort = 0, laneWords = 0, laneWordsWrong = 0, wentUp = 0, wentBack = 0,
-      etaJumps = 0, signs = 0, signBlips = 0, prompts = 0, busy = 0, reroutes = 0, steps = 0, unseen = 0, stale = 0;
+      etaJumps = 0, signs = 0, signBlips = 0, prompts = 0, busy = 0, reroutes = 0, steps = 0, unseen = 0, stale = 0, leaving = 0, leavingUnsaid = 0;
   double miles = 0, seconds = 0;
   std::vector<double> laneFor;  // seconds the lanes for a turn were up before it
   std::vector<std::string> log;
   void add(const Score& o) {
-    for (int Score::*x : {&Score::drives, &Score::arrived, &Score::panels, &Score::flickers, &Score::lanePanels, &Score::laneShort, &Score::laneWords, &Score::laneWordsWrong, &Score::wentUp, &Score::wentBack, &Score::etaJumps, &Score::signs, &Score::signBlips, &Score::prompts, &Score::busy, &Score::reroutes, &Score::steps, &Score::unseen, &Score::stale})
+    for (int Score::*x : {&Score::drives, &Score::arrived, &Score::panels, &Score::flickers, &Score::lanePanels, &Score::laneShort, &Score::laneWords, &Score::laneWordsWrong, &Score::wentUp, &Score::wentBack, &Score::etaJumps, &Score::signs, &Score::signBlips, &Score::prompts, &Score::busy, &Score::reroutes, &Score::steps, &Score::unseen, &Score::stale, &Score::leaving, &Score::leavingUnsaid})
       this->*x += o.*x;
     miles += o.miles;
     seconds += o.seconds;
@@ -83,7 +83,8 @@ Score drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon t
   double shownSince = 0, lastTo = 1e9, lastEta = -1, signSince = 0;
   int sign = -1, lastStep = -1, signBefore = -1;
   std::map<int, double> lanesFrom;  // step: when its lanes came up
-  std::map<int, bool> seen;
+  std::map<int, bool> seen, told;  // steps on the screen; passes whose lanes were said
+  size_t passed = 0;
   std::vector<double> said;
   // A car cannot change speed at once: the usual pace, every 5 m, within what brakes and engine do.
   constexpr double kCell = 5.0;
@@ -163,6 +164,16 @@ Score drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon t
       if (p.kind == 'l' && !lanesFrom.count(p.index)) lanesFrom[p.index] = t;
     }
     if (p.kind != 's') seen[s.stepIndex] = true;
+    if (p.kind == 's')
+      for (const std::string& text : s.say) told[p.index] |= text.find(" to stay on ") != std::string::npos || text.find("straight on") != std::string::npos;
+    // A motorway lane that people are in has left the road: were they told?
+    for (; passed < g.passes.size() && g.passes[passed].atM < along; ++passed) {
+      const dm::LanePass& x = g.passes[passed];
+      const double turnBefore = s.stepIndex > 0 ? std::max(g.steps[static_cast<size_t>(s.stepIndex) - 1].atM, g.steps[static_cast<size_t>(s.stepIndex) - 1].leaveAtM) : 0;
+      if (!x.say || !g.pieces[static_cast<size_t>(x.point) - 1].motorway || x.atM - turnBefore < 400) continue;
+      ++sc.leaving;
+      if (!told[static_cast<int>(passed)]) ++sc.leavingUnsaid, note(x.atM, "LANE LEAVES " + x.road + " without a word");
+    }
     // A turn is passed: how long were its lanes up?
     if (lastStep >= 0 && s.stepIndex > lastStep)
       for (int k = lastStep; k < s.stepIndex; ++k) {
@@ -256,6 +267,8 @@ int main(int argc, char** argv) {
   mark(all.laneShort <= all.lanePanels / 50, "lanes up under 8 s though there was room, %", 100.0 * all.laneShort / std::max(1, all.lanePanels), 2);
   std::printf("         lanes for a turn are up %.0f s before it (half), %.0f s (all but 5%%)\n", pct(all.laneFor, 0.5), pct(all.laneFor, 0.05));
   mark(all.laneWordsWrong <= all.laneWords / 200, "lanes said that are not the ones shown, %", 100.0 * all.laneWordsWrong / std::max(1, all.laneWords), 0.5);
+  mark(all.leavingUnsaid <= all.leaving / 50, "motorway lanes that leave, and nobody told, %", 100.0 * all.leavingUnsaid / std::max(1, all.leaving), 2);
+  std::printf("         (%d of them)\n", all.leaving);
   least("distance to the turn goes up, in 100 miles", all.wentUp, 0.2);
   least("turn on the screen goes back, in 100 miles", all.wentBack, 0.02);
   least("arrival time jumps by 45 s, in 100 miles", all.etaJumps, 0.1);

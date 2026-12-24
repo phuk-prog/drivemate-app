@@ -357,7 +357,7 @@ private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Naviga
             }
             Text(turnDistanceText(if (pass != null) s.toPassM else s.toStepM), color = c.onBrand, fontSize = 34.sp, lineHeight = 38.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1)
-            if (pass != null) Text("Straight on", color = Color(0xFF9CCBFF), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (pass != null) Text(pass.label(s.roadRefStyle == Navigation.RefStyle.Motorway), color = Color(0xFF9CCBFF), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             else {
                 val road = step.road.takeUnless { it == step.ref || it.startsWith("Junction ") }.orEmpty()
                 RoadChip(step.ref, step.refStyle, 17)

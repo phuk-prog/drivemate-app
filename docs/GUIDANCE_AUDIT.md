@@ -46,7 +46,14 @@ after that, and the figures here are from after. The arrow figure for "before" l
 - **A card is something to do.** Straight on past an exit or a side road is not. If lanes leave the road there, they take
   the card's place for that junction with "Straight on", and the next real turn waits on the line below. It is said only when the
   left lane itself leaves ("In 200 yards, use the right two lanes to stay on the A34").
-- **"Keep left/right"**: two fast roads part, the exit takes lanes with it, or the road divides.
+- **Staying on a motorway past a lane that leaves** (four lanes, the left one goes to the exit, three go on). Never a "keep right"
+  arrow: the road does not turn. The lanes come up a mile before with "Stay on the M6", and the voice says once "In half a mile, use
+  the right three lanes to stay on the M6". Android Auto shows the same.
+  - Where the map has no painted arrows but has the number of lanes (4, then 3 after the exit), the lanes come from that.
+  - A lane that opens only for the exit has nobody in it: not said. Shown from where it opens, or not at all if it is under 250 m long.
+    One open for half a mile, or that the driver joined on, counts as a lane people are in.
+  - An exit that shares the left lane (it goes both ways) needs nothing.
+- **"Keep left/right"**: two fast roads part, or the road divides.
 - **"Turn"** from about 50 degrees, or 30 where the road left carries straight on. **"Bear"** where a road divides.
 - **Words**: lane first, then the turn ("use the left lane to turn left onto Mill Road"); one road and one place from a
   sign; "half a mile", never "980 yards"; "Continue on the M4 for 30 miles" when the next turn is over 5 miles away.

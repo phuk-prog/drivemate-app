@@ -229,6 +229,17 @@ class DriveLayoutTest {
         rule.onNodeWithContentDescription("Lanes").assertIsDisplayed()
     }
 
+    @Test fun staying_on_a_motorway_past_a_lane_that_leaves() {
+        val pass = Navigation.Pass("the M6", Navigation.Lanes(listOf("slight_left", "through", "through", "through"), listOf(false, true, true, true),
+            listOf("", "through", "through", "through")))
+        val far = step(Maneuver.KeepLeft, -8.0, "")
+        show(approach.copy(passes = listOf(pass), steps = listOf(depart, far),
+            state = state.copy(toStepM = 19000.0, passIndex = 0, toPassM = 1000.0, roadRef = "M6", roadRefStyle = Navigation.RefStyle.Motorway)), out = "motorway-stay")
+        rule.onNodeWithText("Stay on the M6").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Lanes").assertIsDisplayed()
+        lanesAreTheCard("motorway stay", "")
+    }
+
     @Test fun arrows_are_drawn_as_the_road_goes() {
         assertEquals(52.0, Navigation.arrowDeg(Maneuver.Right, 52.0), 0.1)
         assertEquals(-105.0, Navigation.arrowDeg(Maneuver.Left, -105.0), 0.1)

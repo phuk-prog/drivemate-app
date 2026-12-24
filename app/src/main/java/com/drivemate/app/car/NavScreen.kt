@@ -120,8 +120,15 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             else -> {
                 val step = ui.steps.getOrNull(s.stepIndex)
                 if (step != null) {
-                    val info = RoutingInfo.Builder().setCurrentStep(carStep(step, s.showLanes(ui.gpsLost)), distance(s.toStepM))
-                    ui.steps.getOrNull(s.thenIndex)?.let { info.setNextStep(carStep(it)) }
+                    val pass = if (ui.gpsLost || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
+                    val info = RoutingInfo.Builder()
+                    if (pass != null) {
+                        // Some lanes leave the road before the next turn: which stay on it, with the turn after.
+                        info.setCurrentStep(carStep(passStep(pass, s), true), distance(s.toPassM)).setNextStep(carStep(step))
+                    } else {
+                        info.setCurrentStep(carStep(step, s.showLanes(ui.gpsLost)), distance(s.toStepM))
+                        ui.steps.getOrNull(s.thenIndex)?.let { info.setNextStep(carStep(it)) }
+                    }
                     b.setNavigationInfo(info.build())
                 }
                 b.setDestinationTravelEstimate(estimate(s.remainingM, s.remainingS + (ui.trafficDelayS ?: 0.0)))
@@ -129,6 +136,11 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         }
         return b.build()
     }
+
+    private fun passStep(pass: Navigation.Pass, s: Navigation.State) = Navigation.Step(
+        Navigation.Maneuver.Continue, 0, "", "", s.roadRefStyle, "", pass.label(s.roadRefStyle == Navigation.RefStyle.Motorway),
+        pass.lanes.arrows, pass.lanes.use, 0.0, 0.0, laneFollow = pass.lanes.follow, laneBest = pass.lanes.best,
+    )
 
     private fun carStep(st: Navigation.Step, approaching: Boolean = false): Step {
         val ring = st.type == Navigation.Maneuver.Roundabout && st.ringExitDeg >= 0
