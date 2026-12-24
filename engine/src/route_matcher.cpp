@@ -74,7 +74,22 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
   const double predicted = started_ ? last_.alongM + est.speedMps * dt : 0.0;
 
   if (est.coasting && started_) {
-    const double coastPredicted = last_.alongM + avgSpeed_ * dt;
+    if (!last_.coasting) {
+      blindSince_ = last_.t;
+      blindFromM_ = last_.alongM;
+      // How this car was going against the usual speed for the road, over the last stretch and the next.
+      const double a = std::max(0.0, last_.alongM - 100.0), b = std::min(route_.lengthM(), last_.alongM + 100.0);
+      const double usual = timeM_.empty() ? 0.0 : (b - a) / std::max(0.1, timeAt(b) - timeAt(a));
+      blindRate_ = usual > 1.0 ? std::clamp(avgSpeed_ / usual, 0.3, 2.0) : 0.0;
+    }
+    regained_ = 0;
+    double coastPredicted = last_.alongM + avgSpeed_ * dt;
+    if (blindRate_ > 0.0 && !timeM_.empty()) {
+      // Never far from the speed it had: the road's usual one is only an average.
+      coastPredicted = std::clamp(placeAt(timeAt(last_.alongM) + dt * blindRate_), last_.alongM + 0.6 * avgSpeed_ * dt,
+                                  last_.alongM + 1.4 * avgSpeed_ * dt);
+    }
+    coastPredicted = std::max(last_.alongM, std::min(coastPredicted, holdM_));
     // No usable fix (tunnel): follow the route at the last known speed.
     m = last_;
     m.t = est.t;
@@ -91,14 +106,40 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
   avgSpeed_ += w * (est.speedMps - avgSpeed_);
 
   Candidate c;
-  if (started_ && last_.onRoute) {
+  if (last_.coasting) regained_ = 1;
+  if (started_ && last_.onRoute && regained_ > 0) {
+    // GPS is back: the car may be well short of where it was carried to, or past it. Anywhere it
+    // could have reached since; and for a few fixes more, until it has settled.
+    c = best(est, blindFromM_ - 50.0, std::max(last_.alongM, blindFromM_ + 40.0 * (est.t - blindSince_)) + 100.0, kNoValue);
+    if (++regained_ > 5) regained_ = 0;
+  } else if (started_ && last_.onRoute) {
     const double back = 30.0 + 2.0 * est.accuracyM;
     const double fwd = 60.0 + 2.0 * est.accuracyM + est.speedMps * dt;
     c = best(est, last_.alongM - back, predicted + fwd, predicted);
   }
-  // First fix, back from off route, or nothing near: search the whole route.
+  // A route starts where the car is: look there first, not where it passes close by again later.
+  if (!started_) c = best(est, 0.0, 300.0 + est.accuracyM, kNoValue);
+  // Back from off route, or nothing near: search the whole route.
   if (c.cost > 1e299 || c.offsetM > 150.0) {
     c = best(est, 0.0, route_.lengthM(), started_ && last_.onRoute ? predicted : kNoValue);
+  }
+
+  // Off the piece of route it was matched to, but plainly on another close by: a roundabout or a loop,
+  // where the match had run ahead. That is not leaving the route.
+  if (started_ && last_.onRoute && c.offsetM > cfg_.turnOffMinM * 0.7 && est.speedMps >= 1.5) {
+    Candidate n;
+    n.offsetM = 1e9;
+    const size_t end = route_.segmentAt(std::min(route_.lengthM(), last_.alongM + 300.0));
+    for (size_t i = route_.segmentAt(std::max(0.0, last_.alongM - 200.0)); i <= end; ++i) {
+      if (bearingDiffDeg(est.headingDeg, route_.segmentBearing(i)) >= 75.0) continue;
+      const SegmentProjection p = projectOntoSegment(est.pos, route_.points()[i], route_.points()[i + 1]);
+      if (p.distanceM >= n.offsetM) continue;
+      n = {i, route_.along()[i] + p.fraction * (route_.along()[i + 1] - route_.along()[i]), p.distanceM,
+           bearingDiffDeg(est.headingDeg, route_.segmentBearing(i)), 0.0, p.point};
+    }
+    // In a slow turn the heading is behind the car: right on the line is enough then.
+    if (n.offsetM < (n.headingDiff < 35.0 ? std::max(12.0, est.accuracyM) : 10.0))
+      c = n;
   }
 
   m.alongM = c.alongM;
@@ -111,9 +152,16 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
   // heading the wrong way), drifting off (clearly too far, whatever the
   // heading), or steadily alongside (a slip road next to the route).
   const bool headingKnown = est.speedMps >= cfg_.headingMinSpeed;
+  // A poor receiver puts the car past a corner it has not reached, or short of one it has turned: look longer.
+  const bool poor = est.accuracyM > cfg_.poorAccuracyM;
   const bool turnedOff = headingKnown &&
                          c.offsetM > std::max(cfg_.turnOffMinM, cfg_.turnOffAccFactor * est.accuracyM) &&
                          c.headingDiff > cfg_.turnOffHeadingDeg;
+  // On the line but driving back along it: turned round, or turned the wrong way out of somewhere.
+  const bool back = headingKnown && c.headingDiff > 120.0;
+  if (!back || backCount_ == 0) backFromM_ = c.alongM;
+  backCount_ = back ? backCount_ + 1 : 0;
+  const bool goingBack = backCount_ >= cfg_.backFixes * (poor ? 2 : 1) && backFromM_ - c.alongM > 15.0;
   const bool driftedOff = c.offsetM > std::max(cfg_.driftOffMinM, cfg_.driftOffAccFactor * est.accuracyM);
   const bool steadyOff = c.offsetM > std::max(cfg_.steadyOffMinM, cfg_.steadyOffAccFactor * est.accuracyM);
   turnCount_ = turnedOff ? turnCount_ + 1 : 0;
@@ -122,17 +170,48 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
 
   const bool wasOn = !started_ || last_.onRoute;
   if (wasOn) {
-    m.onRoute = !(turnCount_ >= cfg_.turnOffFixes || driftCount_ >= cfg_.driftOffFixes ||
+    m.onRoute = !(goingBack || turnCount_ >= cfg_.turnOffFixes * (poor ? 3 : 1) || driftCount_ >= cfg_.driftOffFixes ||
                   steadyCount_ >= cfg_.steadyOffFixes);
     m.leftRoute = !m.onRoute;
+    m.sameWay = m.leftRoute && turnCount_ == 0 && backCount_ == 0 &&
+                bearingDiffDeg(est.headingDeg, route_.segmentBearing(c.seg)) < 25.0;
   } else {
     // Back on route only when close and heading the same way.
     m.onRoute = c.offsetM < std::max(15.0, est.accuracyM) && (!headingKnown || c.headingDiff < 30.0);
     if (m.onRoute) turnCount_ = driftCount_ = steadyCount_ = 0;
   }
+  cand_ = c;
   if (!m.onRoute) m.snapped = est.pos;  // off route: show where the car really is
   started_ = true;
   return last_ = m;
 }
+
+RouteMatch RouteMatcher::stay() {
+  turnCount_ = driftCount_ = steadyCount_ = backCount_ = 0;
+  last_.onRoute = true;
+  last_.leftRoute = last_.sameWay = false;
+  last_.snapped = cand_.point;
+  return last_;
+}
+
+void RouteMatcher::setTiming(const std::vector<double>& atM, const std::vector<double>& elapsedS) {
+  timeM_.clear();
+  timeS_.clear();
+  if (atM.size() != elapsedS.size() || atM.size() < 2) return;
+  timeM_ = atM;
+  timeS_ = elapsedS;
+}
+
+namespace {
+double between(const std::vector<double>& x, const std::vector<double>& y, double v) {
+  const size_t i = static_cast<size_t>(std::clamp<std::ptrdiff_t>(std::upper_bound(x.begin(), x.end(), v) - x.begin(), 1,
+                                                                  static_cast<std::ptrdiff_t>(x.size()) - 1));
+  const double d = x[i] - x[i - 1];
+  return y[i - 1] + (d > 0.0 ? std::clamp((v - x[i - 1]) / d, 0.0, 1.0) : 1.0) * (y[i] - y[i - 1]);
+}
+}  // namespace
+
+double RouteMatcher::timeAt(double alongM) const { return between(timeM_, timeS_, alongM); }
+double RouteMatcher::placeAt(double elapsedS) const { return between(timeS_, timeM_, elapsedS); }
 
 }  // namespace dm

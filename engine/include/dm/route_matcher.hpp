@@ -43,6 +43,7 @@ struct RouteMatch {
   bool onRoute = true;
   bool leftRoute = false;    // true once, on the update where the car is judged off route
   bool coasting = false;     // placed by dead reckoning along the route
+  bool sameWay = false;      // with leftRoute: only to one side of the route, still heading its way
 };
 
 struct RouteMatcherConfig {
@@ -50,13 +51,15 @@ struct RouteMatcherConfig {
   double turnOffAccFactor = 1.5; // ...scaled up for poor accuracy
   double turnOffHeadingDeg = 35.0;
   int turnOffFixes = 2;          // for this many fixes in a row
+  int backFixes = 4;             // off route after this many fixes driving back along it
   double driftOffMinM = 35.0;    // off route if this far away whatever the heading...
   double driftOffAccFactor = 2.5;
   int driftOffFixes = 3;         // for this many fixes in a row
   double steadyOffMinM = 18.0;   // off route if steadily this far away (a slip road alongside)...
   double steadyOffAccFactor = 3.0;
   int steadyOffFixes = 5;        // for this many fixes in a row
-  double headingMinSpeed = 3.0;  // m/s; below this heading means little
+  double poorAccuracyM = 10.0;   // worse than this: three times as many fixes before a turn-off is believed
+  double headingMinSpeed = 2.0;  // m/s; below this heading means little
 };
 
 class RouteMatcher {
@@ -65,6 +68,16 @@ class RouteMatcher {
 
   RouteMatch update(const GpsEstimate& est);
   const RouteMatch& last() const { return last_; }
+
+  // The seconds a usual drive takes to each point (one per route point given): without GPS the
+  // car is carried on at the speed it had, faster and slower where the road usually is.
+  void setTiming(const std::vector<double>& atM, const std::vector<double>& elapsedS);
+  // Do not go past this without GPS (metres along the route).
+  void holdAt(double alongM) { holdM_ = alongM; }
+  // The last update judged the car off the route; the caller knows better (nothing else it could be on).
+  RouteMatch stay();
+  // How long there has been no GPS, seconds; 0 with it.
+  double blindS() const { return last_.coasting ? last_.t - blindSince_ : 0.0; }
 
  private:
   struct Candidate {
@@ -83,7 +96,16 @@ class RouteMatcher {
   bool started_ = false;
   int turnCount_ = 0;
   int driftCount_ = 0;
+  int backCount_ = 0;
+  double backFromM_ = 0.0;
   int steadyCount_ = 0;
+  Candidate cand_;
+  double timeAt(double alongM) const;
+  double placeAt(double elapsedS) const;
+  std::vector<double> timeM_, timeS_;
+  double holdM_ = 1e18;
+  double blindSince_ = 0.0, blindFromM_ = 0.0, blindRate_ = 1.0;
+  int regained_ = 0;        // fixes since the GPS came back
   double avgSpeed_ = 0.0;  // smoothed over ~8 s, used to coast through tunnels
 };
 

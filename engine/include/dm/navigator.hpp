@@ -64,6 +64,9 @@ struct NavigatorConfig {
   double rerouteRetryS = 8.0;   // first wait before planning again if the car has not joined the new route
   double rerouteMaxWaitS = 30.0;  // the wait doubles up to this
   double arriveWithinM = 30.0;  // arrived when this close to the end of the route
+  double blindSureS = 30.0;     // without GPS, how long the car's place along the route is still trusted
+  double blindSayS = 12.0;      // ... and from when a direction says that it is a guess
+  double besideM = 45.0;        // this far to one side with no other road there is the GPS, not the car
   double minPromptGapS = 3.0;   // between an early prompt and the one before it
 };
 
@@ -147,12 +150,22 @@ class Navigator {
   bool departSaid_ = false;
   int reroutes_ = 0;
   int otherRoad_ = 0;  // fixes in a row that fit another road better than the route
+  double steeredM_ = 0.0;  // how far the car has steered to one side of the route lately (metres, right is positive)
+  double steeredT_ = 0.0;
+  double firstT_ = -1.0;    // the first estimate of this drive
+  int goodFixes_ = 0;
+  bool settled_ = false;    // the receiver has known where it is
+  double stoppedT_ = -1.0;  // when the car last moved
+  double drivenM_ = 1e9, drivenT_ = 0.0;  // driven since last on the line
+  int beside_ = 0;     // fixes in a row that fit another road, steered there or not
   bool joined_ = true;   // the car has been on the current route since it was planned
   int misses_ = 0;       // reroutes in a row without the car joining the new route
   int onIt_ = 0;         // fixes in a row on the route, going its way
   double lastRerouteTry_ = -1e9;
   double lastPromptT_ = -1e9;
   std::string lastSpoken_;  // the last instruction said, to avoid repeating it
+  double lastSpokenT_ = -1e9;
+  LatLon lastSpokenPlace_;  // the junction it was for
   int lastSpokenStep_ = -1;
   double lastSpokenAtM_ = -1e9;  // route metres of the last instruction said
   std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act

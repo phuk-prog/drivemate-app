@@ -47,10 +47,12 @@ TEST(filter_rejects_a_jump) {
 TEST(filter_accepts_a_real_move_after_repeats) {
   GpsFilter g;
   for (int t = 0; t <= 10; ++t) g.update(fixAt(t, kStart, 5.0, 0.0, dm::kNoValue));
-  // The receiver keeps insisting we are 300 m away: after a few fixes, believe it.
+  // The receiver keeps insisting we are 300 m away: not after a few fixes (reflections do that), but in the end.
   const LatLon far = dm::destination(kStart, 45.0, 300.0);
   dm::GpsEstimate e;
-  for (int t = 11; t <= 14; ++t) e = g.update(fixAt(t, far, 5.0, 0.0, dm::kNoValue));
+  for (int t = 11; t <= 18; ++t) e = g.update(fixAt(t, far, 5.0, 0.0, dm::kNoValue));
+  CHECK(dm::distanceM(e.pos, kStart) < 5.0);
+  for (int t = 19; t <= 24; ++t) e = g.update(fixAt(t, far, 5.0, 0.0, dm::kNoValue));
   CHECK(dm::distanceM(e.pos, far) < 5.0);
 }
 

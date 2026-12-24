@@ -62,6 +62,7 @@ void Navigator::use(Route r) {
   matcher_.reset();
   line_ = std::make_unique<RouteLine>(route_.points);
   matcher_ = std::make_unique<RouteMatcher>(*line_);
+  matcher_->setTiming(guidance_.pointAtM, etaElapsedS_);
   said_.assign(guidance_.steps.size(), 0);
   cameraSaid_.assign(guidance_.camerasAtM.size(), 0);
   limitWarnedAtM_ = -1.0;
@@ -69,12 +70,19 @@ void Navigator::use(Route r) {
   incidentsSaid_.clear();
   ahead_.clear();
   lastAlongM_ = 0;
+  steeredM_ = steeredT_ = 0.0;
+  drivenM_ = 1e9;  // it may start off it
+  beside_ = 0;
+  // Places on the old route mean nothing on this one; the words last said still do.
+  lastSpokenStep_ = -1;
+  lastSpokenAtM_ = -1e9;
 }
 
 void Navigator::setProvider(const std::vector<LimitStretch>& limits, const std::vector<LaneStretch>& lanes) {
   if (route_.points.empty()) return;
   ahead_ = useProvider(route_, guidance_, limits, lanes);
   etaElapsedS_ = driveTiming(route_, guidance_, conditions_);
+  matcher_->setTiming(guidance_.pointAtM, etaElapsedS_);
 }
 
 void Navigator::startWith(Route route, LatLon to) {
@@ -124,7 +132,9 @@ int Navigator::pieceAt(double alongM) const {
 void Navigator::setConditions(const TripConditions& c) {
   if (c == conditions_) return;
   conditions_ = c;
-  if (!route_.points.empty()) etaElapsedS_ = driveTiming(route_, guidance_, c);
+  if (route_.points.empty()) return;
+  etaElapsedS_ = driveTiming(route_, guidance_, c);
+  matcher_->setTiming(guidance_.pointAtM, etaElapsedS_);
 }
 
 double Navigator::elapsedAt(double alongM) const {
@@ -176,16 +186,63 @@ NavState Navigator::update(const GpsEstimate& est) {
   if (!active_ || !est.valid) return s;
   s.active = true;
 
+  if (firstT_ < 0.0) firstT_ = est.t;
+  if (!est.coasting && est.accuracyM <= 20.0) {
+    if (++goodFixes_ >= 3) settled_ = true;
+  } else {
+    goodFixes_ = 0;
+  }
+  // Without GPS for long, the car may be in a queue well behind: wait at the next turn for the signal
+  // to come back, rather than read out one turn after another.
+  double hold = 1e18;
+  if (est.coasting && matcher_->blindS() > cfg_.blindSureS) {
+    const double at = matcher_->last().alongM;
+    for (size_t k = 1; k < guidance_.steps.size(); ++k) {
+      const Step& st = guidance_.steps[k];
+      if (st.type == Maneuver::Continue || st.atM <= at) continue;
+      hold = std::max(at, st.atM - 10.0);
+      break;
+    }
+  }
+  matcher_->holdAt(hold);
   RouteMatch m = matcher_->update(est);
+  // To one side of the route but still going its way: tall buildings and trees do that to GPS. The car has
+  // only left if there is another road there for it to be on.
+  // A car that has moved over has steered there; a drifting GPS moves over with the car still pointing
+  // straight along the road. (The heading comes from Doppler, which walls hardly disturb.)
+  if (m.coasting || !m.onRoute) {
+    if (!m.leftRoute) steeredM_ = 0.0;
+    if (m.coasting) beside_ = 45, drivenM_ = 1e9;  // what it did without GPS is not known
+  } else if (est.speedMps >= 2.0 && steeredT_ > 0.0) {
+    const double dt = std::clamp(est.t - steeredT_, 0.0, 3.0);
+    const double d = std::remainder(est.headingDeg - line_->bearingAt(m.alongM), 360.0);
+    if (std::fabs(d) < 100.0) steeredM_ = steeredM_ * std::exp(-dt / 25.0) + est.speedMps * dt * std::sin(d * 3.14159265358979 / 180.0);
+  }
+  steeredT_ = est.t;
+  // Nor can a car be further from the route than it has driven since it was on it.
+  if (m.offsetM < 10.0) drivenM_ = 0.0;
+  drivenM_ += est.speedMps * std::clamp(est.t - drivenT_, 0.0, 3.0);
+  drivenT_ = est.t;
+  if (m.leftRoute && !est.coasting && est.speedMps < 3.0 && m.offsetM < cfg_.besideM && drivenM_ < 1.5 * m.offsetM &&
+      std::fabs(steeredM_) < 0.5 * m.offsetM) m = matcher_->stay();
+  const bool steered = std::fabs(steeredM_) >= 0.35 * m.offsetM || beside_ >= 45;
+  if (m.leftRoute && m.sameWay && m.offsetM < cfg_.besideM) {
+    RoutingCore::NearRoad q;
+    const bool other = steered && core_.nearestRoad(est.pos, est.headingDeg, 30.0, &q) &&
+                       q.distanceM < std::max(8.0, est.accuracyM) && q.distanceM + 8.0 <= m.offsetM && !routeUsesWayNear(q.way, m.alongM);
+    if (!other) m = matcher_->stay();
+  }
   // With the road network: a few metres off the route but right on another road
   // going the same way (a slip road running alongside) means the car is on that road.
-  if (m.onRoute && !m.coasting && est.speedMps >= 5.0 && m.offsetM >= 14.0) {
+  if (m.onRoute && !m.coasting && est.speedMps >= 5.0 && m.offsetM >= std::max(14.0, 2.0 * est.accuracyM)) {
     RoutingCore::NearRoad q;
     const bool other = core_.nearestRoad(est.pos, est.headingDeg, 30.0, &q) && q.distanceM <= 5.0 &&
                        q.distanceM + 8.0 <= m.offsetM && !routeUsesWayNear(q.way, m.alongM);
-    otherRoad_ = other ? otherRoad_ + 1 : 0;
+    beside_ = other ? beside_ + 1 : 0;
+    otherRoad_ = other && steered ? otherRoad_ + 1 : 0;
   } else {
     otherRoad_ = 0;
+    if (m.offsetM < 10.0) beside_ = 0;
   }
   if (otherRoad_ >= 4) {
     otherRoad_ = 0;
@@ -205,7 +262,9 @@ NavState Navigator::update(const GpsEstimate& est) {
     // never joined (it is on a road the map does not route, a car park, a track),
     // wait, longer each time, instead of planning every second.
     const double wait = std::min(cfg_.rerouteMaxWaitS, cfg_.rerouteRetryS * std::pow(2.0, std::max(0, misses_ - 1)));
-    const bool due = (m.leftRoute && joined_) || est.t - lastRerouteTry_ >= wait;
+    // The receiver has only just started and does not know yet: wait for it.
+    const bool settling = !settled_ && est.t - firstT_ < 60.0;
+    const bool due = settling ? false : (m.leftRoute && joined_) || (est.t - lastRerouteTry_ >= wait);
     if (due) {
       if (!joined_) ++misses_;
       joined_ = false;
@@ -217,7 +276,8 @@ NavState Navigator::update(const GpsEstimate& est) {
         s.rerouted = true;
         s.offRoute = false;
         m = matcher_->update(est);
-        lastPromptT_ = est.t - cfg_.minPromptGapS;  // the next prompt may come at once
+        // The next prompt may come at once, but not on top of the last one.
+        lastPromptT_ += 1.5 - cfg_.minPromptGapS;
       }
     }
   }
@@ -303,12 +363,16 @@ NavState Navigator::update(const GpsEstimate& est) {
   // the remaining turns. Allow a different entrance only at the end of the drive.
   const bool finalApproach = s.stepIndex >= 0 && steps[s.stepIndex].type == Maneuver::Arrive;
   const double toPlace = distanceM(est.pos, to_);
+  if (est.speedMps > 1.0 || stoppedT_ < 0.0) stoppedT_ = est.t;
+  const double stoppedFor = est.t - stoppedT_;
   const bool alternateEntrance = !m.coasting && est.speedMps <= 9.0 &&
                                  toPlace <= std::min(20.0, cfg_.arriveWithinM) &&
-                                 (!m.onRoute || m.offsetM > 10.0 || s.remainingM < 200.0);
+                                 (stoppedFor >= 8.0 || (s.remainingM < 200.0 && (stoppedFor >= 3.0 || !m.onRoute)));
   const bool atPlace = alternateEntrance ||
-                       (finalApproach && s.remainingM < 200.0 && toPlace <= cfg_.arriveWithinM + 10.0);
-  const bool arriveNow = !arrived_ && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace);
+                       (finalApproach && s.remainingM < 200.0 && toPlace <= cfg_.arriveWithinM + 10.0 &&
+                        (s.remainingM < 60.0 || stoppedFor >= 3.0));
+  const bool sure = !m.coasting || matcher_->blindS() <= cfg_.blindSureS;
+  const bool arriveNow = !arrived_ && sure && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace);
   // Still moving and a prompt was just said (e.g. "Bear right, then your destination is ahead"): hold the
   // arrival for the prompt gap, so the two are not spoken on top of each other. A stopped car, or a
   // drive that ends, is announced at once, so the arrival is never lost. (Arrival is still said.)
@@ -419,12 +483,25 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   // way back: the driver is still on that road and has heard it. Do not say it again.
   if (st.type == Maneuver::Continue && d > 5.0 && st.text == lastSpoken_ && st.atM - lastSpokenAtM_ < 400.0) {
     said_[k] |= kFar | kHalf | kPrepare | kAct;
+    // But not the step that comes straight after it: that would have been said along with this one.
+    if (k + 1 < static_cast<int>(steps.size()) && steps[k + 1].type != Maneuver::Arrive && !(said_[k + 1] & kAct) &&
+        steps[k + 1].atM - st.atM <= 40.0) {
+      const double to = steps[k + 1].atM - s.match.alongM, v = std::max(est.speedMps, 5.0);
+      if (to <= std::clamp(v * 7.0, 40.0, 300.0) && est.t - lastPromptT_ >= (to <= v * 2.0 ? 1.5 : cfg_.minPromptGapS)) {
+        said_[k + 1] |= kFar | kHalf | kPrepare | kAct;
+        lastSpoken_ = spoken(k + 1, true, v);
+        lastSpokenStep_ = k + 1;
+        lastSpokenAtM_ = steps[k + 1].atM;
+        lastPromptT_ = est.t;
+        s.say.push_back(lastSpoken_);
+      }
+    }
     return;
   }
   // On a roundabout whose instruction was never heard (a late GPS fix, prompts
   // close together): say the exit while there is still time.
   if (d <= 5.0 && st.type == Maneuver::Roundabout && !(said_[k] & kAct) && st.roundaboutExit > 0 &&
-      s.roundaboutExitsPassed < st.roundaboutExit) {
+      s.roundaboutExitsPassed < st.roundaboutExit && est.t - lastPromptT_ >= 1.5) {
     said_[k] |= kFar | kHalf | kPrepare | kAct;
     s.say.push_back("Take the " + ordinal(st.roundaboutExit) + " exit");
     lastPromptT_ = est.t;
@@ -438,7 +515,11 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
                            s.speedLimitMph >= 50 ? 804.672 : 274.32;
   const std::string lanes = !est.coasting && d <= laneRange ? laneAdvice(st.lanes) : "";
   const bool gapOk = est.t - lastPromptT_ >= cfg_.minPromptGapS;
-  auto speak = [&](int level, const std::string& text) {
+  const bool unsure = est.coasting && matcher_->blindS() > cfg_.blindSayS;
+  auto speak = [&](int level, std::string text) {
+    // No GPS for a while: where the car is, is a guess. Say what comes next, not that it is here.
+    if (unsure) text = "No GPS signal. Next, " + lowerFirst(spoken(k, true, std::max(est.speedMps, 5.0)));
+    if (unsure) level = kAct;
     said |= level;
     // Saying an earlier level would now be stale: count them as said.
     if (level >= kPrepare) said |= kFar | kHalf;
@@ -458,6 +539,11 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
           return;
       }
     }
+    // A new route that starts with the turn just announced: the driver has heard it.
+    const LatLon place = route_.points[static_cast<size_t>(steps[k].point)];
+    if (level == kAct && text == lastSpoken_ && est.t - lastSpokenT_ < 20.0 && distanceM(place, lastSpokenPlace_) < 40.0) return;
+    lastSpokenT_ = est.t;
+    lastSpokenPlace_ = place;
     s.say.push_back(text);
     lastSpoken_ = text;
     lastSpokenStep_ = k;
@@ -477,7 +563,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const double act = std::clamp(v * 7.0, 40.0, fast ? 300.0 : 150.0);
   // A junction prompt waits for the gap after the last prompt, unless the junction is
   // so close that waiting would leave too little time to say it.
-  const bool urgent = d <= v * 2.0;
+  const bool urgent = d <= v * 2.0 && est.t - lastPromptT_ >= 1.5;
   if (!(said & kAct) && d <= act && (gapOk || urgent)) {  // avoid a late lane change on a very short approach
     std::string action = spoken(k, true, v);
     // A lower limit just after this junction is said with it (once), not in a separate prompt.
