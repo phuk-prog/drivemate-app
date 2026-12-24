@@ -21,7 +21,6 @@ TEST(yards_until_one_mile) {
   for (int y = 0; y < 1760; ++y) {
     const auto d = dm::ukDisplayDistance(yd(y));
     CHECK_EQ(d.unit, std::string("yds"));
-    CHECK_EQ(dm::ukSpokenDistance(yd(y)), d.value + " yards");
   }
   CHECK_EQ(dm::ukDisplayDistance(mi(1) - 0.001).unit, std::string("yds"));
   CHECK_EQ(dm::ukDisplayDistance(mi(1)).unit, std::string("mi"));
@@ -35,10 +34,13 @@ TEST(display_miles) {
 
 TEST(spoken) {
   CHECK_EQ(dm::ukSpokenDistance(yd(300)), std::string("300 yards"));
-  CHECK_EQ(dm::ukSpokenDistance(mi(0.25)), std::string("440 yards"));
-  CHECK_EQ(dm::ukSpokenDistance(mi(0.5)), std::string("880 yards"));
-  CHECK_EQ(dm::ukSpokenDistance(mi(0.75)), std::string("1320 yards"));
+  CHECK_EQ(dm::ukSpokenDistance(yd(84)), std::string("80 yards"));
+  CHECK_EQ(dm::ukSpokenDistance(mi(0.25)), std::string("450 yards"));
+  CHECK_EQ(dm::ukSpokenDistance(mi(0.5)), std::string("half a mile"));
+  CHECK_EQ(dm::ukSpokenDistance(mi(0.75)), std::string("three quarters of a mile"));
   CHECK_EQ(dm::ukSpokenDistance(mi(1.0)), std::string("1 mile"));
+  CHECK_EQ(dm::ukSpokenDistance(yd(980)), std::string("half a mile"));
+  CHECK_EQ(dm::ukSpokenDistance(yd(1420)), std::string("three quarters of a mile"));
   CHECK_EQ(dm::ukSpokenDistance(mi(1.5)), std::string("1 and a half miles"));
   CHECK_EQ(dm::ukSpokenDistance(mi(4.1)), std::string("4 miles"));
   CHECK_EQ(dm::ukSpokenDistance(mi(12.3)), std::string("12 miles"));

@@ -10,7 +10,8 @@
 // When it speaks, for each step (UK wording, yards and miles):
 //  - on fast roads (motorways, 60-70 mph limits): at about 1 mile and 880 yards;
 //  - elsewhere: about 25 s ahead ("In 300 yards, turn left onto ...");
-//  - then about 7 s before the junction ("Turn left onto ..."), joined to the
+//  - lanes with the first of these: "In 300 yards, use the left lane to turn left onto ...";
+//  - then about 7 s before the junction (9 s where a slip road leaves a fast road) ("Turn left onto ..."), joined to the
 //    step after it if that comes straight after ("..., then turn right").
 // Never after the junction, and never two prompts on top of each other.
 
@@ -36,6 +37,9 @@ struct NavState {
   double toStepM = 0.0;        // distance to it along the route
   int thenIndex = -1;          // the step after it: only when the next step is near and this one follows soon after
   double thenGapM = 0.0;       // from the next step to the one after it
+  double laneRangeM = 0.0;     // lanes are shown from this far away
+  int passIndex = -1;          // a junction to go straight through before the next step, near enough to show its lanes
+  double toPassM = 0.0;        // (into Guidance::passes); -1 when there is none
   int roundaboutExitsPassed = 0;  // on a roundabout: exits already passed
   RoadPiece road;              // the road the car is on
   int speedLimitMph = 0;
@@ -129,6 +133,7 @@ class Navigator {
   void prompts(const GpsEstimate& est, NavState& s);
   void cameras(const GpsEstimate& est, NavState& s, double alongM);
   void limits(const GpsEstimate& est, NavState& s, double alongM);
+  void passes(const GpsEstimate& est, NavState& s);
   void trouble(const GpsEstimate& est, NavState& s, double alongM);
   std::string spoken(int stepIndex, bool withChain, double speed) const;
   int pieceAt(double alongM) const;
@@ -169,6 +174,9 @@ class Navigator {
   LatLon anchor_;           // where the car has been standing, and since when
   double anchorT_ = -1.0;
   LatLon stopEnd_;          // where the road to the stop ends
+  int longStep_ = -1;           // "Continue on the M4 for 29 miles": for this step, said or not
+  bool longSaid_ = false;
+  double passSaidAtM_ = -1e9;  // the last junction whose lanes were said
   double sayStop_ = -1.0;   // a stop was reached then, not yet said
   double stoppedT_ = -1.0;  // when the car last moved
   double drivenM_ = 1e9, drivenT_ = 0.0;  // driven since last on the line

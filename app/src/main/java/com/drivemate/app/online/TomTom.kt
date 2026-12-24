@@ -166,7 +166,8 @@ class TomTom(private val key: String, private val base: String = "https://api.to
                         val lane = l.getJSONObject(k)
                         val d = lane.optJSONArray("directions") ?: JSONArray()
                         (0 until d.length()).map { TrafficLayer.laneArrow(d.getString(it)) }.filter { it.isNotEmpty() }.distinct().joinToString(";") +
-                            if (lane.optString("follow").isNotEmpty()) "*" else ""
+                            // After the star, the arrow to follow.
+                            lane.optString("follow").let { f -> if (f.isEmpty()) "" else "*" + TrafficLayer.laneArrow(f) }
                     })
                 }
             }

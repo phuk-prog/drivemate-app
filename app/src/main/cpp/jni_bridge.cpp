@@ -396,7 +396,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetAnswers
   answersNow = std::move(list);
 }
 
-// A provider's limits (from, to, mph) and lanes (from, to, and "left|through;right*" with * on the lanes to use).
+// A provider's limits (from, to, mph) and lanes (from, to, and "left|through;right*right": after the * the arrow to follow, on the lanes to use).
 JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetProvider(JNIEnv* env, jobject, jlong h, jdoubleArray limits,
                                                                                 jdoubleArray laneAt, jobjectArray lanes) {
   auto read = [&](jdoubleArray a) {
@@ -411,12 +411,17 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetProvide
   std::vector<dm::LaneStretch> ns;
   for (size_t i = 0; i < texts.size() && 2 * i + 1 < at.size(); ++i) {
     dm::LaneStretch s{at[2 * i], at[2 * i + 1], {}};
-    for (std::string lane : split(texts[i], '|')) {
-      const bool use = !lane.empty() && lane.back() == '*';
-      if (use) lane.pop_back();
-      s.lanes.arrows.push_back(lane);
-      s.lanes.use.push_back(use);
+    std::vector<std::string> follow;
+    for (const std::string& lane : split(texts[i], '|')) {
+      const size_t star = lane.find('*');
+      s.lanes.arrows.push_back(lane.substr(0, star));
+      s.lanes.use.push_back(star != std::string::npos);
+      follow.push_back(star == std::string::npos ? "" : lane.substr(star + 1));
     }
+    // Known for every lane to use, or left to the engine.
+    bool all = true;
+    for (size_t k = 0; k < follow.size(); ++k) all &= !s.lanes.use[k] || !follow[k].empty();
+    if (all) s.lanes.follow = follow;
     ns.push_back(std::move(s));
   }
   holder(h)->nav.setProvider(ls, ns);
@@ -505,7 +510,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.nextCameraM, double(s.camerasAhead), s.nextSignalM, double(s.signalsAhead),
                          s.nextHumpM, double(s.humpsAhead),
                          double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
-                         double(n->nav.differences().size()), s.liveDelayS};
+                         double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -551,24 +556,41 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSection(
   holder(h)->nav.setSection({lat, lon}, {endLat, endLon});
 }
 
+namespace {
+// Two fields: the arrows ("left|through;right"), and for each lane how far it is to be used (0 not, 1 will do, 2 best)
+// with the arrow to follow ("0|2through").
+std::string laneFields(const dm::LaneHint& l) {
+  std::string arrows, use;
+  for (size_t k = 0; k < l.arrows.size(); ++k) {
+    arrows += (k ? "|" : "") + l.arrows[k];
+    use += k ? "|" : "";
+    use += !l.use[k] ? "0" : l.best.size() == l.use.size() && !l.best[k] ? "1" : "2";
+    if (l.use[k] && k < l.follow.size()) use += l.follow[k];
+  }
+  return arrows + "\t" + use;
+}
+}  // namespace
+
+// The lanes at junctions the route goes straight through (Guidance::passes): road, then the two lane fields.
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativePasses(JNIEnv* env, jobject, jlong h) {
+  std::vector<std::string> v;
+  for (const dm::LanePass& p : holder(h)->nav.guidance().passes) v.push_back(p.road + "\t" + laneFields(p.lanes));
+  return strings(env, v);
+}
+
 // Step fields are tab-separated. The last field lists the chosen then alternative
 // branch bearings, measured relative to the incoming direction.
 
 JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSteps(JNIEnv* env, jobject, jlong h) {
   std::vector<std::string> v;
   for (const dm::Step& st : holder(h)->nav.guidance().steps) {
-    std::string arrows, use;
-    for (size_t k = 0; k < st.lanes.arrows.size(); ++k) {
-      arrows += (k ? "|" : "") + st.lanes.arrows[k];
-      use += std::string(k ? "|" : "") + (st.lanes.use[k] ? "1" : "0");
-    }
     std::string branches;
     for (double angle : st.branches) branches += (branches.empty() ? "" : ",") + std::to_string(angle);
     std::string arms;
     for (size_t k = 0; k < st.ringArmsDeg.size(); ++k) arms += (k ? "," : "") + std::to_string(static_cast<int>(st.ringArmsDeg[k]));
     v.push_back(std::to_string(static_cast<int>(st.type)) + "\t" + std::to_string(st.roundaboutExit) + "\t" + st.road +
                 "\t" + st.ref + "\t" + std::to_string(refStyle(st.refStyle)) + "\t" + st.towards + "\t" + st.text +
-                "\t" + arrows + "\t" + use + "\t" + std::to_string(st.turnDeg) + "\t" + std::to_string(st.atM) +
+                "\t" + laneFields(st.lanes) + "\t" + std::to_string(st.turnDeg) + "\t" + std::to_string(st.atM) +
                 "\t" + st.junction + "\t" + arms + "\t" + std::to_string(st.ringExitDeg) + "\t" +
                 std::to_string(st.leaveAtM) + "\t" + branches);
   }

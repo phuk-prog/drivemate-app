@@ -622,8 +622,19 @@ struct RoutingCore::Impl {
     shown.insert(shown.end(), accessOnly.begin(), accessOnly.end());
     std::vector<RouteExit> others;
     for (int32_t b : shown)
-      if (b != base(taken) && length(b >> 1) > 1)
-        others.push_back({way(b >> 1), bearingDeg(point(pointOf(b, 0)), point(pointOf(b, 1)))});
+      if (b != base(taken) && length(b >> 1) > 1) {
+        const LatLon from0 = point(pointOf(b, 0));
+        LatLon to0 = point(pointOf(b, 1));
+        double gone = distanceM(from0, to0);
+        for (int32_t k = 2; k < length(b >> 1) && gone < 25.0; ++k) {
+          const LatLon next = point(pointOf(b, k));
+          const double leg = distanceM(to0, next);
+          const double f = leg > 0 ? std::min(1.0, (25.0 - gone) / leg) : 1.0;
+          gone += leg;
+          to0 = {to0.lat + (next.lat - to0.lat) * f, to0.lon + (next.lon - to0.lon) * f};
+        }
+        others.push_back({way(b >> 1), bearingDeg(from0, to0), std::find(accessOnly.begin(), accessOnly.end(), b) != accessOnly.end()});
+      }
     route.exits[at] = others;
   }
 

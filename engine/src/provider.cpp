@@ -202,6 +202,25 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
       out.push_back(std::move(d));
     }
     s.lanes = h;
+    if (s.lanes.follow.size() != h.arrows.size()) followArrows(s.lanes, s.turnDeg);
+  }
+  // Its lanes at junctions the route only goes through.
+  for (const auto& l : lanes) {
+    const LaneHint& h = l.lanes;
+    const auto wanted = std::count(h.use.begin(), h.use.end(), true);
+    if (h.arrows.size() < 2 || h.use.size() != h.arrows.size() || wanted == 0 || wanted == static_cast<std::ptrdiff_t>(h.use.size()) ||
+        std::any_of(h.arrows.begin(), h.arrows.end(), [](const std::string& a) { return a.empty(); }) ||
+        std::any_of(g.steps.begin(), g.steps.end(), [&](const Step& s) { return std::fabs(s.atM - l.toM) < 100.0; }))
+      continue;
+    LanePass p;
+    p.atM = l.toM;
+    p.point = static_cast<int>(pieceAt(g, l.toM));
+    const auto known = std::find_if(g.passes.begin(), g.passes.end(), [&](const LanePass& x) { return std::fabs(x.atM - l.toM) < 60.0; });
+    if (known != g.passes.end()) p = *known;
+    p.lanes = h;
+    if (p.lanes.follow.size() != h.arrows.size()) followArrows(p.lanes, 0.0);
+    if (known != g.passes.end()) *known = p;
+    else g.passes.insert(std::upper_bound(g.passes.begin(), g.passes.end(), p, [](const LanePass& a, const LanePass& b) { return a.atM < b.atM; }), p);
   }
   std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.toM < b.toM; });
   return out;

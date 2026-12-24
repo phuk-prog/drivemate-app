@@ -14,8 +14,8 @@ struct DisplayDistance {
 // What the screen shows, e.g. {"300","yds"}, {"880","yds"}, {"6.2","mi"}, {"14","mi"}.
 DisplayDistance ukDisplayDistance(double metres);
 
-// What the voice says after "In", e.g. "300 yards", "440 yards",
-// "880 yards", "1 mile", "1 and a half miles", "12 miles".
+// What the voice says after "In", e.g. "80 yards", "300 yards", "half a mile",
+// "three quarters of a mile", "1 mile", "1 and a half miles", "12 miles".
 std::string ukSpokenDistance(double metres);
 
 inline constexpr double kMetresPerYard = 0.9144;

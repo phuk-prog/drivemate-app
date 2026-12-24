@@ -30,6 +30,7 @@ class DriveController(
         val actualS: Double? = null,
         val routeChanged: Boolean = false,
         val steps: List<Navigation.Step> = emptyList(),
+        val passes: List<Navigation.Pass> = emptyList(),
         val speedMph: Int = 0,
         val overLimit: Boolean = false,
         /** The way the car points, for the compass. */
@@ -86,10 +87,10 @@ class DriveController(
             trafficAt = 0L
             onRoute(navigation.routePoints(), navigation.routeMarkers())
         }
-        _ui.value = _ui.value.copy(faster = null, steps = navigation.steps, routeChanged = _ui.value.routeChanged || done, trafficDelayS = if (done) null else _ui.value.trafficDelayS)
+        _ui.value = _ui.value.copy(faster = null, steps = navigation.steps, passes = navigation.passes, routeChanged = _ui.value.routeChanged || done, trafficDelayS = if (done) null else _ui.value.trafficDelayS)
     }
 
-    private val _ui = MutableStateFlow(Ui(steps = navigation.steps, toLat = toLat, toLon = toLon))
+    private val _ui = MutableStateFlow(Ui(steps = navigation.steps, passes = navigation.passes, toLat = toLat, toLon = toLon))
     private val startMs = android.os.SystemClock.elapsedRealtime()
 
     /** The route's points now (for the traffic refresh). */
@@ -101,7 +102,7 @@ class DriveController(
         val error = navigation.addStop(lat, lon, s.snappedLat, s.snappedLon)
         if (error == null) {
             onRoute(navigation.routePoints(), navigation.routeMarkers())
-            _ui.value = _ui.value.copy(steps = navigation.steps, routeChanged = true)
+            _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes, routeChanged = true)
         }
         return error
     }
@@ -142,7 +143,7 @@ class DriveController(
     fun setRoadFacts(on: DoubleArray, facts: com.drivemate.app.online.TrafficLayer.LaidFacts) {
         if (!on.contentEquals(navigation.routePoints())) return
         navigation.setProvider(facts)
-        _ui.value = _ui.value.copy(steps = navigation.steps)
+        _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes)
     }
 
     /** Called with every place so far where the maps disagree, each time there is another. */
@@ -191,7 +192,7 @@ class DriveController(
             plannedS = plannedSeconds,
             actualS = prev.actualS ?: if (s.arrived) (android.os.SystemClock.elapsedRealtime() - startMs) / 1000.0 else null,
             routeChanged = prev.routeChanged || s.rerouted,
-            steps = navigation.steps,
+            steps = navigation.steps, passes = navigation.passes,
             speedMph = mph,
             overLimit = over,
             headingDeg = if (e.speedMps > 1.5 && !e.headingDeg.isNaN()) e.headingDeg else prev.headingDeg,

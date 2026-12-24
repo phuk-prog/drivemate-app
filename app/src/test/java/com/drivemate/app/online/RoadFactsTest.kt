@@ -164,6 +164,6 @@ class RoadFactsTest {
 
     @Test fun lanes_come_in_our_words() {
         val f = tomtom.roadFacts(doubleArrayOf(53.517, -2.105, 53.518, -2.103, 53.519, -2.101), listOf("lanes"))
-        assertEquals("left*|through;slight_right", f.lanes.single().lanes)
+        assertEquals("left*left|through;slight_right", f.lanes.single().lanes)
     }
 }

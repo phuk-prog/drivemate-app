@@ -30,7 +30,21 @@ def main():
     new = collections.defaultdict(list)
     for line in open(sys.argv[1]):
         f = line.rstrip("\n").split("\t")
-        new[f[0]].append({"at": int(f[1]), "type": f[2], "exit": int(f[3]), "text": f[8]})
+        new[f[0]].append({"at": int(f[1]), "type": f[2], "exit": int(f[3]), "text": f[8],
+                          "pos": (float(f[9]), float(f[10]))})
+    # The previous app left out the ways into retail parks and services. Where the two differ, a third engine decides
+    # (reference/valhalla.tsv): a changed number only passes if that engine gives it too.
+    third = collections.defaultdict(list)
+    here = os.path.dirname(os.path.abspath(__file__))
+    for line in open(os.path.join(here, "reference", "valhalla.tsv")):
+        f = line.rstrip("\n").split("\t")
+        if len(f) == 5 and f[1] == "R":
+            third[f[0]].append((float(f[2]), float(f[3]), int(f[4])))
+
+    def confirmed(rid, t):
+        la, lo = t["pos"]
+        return any(abs(a - la) < 0.0003 and abs(b - lo) < 0.0004 and e == t["exit"] for a, b, e in third[rid])
+
     old = collections.defaultdict(lambda: {"ok": True, "steps": []})
     for line in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "reference", "previous-app-steps.tsv")):
         if line.startswith("#"):
@@ -67,8 +81,9 @@ def main():
             t = n[match]
             if s["type"] == "ROUNDABOUT" and s.get("exit") and t["type"] == "roundabout" and t["exit"]:
                 rb_both += 1
-                rb_same += s["exit"] == t["exit"]
-                if s["exit"] != t["exit"]:
+                same = s["exit"] == t["exit"] or confirmed(rid, t)
+                rb_same += same
+                if not same:
                     examples["EXIT MISMATCH"].append(f"{rid} @{s['at_m']}: old {s['exit']}, new {t['exit']}: {t['text']}")
             elif side_old(s["type"]) != "none" and side_new(t["type"]) != "none":
                 side_both += 1
@@ -81,7 +96,7 @@ def main():
                 examples["new " + t["type"]].append(f"{rid} @{t['at']}: {t['text']}")
 
     print(f"Steps (not counting start, arrival, 'exit the roundabout'): previous app {total_old}, new {total_new}")
-    print(f"Roundabout exit numbers, both given: {rb_both}, agree: {rb_same} ({100 * rb_same / max(1, rb_both):.1f}%)")
+    print(f"Roundabout exit numbers, both given: {rb_both}, the same or confirmed by a third engine: {rb_same} ({100 * rb_same / max(1, rb_both):.1f}%)")
     print(f"Turn side, both given: {side_both}, agree: {side_same} ({100 * side_same / max(1, side_both):.1f}%)")
     print("Only the previous app:", dict(only_old.most_common()))
     print("Only the new guidance:", dict(only_new.most_common()))

@@ -22,24 +22,15 @@ object CarIcons {
         val bitmap = Bitmap.createBitmap(count * 60, 74, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 5f; strokeCap = Paint.Cap.ROUND }
-        val left = step.type in listOf(Maneuver.Left, Maneuver.SlightLeft, Maneuver.SharpLeft, Maneuver.ExitLeft, Maneuver.KeepLeft)
-        val right = step.type in listOf(Maneuver.Right, Maneuver.SlightRight, Maneuver.SharpRight, Maneuver.ExitRight, Maneuver.KeepRight)
         step.laneArrows.forEachIndexed { index, arrows ->
             val lane = Lane.Builder()
             val use = step.laneUse[index]
             val x = index * 60f + 30f
             val parts = arrows.split(';').distinct()
-            fun selected(a: String) = use && when {
-                parts.size == 1 -> true
-                step.type == Maneuver.Continue -> a == "through"
-                left -> a.endsWith("left")
-                right -> a.endsWith("right")
-                step.type == Maneuver.Roundabout && step.roundaboutExit == 1 -> a.endsWith("left")
-                step.turnDeg < -45 -> a.endsWith("left")
-                step.turnDeg > 45 -> a.endsWith("right")
-                else -> a == "through"
-            }
-            paint.color = if (use) Color.WHITE else 0xBB132440.toInt()
+            val follow = step.laneFollow.getOrElse(index) { "" }
+            val best = step.laneBest.getOrElse(index) { use }
+            fun selected(a: String) = use && (parts.size == 1 || a == follow)
+            paint.color = if (best) Color.WHITE else if (use) 0xFFB9C9E4.toInt() else 0xBB132440.toInt()
             canvas.drawRoundRect(x - 28, 2f, x + 28, 72f, 8f, 8f, paint)
             for (a in parts.sortedBy { selected(it) }) {
                 val (shape, angle) = when (a) {
@@ -49,7 +40,7 @@ object CarIcons {
                     "slight_right" -> LaneDirection.SHAPE_SLIGHT_RIGHT to 40f
                     "sharp_left" -> LaneDirection.SHAPE_SHARP_LEFT to -130f
                     "sharp_right" -> LaneDirection.SHAPE_SHARP_RIGHT to 130f
-                    "through" -> LaneDirection.SHAPE_STRAIGHT to 0f
+                    "through", "none" -> LaneDirection.SHAPE_STRAIGHT to 0f
                     else -> LaneDirection.SHAPE_UNKNOWN to 0f
                 }
                 lane.addDirection(LaneDirection.create(shape, selected(a)))
@@ -111,15 +102,7 @@ object CarIcons {
                 head(c, fill, 96f, 96f, Math.PI)
             }
             else -> {
-                val deg = when (type) {
-                    Maneuver.SlightLeft, Maneuver.KeepLeft, Maneuver.ExitLeft -> -35.0
-                    Maneuver.SlightRight, Maneuver.KeepRight, Maneuver.ExitRight -> 35.0
-                    Maneuver.Left -> -90.0
-                    Maneuver.Right -> 90.0
-                    Maneuver.SharpLeft -> -135.0
-                    Maneuver.SharpRight -> 135.0
-                    else -> 0.0
-                }
+                val deg = Navigation.arrowDeg(type, turnDeg)
                 val a = Math.toRadians(deg)
                 val path = Path().apply { moveTo(64f, 120f); lineTo(64f, 70f) }
                 val tx = 64f + (46f * Math.sin(a)).toFloat()
