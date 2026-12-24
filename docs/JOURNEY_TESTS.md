@@ -10,17 +10,17 @@ build/engine/dm_journey_eval CORE WAYS uk.dmsearch tools/guidance/reference/jour
 ```
 
 ## Scores, 24 Dec 2026
-The same drives before and after, on 125 journeys used while fixing and 160 or so never looked at until the end.
+"Before" and "after" are the same drives, on the two sets of journeys used while fixing. "New roads" is a third set, run once at the end.
 
-| | Before | After | Pass mark |
-|---|---|---|---|
-| Faulty drives | 5,963 | 5,963 | |
-| New routes for nothing | 2,476 | 23 | 1 drive in 100 |
-| "You have arrived" when not there | 319 | 1 | 1 in 1,000 |
-| Turns spoken in time | 95.9% | 99.8% | 99.5% |
-| Directions said in the wrong place | 298 | 29 | 1 in 1,000 |
-| New route after a mistake (95% within) | 9 to 12 s | 6 to 7 s | 8 s |
-| Place found with two letters swapped | 17% | 93% | 85% |
+| | Before | After | New roads | Pass mark |
+|---|---|---|---|---|
+| Faulty drives | 5,963 | 5,963 | 4,756 | |
+| New routes for nothing | 2,476 | 23 | 21 | 1 drive in 100 |
+| "You have arrived" when not there | 319 | 1 | 1 | 1 in 1,000 |
+| Turns spoken in time | 95.9% | 99.8% | 99.7% | 99.5% |
+| Directions said in the wrong place | 298 | 29 | 23 | 1 in 1,000 |
+| New route after a mistake (95% within) | 9 to 12 s | 6 to 7 s | 6 s | 8 s |
+| Place found with two letters swapped | 16% | 88 to 93% | 94% | 85% |
 
 ## What was wrong, and the fix
 | Trouble | What happened | Now |
