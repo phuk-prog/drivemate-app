@@ -443,9 +443,13 @@ NavState Navigator::update(const GpsEstimate& raw) {
 
   if (est.speedMps > 1.0 || stoppedT_ < 0.0) stoppedT_ = est.t;
   const double stoppedFor = est.t - stoppedT_;
+  // Standing by where it is, not by speed: some receivers give none, and then the position's wander looks like motion.
+  if (anchorT_ < 0.0 || distanceM(est.pos, anchor_) > std::max(20.0, 2.0 * est.accuracyM)) anchor_ = est.pos, anchorT_ = est.t;
+  const double standingFor = std::max(stoppedFor, est.t - anchorT_);
   // The stop on the way: reached when the car stands beside it, or has gone by it. Later routes leave it out.
   if (stop_ && !m.coasting &&
       ((stoppedFor >= 5.0 && distanceM(est.pos, *stop_) < 70.0) ||
+       (standingFor >= cfg_.parkedS && distanceM(est.pos, *stop_) < cfg_.parkedWithinM) ||
        (m.onRoute && stopAtM_ >= 0.0 && ((stoppedFor >= 5.0 && std::fabs(along - stopAtM_) < 60.0) || along > stopAtM_ + 30.0)))) {
     if (est.t - lastPromptT_ >= cfg_.minPromptGapS) {
       s.say.push_back("You have reached your stop");
@@ -465,7 +469,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
   const bool parked = !m.coasting && stoppedFor >= 8.0 &&
                       std::min(toPlace, distanceM(est.pos, route_.points.back())) <= std::clamp(2.5 * est.accuracyM, 20.0, 40.0);
   // Or in the street close by, for long enough that it is no queue: people park where they can.
-  const bool parkedNear = !m.coasting && stoppedFor >= (s.nextSignalM >= 0.0 && s.nextSignalM < 80.0 ? cfg_.parkedAtLightsS : cfg_.parkedS) &&
+  const bool parkedNear = !m.coasting && standingFor >= (s.nextSignalM >= 0.0 && s.nextSignalM < 80.0 ? cfg_.parkedAtLightsS : cfg_.parkedS) &&
                           !stop_ && (s.remainingM <= cfg_.parkedWithinM || toPlace <= cfg_.parkedWithinM * 0.8);
   const bool alternateEntrance = parked || parkedNear || (!m.coasting && est.speedMps <= 9.0 && toPlace <= 20.0 &&
                                             s.remainingM < 200.0 && (stoppedFor >= 3.0 || !m.onRoute));

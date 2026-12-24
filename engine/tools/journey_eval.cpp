@@ -570,10 +570,10 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
       const auto& e = filter.last();
       if (nav.addStop(stopAt, e.pos, e.speedMps >= 3 ? e.headingDeg : std::nan(""), &why)) {
         // The road nearest to it is where the car stops.
-        double best = 1e9;
-        const dm::LatLon asked = stopAt;
-        for (const auto& p : nav.route().points)
-          if (dm::distanceM(p, asked) < best) best = dm::distanceM(p, asked), stopAt = p;
+        try {
+          stopAt = w.core.routes(e.pos, stopAt, {}).front().points.back();
+        } catch (const std::exception&) {
+        }
         adoptAt = t;
         onRoute = false;
         ++version;
@@ -651,7 +651,8 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
         arrived = true;
         const double gap = std::min(dm::distanceM(car, to), dm::distanceM(car, nav.route().points.back()));
         // Or right beside it, but with the way in still to drive round to.
-        if (gap > (shortM > 0 ? shortM + 80 : 80) || (onRoute && path.length() - along > 150 && v > 1)) {
+        // (Standing for minutes a street away is as good as there.)
+        if (gap > (shortM > 0 || (v < 0.1 && parkLeft > 0) ? 170 : 80) || (onRoute && path.length() - along > 150 && v > 1)) {
           ++sc.earlyArrival;
           say("t=" + std::to_string(int(t)) + " ARRIVED " + std::to_string(int(gap)) + " m away");
         }
@@ -716,8 +717,8 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
         if (nextOf != version) next = pathOf(nav.route(), w.ways, to, &w.side), nextOf = version;
         double a, off;
         // Near its start, or stopped with nowhere to go: turns round.
-        if ((placeOn(next, car, heading, &a, &off, 0, rejoin ? 1e12 : 600) && off < 16) ||
-            (v < 0.5 && !onRoute && placeOn(next, car, std::nan(""), &a, &off, 0, 1500) && off < 40)) {
+        if ((placeOn(next, car, heading, &a, &off, 0, rejoin || ignoreUntil > 0 ? 1e12 : 600) && off < 16) ||
+            (v < 0.5 && !onRoute && placeOn(next, car, std::nan(""), &a, &off, 0, 1e12) && off < 40)) {
           rejoin = strayed = false;
           path = next;
           route = nav.route();

@@ -166,6 +166,8 @@ class Navigator {
   double firstT_ = -1.0;    // the first estimate of this drive
   int goodFixes_ = 0;
   bool settled_ = false;    // the receiver has known where it is
+  LatLon anchor_;           // where the car has been standing, and since when
+  double anchorT_ = -1.0;
   double stoppedT_ = -1.0;  // when the car last moved
   double drivenM_ = 1e9, drivenT_ = 0.0;  // driven since last on the line
   int other_ = 0;      // fixes in a row where the GPS as it is, not as put right, is on another road
