@@ -98,7 +98,7 @@ class DriveMateApp : Application() {
                 if (d != null) {
                     d.onEstimate(e, System.currentTimeMillis())
                     val n = d.ui.value.state
-                    if (n != null && n.onRoute) {
+                    if (n != null && n.onRoute && !n.turnRound) {
                         // The step to do next, unless it is just "carry on" or the arrival.
                         val step = d.ui.value.steps.getOrNull(n.stepIndex)
                         val turn = step?.takeIf {

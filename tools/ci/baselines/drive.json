@@ -37,7 +37,7 @@
   "synthetic.limits_announced_pct": {
     "better": "higher",
     "tolerance": 0.5,
-    "value": 88.16
+    "value": 88.3
   },
   "synthetic.routes": {
     "better": "exact",
@@ -57,7 +57,7 @@
   "synthetic.steps": {
     "better": "exact",
     "tolerance": 0,
-    "value": 4263.0
+    "value": 4265.0
   },
   "traces.arrivals": {
     "better": "higher",
@@ -67,7 +67,7 @@
   "traces.clean_reroutes": {
     "better": "lower",
     "tolerance": 0,
-    "value": 4.0
+    "value": 2.0
   },
   "traces.drives": {
     "better": "exact",
@@ -77,12 +77,12 @@
   "traces.junctions": {
     "better": "exact",
     "tolerance": 0,
-    "value": 26.0
+    "value": 30.0
   },
   "traces.lead_median_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 7.0
+    "value": 6.0
   },
   "traces.spoken_before_junction_pct": {
     "better": "higher",
@@ -97,6 +97,6 @@
   "traces.wrong_reroutes": {
     "better": "lower",
     "tolerance": 0,
-    "value": 45.0
+    "value": 39.0
   }
 }

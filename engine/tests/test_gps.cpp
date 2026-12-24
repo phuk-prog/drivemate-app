@@ -207,3 +207,25 @@ TEST(matcher_waits_where_it_is_told_to_without_gps) {
   for (int t = 21; t <= 60; ++t) res = m.update(g.predict(t));
   CHECK_NEAR(res.alongM, 700.0, 1.0);
 }
+
+// Some phones give a fix every other second: the seconds between are not a tunnel.
+TEST(a_phone_with_a_fix_every_two_seconds_is_not_coasting) {
+  dm::GpsFilter f;
+  dm::GpsEstimate e;
+  for (int k = 0; k <= 60; k += 2) {
+    e = f.update({.t = double(k), .pos = dm::destination({52, -1}, 0, 15.0 * k), .accuracyM = 5, .speedMps = 15, .bearingDeg = 0});
+    if (k >= 20) CHECK(!f.predict(k + 1.7).coasting);
+  }
+  CHECK(f.predict(66).coasting);
+}
+
+// Pulled up, and the phone gives the same place each time: that is a car standing, not a stuck receiver.
+TEST(standing_at_one_place_is_believed) {
+  dm::GpsFilter f;
+  for (int k = 0; k <= 20; ++k) f.update({.t = double(k), .pos = dm::destination({52, -1}, 0, 10.0 * k), .accuracyM = 5, .speedMps = 10, .bearingDeg = 0});
+  const dm::LatLon stop = dm::destination({52, -1}, 0, 205);
+  dm::GpsEstimate e;
+  for (int k = 21; k <= 30; ++k) e = f.update({.t = double(k), .pos = stop, .accuracyM = 5, .speedMps = 0});
+  CHECK(!e.coasting);
+  CHECK(dm::distanceM(e.pos, stop) < 4);
+}

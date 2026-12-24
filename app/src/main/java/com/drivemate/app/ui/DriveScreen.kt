@@ -284,11 +284,12 @@ private fun GuidancePanel(
 ) {
     val c = LocalDmColors.current
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.brand)) {
-        if (s == null || step == null || s.arrived || s.offRoute) {
+        if (s == null || step == null || s.arrived || s.offRoute || s.turnRound) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val title = when {
                     s?.arrived == true -> "You have arrived"
                     s?.offRoute == true -> "Finding a new route…"
+                    s?.turnRound == true -> "Turn round where it is safe"
                     else -> "Finding your position…"
                 }
                 Text(title, color = c.onBrand, fontSize = 26.sp, fontWeight = FontWeight.Bold)

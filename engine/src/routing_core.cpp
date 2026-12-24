@@ -163,8 +163,10 @@ struct RoutingCore::Impl {
 
   // ---------------------------------------------------------------- ends
   struct Snap {
-    int32_t state = 0, k = 0;
+    int32_t state = 0, k = 0;  // starts on the piece from point k, or ends on the piece to point k
     double metres = 0.0, done = 0.0;
+    LatLon place;  // the nearest place on that road, between its points
+    bool atPoint = false;  // place is the point k itself
   };
 
   std::vector<Snap> snaps(LatLon p, bool origin, int32_t avoid, double radius) const {
@@ -184,20 +186,41 @@ struct RoutingCore::Impl {
           for (int direction = 0; direction < 2; ++direction) {
             const int32_t state = seg * 2 + direction, n = length(seg);
             if (!open(state)) continue;
+            // The nearest place on the road, not its nearest drawn point: a straight road has few of those,
+            // and one on another road may be nearer.
             int32_t best = -1;
             double nearest = radius;
-            for (int32_t k = origin ? 0 : 1; k < (origin ? n - 1 : n); ++k) {
-              const double d = dist(p, point(pointOf(state, k)));
-              if (d < nearest) {
-                nearest = d;
-                best = k;
-              }
-            }
-            if (best < 0) continue;
+            LatLon place;
             const auto d = along(seg);
             const double total = d[n - 1];
-            const double done = total <= 0 ? 0 : ((direction != 0 ? total - d[n - 1 - best] : d[best]) / total);
-            out.push_back({state, best, nearest, done});
+            auto from0 = [&](int32_t k) { return direction != 0 ? total - d[n - 1 - k] : d[k]; };
+            double done = 0;
+            for (int32_t k = 0; k + 1 < n; ++k) {
+              const LatLon a = point(pointOf(state, k)), b = point(pointOf(state, k + 1));
+              const auto q = projectOntoSegment(p, a, b);
+              if (q.distanceM >= nearest) continue;
+              const double at = from0(k) + q.fraction * (from0(k + 1) - from0(k));
+              // At the very end of a road the car is starting on the next one (and has arrived by the one before).
+              if (total > 2.0 && (origin ? total - at : at) < 1.0) continue;
+              nearest = q.distanceM;
+              best = k;
+              place = {a.lat + (b.lat - a.lat) * q.fraction, a.lon + (b.lon - a.lon) * q.fraction};
+              done = total <= 0 ? 0 : at / total;
+            }
+            if (best < 0) continue;
+            // At one of its points: from that point, or to it.
+            const LatLon before = point(pointOf(state, best)), after = point(pointOf(state, best + 1));
+            bool exactly = false;
+            if (dist(place, before) < 0.5 && (origin || best > 0)) {
+              if (!origin) --best;
+              exactly = true;
+              place = before;
+            } else if (dist(place, after) < 0.5 && (!origin || best + 2 < n)) {
+              if (origin) ++best;
+              exactly = true;
+              place = after;
+            }
+            out.push_back({state, origin ? best : best + 1, nearest, done, place, exactly});
           }
         }
       }
@@ -230,22 +253,25 @@ struct RoutingCore::Impl {
     return all;
   }
 
+  // The roads that go the car's way, the likeliest first: near it, and pointing as it does.
   std::vector<Snap> ahead(const std::vector<Snap>& starts, double heading) const {
-    std::vector<Snap> out;
+    std::vector<std::pair<double, Snap>> ways;
     for (const Snap& s : starts) {
       if (s.metres > starts[0].metres + kHeadingSlackM) break;
-      const double b = bearingDeg(point(pointOf(s.state, s.k)), point(pointOf(s.state, s.k + 1)));
-      if (std::fabs(std::fmod(b - heading + 540.0, 360.0) - 180.0) <= 80.0) out.push_back(s);
+      const double turned = bearingDiffDeg(bearingDeg(point(pointOf(s.state, s.k)), point(pointOf(s.state, s.k + 1))), heading);
+      if (turned <= 80.0) ways.push_back({s.metres + turned / 5.0, s});
     }
+    std::stable_sort(ways.begin(), ways.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<Snap> out;
+    for (const auto& w : ways) out.push_back(w.second);
     return out;
   }
 
   std::vector<Snap> at(const std::vector<Snap>& all, const Snap& chosen) const {
-    const int64_t id = nodeId(pointOf(chosen.state, chosen.k));
     std::vector<Snap> out, openOnes;
     bool leads = false;
     for (const Snap& s : all)
-      if (nodeId(pointOf(s.state, s.k)) == id) {
+      if (dist(s.place, chosen.place) < 0.5) {
         out.push_back(s);
         if (!isPrivate(s.state)) {
           openOnes.push_back(s);
@@ -258,11 +284,12 @@ struct RoutingCore::Impl {
   std::vector<Snap> nextNearest(const std::vector<Snap>& all, const std::vector<Snap>& mainRoads) const {
     double limit = std::numeric_limits<double>::max();
     for (const Snap& s : mainRoads) limit = std::min(limit, s.metres);
-    std::unordered_set<int64_t> nodes{nodeId(pointOf(all[0].state, all[0].k))};
     std::vector<Snap> out;
     for (const Snap& s : all) {
       if (s.metres >= limit || static_cast<int>(out.size()) >= kNearerTries) break;
-      if (nodes.insert(nodeId(pointOf(s.state, s.k))).second) out.push_back(s);
+      const bool had = dist(s.place, all[0].place) < 0.5 ||
+                       std::any_of(out.begin(), out.end(), [&](const Snap& o) { return dist(o.place, s.place) < 0.5; });
+      if (!had) out.push_back(s);
     }
     return out;
   }
@@ -317,7 +344,10 @@ struct RoutingCore::Impl {
     for (const Snap& s : ends) {
       auto it = copies.find(s.state);
       if (it == copies.end()) continue;
-      for (int32_t copy : it->second) arrivals.push_back({copy, s.k, s.metres, s.done});
+      for (int32_t copy : it->second) {
+        arrivals.push_back(s);
+        arrivals.back().state = copy;
+      }
     }
     for (const Snap& s : arrivals) {
       f.ends[s.state] = s;
@@ -651,12 +681,14 @@ struct RoutingCore::Impl {
     route.settled = f.settled;
     for (size_t i = 0; i < states.size(); ++i) {
       const int32_t state = states[i], seg = segmentOf(state), n = length(seg);
-      const int32_t from = i == 0 ? f.starts.at(state).k : 0;
-      const int32_t to = i == states.size() - 1 ? f.ends.at(state).k : n - 1;
-      LatLon prev = point(pointOf(state, from));
+      const Snap* start = i == 0 ? &f.starts.at(state) : nullptr;
+      const Snap* end = i == states.size() - 1 ? &f.ends.at(state) : nullptr;
+      const int32_t from = start ? start->k : 0;
+      const int32_t to = end ? std::max(end->k, start ? from + 1 : 1) : n - 1;
+      LatLon prev = start ? start->place : point(pointOf(state, from));
       if (i == 0) {
         route.points.push_back(prev);
-        route.nodeIds.push_back(nodeId(pointOf(state, from)));
+        route.nodeIds.push_back(start->atPoint ? nodeId(pointOf(state, from)) : 0);
         route.elapsedS.push_back(0.0);
       } else {
         junction(route, states[i - 1], state, static_cast<int>(route.points.size()) - 1);
@@ -667,11 +699,12 @@ struct RoutingCore::Impl {
       const double secondsPerMetre = whole[n - 1] > 0 ? realMs(seg) / 1000.0 / whole[n - 1] : 0.0;
       for (int32_t k = from + 1; k <= to; ++k) {
         const int32_t index = pointOf(state, k);
-        const LatLon p = point(index);
+        const bool last = end && k == to;
+        const LatLon p = last ? end->place : point(index);
         metres += dist(prev, p);
         prev = p;
         route.points.push_back(p);
-        route.nodeIds.push_back(nodeId(index));
+        route.nodeIds.push_back(last && !end->atPoint ? 0 : nodeId(index));
         route.ways.push_back(w);
         route.elapsedS.push_back(route.seconds + secondsPerMetre * metres);
       }
@@ -724,7 +757,7 @@ struct RoutingCore::Impl {
     for (const Snap& s : all) {
       if (static_cast<int>(tried.size()) >= kOutwardTries) break;
       if (isPrivate(s.state) || !mainRoad(s)) continue;
-      const LatLon here = point(pointOf(s.state, s.k));
+      const LatLon here = s.place;
       bool close = false;
       for (const LatLon& t : tried) close |= dist(t, here) < kOutwardStepM;
       if (close) continue;
@@ -1048,12 +1081,11 @@ struct RoutingCore::Impl {
     const double stretch = o.wanted > 1 ? kAlternativeStretch : 1.0;
     Found f;
     bool have = false;
-    if (std::isfinite(o.headingDeg)) {
-      const auto ah = ahead(starts, o.headingDeg);
-      if (!ah.empty()) {
-        f = search(at(ah, ah[0]), at(ends, ends[0]), avoid | kGate, stretch);
-        have = f.bestState >= 0;
-      }
+    const std::vector<Snap> ah = std::isfinite(o.headingDeg) ? ahead(starts, o.headingDeg) : std::vector<Snap>();
+    if (!ah.empty()) {
+      f = search(at(ah, ah[0]), at(ends, ends[0]), avoid | kGate, stretch);
+      if (f.bestState < 0) f = search(at(ah, ah[0]), at(ends, ends[0]), avoid, stretch);
+      have = f.bestState >= 0;
     }
     if (!have) f = search(at(starts, starts[0]), at(ends, ends[0]), avoid | kGate, stretch);
     if (f.bestState < 0) f = search(at(starts, starts[0]), at(ends, ends[0]), avoid, stretch);
@@ -1101,6 +1133,13 @@ struct RoutingCore::Impl {
       if (f.bestState < 0 && a) f = search(at(starts, *a), at(ends, *b), avoid, stretch);
       if (f.bestState < 0) f = nearestJoined(from, to, starts, ends, avoid, stretch);
       if (f.bestState < 0) throw RoutingError("No connected route");
+      // Now that it is known where the road there ends: still the way the car is going, if that leads to it.
+      if (!ah.empty()) {
+        std::vector<Snap> reached;
+        for (const auto& [state, e] : f.ends) reached.push_back(e);
+        Found on = search(at(ah, ah[0]), reached, avoid, stretch);
+        if (on.bestState >= 0) f = std::move(on);
+      }
     }
     std::vector<Route> out;
     const auto bestStates = statesOf(f, f.bestState);

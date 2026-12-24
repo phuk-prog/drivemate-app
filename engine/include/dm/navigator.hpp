@@ -62,6 +62,7 @@ struct NavState {
   bool offRoute = false;
   bool rerouted = false;       // true on the update that switched to a new route
   bool arrived = false;
+  bool turnRound = false;      // the route goes the other way: there is no way on (a dead end)
   std::vector<std::string> say;  // speak these now, in order
 };
 
@@ -69,6 +70,7 @@ struct NavigatorConfig {
   double rerouteRetryS = 8.0;   // first wait before planning again if the car has not joined the new route
   double rerouteMaxWaitS = 30.0;  // the wait doubles up to this
   double arriveWithinM = 30.0;  // arrived when this close to the end of the route
+  double reactS = 4.0;          // a new route's first turn must be this far off for a driver to hear of it and take it
   double blindSureS = 30.0;     // without GPS, how long the car's place along the route is still trusted
   double blindSayS = 12.0;      // ... and from when a direction says that it is a guess
   double biasMaxM = 80.0;       // the most a GPS is taken to slide
@@ -128,8 +130,9 @@ class Navigator {
   int reroutes() const { return reroutes_; }
 
  private:
-  bool plan(LatLon from, double headingDeg, std::string* error, int liveEffort = 60'000);
+  bool plan(LatLon from, double headingDeg, std::string* error, int liveEffort = 60'000, double speedMps = 0.0);
   void use(Route r);
+  bool pastFirstTurn(LatLon from, const RouteOptions& o, double speedMps);
   void prompts(const GpsEstimate& est, NavState& s);
   void cameras(const GpsEstimate& est, NavState& s, double alongM);
   void limits(const GpsEstimate& est, NavState& s, double alongM);
@@ -174,6 +177,10 @@ class Navigator {
   LatLon anchor_;           // where the car has been standing, and since when
   double anchorT_ = -1.0;
   LatLon stopEnd_;          // where the road to the stop ends
+  double headingT_ = -1e9;           // when the car last moved fast enough to be sure of its direction
+  bool turnRound_ = false;           // the route starts against the way the car points
+  int against_ = 0;                  // fixes in a row going against a route it has not joined yet
+  double turnRoundT_ = -1e9, turnRoundSaidT_ = -1e9;
   int stepNow_ = -1, passNow_ = -1;  // what the screen shows
   bool lanesUp_ = false;             // the lanes for that step are up
   int longStep_ = -1;           // "Continue on the M4 for 29 miles": for this step, said or not

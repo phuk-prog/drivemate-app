@@ -40,7 +40,7 @@ def main():
         if f[2] == "1" and float(f[4]) > 0:
             others.setdefault(f[1], {})[f[0]] = {"distance_m": float(f[3]), "duration_s": float(f[4])}
 
-    same = different = only_prev = only_cpp = neither = 0
+    ends = same = different = only_prev = only_cpp = neither = 0
     notes = []
     for pid in bands:
         c, p = cpp.get(pid, {"ok": False, "error": "not run"}), prev.get(pid, {"ok": False})
@@ -53,6 +53,9 @@ def main():
             notes.append(f"{pid}: C++ found no route ({c.get('error', '')})")
         elif c["hash"] == p["hash"]:
             same += 1
+        elif abs(c["distance_m"] - p["distance_m"]) <= 20 and abs(c["duration_s"] - p["duration_s"]) <= 2:
+            # A route starts and ends at the place on the road itself now, not at the nearest point drawn on it.
+            ends += 1
         else:
             different += 1
             notes.append(f"{pid}: different route, {c['duration_s'] - p['duration_s']:+.1f} s, "
@@ -62,6 +65,7 @@ def main():
            f"{len(bands)} UK journeys (the scorecard set; map uk-map-20261202T105716Z-7d3fb1d7c0d7, routing core release 5).",
            "", "## Same routes as the previous app", "",
            f"- Identical routes (every road node the same): **{same}**",
+           f"- The same but for the few metres at its ends: {ends}",
            f"- Different routes: {different}",
            f"- Previous app found a route, the new engine did not: {only_prev}",
            f"- New engine found a route, the previous app did not: {only_cpp}",

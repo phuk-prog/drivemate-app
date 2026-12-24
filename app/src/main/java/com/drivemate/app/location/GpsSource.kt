@@ -66,6 +66,8 @@ class GpsSource(context: Context) {
         if (on != cur.providerOn || ok != cur.permitted) _state.value = cur.copy(providerOn = on, permitted = ok)
     }
     private var lastFixT: Double? = null
+    // When it was handed over: a fix can be a second old by then, and that is no gap.
+    private var lastCameT = 0.0
 
     private fun now() = SystemClock.elapsedRealtimeNanos() / 1e9
 
@@ -80,6 +82,7 @@ class GpsSource(context: Context) {
             if (loc.hasBearing()) loc.bearing.toDouble() else Double.NaN,
         )
         lastFixT = t
+        lastCameT = now()
         _state.value = _state.value.copy(
             rawAccuracyM = if (loc.hasAccuracy()) loc.accuracy.toDouble() else null,
             estimate = est,
@@ -101,7 +104,7 @@ class GpsSource(context: Context) {
             val f = filter ?: return
             val last = lastFixT
             val t = now()
-            if (last != null && t - last > 1.2) {
+            if (last != null && t - lastCameT > 1.2) {
                 _state.value = _state.value.copy(estimate = f.predict(t), secondsSinceFix = t - last)
             }
             refreshStatus()

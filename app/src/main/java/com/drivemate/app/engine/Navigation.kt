@@ -111,8 +111,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** The next of [passes] when its lanes are the ones to show now, or -1; and how far to it. */
         val passIndex: Int = -1,
         val toPassM: Double = 0.0,
+        /** The route goes the other way and there is no way on: turn round first. */
+        val turnRound: Boolean = false,
     ) {
-        fun showLanes(lost: Boolean) = active && !lost && onRoute && !offRoute && !arrived &&
+        fun showLanes(lost: Boolean) = active && !lost && !turnRound && onRoute && !offRoute && !arrived &&
             toStepM > 0.0 && toStepM <= laneRangeM
     }
 
@@ -161,7 +163,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nextSignalM = v.getOrElse(24) { -1.0 }, signalsAhead = v.getOrElse(25) { 0.0 }.toInt(),
             nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
             trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED, differences = v[31].toInt(),
-            liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35],
+            liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0,
         )
     }
 

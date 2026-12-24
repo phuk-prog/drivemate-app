@@ -29,7 +29,7 @@ bool Navigator::replan(LatLon from, double headingDeg) {
   return plan(from, headingDeg, nullptr, 400'000);
 }
 
-bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liveEffort) {
+bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liveEffort, double speedMps) {
   RouteOptions o = options_;
   o.headingDeg = headingDeg;
   o.wanted = 1;
@@ -47,12 +47,52 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
       stopEnd_ = first.points.back();
     } else {
       use(core_.routes(from, to_, o).front());
+      if (speedMps >= 3.0) pastFirstTurn(from, o, speedMps);
     }
+    turnRound_ = std::isfinite(headingDeg) && bearingDiffDeg(headingDeg, line_->bearingAt(std::min(3.0, line_->lengthM() / 2))) > 120.0;
   } catch (const RoutingError& e) {
     if (error) *error = e.what();
     return false;
   }
   return true;
+}
+
+// A new route whose first turn is a second or two off is no use: the driver hears of it going past. Go on by
+// that turn instead, if the road goes on, and plan from there.
+bool Navigator::pastFirstTurn(LatLon from, const RouteOptions& o, double speedMps) {
+  if (guidance_.steps.size() < 2) return false;
+  const Step st = guidance_.steps[1];
+  if (st.type == Maneuver::Arrive || st.type == Maneuver::Continue || st.type == Maneuver::Roundabout || st.type == Maneuver::UTurn ||
+      st.atM > std::max(12.0, speedMps * cfg_.reactS) || st.point < 1) return false;
+  const auto there = route_.exits.find(st.point);
+  if (there == route_.exits.end()) return false;
+  const size_t j = static_cast<size_t>(st.point);
+  size_t before = j - 1;
+  while (before > 0 && distanceM(route_.points[before], route_.points[j]) < 5.0) --before;
+  const double in = j > 0 && distanceM(route_.points[before], route_.points[j]) >= 1.0 ? bearingDeg(route_.points[before], route_.points[j]) : o.headingDeg;
+  const RouteExit* on = nullptr;
+  for (const RouteExit& x : there->second)
+    if (!x.accessOnly && bearingDiffDeg(x.bearingDeg, in) < 45.0 && (!on || bearingDiffDeg(x.bearingDeg, in) < bearingDiffDeg(on->bearingDeg, in))) on = &x;
+  if (!on) return false;
+  try {
+    const LatLon past = destination(route_.points[j], on->bearingDeg, 25.0);
+    RouteOptions a = o;
+    a.live = nullptr;
+    const Route first = core_.routes(from, past, a).front();
+    // Straight there, on that road.
+    if (first.metres > st.atM + 45.0 || first.ways.empty() || first.ways.back() != on->way) return false;
+    RouteOptions b = o;
+    b.headingDeg = on->bearingDeg;
+    const Route rest = core_.routes(first.points.back(), to_, b).front();
+    if (rest.points.size() < 2 || distanceM(rest.points.front(), first.points.back()) > 2.0 ||
+        bearingDiffDeg(bearingDeg(rest.points[0], rest.points[1]), on->bearingDeg) > 60.0) return false;
+    // Not at any price: miles to the next way off, or none.
+    if (first.seconds + rest.seconds > route_.seconds + 240.0) return false;
+    use(joinRoutes(first, rest));
+    return true;
+  } catch (const RoutingError&) {
+    return false;
+  }
 }
 
 void Navigator::use(Route r) {
@@ -82,6 +122,8 @@ void Navigator::use(Route r) {
   drivenM_ = 1e9;  // it may start off it
   beside_ = nowhere_ = other_ = 0;
   otherwise_ = false;
+  turnRound_ = false;
+  against_ = 0;
   // Places on the old route mean nothing on this one; the words last said still do.
   lastSpokenStep_ = -1;
   lastSpokenAtM_ = -1e9;
@@ -203,6 +245,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
   s.active = true;
 
   if (firstT_ < 0.0) firstT_ = lastRerouteTry_ = est.t;
+  if (est.speedMps >= 3.0 && !est.coasting) headingT_ = est.t;
   if (!est.coasting && est.accuracyM <= 20.0) {
     if (++goodFixes_ >= 3) settled_ = true;
   } else {
@@ -357,11 +400,13 @@ NavState Navigator::update(const GpsEstimate& raw) {
       joined_ = false;
       onIt_ = 0;
       lastRerouteTry_ = est.t;
-      const double heading = est.speedMps >= 3.0 ? est.headingDeg : std::nan("");
+      // Slowing down does not turn the car: the direction it had still holds.
+      const double heading = est.speedMps >= 3.0 || est.t - headingT_ < 60.0 ? est.headingDeg : std::nan("");
       biasE_ = biasN_ = 0.0;
       est = raw;
-      if (plan(est.pos, heading, nullptr)) {
+      if (plan(est.pos, heading, nullptr, 60'000, est.speedMps)) {
         rerouteT_.push_back(est.t);
+        turnRoundT_ = est.t;
         ++reroutes_;
         s.rerouted = true;
         s.offRoute = false;
@@ -371,6 +416,15 @@ NavState Navigator::update(const GpsEstimate& raw) {
       }
     }
   }
+  // Against a route it has not joined: there was no way on, or it set off the wrong way.
+  if (m.onRoute && !m.coasting && est.speedMps >= 2.0) {
+    const double against = bearingDiffDeg(est.headingDeg, line_->bearingAt(m.alongM));
+    against_ = (!joined_ || turnRound_) && against > 130.0 && m.offsetM < 20.0 ? against_ + 1 : 0;
+    if (against_ >= 3 && !turnRound_) turnRound_ = true, turnRoundT_ = est.t - 4.0;
+    if (against < 60.0) turnRound_ = false;
+  }
+  // (The direction lags in the turn that brought it here: be sure first.)
+  s.turnRound = turnRound_ && !s.offRoute && !arrived_ && (against_ >= 2 || est.t - turnRoundT_ >= 4.0);
   s.match = m;
   // A difference counts once the car has gone along it: from before its middle to past its end.
   if (m.onRoute && !m.coasting) {
@@ -532,8 +586,17 @@ NavState Navigator::update(const GpsEstimate& raw) {
   }
   s.arrived = arrived_;
   if (!arrived_ && m.onRoute) {
-    prompts(est, s);
-    passes(est, s);
+    if (turnRound_) {
+      // Its turns are told from the other side: they would send the driver the wrong way.
+      if (s.turnRound && est.t - turnRoundSaidT_ > 30.0) {
+        s.say.push_back("Turn round where it is safe");
+        turnRoundSaidT_ = lastPromptT_ = est.t;
+      }
+      s.passIndex = -1;
+    } else {
+      prompts(est, s);
+      passes(est, s);
+    }
     cameras(est, s, along);
     limits(est, s, along);
     trouble(est, s, along);
@@ -682,7 +745,8 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     lastPromptT_ = est.t;
     return;
   }
-  if (d <= 5.0 && st.type != Maneuver::Arrive) return;  // at or past the junction: too late to speak
+  // At or past the junction: too late to speak. Unless the car waits at it with a route only just made.
+  if (d <= 5.0 && st.type != Maneuver::Arrive && !(d > 0.5 && est.speedMps < 2.0 && !(said_[k] & kAct) && reroutes_ > 0 && est.t - lastRerouteTry_ < 8.0)) return;
   const double v = std::max(est.speedMps, 5.0);
   const bool fast = fastRoad(s.road) || est.speedMps > 22.0;
   int& said = said_[k];
