@@ -72,6 +72,11 @@ class DriveController(
         trafficDelay = seconds
         _ui.value = _ui.value.copy(trafficDelayS = seconds)
     }
+
+    /** Live trouble on the route [on] (its points); dropped if the route has changed since. */
+    fun setIncidents(on: DoubleArray, laid: DoubleArray) {
+        if (on.contentEquals(navigation.routePoints())) navigation.setIncidents(laid)
+    }
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var wasOver = false
     private var movingSince = 0L

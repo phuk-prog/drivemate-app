@@ -24,6 +24,9 @@ data class TrafficResult(
     val levels: IntArray,
 )
 
+/** Something wrong on a road, from a provider: its line (lat, lon, ...), TomTom's category number and the delay. */
+class OnlineIncident(val points: DoubleArray, val category: Int, val delayS: Double)
+
 /** EV charging points free now. */
 data class ChargingNow(val available: Int, val total: Int, val kinds: List<String>)
 
@@ -50,6 +53,13 @@ class Online(private val tomtomKey: () -> String, private val hereKey: () -> Str
         runCatching { tomtom()?.nearby(kind, lat, lon) ?: here()?.nearby(kind, lat, lon) }.getOrNull().orEmpty()
 
     fun chargingNow(id: String): ChargingNow? = runCatching { tomtom()?.chargingNow(id) }.getOrNull()
+
+    /** Traffic on the roads in one tile. Throws when it cannot be had, so the caller can wait before asking again. */
+    fun roadTraffic(t: TrafficLayer.TileId): ByteArray = (tomtom() ?: throw java.io.IOException("No key")).roadTraffic(t)
+
+    /** What is wrong on the roads in a box (at most 10,000 square km), or null when it cannot be had. */
+    fun incidents(south: Double, west: Double, north: Double, east: Double): List<OnlineIncident>? =
+        runCatching { tomtom()?.incidents(south, west, north, east) }.getOrNull()
 
     /** Traffic along our route, or null (no TomTom key, no signal, or TomTom could not follow the route). */
     fun traffic(latLon: DoubleArray): TrafficResult? = runCatching { tomtom()?.traffic(latLon) }.getOrNull()

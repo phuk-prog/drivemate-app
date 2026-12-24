@@ -12,16 +12,19 @@ internal object Http {
 
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-    fun get(url: String, timeoutMs: Int = 8000): JSONObject = call(url, null, timeoutMs)
+    fun get(url: String, timeoutMs: Int = 8000): JSONObject = JSONObject(String(call(url, null, timeoutMs), Charsets.UTF_8))
 
-    fun post(url: String, body: JSONObject, timeoutMs: Int = 12000): JSONObject = call(url, body.toString(), timeoutMs)
+    fun bytes(url: String, timeoutMs: Int = 8000): ByteArray = call(url, null, timeoutMs, "*/*")
 
-    private fun call(url: String, body: String?, timeoutMs: Int): JSONObject {
+    fun post(url: String, body: JSONObject, timeoutMs: Int = 12000): JSONObject =
+        JSONObject(String(call(url, body.toString(), timeoutMs), Charsets.UTF_8))
+
+    private fun call(url: String, body: String?, timeoutMs: Int, accept: String = "application/json"): ByteArray {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = timeoutMs
         c.readTimeout = timeoutMs
         c.setRequestProperty("User-Agent", "DriveMate-Android/0.1")
-        c.setRequestProperty("Accept", "application/json")
+        c.setRequestProperty("Accept", accept)
         try {
             if (body != null) {
                 c.requestMethod = "POST"
@@ -37,7 +40,7 @@ internal object Http {
                     else -> Refused(code, "The service answered $code")
                 }
             }
-            return JSONObject(c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) })
+            return c.inputStream.use { it.readBytes() }
         } finally {
             c.disconnect()
         }

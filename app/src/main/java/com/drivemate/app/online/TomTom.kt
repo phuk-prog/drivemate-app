@@ -4,13 +4,74 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** TomTom's online services with the driver's own key: search, nearby places, EV availability, traffic. */
-class TomTom(private val key: String) {
-    private val base = "https://api.tomtom.com"
+class TomTom(private val key: String, private val base: String = "https://api.tomtom.com") {
 
-    /** A cheap request that only succeeds with a working key. */
+    /**
+     * Tries each thing DriveMate can use the key for, once, and says which work. Speed limits and lanes
+     * can need a different kind of key, so they are asked for on a road that has both (M60, Stockport).
+     */
     fun test(): String {
-        get("$base/search/2/search/${Http.enc("London")}.json?limit=1&countrySet=GB")
-        return "TomTom key works"
+        val works = mutableListOf<String>()
+        val not = mutableListOf<String>()
+        fun tryIt(name: String, f: () -> Boolean) {
+            val ok = try {
+                f()
+            } catch (e: Http.Refused) {
+                if (e.code == 429) throw e
+                false
+            } catch (_: org.json.JSONException) {
+                false
+            }
+            (if (ok) works else not) += name
+        }
+        tryIt("search") { get("$base/search/2/search/${Http.enc("London")}.json?limit=1&countrySet=GB").has("results") }
+        tryIt("traffic on roads") { roadTraffic(TrafficLayer.TileId(13, 4046, 2653)).isNotEmpty() }
+        tryIt("crashes and closures") { get(incidentsUrl(53.38, -2.22, 53.44, -2.12)).has("incidents") }
+        val sections = mutableSetOf<String>()
+        tryIt("route traffic") {
+            val a = get("$base/routing/1/calculateRoute/53.4068,-2.1712:53.4192,-2.2643/json?traffic=true&sectionType=traffic&instructionsType=text&language=en-GB")
+            a.getJSONArray("routes").length() > 0
+        }
+        for ((name, type) in listOf("speed limits" to "speedLimit", "lanes" to "lanes")) tryIt(name) {
+            val a = get("$base/routing/1/calculateRoute/53.4068,-2.1712:53.4192,-2.2643/json?sectionType=$type&instructionsType=text&language=en-GB")
+                .getJSONArray("routes").getJSONObject(0).optJSONArray("sections") ?: JSONArray()
+            for (i in 0 until a.length()) sections += a.getJSONObject(i).optString("sectionType")
+            sections.any { it.replace("_", "").equals(type, ignoreCase = true) }
+        }
+        if (works.isEmpty()) throw java.io.IOException("The key was not accepted")
+        return "Works for: ${works.joinToString(", ")}." + if (not.isEmpty()) "" else " Not with this key: ${not.joinToString(", ")}."
+    }
+
+    /** Speeds on the roads in one tile, against the speed on a clear road. */
+    fun roadTraffic(t: TrafficLayer.TileId): ByteArray =
+        Http.bytes("$base/traffic/map/4/tile/flow/relative/${t.z}/${t.x}/${t.y}.pbf?key=$key")
+
+    private fun incidentsUrl(south: Double, west: Double, north: Double, east: Double): String {
+        val fields = Http.enc("{incidents{type,geometry{type,coordinates},properties{iconCategory,delay}}}")
+        return "$base/traffic/services/5/incidentDetails?bbox=%.5f,%.5f,%.5f,%.5f&fields=%s&language=en-GB&timeValidityFilter=present"
+            .format(java.util.Locale.ROOT, west, south, east, north, fields)
+    }
+
+    fun incidents(south: Double, west: Double, north: Double, east: Double): List<OnlineIncident> =
+        parseIncidents(get(incidentsUrl(south, west, north, east)))
+
+    internal fun parseIncidents(j: JSONObject): List<OnlineIncident> {
+        val a = j.optJSONArray("incidents") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.getJSONObject(i)
+            val g = o.optJSONObject("geometry") ?: return@mapNotNull null
+            val c = g.optJSONArray("coordinates") ?: return@mapNotNull null
+            val p = o.optJSONObject("properties") ?: return@mapNotNull null
+            // A point is one [lon, lat]; a line is a list of them.
+            val pts = if (g.optString("type") == "Point") listOf(c) else (0 until c.length()).map { c.getJSONArray(it) }
+            val v = DoubleArray(pts.size * 2)
+            for ((k, q) in pts.withIndex()) {
+                v[2 * k] = q.getDouble(1)
+                v[2 * k + 1] = q.getDouble(0)
+            }
+            if (v.isEmpty() || v.any { !it.isFinite() }) null
+            else OnlineIncident(v, p.optInt("iconCategory"), p.optDouble("delay", 0.0).takeIf { it.isFinite() } ?: 0.0)
+        }
     }
 
     fun search(query: String, lat: Double?, lon: Double?, limit: Int = 10): List<OnlinePlace> {

@@ -23,6 +23,7 @@
 #include "dm/guidance.hpp"
 #include "dm/route_matcher.hpp"
 #include "dm/routing_core.hpp"
+#include "dm/traffic.hpp"
 #include "dm/way_tags.hpp"
 
 namespace dm {
@@ -45,6 +46,9 @@ struct NavState {
   int signalsAhead = 0;        // traffic lights ahead within 1 km
   double nextHumpM = -1;       // to the nearest speed hump or bump ahead (within 500 m), or -1
   int humpsAhead = 0;          // humps and bumps ahead within 500 m
+  // Live trouble ahead on the route (online), near enough to matter now; kind None when there is none.
+  RouteIncident incident;
+  double incidentInM = -1;     // to where the driver meets it
   double sectionMph = 0;
   bool sectionActive = false;
   double remainingM = 0.0;
@@ -86,6 +90,8 @@ class Navigator {
   void setRoadside(const Roadside* r) { roadside_ = r; }
   // What the arrival time allows for (trip_time.hpp).
   void setConditions(const TripConditions& c);
+  // Live trouble on the current route (layIncidents); replaces the last list. A new route drops it.
+  void setIncidents(std::vector<RouteIncident> list) { incidents_ = std::move(list); }
 
   // One GPS estimate (about once a second, and between fixes from the filter's prediction).
   NavState update(const GpsEstimate& est);
@@ -101,6 +107,7 @@ class Navigator {
   void prompts(const GpsEstimate& est, NavState& s);
   void cameras(const GpsEstimate& est, NavState& s, double alongM);
   void limits(const GpsEstimate& est, NavState& s, double alongM);
+  void trouble(const GpsEstimate& est, NavState& s, double alongM);
   std::string spoken(int stepIndex, bool withChain, double speed) const;
   int pieceAt(double alongM) const;
   double elapsedAt(double alongM) const;
@@ -137,6 +144,7 @@ class Navigator {
   double lastSpokenAtM_ = -1e9;  // route metres of the last instruction said
   std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act
   std::vector<char> cameraSaid_;  // per speed camera on the route: warned, or passed
+  std::vector<RouteIncident> incidents_, incidentsSaid_;
   double limitWarnedAtM_ = -1.0;  // along the route, where the last lower limit was announced
 };
 

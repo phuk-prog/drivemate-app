@@ -57,6 +57,8 @@ void Navigator::use(Route r) {
   said_.assign(guidance_.steps.size(), 0);
   cameraSaid_.assign(guidance_.camerasAtM.size(), 0);
   limitWarnedAtM_ = -1.0;
+  incidents_.clear();  // they were placed along the old route
+  incidentsSaid_.clear();
 }
 
 void Navigator::startWith(Route route, LatLon to) {
@@ -294,6 +296,7 @@ NavState Navigator::update(const GpsEstimate& est) {
     prompts(est, s);
     cameras(est, s, along);
     limits(est, s, along);
+    trouble(est, s, along);
   }
   return s;
 }
@@ -317,6 +320,31 @@ void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
     const auto& zones = guidance_.averageFromM;
     const bool average = std::any_of(zones.begin(), zones.end(), [&](double z) { return std::fabs(z - cams[i]) < 60.0; });
     s.say.push_back(average ? "Average speed cameras ahead" : "Speed camera ahead");
+    lastPromptT_ = est.t;
+    return;
+  }
+}
+
+// Live trouble ahead: on the screen from 2 miles away on a fast road (1 mile elsewhere), and
+// said once. It gives way to turns: nothing is said just before a junction or on top of another prompt.
+void Navigator::trouble(const GpsEstimate& est, NavState& s, double alongM) {
+  const bool fast = s.road.motorway || s.speedLimitMph >= 50;
+  const double reach = (fast ? 2.0 : 1.0) * kMetresPerMile;
+  for (const RouteIncident& i : incidents_) {
+    const double d = i.fromM - alongM;
+    if (d < 0.0) continue;  // in it, or past it
+    if (d > reach) return;
+    s.incident = i;
+    s.incidentInM = d;
+    const bool told = std::any_of(incidentsSaid_.begin(), incidentsSaid_.end(), [&](const RouteIncident& o) {
+      return o.kind == i.kind && std::fabs(o.fromM - i.fromM) < 1500.0;  // the back of a queue moves
+    });
+    const double v = std::max(est.speedMps, 8.0);
+    if (told || !s.say.empty() || est.t - lastPromptT_ < cfg_.minPromptGapS + 1.0) return;
+    // Too close to be any use, or a turn is coming up first.
+    if (d < v * 4.0 || (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive && s.toStepM < v * 12.0)) return;
+    incidentsSaid_.push_back(i);
+    s.say.push_back(incidentSpoken(i, d));
     lastPromptT_ = est.t;
     return;
   }

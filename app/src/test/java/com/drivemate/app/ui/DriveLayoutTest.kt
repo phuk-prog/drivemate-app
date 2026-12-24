@@ -118,6 +118,24 @@ class DriveLayoutTest {
     @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun landscape() { show(approach, 800, 360, shot = "land"); check("800x360") }
     @Test @Config(qualifiers = "w1280dp-h480dp-160dpi") fun wide() { show(approach, 1280, 480); check("1280x480") }
 
+    private val crash = approach.copy(state = state.copy(trouble = "Queue: breakdown", troubleInM = 1500.0, troubleDelayS = 700.0), trafficDelayS = 700.0)
+
+    @Test fun trouble_ahead_day() { show(crash, shot = "traffic-d"); check("trouble"); rule.onNodeWithText("Queue: breakdown").assertIsDisplayed() }
+    @Test fun trouble_ahead_night() { show(crash, night = true, shot = "traffic-n"); check("trouble at night") }
+    @Test fun trouble_ahead_small_phone() { show(crash, 360, 640); check("trouble 360x640"); rule.onNodeWithContentDescription("Trouble ahead").assertIsDisplayed() }
+    @Test fun trouble_ahead_landscape() { show(crash, 800, 360); check("trouble 800x360") }
+    @Test fun road_closed() {
+        show(approach.copy(state = state.copy(trouble = "Road closed", troubleInM = 700.0, roadClosed = true)), shot = "traffic-d", out = "closed")
+        rule.onNodeWithText("Road closed").assertIsDisplayed()
+    }
+
+    @Test fun trouble_close_by_comes_before_a_camera_and_far_off_after_it() {
+        val s = state.copy(nextCameraM = 300.0, camerasAhead = 1, trouble = "Crash", troubleInM = 2000.0, troubleDelayS = 290.0)
+        assertEquals("", warningFor(s)!!.trouble)
+        assertEquals("Crash", warningFor(s.copy(troubleInM = 700.0))!!.trouble)
+        assertEquals("1.2 mi · +5 min", warningFor(s.copy(camerasAhead = 0))!!.text)
+    }
+
     @Test fun lanes_on_a_two_way_road() {
         val exit = step(Maneuver.Right, 90.0, "Park Lane", lanes = listOf("left;through", "through", "through;right", "right"), use = listOf(false, false, true, true))
         show(approach.copy(steps = listOf(depart, exit)), shot = "carrs-d", out = "lanes"); check("lanes")

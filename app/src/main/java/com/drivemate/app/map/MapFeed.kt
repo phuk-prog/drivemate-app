@@ -15,6 +15,7 @@ class MapFeed {
     private var nextRoad = ""
     private var alternatives: List<DoubleArray>? = null
     private var traffic = DoubleArray(0)
+    private var roadTraffic = DoubleArray(0)
     private var overview: Triple<List<DoubleArray>, Float, Float>? = null
     private var car: (MapEngine) -> Unit = {}
 
@@ -27,6 +28,7 @@ class MapFeed {
         m.setNextRoad(nextRoad)
         m.setAlternatives(alternatives)
         m.setTraffic(traffic)
+        m.setRoadTraffic(roadTraffic)
         overview?.let { (r, t, b) -> m.showRoutes(r, t, b) } ?: m.follow()
         car(m)
     }
@@ -72,6 +74,14 @@ class MapFeed {
     fun setTraffic(stretches: DoubleArray) {
         traffic = stretches
         maps.forEach { it.setTraffic(stretches) }
+    }
+
+    /** Troubled roads round about; they stay when the route changes. */
+    @Synchronized
+    fun setRoadTraffic(roads: DoubleArray) {
+        if (roads.contentEquals(roadTraffic)) return
+        roadTraffic = roads
+        maps.forEach { it.setRoadTraffic(roads) }
     }
 
     @Synchronized

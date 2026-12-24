@@ -72,6 +72,11 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** The nearest speed hump or bump ahead (metres, within 500 m), or -1; and how many are ahead. */
         val nextHumpM: Double = -1.0,
         val humpsAhead: Int = 0,
+        /** Live trouble ahead on the route (online): "Queue: crash", or "" for none; how far to it, and the delay. */
+        val trouble: String = "",
+        val troubleInM: Double = -1.0,
+        val troubleDelayS: Double = 0.0,
+        val roadClosed: Boolean = false,
     ) {
         val laneRangeM: Double get() = when {
             roadRefStyle == RefStyle.Motorway -> 1609.344
@@ -115,13 +120,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             roundaboutExitsPassed = v[4].toInt(), speedLimitMph = v[5].toInt(), remainingM = v[6], remainingS = v[7],
             offRoute = v[8] != 0.0, rerouted = rerouted, arrived = v[10] != 0.0,
             roadName = t[0], roadRef = t[1], roadRefStyle = RefStyle.entries[v[13].toInt()],
-            say = t.drop(2),
+            say = t.drop(3),
             snappedLat = v[11], snappedLon = v[12], alongM = v[15], onRoute = v[16] != 0.0,
             thenGapM = v.getOrElse(17) { 0.0 },
             lowerLimitMph = v[18].toInt(), lowerLimitInM = v[19], sectionMph = v[20], sectionActive = v[21] != 0.0,
             nextCameraM = v.getOrElse(22) { -1.0 }, camerasAhead = v.getOrElse(23) { 0.0 }.toInt(),
             nextSignalM = v.getOrElse(24) { -1.0 }, signalsAhead = v.getOrElse(25) { 0.0 }.toInt(),
             nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
+            trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED,
         )
     }
 
@@ -133,6 +139,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
     /** The current route's points as lat, lon, lat, lon, ... Read again after a start and after a reroute. */
     fun routePoints(): DoubleArray = nativeRoutePoints(handle)
+
+    /** Live trouble on the current route, from [com.drivemate.app.online.TrafficLayer.layIncidents]. A new route drops it. */
+    fun setIncidents(laid: DoubleArray) = nativeSetIncidents(handle, laid)
 
     /** What the arrival time allows for, from the next [update] on. */
     fun setConditions(c: TripConditions) = nativeSetConditions(handle, c.busyness, c.pace)
@@ -164,6 +173,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     }
 
     companion object {
+        private const val ROAD_CLOSED = 1 // the engine's IncidentKind::Closed
+
         /** The region map packs that hold motorway junction numbers (replaces the list). */
         fun setMapFiles(paths: List<String>) = nativeSetMapFiles(paths.toTypedArray())
 
@@ -195,6 +206,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeSteps(handle: Long): Array<String>
     private external fun nativeRoutePoints(handle: Long): DoubleArray
     private external fun nativeSetConditions(handle: Long, busyness: Double, pace: Double)
+    private external fun nativeSetIncidents(handle: Long, laid: DoubleArray)
     private external fun nativeRouteMarkers(handle: Long): DoubleArray
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?

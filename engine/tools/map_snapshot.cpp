@@ -9,6 +9,9 @@
 // With --core and --to, a route is planned from --at; the car is placed
 // --drive metres along it, heading its way, and the camera follows it.
 //
+// --slow lat,lon,lat,lon colours the roads between two places as live traffic
+// (amber; --stopped red; with --one-side only that direction). May be repeated.
+//
 // With --ways uk.dmcore.ways as well, the picture is the driver's view: the
 // app's own camera at --mph, the next turn's arrow, and cameras, lights and
 // bumps on the road. The steps are printed.
@@ -86,7 +89,15 @@ bool parsePair(const char* s, double* a, double* b) { return std::sscanf(s, "%lf
 
 }  // namespace
 
+struct SlowRoad {
+  dm::LatLon a, b;
+  int level = 1;
+  bool oneSide = false;
+};
+
 int main(int argc, char** argv) {
+  std::vector<SlowRoad> slow;
+  bool oneSide = false;
   try {
     std::vector<std::string> maps;
     std::string out = "map.png", theme = "night", core, ways, roadside;
@@ -118,6 +129,13 @@ int main(int argc, char** argv) {
       else if (a == "--to") parsePair(next(), &toLat, &toLon);
       else if (a == "--drive") drive = std::atof(next());
       else if (a == "--car") car = true;
+      else if (a == "--slow" || a == "--stopped") {
+        SlowRoad r;
+        r.level = a == "--slow" ? 1 : 2;
+        r.oneSide = oneSide;
+        if (std::sscanf(next(), "%lf,%lf,%lf,%lf", &r.a.lat, &r.a.lon, &r.b.lat, &r.b.lon) != 4) fail("--slow needs lat,lon,lat,lon");
+        slow.push_back(r);
+      } else if (a == "--one-side") oneSide = true;
       else if (a == "--arrow-at") arrowAt = std::atof(next());
       else if (a == "--arrow-len") arrowLen = std::atof(next());  // round a roundabout: metres from entry to exit
       else if (a == "--out") out = next();
@@ -169,6 +187,9 @@ int main(int argc, char** argv) {
 
     if (!core.empty() && !std::isnan(toLat)) {
       auto rc = dm::RoutingCore::open(core);
+      std::vector<dm::FlowLine> flow;
+      for (const auto& r : slow) flow.push_back({rc->routes(r.a, r.b, dm::RouteOptions{}).front().points, r.level, r.oneSide});
+      view.setRoadTraffic(flow);
       const auto routes = rc->routes({cam.lat, cam.lon}, {toLat, toLon}, dm::RouteOptions{});
       const auto& pts = routes.front().points;
       view.setRoute(pts);
