@@ -82,7 +82,9 @@ TEST(guidance_roundabout_counts_public_roads_clockwise) {
   CHECK_EQ(roundabouts, 1);
   // The way into a retail park is an exit a driver sees.
   r.exits[3] = {{3, 0.0}};
-  CHECK_EQ(find(dm::buildGuidance(r, t, at(90, 300)), dm::Maneuver::Roundabout)->roundaboutExit, 3);
+  const auto park = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* p = find(park, dm::Maneuver::Roundabout);
+  CHECK(p && p->roundaboutExit == 3);
 }
 
 TEST(guidance_turn_right_onto_new_road) {
