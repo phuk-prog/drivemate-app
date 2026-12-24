@@ -20,6 +20,7 @@ add_library(dm_engine STATIC
   src/data_delta.cpp
   src/gzip_same.cpp
   src/guidance.cpp
+  src/lanes.cpp
   src/roadside.cpp
   src/trip_time.cpp
   src/navigator.cpp
@@ -124,6 +125,8 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_journey_eval PRIVATE dm_engine)
   add_executable(dm_guide_eval tools/guide_eval.cpp)
   target_link_libraries(dm_guide_eval PRIVATE dm_engine)
+  add_executable(dm_guidance_dump tools/guidance_dump.cpp)
+  target_link_libraries(dm_guidance_dump PRIVATE dm_engine)
   # Average speeds against the Department for Transport's.
   add_executable(dm_eta_eval tools/eta_eval.cpp)
   target_link_libraries(dm_eta_eval PRIVATE dm_engine)

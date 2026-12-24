@@ -13,7 +13,7 @@ class DriveChecksTest {
         active = true, stepIndex = 1, toStepM = 1609.344, thenIndex = -1, roundaboutExitsPassed = 0,
         speedLimitMph = 70, remainingM = 12000.0, remainingS = 600.0, offRoute = false, rerouted = false,
         arrived = false, roadName = "", roadRef = "M61", roadRefStyle = Navigation.RefStyle.Motorway,
-        say = emptyList(), snappedLat = 53.0, snappedLon = -2.0, alongM = 50.0, onRoute = true,
+        say = emptyList(), snappedLat = 53.0, snappedLon = -2.0, alongM = 50.0, onRoute = true, laneRangeM = 1609.344,
     )
 
     @Test fun approachBoundariesAndYards() {
@@ -21,11 +21,9 @@ class DriveChecksTest {
         check(state.showLanes(false) && !state.showLanes(true))
         check(!state.copy(offRoute = true).showLanes(false))
         check(!state.copy(toStepM = 0.0).showLanes(false))
-        val rural = state.copy(roadRefStyle = Navigation.RefStyle.Other, speedLimitMph = 50)
-        check(!rural.copy(toStepM = 805.0).showLanes(false))
-        check(rural.copy(toStepM = 804.672).showLanes(false))
-        check(!rural.copy(speedLimitMph = 30, toStepM = 275.0).showLanes(false))
-        check(rural.copy(speedLimitMph = 30, toStepM = 274.32).showLanes(false))
+        check(!state.copy(toStepM = 1610.0).showLanes(false))
+        check(!state.copy(laneRangeM = 400.0, toStepM = 401.0).showLanes(false))
+        check(state.copy(laneRangeM = 400.0, toStepM = 399.0).showLanes(false))
         check(Engine.displayDistance(804.672).value == "880")
         check(Engine.displayDistance(1609.343).unit == "yds")
         check(Engine.displayDistance(1609.344).unit == "mi")
@@ -34,7 +32,8 @@ class DriveChecksTest {
     @Test fun carHasLaneDirectionsAndImage() {
         val step = Navigation.Step(Navigation.Maneuver.Continue, 0, "M61", "M61",
             Navigation.RefStyle.Motorway, "", "Stay on the M61",
-            listOf("slight_left", "through", "through;right"), listOf(false, true, true), 0.0, 800.0)
+            listOf("slight_left", "through", "through;right"), listOf(false, true, true), 0.0, 800.0,
+            laneFollow = listOf("", "through", "through"))
         val builder = Step.Builder(step.text)
         CarIcons.addLanes(builder, step)
         val car = builder.build()

@@ -183,7 +183,7 @@ TEST(trouble_is_said_in_uk_units) {
   i.kind = IncidentKind::Closed;
   i.queue = true;
   i.delayS = 60;
-  CHECK_EQ(dm::incidentSpoken(i, 804.7), std::string("Road closed in 880 yards, about 1 minute delay"));
+  CHECK_EQ(dm::incidentSpoken(i, 804.7), std::string("Road closed in half a mile, about 1 minute delay"));
   CHECK_EQ(dm::incidentTitle(i), std::string("Road closed"));
   i.kind = IncidentKind::Queue;
   CHECK_EQ(dm::incidentTitle(i), std::string("Queue"));

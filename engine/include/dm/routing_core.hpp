@@ -78,7 +78,8 @@ struct RouteOptions {
 
 struct RouteExit {
   int64_t way = 0;
-  double bearingDeg = 0.0;
+  double bearingDeg = 0.0;  // over its first 25 m
+  bool accessOnly = false;  // private or for access only: a driver sees it, but it is no way through
 };
 
 struct Route {

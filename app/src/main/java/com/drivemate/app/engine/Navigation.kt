@@ -34,7 +34,23 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** Where a roundabout or slip road is left (distance from the start). */
         val leaveAtM: Double = 0.0,
         val branches: List<Double> = emptyList(),
+        /** Per lane: the arrow to follow of those painted there, "" when the lane is not to be used. */
+        val laneFollow: List<String> = emptyList(),
+        /** Per lane: whether it also suits the turn after this one. */
+        val laneBest: List<Boolean> = laneUse,
+    ) {
+        /** The angle to draw the turn at: the road's own, kept to what the words say. */
+        val arrowDeg: Double get() = arrowDeg(type, turnDeg)
+        val lanes: Lanes? get() = if (laneArrows.isEmpty()) null else Lanes(laneArrows, laneUse, laneFollow, laneBest)
+    }
+
+    /** What is painted on the road, left to right, and which of it to use. */
+    data class Lanes(
+        val arrows: List<String>, val use: List<Boolean>, val follow: List<String> = emptyList(), val best: List<Boolean> = use,
     )
+
+    /** A junction to go straight through where some lanes leave the road: nothing to do, only the right lanes to be in. */
+    data class Pass(val road: String, val lanes: Lanes)
 
     /** Somewhere on this drive where our map and the online service disagree. Only what our map says is kept. */
     data class Difference(
@@ -90,17 +106,21 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val differences: Int = 0,
         /** Live delay still ahead on the route (seconds), or null when it is not known. Not in [remainingS]. */
         val liveDelayS: Double? = null,
+        /** Lanes are shown from this far off. */
+        val laneRangeM: Double = 400.0,
+        /** The next of [passes] when its lanes are the ones to show now, or -1; and how far to it. */
+        val passIndex: Int = -1,
+        val toPassM: Double = 0.0,
     ) {
-        val laneRangeM: Double get() = when {
-            roadRefStyle == RefStyle.Motorway -> 1609.344
-            speedLimitMph >= 50 -> 804.672
-            else -> 274.32
-        }
         fun showLanes(lost: Boolean) = active && !lost && onRoute && !offRoute && !arrived &&
             toStepM > 0.0 && toStepM <= laneRangeM
     }
 
     private var handle: Long = nativeCreate(core.nativeHandle, ways.nativeHandle)
+
+    /** Junctions the current route goes straight through that have lanes to mind. Changes with [steps]. */
+    var passes: List<Pass> = emptyList()
+        private set
 
     /** The current route's steps. Read again after a start and after [State.rerouted]. */
     var steps: List<Step> = emptyList()
@@ -141,7 +161,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nextSignalM = v.getOrElse(24) { -1.0 }, signalsAhead = v.getOrElse(25) { 0.0 }.toInt(),
             nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
             trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED, differences = v[31].toInt(),
-            liveDelayS = v[32].takeIf { it >= 0 },
+            liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35],
         )
     }
 
@@ -192,14 +212,25 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** Cameras, lights, bumps and the destination on the route: map marker kind and metres along it, in pairs. */
     fun routeMarkers(): DoubleArray = nativeRouteMarkers(handle)
 
-    private fun readSteps(): List<Step> = nativeSteps(handle).map { line ->
+    // Two fields from the engine: the arrows, and "0", "1through" (will do) or "2through" (best) for each lane.
+    private fun readLanes(arrows: String, use: String): Lanes {
+        if (arrows.isEmpty()) return Lanes(emptyList(), emptyList())
+        val u = use.split('|')
+        return Lanes(arrows.split('|'), u.map { it != "0" }, u.map { it.drop(1) }, u.map { it.startsWith("2") })
+    }
+
+    private fun readSteps(): List<Step> {
+        passes = nativePasses(handle).map { line -> line.split('\t').let { Pass(it[0], readLanes(it[1], it[2])) } }
+        return nativeSteps(handle).map(::readStep)
+    }
+
+    private fun readStep(line: String): Step {
         val f = line.split('\t')
-        val arrows = if (f[7].isEmpty()) emptyList() else f[7].split('|')
-        val use = if (f[8].isEmpty()) emptyList() else f[8].split('|').map { it == "1" }
-        Step(
+        val lanes = readLanes(f[7], f[8])
+        return Step(
             type = Maneuver.entries[f[0].toInt()], roundaboutExit = f[1].toInt(), road = f[2], ref = f[3],
-            refStyle = RefStyle.entries[f[4].toInt()], towards = f[5], text = f[6], laneArrows = arrows,
-            laneUse = use, turnDeg = f[9].toDouble(), atM = f[10].toDouble(),
+            refStyle = RefStyle.entries[f[4].toInt()], towards = f[5], text = f[6], laneArrows = lanes.arrows,
+            laneUse = lanes.use, laneFollow = lanes.follow, laneBest = lanes.best, turnDeg = f[9].toDouble(), atM = f[10].toDouble(),
             branches = f.getOrElse(15) { "" }.split(',').mapNotNull { it.toDoubleOrNull() },
             junction = f.getOrElse(11) { "" },
             ringArmsDeg = f.getOrElse(12) { "" }.split(',').mapNotNull { it.toDoubleOrNull() },
@@ -217,6 +248,25 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
     companion object {
         private const val ROAD_CLOSED = 1 // the engine's IncidentKind::Closed
+
+        /**
+         * A turn drawn as it is on the road: a gentle turn is a gentle arrow. Kept within what its words say, so "turn
+         * right" never looks like straight on and "keep left" never like a turn.
+         */
+        fun arrowDeg(type: Maneuver, turnDeg: Double): Double {
+            val a = kotlin.math.abs(turnDeg)
+            return when (type) {
+                Maneuver.Left -> -a.coerceIn(45.0, 130.0)
+                Maneuver.Right -> a.coerceIn(45.0, 130.0)
+                Maneuver.SlightLeft -> -a.coerceIn(25.0, 50.0)
+                Maneuver.SlightRight -> a.coerceIn(25.0, 50.0)
+                Maneuver.KeepLeft, Maneuver.ExitLeft -> -a.coerceIn(14.0, 40.0)
+                Maneuver.KeepRight, Maneuver.ExitRight -> a.coerceIn(14.0, 40.0)
+                Maneuver.SharpLeft -> -a.coerceIn(125.0, 140.0)
+                Maneuver.SharpRight -> a.coerceIn(125.0, 140.0)
+                else -> 0.0
+            }
+        }
 
         /** The region map packs that hold motorway junction numbers (replaces the list). */
         fun setMapFiles(paths: List<String>) = nativeSetMapFiles(paths.toTypedArray())
@@ -254,6 +304,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     ): DoubleArray
     private external fun nativeTexts(handle: Long): Array<String>
     private external fun nativeSteps(handle: Long): Array<String>
+    private external fun nativePasses(handle: Long): Array<String>
     private external fun nativeRoutePoints(handle: Long): DoubleArray
     private external fun nativeSetConditions(handle: Long, busyness: Double, pace: Double)
     private external fun nativeUseLive(handle: Long)

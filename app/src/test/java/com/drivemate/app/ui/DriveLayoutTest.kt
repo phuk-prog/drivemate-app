@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -162,6 +164,52 @@ class DriveLayoutTest {
         val row = rule.onNodeWithContentDescription("Lanes").fetchSemanticsNode()
         assertTrue("the outside lane is on the screen", 8 * 30 + 7 * 6 <= 360 && row.boundsInRoot.right <= rule.onRoot().fetchSemanticsNode().boundsInRoot.right)
         check("eight lanes")
+    }
+
+    @Test fun lanes_to_go_straight_on_leave_the_next_turn_on_the_card() {
+        val pass = Navigation.Pass("the A560", Navigation.Lanes(listOf("left", "through", "through;right"), listOf(false, true, true),
+            listOf("", "through", "through"), listOf(false, true, false)))
+        val ahead = approach.copy(passes = listOf(pass), steps = listOf(depart, margarets))
+        show(ahead.copy(state = state.copy(toStepM = 1207.0, passIndex = 0, toPassM = 137.0)), shot = "carrs-d", out = "straight-on")
+        rule.onNodeWithText("Straight on · 150 yds").assertIsDisplayed()
+        rule.onNodeWithText("St Margarets Road").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Lanes").assertIsDisplayed()
+    }
+
+    @Test fun arrows_are_drawn_as_the_road_goes() {
+        assertEquals(52.0, Navigation.arrowDeg(Maneuver.Right, 52.0), 0.1)
+        assertEquals(-105.0, Navigation.arrowDeg(Maneuver.Left, -105.0), 0.1)
+        // "Keep right" on a road that is dead straight: a hint of right, not a turn.
+        assertEquals(14.0, Navigation.arrowDeg(Maneuver.KeepRight, 1.0), 0.1)
+        assertEquals(0.0, Navigation.arrowDeg(Maneuver.Continue, 12.0), 0.1)
+        val keep = forkAngles(step(Maneuver.KeepRight, 2.0, "", branches = listOf(2.0, -9.0)))
+        assertEquals(14.0, keep.first { it.second }.first, 0.1)
+        assertTrue("the exit is well to the left of it", keep.first { !it.second }.first <= -18.0)
+    }
+
+    /** Every arrow and lane picture on one sheet, to look at. */
+    @Test @Config(qualifiers = "w800dp-h900dp-160dpi") fun picture_sheet() {
+        val white = androidx.compose.ui.graphics.Color.White
+        rule.setContent {
+            androidx.compose.foundation.layout.Column(Modifier.size(800.dp, 900.dp).background(androidx.compose.ui.graphics.Color(0xFF0B1B33)).padding(16.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+                for (row in listOf(
+                    listOf(Maneuver.Left to -45.0, Maneuver.Left to -70.0, Maneuver.Left to -90.0, Maneuver.Left to -120.0, Maneuver.SharpLeft to -150.0, Maneuver.SlightLeft to -28.0, Maneuver.SlightLeft to -45.0),
+                    listOf(Maneuver.Right to 45.0, Maneuver.Right to 70.0, Maneuver.Right to 90.0, Maneuver.Right to 120.0, Maneuver.SharpRight to 150.0, Maneuver.SlightRight to 28.0, Maneuver.SlightRight to 45.0),
+                    listOf(Maneuver.KeepLeft to -5.0, Maneuver.KeepLeft to -30.0, Maneuver.KeepRight to 2.0, Maneuver.KeepRight to 30.0, Maneuver.Continue to 8.0, Maneuver.ExitLeft to -8.0, Maneuver.UTurn to 180.0),
+                )) androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)) {
+                    for ((t, d) in row) ManeuverIcon(t, d, white, 84.dp, "")
+                }
+                fun l(a: String, u: String) = Navigation.Lanes(a.split('|'), u.split('|').map { it != "0" }, u.split('|').map { it.drop(1) }, u.split('|').map { it.startsWith("2") })
+                for (x in listOf(l("left|through|through|right", "0|2through|1through|0"), l("left;through|through|through;right|right", "0|0|1right|2right"),
+                    l("slight_left|none|none|none", "2slight_left|0|0|0"), l("slight_left|none|none|none", "0|2none|2none|2none"),
+                    l("left;through;right|right", "2through|0"), l("left|left;through|through|merge_to_left", "1left|2left|0|0"),
+                    l("left|left|through|through|through|through|right|right", "0|0|0|0|0|0|2right|2right"))) LaneStrip(x)
+            }
+        }
+        rule.waitForIdle()
+        val dir = System.getenv("DM_SHOTS") ?: return
+        File(dir, "sheet.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun then_and_bump() {

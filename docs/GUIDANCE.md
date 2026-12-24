@@ -2,7 +2,7 @@
 
 ## Latest driving changes
 
-- Lane numbers count from the left. Only give a number on a trusted, marked approach. Keep arrows for the current decision, including straight-on decisions. Suppress the lane panel for empty, unmarked or merging lane tags. The thresholds are 1 mile on motorways, 880 yards on other roads marked 50 mph or higher and 300 yards otherwise.
+- What a card, an arrow, a lane picture and a spoken line must be, and how it is checked, is in [GUIDANCE_AUDIT.md](GUIDANCE_AUDIT.md).
 - The phone and car use the same base ETA for preview and guidance. This is separate from the router's traversal clock. Arrival reports elapsed and planned duration and flags reroutes.
 - Check the CI prompt review lines for steps with no action prompt before a junction. The check measures generated instructions, not when a speech synthesiser finishes playing them.
 
@@ -13,18 +13,18 @@
 - **Lanes checked from photos** (`roadside/uk-lanes-checked.tsv`): arrows read by eye from open street photos (KartaView) where OpenStreetMap has none. Only added when the lane count in OpenStreetMap agrees with the photo, because photos can be years old. OpenStreetMap's own arrows always win.
 - **Road details** (`engine/src/way_tags.cpp`): reads `uk.dmcore.ways` (formats 1 and 2), which holds names, road numbers, lanes and speed limits per road, plus traffic lights, cameras and mini-roundabouts per point. Memory-mapped, with its own small JSON reader.
 - **Instructions** (`engine/src/guidance.cpp`), UK wording:
-  - **Only where there's a real choice.** Bends, name changes and side roads peeling off get no instruction when you simply follow the road. Exceptions include a forced turn, a mapped through-lane decision and an earlier fast-road split before the intended exit.
-  - **Roundabouts** are one instruction: "At the roundabout, take the 3rd exit onto the A509". Exits are counted clockwise over public roads only; car parks and tracks are not counted. If an exit can't be classified, or the number disagrees with the turn, no number is given. There's no separate "exit the roundabout" step, and the screen shows an exit counter.
+  - **Only where there's something to do.** Bends, name changes and side roads peeling off get no instruction when you simply follow the road. Nor does passing a motorway exit; if some lanes leave the road there, the screen shows which stay on it.
+  - **Roundabouts** are one instruction: "At the roundabout, take the 3rd exit onto the A509". Exits are counted clockwise as a driver sees them, the way into a retail park or services included; private drives and tracks are not counted. If an exit can't be classified, or the number disagrees with the turn, no number is given. There's no separate "exit the roundabout" step, and the screen shows an exit counter.
   - **Mini-roundabouts**: "At the mini-roundabout, turn right".
   - **Motorways and dual carriageways**: "Take the exit towards A429 Chippenham, Malmesbury" using the signposted destinations, "Join the M4", and "Keep left" where the carriageway splits.
   - **Two turns a few metres apart** (crossing a central reservation) become one instruction.
   - **"At the lights, turn right"** (voice only): when traffic lights are within 30 m before the turn. Not when another set comes in the 120 m before those, because the driver could turn at the wrong ones.
-  - **Lanes**, from the map's `turn:lanes` on one-way approaches, and from the lane file above on two-way ones. The arrows also count when they were painted up to 100 m back with no junction in between. At a roundabout with no lane marked "right", the "ahead" lanes serve the exits past the first (up to 110 degrees round). Straight on along a two-way road gets a card only when the left lane must turn. They are shown only when they actually narrow the choice.
+  - **Lanes**, from the map's `turn:lanes` on one-way approaches, and from the lane file above on two-way ones. The arrows also count when they were painted up to 100 m back with no junction in between. At a roundabout with no lane marked "right", the "ahead" lanes serve the exits past the first (up to 110 degrees round). They are shown only when they actually narrow the choice.
   - **Arrival**: "Your destination is on the left/right".
   - **Road numbers** are drawn in UK sign colours: motorway blue, primary route green, other roads white.
 - **Distances** use yards below one mile, then miles. This includes Android Auto and speech.
 - **Navigator** (`engine/src/navigator.cpp`): GPS filter → route matcher → next instruction and distance → voice prompts:
-  - **Fast roads:** at about 1 mile, 880 yards, then about 7 s before the junction.
+  - **Fast roads:** at about 1 mile, half a mile, then about 7 s before the junction (9 s for a slip road).
   - **Elsewhere:** about 25 s ahead ("In 300 yards, …"), then about 7 s before.
   - **Close together:** instructions are chained ("…, then turn right").
   - **Never** after the junction.

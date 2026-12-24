@@ -38,7 +38,11 @@ std::string ukSpokenDistance(double metres) {
   const double yards = metres / kMetresPerYard;
   const double miles = metres / kMetresPerMile;
 
-  if (metres < kMetresPerMile) return std::to_string(roundYards(yards)) + " yards";
+  // As on signs and as people say it: nobody paces out 980 yards.
+  if (yards < 95.0) return std::to_string(roundYards(yards)) + " yards";
+  if (yards < 700.0) return std::to_string(std::lround(yards / 50.0) * 50) + " yards";
+  if (yards < 1100.0) return "half a mile";
+  if (yards < 1540.0) return "three quarters of a mile";
   if (miles < 9.75) {
     const long halves = std::lround(miles * 2.0);
     const long whole = halves / 2;

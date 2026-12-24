@@ -17,7 +17,7 @@
   "synthetic.early_warning_pct": {
     "better": "higher",
     "tolerance": 0,
-    "value": 99.79
+    "value": 99.73
   },
   "synthetic.false_reroutes": {
     "better": "lower",
@@ -27,17 +27,17 @@
   "synthetic.lead_median_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 6.64
+    "value": 7.02
   },
   "synthetic.lead_p5_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 5.85
+    "value": 5.91
   },
   "synthetic.limits_announced_pct": {
     "better": "higher",
     "tolerance": 0.5,
-    "value": 86.97
+    "value": 86.64
   },
   "synthetic.routes": {
     "better": "exact",
@@ -57,7 +57,7 @@
   "synthetic.steps": {
     "better": "exact",
     "tolerance": 0,
-    "value": 6968.0
+    "value": 4166.0
   },
   "traces.arrivals": {
     "better": "higher",
@@ -77,7 +77,7 @@
   "traces.junctions": {
     "better": "exact",
     "tolerance": 0,
-    "value": 25.0
+    "value": 26.0
   },
   "traces.lead_median_s": {
     "better": "higher",

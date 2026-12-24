@@ -31,7 +31,7 @@ class OnlineIncident(val points: DoubleArray, val category: Int, val delayS: Dou
 
 /** Speed limits (in mph) and lanes along a route, from a provider: pieces between two of its [points] (lat, lon, ...). */
 class RoadFacts(val points: DoubleArray, val limits: List<Piece>, val lanes: List<Piece>) {
-    /** [lanes]: "left|through;right*", left to right, with * on the lanes to use. */
+    /** [lanes]: "left|through;right*right", left to right; on the lanes to use, * and the arrow to follow. */
     class Piece(val start: Int, val end: Int, val mph: Int = 0, val lanes: String = "")
 }
 

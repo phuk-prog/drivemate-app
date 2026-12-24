@@ -54,12 +54,12 @@ TEST(guidance_roundabout_counts_public_roads_clockwise) {
   t.way(1, {{"highway", "primary"}, {"name", "South Road"}, {"ref", "A40"}});
   t.way(10, {{"highway", "primary"}, {"junction", "roundabout"}});
   t.way(2, {{"highway", "residential"}, {"name", "West Street"}});
-  t.way(3, {{"highway", "service"}});  // a car park: not counted
+  t.way(3, {{"highway", "service"}});  // a private drive: not counted
   t.way(4, {{"highway", "secondary"}, {"name", "East Road"}, {"ref", "B4000"}});
   // South in, round clockwise (west, north), out to the east.
   auto r = route({at(180, 300), at(180, 20), at(270, 20), at(0, 20), at(90, 20), at(90, 300)}, {1, 10, 10, 10, 4});
   r.exits[2] = {{2, 270.0}};
-  r.exits[3] = {{3, 0.0}};
+  r.exits[3] = {{3, 0.0, true}};
   r.choices[2] = 2;
   r.choices[3] = 2;
   r.choices[4] = 2;
@@ -80,6 +80,9 @@ TEST(guidance_roundabout_counts_public_roads_clockwise) {
   int roundabouts = 0;
   for (const auto& x : g.steps) roundabouts += x.type == dm::Maneuver::Roundabout;
   CHECK_EQ(roundabouts, 1);
+  // The way into a retail park is an exit a driver sees.
+  r.exits[3] = {{3, 0.0}};
+  CHECK_EQ(find(dm::buildGuidance(r, t, at(90, 300)), dm::Maneuver::Roundabout)->roundaboutExit, 3);
 }
 
 TEST(guidance_turn_right_onto_new_road) {
@@ -207,7 +210,7 @@ TEST(guidance_unnamed_roundabout_link_resolves_road_without_guessing_exit) {
   const auto* s = find(g, dm::Maneuver::Roundabout);
   CHECK(s != nullptr);
   if (!s) return;
-  CHECK_EQ(s->roundaboutExit, 0);
+  CHECK_EQ(s->roundaboutExit, 1);  // well round to the right, and the first that can be taken
   CHECK_EQ(s->ref, std::string("M61"));
   CHECK(s->text.find("M61") != std::string::npos);
   r.choices[5] = 2;
@@ -279,9 +282,9 @@ TEST(lane_advice_and_average_section) {
   dm::LaneHint lanes;
   lanes.arrows = {"left", "through", "through", "right"};
   lanes.use = {false, true, true, false};
-  CHECK_EQ(dm::laneAdvice(lanes), std::string("Use lane 2 or 3"));
+  CHECK_EQ(dm::laneAdvice(lanes), std::string("Use the middle two lanes"));
   lanes.use[1] = false;
-  CHECK_EQ(dm::laneAdvice(lanes), std::string("Use lane 3"));
+  CHECK_EQ(dm::laneAdvice(lanes), std::string("Use the 3rd lane from the left"));
   lanes.use.clear();
   CHECK(dm::laneAdvice(lanes).empty());
   dm::SectionAverage tracker;
@@ -335,17 +338,18 @@ TEST(guidance_earlier_split_precedes_actual_exit) {
   r.exits[2] = {{2, 0.0}};
   r.choices[1] = r.choices[2] = 2;
   const auto g = dm::buildGuidance(r, t, r.points.back());
-  CHECK(g.steps.size() >= 4);
-  if (g.steps.size() < 4) return;
-  CHECK(g.steps[1].type == dm::Maneuver::Continue);
-  CHECK(g.steps[1].lanes.use == std::vector<bool>({false, true, true}));
-  CHECK(g.steps[2].type == dm::Maneuver::ExitLeft);
-  CHECK(g.steps[2].lanes.use == std::vector<bool>({true, false}));
+  // Passing the first exit is nothing to do: no instruction, only its lanes. The card is the exit to take.
+  CHECK_EQ(g.steps.size(), static_cast<size_t>(3));
+  CHECK_EQ(g.passes.size(), static_cast<size_t>(1));
+  if (g.steps.size() < 3 || g.passes.empty()) return;
+  CHECK(g.passes[0].lanes.use == std::vector<bool>({false, true, true}));
+  CHECK(g.passes[0].lanes.follow == std::vector<std::string>({"", "through", "through"}));
+  CHECK(!g.passes[0].say);
+  CHECK(g.steps[1].type == dm::Maneuver::ExitLeft);
+  CHECK(g.steps[1].lanes.use == std::vector<bool>({true, false}));
 
   t.way(1, {{"highway", "motorway"}, {"ref", "M61"}});
-  const auto missing = dm::buildGuidance(r, t, r.points.back());
-  CHECK(missing.steps[1].type == dm::Maneuver::Continue);
-  CHECK(missing.steps[1].lanes.use.empty());
+  CHECK(dm::buildGuidance(r, t, r.points.back()).passes.empty());
 
   t.way(1, {{"highway", "motorway"}, {"ref", "M61"}, {"turn:lanes", "slight_left|slight_right|slight_right"}});
   const auto fork = dm::buildGuidance(r, t, r.points.back());
@@ -366,12 +370,19 @@ TEST(guidance_straight_middle_lanes_only_when_needed) {
   t.way(3, {{"highway", "secondary"}});
   t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "left|through|through;right|right"}});
   const auto g = dm::buildGuidance(r, t, r.points.back());
-  CHECK(g.steps[1].type == dm::Maneuver::Continue);
-  CHECK(g.steps[1].lanes.use == std::vector<bool>({false, true, true, false}));
+  CHECK_EQ(g.steps.size(), static_cast<size_t>(2));  // nothing to do
+  CHECK_EQ(g.passes.size(), static_cast<size_t>(1));
+  if (g.passes.empty()) return;
+  CHECK(g.passes[0].lanes.use == std::vector<bool>({false, true, true, false}));
+  // Of "ahead or right" only the arrow ahead is to be followed.
+  CHECK(g.passes[0].lanes.follow == std::vector<std::string>({"", "through", "through", ""}));
+  CHECK(g.passes[0].say);  // the left lane, where people drive, leaves the road
   t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "through|through"}});
-  CHECK(!find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::Continue));
-  t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "left|none|right"}});
-  CHECK(!find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::Continue));
+  CHECK(dm::buildGuidance(r, t, r.points.back()).passes.empty());
+  // A lane with no arrow between marked ones goes ahead.
+  t.way(1, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}, {"turn:lanes", "left||right"}});
+  CHECK(dm::buildGuidance(r, t, r.points.back()).passes.size() == 1 &&
+        dm::buildGuidance(r, t, r.points.back()).passes[0].lanes.use == std::vector<bool>({false, true, false}));
 }
 
 // Hollywood Way into Brinksway, Stockport: a right turn at the lights drawn as
@@ -485,10 +496,10 @@ TEST(guidance_lanes_on_two_way_roads) {
   const auto without = dm::buildGuidance(r, t, at(90, 300));
   CHECK(find(without, dm::Maneuver::Right)->lanes.arrows.empty());
 
-  // An unmarked lane: no panel at all.
+  // An unmarked lane beside a marked one: shown bare, and not for the turn.
   const auto bare = lanes("none|right");
   const auto b = dm::buildGuidance(r, t, at(90, 300), nullptr, &bare);
-  CHECK(find(b, dm::Maneuver::Right)->lanes.arrows.empty());
+  CHECK(find(b, dm::Maneuver::Right)->lanes.use == std::vector<bool>({false, true}));
 
   // The arrows count when the last metres to the junction are a piece without them...
   auto split = route({at(180, 300), at(180, 15), kC, at(90, 300)}, {1, 3, 2});
@@ -500,13 +511,103 @@ TEST(guidance_lanes_on_two_way_roads) {
   split.choices[1] = 2;
   CHECK(find(dm::buildGuidance(split, t, at(90, 300), nullptr, &near), dm::Maneuver::Right)->lanes.arrows.empty());
 
-  // Straight on: no card for a right-turn pocket, one when the left lane must turn.
+  // Straight on: never a card, only the lanes; said when the left lane must turn.
   auto on = route({at(180, 300), kC, at(0, 300)}, {1, 3});
   on.exits[1] = {{2, 90.0}};
   on.choices[1] = 2;
   const auto pocket = lanes("through|right"), trap = lanes("left|through");
-  CHECK(find(dm::buildGuidance(on, t, at(0, 300), nullptr, &pocket), dm::Maneuver::Continue) == nullptr);
-  CHECK(find(dm::buildGuidance(on, t, at(0, 300), nullptr, &trap), dm::Maneuver::Continue) != nullptr);
+  const auto quiet = dm::buildGuidance(on, t, at(0, 300), nullptr, &pocket), warned = dm::buildGuidance(on, t, at(0, 300), nullptr, &trap);
+  CHECK_EQ(quiet.steps.size(), static_cast<size_t>(2));
+  CHECK_EQ(warned.steps.size(), static_cast<size_t>(2));
+  CHECK_EQ(quiet.passes.size(), static_cast<size_t>(1));
+  CHECK_EQ(warned.passes.size(), static_cast<size_t>(1));
+  if (quiet.passes.empty() || warned.passes.empty()) return;
+  CHECK(!quiet.passes[0].say);
+  CHECK(warned.passes[0].say);
+}
+
+TEST(lanes_lead_to_the_nearest_road) {
+  using V = std::vector<bool>;
+  // Two roads to the right: "slight right" is the nearer one, "right" the other.
+  CHECK(dm::lanesTo("through|slight_right|right", 40, {0, 95}).use == V({false, true, false}));
+  CHECK(dm::lanesTo("through|slight_right|right", 95, {0, 40}).use == V({false, false, true}));
+  // One arrow for both: it serves the two.
+  CHECK(dm::lanesTo("through|right", 60, {0, 95}).use == V({false, true}));
+  // A fork painted with two slight arrows, its right arm dead straight.
+  CHECK(dm::lanesTo("slight_left|slight_right|slight_right", 0, {-20}).use == V({false, true, true}));
+  // An exit that leaves at a hair's breadth, unmarked lanes beside it.
+  CHECK(dm::lanesTo("slight_left|||", -4, {1}).use == V({true, false, false, false}));
+  CHECK(dm::lanesTo("slight_left|||", 1, {-4}).use == V({false, true, true, true}));
+  // An exit that peels off gently, painted with a full arrow.
+  CHECK(dm::lanesTo("through|through|right", 8, {-3}).use == V({false, false, true}));
+  // Ahead with an arrow and ahead without are the same way.
+  CHECK(dm::lanesTo("left;through|through||", 0, {-60}).use == V({true, true, true, true}) ||
+        dm::lanesTo("left;through|through||", 0, {-60}).arrows.empty());
+  // No choice, no arrows, or no lane for the turn: nothing to show.
+  CHECK(dm::lanesTo("through|through", 0, {90}).arrows.empty());
+  CHECK(dm::lanesTo("|", 0, {90}).arrows.empty());
+  CHECK(dm::lanesTo("left|through", 90, {-90, 0}).arrows.empty());
+  CHECK(dm::lanesTo("left", -90, {0}).arrows.empty());
+  // A lane that ends is not one to use.
+  CHECK(dm::lanesTo("through|through|merge_to_left", 0, {90}).use == V({true, true, false}));
+}
+
+TEST(the_lane_that_suits_the_next_turn) {
+  auto h = dm::lanesTo("left|through|through|right", 0, {-90, 90});
+  dm::preferLane(h, 1, 1);
+  CHECK(h.best == std::vector<bool>({false, false, true, false}));
+  CHECK_EQ(dm::laneAdvice(h), std::string("Use the 3rd lane from the left"));
+  dm::preferLane(h, 0, 1);
+  CHECK(h.best.empty());
+  CHECK_EQ(dm::laneAdvice(h), std::string("Use the middle two lanes"));
+  CHECK_EQ(dm::laneAdvice(dm::lanesTo("left|through|through", 0, {-90})), std::string("Use the right two lanes"));
+  CHECK_EQ(dm::laneAdvice(dm::lanesTo("left|through|through", -90, {0})), std::string("Use the left lane"));
+}
+
+TEST(guidance_the_same_road_round_a_corner) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "Market Street"}, {"ref", "A57"}});
+  t.way(2, {{"highway", "secondary"}, {"name", "Stalybridge Road"}, {"ref", "B6174"}});
+  auto r = route({at(180, 300), kC, at(306, 300)}, {1, 1});
+  r.exits[1] = {{2, 80.0}};
+  r.choices[1] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  const dm::Step* s = find(g, dm::Maneuver::Left);
+  CHECK(s != nullptr);
+  if (s) CHECK_EQ(s->text, std::string("Turn left to stay on the A57"));
+  // A bend past a side street is only a bend.
+  t.way(2, {{"highway", "residential"}, {"name", "Mill Lane"}});
+  CHECK_EQ(dm::buildGuidance(r, t, r.points.back()).steps.size(), static_cast<size_t>(2));
+}
+
+TEST(guidance_a_gentle_turn_off_a_road_that_goes_on) {
+  FakeTags t;
+  t.way(1, {{"highway", "secondary"}, {"name", "Main Road"}});
+  t.way(2, {{"highway", "tertiary"}, {"name", "College Road"}});
+  auto r = route({at(180, 300), kC, at(320, 300)}, {1, 2});
+  r.exits[1] = {{1, 0.0}};
+  r.choices[1] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK(find(g, dm::Maneuver::KeepLeft) || find(g, dm::Maneuver::Left));
+  const dm::Step& s = g.steps[1];
+  CHECK_NEAR(s.turnDeg, -40, 2);  // the arrow is drawn as the road goes
+}
+
+TEST(guidance_two_short_turns_do_not_add_up) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "North Road"}});
+  t.way(2, {{"highway", "primary"}, {"name", "Hospital Lane"}});
+  t.way(3, {{"highway", "primary"}, {"name", "Hospital Lane"}, {"oneway", "yes"}});
+  // A right turn across a dual carriageway: 45 degrees at each half, 90 in all.
+  const auto mid = dm::destination(kC, 45, 14);
+  auto r = route({at(180, 300), kC, mid, dm::destination(mid, 90, 300)}, {1, 2, 2});
+  r.exits[1] = {{1, 0.0}};
+  r.exits[2] = {{3, 0.0}};
+  r.choices[1] = r.choices[2] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK_EQ(g.steps.size(), static_cast<size_t>(3));
+  CHECK(g.steps[1].type == dm::Maneuver::Right);
+  CHECK(g.steps[1].turnDeg > 60 && g.steps[1].turnDeg < 110);
 }
 
 TEST(guidance_roundabout_lanes_without_a_right_arrow) {

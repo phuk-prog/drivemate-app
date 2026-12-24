@@ -303,20 +303,17 @@ private fun GuidancePanel(
             }
             return@Column
         }
-        val lanes = s.showLanes(ui.gpsLost) && step.laneArrows.isNotEmpty()
-        if (lanes) {
-            // A2: the lanes to use are white, the others grey.
-            Row(
-                Modifier.fillMaxWidth().background(Color(0xFF0B1B33)).padding(vertical = 8.dp)
-                    .semantics { contentDescription = "Lanes" },
-                // Six lanes or more: closer and smaller, so the outside one stays on the card.
-                horizontalArrangement = Arrangement.spacedBy(if (step.laneArrows.size > 5) 6.dp else 14.dp, Alignment.CenterHorizontally),
-            ) {
-                step.laneArrows.forEachIndexed { i, a ->
-                    val use = step.laneUse.getOrElse(i) { false }
-                    LaneArrow(a, use, Color.White, Color(0xFF5B6B84), size = if (step.laneArrows.size > 5) 30.dp else 38.dp, straight = step.type == Navigation.Maneuver.Continue)
-                }
-            }
+        // A2: the lanes for this turn; before that, those for a junction to go straight through on the way to it.
+        val pass = if (ui.gpsLost || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
+        val painted = pass?.lanes ?: if (s.showLanes(ui.gpsLost)) step.lanes else null
+        val lanes = painted != null
+        if (painted != null) Column(
+            Modifier.fillMaxWidth().background(Color(0xFF0B1B33)).padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            LaneStrip(painted)
+            // Whose lanes they are: the card below is about a turn further on.
+            if (pass != null) Text("Straight on · ${turnDistanceText(s.toPassM)}", color = Color(0xFFC9D8EE), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         TurnRow(ui, s, step, destinationName, lanes)
         // C1, C4: arrow and distance only, and not for the arrival.
@@ -370,7 +367,7 @@ private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigatio
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         val fork = !lanes && !cruise && !ui.gpsLost && step.branches.size in 2..5 && s.toStepM > 0 &&
-            s.toStepM <= minOf(500.0, s.laneRangeM) && (exit || keep || type == Navigation.Maneuver.Continue) && separateArms(step)
+            s.toStepM <= minOf(500.0, s.laneRangeM) && keep && separateArms(step)
         when {
             fork -> JunctionFork(step, c.onBrand)
             ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, c.onBrand, 82.dp)
@@ -692,27 +689,41 @@ private fun TripSheet(
 /** False when two arms leave in the same direction: a drawing could not tell them apart. */
 private fun separateArms(step: Navigation.Step) = step.branches.sorted().zipWithNext().none { (a, b) -> b - a < 1.0 }
 
-/** The real fork in place of a plain arrow: the way to take in white, the others faint, spread so close arms can be told apart. */
+/**
+ * Where to draw the arms of a fork: the way to take at its own angle, as on the road, and the others beside it on their
+ * own side, never so close that they cannot be told apart. (Spreading them evenly made a straight road look like a bend.)
+ */
+internal fun forkAngles(step: Navigation.Step): List<Pair<Double, Boolean>> {
+    val mine = step.branches.first()
+    val at = step.arrowDeg
+    val out = mutableListOf(at to true)
+    for (side in listOf(-1, 1)) {
+        var last = at
+        for (arm in step.branches.drop(1).filter { (it - mine) * side > 0 }.sortedBy { (it - mine) * side }) {
+            last = if (side > 0) maxOf(at + (arm - mine), last + 32.0) else minOf(at + (arm - mine), last - 32.0)
+            out += last.coerceIn(-100.0, 100.0) to false
+        }
+    }
+    return out
+}
+
+/** The real fork in place of a plain arrow: the way to take in white, the others faint. */
 @Composable
 private fun JunctionFork(step: Navigation.Step, color: Color) {
-    val sorted = step.branches.sorted()
-    val spacing = minOf(35.0, 110.0 / (sorted.size - 1))
-    val mid = (sorted.size - 1) / 2.0
-    val offset = (sorted.average() * 0.5).coerceIn(-12.0, 12.0)
+    val arms = forkAngles(step)
     Canvas(Modifier.size(72.dp).semantics { contentDescription = step.text }) {
         val w = size.width
         val fork = Offset(w / 2, w * 0.62f)
-        for (arm in step.branches.asReversed()) {
-            val chosen = arm == step.branches.first()
-            val angle = Math.toRadians(offset + (sorted.indexOf(arm) - mid) * spacing)
+        for ((deg, chosen) in arms.asReversed()) {
+            val angle = Math.toRadians(deg)
             val v = Offset(kotlin.math.sin(angle).toFloat(), -kotlin.math.cos(angle).toFloat())
             val tip = fork + v * (w * 0.5f)
             if (!chosen) {
-                drawLine(Color(0xFF6F87A8), fork, tip, w * 0.11f, StrokeCap.Round)
+                drawLine(Color(0xFF6F87A8), fork, fork + v * (w * 0.42f), w * 0.09f, StrokeCap.Round)
             } else {
                 drawLine(color, Offset(fork.x, w * 0.95f), fork, w * 0.12f, StrokeCap.Round)
                 drawLine(color, fork, fork + v * (w * 0.32f), w * 0.12f, StrokeCap.Round)
-                arrowHead(tip, Math.toDegrees(angle), color, w * 0.3f)
+                arrowHead(tip, deg, color, w * 0.3f)
             }
         }
     }

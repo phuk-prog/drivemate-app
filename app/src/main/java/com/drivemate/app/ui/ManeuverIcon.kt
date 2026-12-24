@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -60,15 +61,7 @@ fun ManeuverIcon(
                 drawCircle(color, w * 0.11f, c)
             }
             else -> {
-                val angle = when (type) {
-                    Maneuver.Left -> -90.0
-                    Maneuver.Right -> 90.0
-                    Maneuver.SlightLeft, Maneuver.KeepLeft -> -40.0
-                    Maneuver.SlightRight, Maneuver.KeepRight -> 40.0
-                    Maneuver.SharpLeft -> -135.0
-                    Maneuver.SharpRight -> 135.0
-                    else -> 0.0
-                }
+                val angle = com.drivemate.app.engine.Navigation.arrowDeg(type, turnDeg)
                 turn(angle, color, stroke)
             }
         }
@@ -102,8 +95,10 @@ private fun DrawScope.turn(angleDeg: Double, color: Color, stroke: Stroke, corne
     val side = if (angleDeg == 0.0) 0f else if (angleDeg < 0) 1f else -1f
     // Shift sideways so the whole arrow sits in the middle; sharp turns need the corner higher up.
     val sharp = kotlin.math.abs(angleDeg) > 100
-    val corner = Offset(w * (0.5f + 0.16f * side * kotlin.math.abs(d.x)), w * (if (sharp) 0.26f else cornerY))
-    val tip = corner + d * (w * (if (angleDeg == 0.0) 0.36f else 0.52f))
+    val gentle = angleDeg != 0.0 && kotlin.math.abs(angleDeg) < 35
+    val corner = if (sharp) Offset(w * (0.5f + 0.2f * side), w * 0.16f)
+        else Offset(w * (0.5f + 0.16f * side * kotlin.math.abs(d.x)), w * (if (gentle) 0.5f else cornerY))
+    val tip = corner + d * (w * (if (angleDeg == 0.0) 0.36f else if (sharp) 0.66f else 0.52f))
     val bend = w * 0.16f
     val end = tip - d * (stroke.width * 1.8f)
     val p = Path().apply {
@@ -198,31 +193,59 @@ fun RoundaboutIcon(step: com.drivemate.app.engine.Navigation.Step, color: Color,
     }
 }
 
-/** One lane arrow for the lane row. */
+/** The arrow painted as, degrees from straight on; null for a lane with no arrow, or one that ends. */
+internal fun laneAngle(arrow: String): Double? = when (arrow) {
+    "sharp_left" -> -135.0
+    "left" -> -90.0
+    "slight_left" -> -40.0
+    "through" -> 0.0
+    "slight_right" -> 40.0
+    "right" -> 90.0
+    "sharp_right" -> 135.0
+    "reverse" -> 180.0
+    else -> null
+}
+
+/**
+ * The lanes as they are painted, left to right. The ones to use are white, on a bright tile when they also suit the
+ * next turn; in a lane with several arrows only the one to follow is lit. A lane with no arrow is a bare line.
+ */
 @Composable
-fun LaneArrow(arrows: String, use: Boolean, color: Color, dim: Color, size: Dp = 30.dp, straight: Boolean = false) {
-    Canvas(Modifier.size(size)) {
-        val w = this.size.width
-        val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        // Paint the through arrow last so its shared stem stays prominent.
-        val parts = arrows.split(';').sortedBy { straight && it == "through" }
-        // A shared lane: one stem, set away from the side it turns to.
-        val lefts = parts.count { "left" in it }
-        val rights = parts.count { "right" in it }
-        val stemX = w * (0.5f + 0.14f * (lefts.coerceAtMost(1) - rights.coerceAtMost(1)))
-        for (p in parts) {
-            val col = if (use && (!straight || p == "through")) color else dim
-            val angle = when {
-                p.contains("sharp_left") -> -135.0
-                p.contains("slight_left") -> -40.0
-                p.contains("left") -> -90.0
-                p.contains("sharp_right") -> 135.0
-                p.contains("slight_right") -> 40.0
-                p.contains("right") -> 90.0
-                p.contains("reverse") -> 180.0
-                else -> 0.0
+fun LaneStrip(lanes: com.drivemate.app.engine.Navigation.Lanes, modifier: Modifier = Modifier) {
+    val many = lanes.arrows.size > 5
+    val size = if (many) 34.dp else 46.dp
+    androidx.compose.foundation.layout.Row(
+        modifier.semantics { contentDescription = "Lanes" },
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(
+            if (many) 3.dp else 8.dp, Alignment.CenterHorizontally),
+    ) {
+        lanes.arrows.forEachIndexed { i, a ->
+            LaneArrow(a, lanes.use.getOrElse(i) { false }, lanes.best.getOrElse(i) { false }, lanes.follow.getOrElse(i) { "" }, size)
+        }
+    }
+}
+
+@Composable
+internal fun LaneArrow(arrows: String, use: Boolean, best: Boolean, follow: String, size: Dp) {
+    Canvas(Modifier.size(size, size * 1.1f)) {
+        if (best) drawRoundRect(Color(0xFF1F6FEB), cornerRadius = androidx.compose.ui.geometry.CornerRadius(this.size.width * 0.18f))
+        inset(this.size.width * 0.05f, this.size.height * 0.06f) {
+            val w = this.size.width
+            val stroke = Stroke(width = w * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val dim = if (best) Color(0x66FFFFFF) else Color(0xFF5B6B84)
+            val parts = arrows.split(';')
+            fun lit(p: String) = use && (parts.size == 1 || follow.isEmpty() || p == follow)
+            val ways = parts.filter { laneAngle(it) != null }
+            if (ways.isEmpty()) {
+                drawLine(if (use) Color.White else dim, Offset(w * 0.5f, w * 0.08f), Offset(w * 0.5f, w * 0.93f), stroke.width, StrokeCap.Round)
+                return@inset
             }
-            if (parts.size == 1) turn(angle, col, stroke) else branch(angle, col, stroke, stemX)
+            // A shared lane: one stem, set away from the side it turns to; the arrow to follow drawn last, on top.
+            val stemX = w * (0.5f + 0.14f * (ways.count { "left" in it }.coerceAtMost(1) - ways.count { "right" in it }.coerceAtMost(1)))
+            for (p in ways.sortedBy { lit(it) }) {
+                val col = if (lit(p)) Color.White else dim
+                if (ways.size == 1) turn(laneAngle(p)!!, col, stroke) else branch(laneAngle(p)!!, col, stroke, stemX)
+            }
         }
     }
 }

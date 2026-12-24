@@ -47,6 +47,8 @@ enum class RefStyle { None, Motorway, Primary, Other };  // blue, green, white
 struct LaneHint {
   std::vector<std::string> arrows;  // per lane, left to right: "left", "through;right", ...
   std::vector<bool> use;            // the lanes that lead the route's way
+  std::vector<std::string> follow;  // per lane: the arrow to follow, of those painted there ("" when not to use)
+  std::vector<bool> best;           // of those to use, the ones that suit the turn after this; empty: any
 };
 
 struct Step {
@@ -100,8 +102,19 @@ struct RoadPiece {
   bool answered = false;  // the driver has said what the limit is here (provider.hpp)
 };
 
+// A junction the route goes straight through, where some lanes do not: no instruction (there is nothing to do but
+// keep to the road), only the lanes on the screen. `say`: the lane people drive in leaves the road there.
+struct LanePass {
+  double atM = 0.0;
+  int point = 0;
+  LaneHint lanes;
+  bool say = false;
+  std::string road;  // the road carried on along: "the A34", "Coronation Road" or ""
+};
+
 struct Guidance {
   std::vector<Step> steps;            // Depart first, Arrive last
+  std::vector<LanePass> passes;       // in order
   std::vector<double> pointAtM;       // distance from the start at each route point
   std::vector<RoadPiece> pieces;      // one per piece (points - 1)
   std::vector<double> camerasAtM;     // speed cameras on the route
@@ -111,8 +124,15 @@ struct Guidance {
   std::vector<double> averageFromM;   // where average-speed zones start (also in camerasAtM)
 };
 
-// Lane numbers run left to right in the UK.
+// "Use the left lane", "Use the right two lanes"; "" when there is nothing to choose.
 std::string laneAdvice(const LaneHint& lanes);
+
+// Which lanes of an approach's turn:lanes lead out of the junction at `ours` degrees (0 is straight on, right is
+// positive), when the other ways out leave at `others`. Empty when the markings do not say, or any lane will do.
+LaneHint lanesTo(const std::string& turnLanes, double ours, std::vector<double> others);
+
+// Of the lanes to use, the outermost ones on that side (-1 left, +1 right): the next turn is that way.
+void preferLane(LaneHint& lanes, int side, int howMany);
 
 struct SavedSection {
   LatLon from, to;
@@ -149,6 +169,15 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
 // Which lanes of an approach's turn:lanes lead left (-1), straight on (0) or right (+1).
 // Empty when the markings do not say, or every lane is fine anyway.
 LaneHint lanesFor(const std::string& turnLanes, int dir);
+
+// Which arrow of each lane to use is followed, when only the lanes are known: the one nearest the turn.
+void followArrows(LaneHint& lanes, double turnDeg);
+
+// An instruction with its lanes: "Use the left lane to turn left onto Mill Road".
+std::string withLanes(const std::string& instruction, const std::string& advice);
+
+// How far ahead of a junction its lanes matter: early enough to change lane in traffic, near enough to be about this junction.
+double laneRangeM(const RoadPiece& road, int speedLimitMph, double speedMps);
 
 // "1st", "2nd", "3rd", "4th", ...
 std::string ordinal(int n);
