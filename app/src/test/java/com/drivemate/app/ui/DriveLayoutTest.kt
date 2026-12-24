@@ -17,6 +17,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -154,25 +156,76 @@ class DriveLayoutTest {
         rule.onNodeWithText("Take it").assertIsDisplayed()
     }
 
-    @Test fun lanes_on_a_two_way_road() {
-        val exit = step(Maneuver.Right, 90.0, "Park Lane", lanes = listOf("left;through", "through", "through;right", "right"), use = listOf(false, false, true, true))
-        show(approach.copy(steps = listOf(depart, exit)), shot = "carrs-d", out = "lanes"); check("lanes")
+    /** Every word on the screen, and every picture's description. */
+    private fun words(): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(n: androidx.compose.ui.semantics.SemanticsNode) {
+            n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.forEach { out += it.text }
+            n.children.forEach(::walk)
+        }
+        walk(rule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+        return out.filter { it.isNotBlank() }
     }
+
+    /** The lanes take the turn card's place: one distance, one road name, no second arrow and no "turn right". */
+    private fun lanesAreTheCard(label: String, turn: String) {
+        val w = words()
+        assertEquals("$label: something is on the screen twice: $w", w.size, w.toSet().size)
+        assertTrue("$label: the turn in words as well: $w", w.none { it.startsWith("Turn ") || it.startsWith("Keep ") || it.startsWith("Leave ") || it == "Continue ahead" })
+        rule.onNodeWithContentDescription("Lanes").assertIsDisplayed()
+        if (turn.isNotEmpty()) assertTrue("$label: the lanes show the turn already", rule.onAllNodesWithContentDescription(turn).fetchSemanticsNodes().isEmpty())
+    }
+
+    private val park = step(Maneuver.Right, 90.0, "Park Lane", "A6", text = "Turn right onto Park Lane",
+        lanes = listOf("left;through", "through", "through;right", "right"), use = listOf(false, false, true, true))
+        .copy(laneFollow = listOf("", "", "right", "right"), laneBest = listOf(false, false, false, true))
+
+    @Test fun lanes_on_a_two_way_road() {
+        show(approach.copy(steps = listOf(depart, park)), shot = "carrs-d", out = "lanes"); check("lanes")
+        lanesAreTheCard("lanes", park.text)
+        rule.onNodeWithText("Park Lane").assertIsDisplayed()
+        val lanes = rule.onNodeWithContentDescription("Lanes").fetchSemanticsNode().size.height / rule.density.density
+        assertTrue("the lanes are big: $lanes dp", lanes >= 72)
+    }
+    @Test fun lanes_at_night() { show(approach.copy(steps = listOf(depart, park)), night = true, shot = "carrs-n", out = "lanes-n"); lanesAreTheCard("night", park.text) }
+    @Test fun lanes_small_phone() { show(approach.copy(steps = listOf(depart, park)), 360, 640, out = "lanes-s"); check("lanes 360x640"); lanesAreTheCard("360x640", park.text) }
+    @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun lanes_landscape() { show(approach.copy(steps = listOf(depart, park)), 800, 360, shot = "land", out = "lanes-l"); check("lanes 800x360"); lanesAreTheCard("800x360", park.text) }
+
+    @Test fun lanes_at_a_roundabout_keep_the_exit_number() {
+        show(approach.copy(steps = listOf(depart, carrs)), shot = "carrs-d", out = "lanes-ring")
+        lanesAreTheCard("roundabout", "")
+        rule.onNodeWithText("1").assertIsDisplayed()
+    }
+
+    @Test fun bare_lanes_do_not_show_the_way_so_an_arrow_does() {
+        // Two lanes with no arrows lead to a fork's right arm.
+        val keep = step(Maneuver.KeepRight, 9.0, "", "M6", text = "Keep right to stay on the M6", lanes = listOf("slight_left", "none", "none"), use = listOf(false, true, true))
+            .copy(laneFollow = listOf("", "none", "none"))
+        assertFalse(lanesShowTurn(keep.lanes!!, keep))
+        assertTrue(lanesShowTurn(park.lanes!!, park))
+        show(approach.copy(steps = listOf(depart, keep)))
+        lanesAreTheCard("fork", "")
+        rule.onNodeWithContentDescription(keep.text).assertIsDisplayed()
+    }
+
     @Test fun eight_lanes_fit_a_small_phone() {
         val wide = step(Maneuver.Right, 90.0, "Park Lane", lanes = List(8) { if (it < 6) "through" else "right" }, use = List(8) { it > 5 })
         show(approach.copy(steps = listOf(depart, wide)), 360, 640)
         val row = rule.onNodeWithContentDescription("Lanes").fetchSemanticsNode()
-        assertTrue("the outside lane is on the screen", 8 * 30 + 7 * 6 <= 360 && row.boundsInRoot.right <= rule.onRoot().fetchSemanticsNode().boundsInRoot.right)
+        assertTrue("the outside lane is on the screen", row.boundsInRoot.right <= rule.onRoot().fetchSemanticsNode().boundsInRoot.right)
         check("eight lanes")
     }
 
-    @Test fun lanes_to_go_straight_on_leave_the_next_turn_on_the_card() {
+    @Test fun lanes_to_go_straight_on_keep_the_next_turn_in_sight() {
         val pass = Navigation.Pass("the A560", Navigation.Lanes(listOf("left", "through", "through;right"), listOf(false, true, true),
             listOf("", "through", "through"), listOf(false, true, false)))
         val ahead = approach.copy(passes = listOf(pass), steps = listOf(depart, margarets))
         show(ahead.copy(state = state.copy(toStepM = 1207.0, passIndex = 0, toPassM = 137.0)), shot = "carrs-d", out = "straight-on")
-        rule.onNodeWithText("Straight on · 150 yds").assertIsDisplayed()
-        rule.onNodeWithText("St Margarets Road").assertIsDisplayed()
+        rule.onNodeWithText("Straight on").assertIsDisplayed()
+        lanesAreTheCard("straight on", "")
+        // The next real turn waits on the line below, small.
+        rule.onNodeWithText("Then").assertIsDisplayed()
+        rule.onNodeWithText("0.7 mi").assertIsDisplayed()
         rule.onNodeWithContentDescription("Lanes").assertIsDisplayed()
     }
 

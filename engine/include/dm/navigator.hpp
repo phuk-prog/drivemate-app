@@ -174,6 +174,8 @@ class Navigator {
   LatLon anchor_;           // where the car has been standing, and since when
   double anchorT_ = -1.0;
   LatLon stopEnd_;          // where the road to the stop ends
+  int stepNow_ = -1, passNow_ = -1;  // what the screen shows
+  bool lanesUp_ = false;             // the lanes for that step are up
   int longStep_ = -1;           // "Continue on the M4 for 29 miles": for this step, said or not
   bool longSaid_ = false;
   double passSaidAtM_ = -1e9;  // the last junction whose lanes were said

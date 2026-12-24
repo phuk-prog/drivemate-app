@@ -40,13 +40,45 @@ after that, and the figures here are from after. The arrow figure for "before" l
 | Roundabout exit one too low | Ways into retail parks and services were not counted | Counted |
 
 ## The rules
-- **A card is something to do.** Straight on past an exit or a side road is not. If lanes leave the road there, the strip
-  shows the ones that stay with "Straight on", and the card below keeps the next real turn. It is said only when the
+- **Nothing is shown twice.** From lane range on, the lanes are the card: big, with one line under them for what they do
+  not say (how far, which road, the exit number at a roundabout). No second arrow and no "turn right" in words, except
+  where bare lanes do not show the way.
+- **A card is something to do.** Straight on past an exit or a side road is not. If lanes leave the road there, they take
+  the card's place for that junction with "Straight on", and the next real turn waits on the line below. It is said only when the
   left lane itself leaves ("In 200 yards, use the right two lanes to stay on the A34").
 - **"Keep left/right"**: two fast roads part, the exit takes lanes with it, or the road divides.
 - **"Turn"** from about 50 degrees, or 30 where the road left carries straight on. **"Bear"** where a road divides.
 - **Words**: lane first, then the turn ("use the left lane to turn left onto Mill Road"); one road and one place from a
   sign; "half a mile", never "980 yards"; "Continue on the M4 for 30 miles" when the next turn is over 5 miles away.
+
+## Three engines and longer drives (24 Dec 2026)
+Valhalla, OSRM and GraphHopper were each built for the whole UK and run along DriveMate's own routes: 60 drives of 80 to
+700 miles, 160 across 40 towns and cities, 80 in the country (`dm_make_journeys`, `ask_engines.py`, `vote.py`). Where two
+or more of them agree:
+
+| | Set used while fixing, 17,036 miles | Unseen set, 15,892 miles, first run |
+|---|---|---|
+| Roundabout exit number the same as the majority | 97.9% of 1,550 | 98.0% of 1,562 |
+| Left and right the same | 99.6% of 2,040 | 99.5% of 2,025 |
+| Lanes the same (Valhalla and OSRM) | 99.2% of 795 | 99.9% of 695 |
+| Turns two or more give and we do not | 19 of 1,875 | 21 of 1,836 |
+
+About 1 drive in 20 is left out: that engine would not follow the same road. The disputed sides are kinks of a few metres
+in the map; the arrow follows the road there. What it found:
+
+| Found | Now |
+|---|---|
+| A road that goes straight on under its own name while the route curves off it (St James' Boulevard, Newcastle), or a corner that starts some metres after the roads part (Knightsbridge): silence | Measured where the corner is done; said |
+| An exit that is there but banned from this road was not counted | Counted: the driver sees it |
+| Paint for a junction read at the side street before it: "straight on" with the wrong lanes | Belongs to the junction it is for |
+| A staggered crossroads: "turn left", "turn right" within 5 yards | "Go straight over the crossroads" |
+
+## The screen, second by second
+`dm_screen_eval` (in CI) drives the same 300 journeys and watches the panel twice a second for flicker, lanes that go up
+too late, a voice that names other lanes than the screen, a distance that goes up, a jumping arrival time and a blinking
+speed limit. It found: the last turn's card coming back for a second, lanes that vanished when the car slowed down, the
+voice giving the turn's lanes while the screen showed the junction before it, and the limit sign going blank at gaps of a
+few metres in the map. All fixed; both sets pass every mark.
 
 ## What others do (public documents, December 2026)
 - Waze: under about 45 degrees is "keep", over is "turn"; the best continuation gets no instruction, and a lane reminder

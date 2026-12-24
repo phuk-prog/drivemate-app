@@ -85,6 +85,12 @@ TEST(guidance_roundabout_counts_public_roads_clockwise) {
   const auto park = dm::buildGuidance(r, t, at(90, 300));
   const dm::Step* p = find(park, dm::Maneuver::Roundabout);
   CHECK(p && p->roundaboutExit == 3);
+  // Nor does a ban on taking an exit from this road hide it from the driver's eyes.
+  r.exits.erase(2);
+  r.barred[2] = {{2, 270.0}};
+  const auto banned = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* q = find(banned, dm::Maneuver::Roundabout);
+  CHECK(q && q->roundaboutExit == 3);
 }
 
 TEST(guidance_turn_right_onto_new_road) {
@@ -365,7 +371,8 @@ TEST(guidance_earlier_split_precedes_actual_exit) {
 
 TEST(guidance_straight_middle_lanes_only_when_needed) {
   FakeTags t;
-  auto r = route({at(180, 500), kC, at(0, 500)}, {1, 1});
+  auto r = route({at(180, 500), kC, at(0, 500)}, {1, 4});
+  t.way(4, {{"highway", "primary"}, {"ref", "A1"}, {"oneway", "yes"}});
   r.exits[1] = {{2, 270.0}, {3, 90.0}};
   r.choices[1] = 3;
   t.way(2, {{"highway", "secondary"}});
@@ -521,10 +528,9 @@ TEST(guidance_lanes_on_two_way_roads) {
   const auto quiet = dm::buildGuidance(on, t, at(0, 300), nullptr, &pocket), warned = dm::buildGuidance(on, t, at(0, 300), nullptr, &trap);
   CHECK_EQ(quiet.steps.size(), static_cast<size_t>(2));
   CHECK_EQ(warned.steps.size(), static_cast<size_t>(2));
-  CHECK_EQ(quiet.passes.size(), static_cast<size_t>(1));
+  CHECK(quiet.passes.empty());  // keeping left is fine: nothing to show
   CHECK_EQ(warned.passes.size(), static_cast<size_t>(1));
-  if (quiet.passes.empty() || warned.passes.empty()) return;
-  CHECK(!quiet.passes[0].say);
+  if (warned.passes.empty()) return;
   CHECK(warned.passes[0].say);
 }
 
@@ -656,4 +662,68 @@ TEST(guidance_turn_at_the_lights) {
   CHECK(lit());
   t.node(1001, {{"highway", "traffic_signals"}});  // another set 80 m before that: which lights?
   CHECK(!lit());
+}
+
+// St James' Boulevard, Newcastle: the road goes straight on under its own name and the route curves off it.
+TEST(guidance_a_road_that_goes_on_without_us_is_said) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "St James' Boulevard"}});
+  t.way(2, {{"highway", "primary"}, {"name", "St James' Boulevard"}});
+  std::vector<dm::LatLon> pts{at(180, 300), kC};
+  double heading = 0;
+  for (double bend : {-1.0, -3.0, -13.0, -20.0, -11.0}) {
+    heading += bend;
+    pts.push_back(dm::destination(pts.back(), heading, 9));
+  }
+  pts.push_back(dm::destination(pts.back(), heading, 300));
+  auto r = route(pts, {1, 1, 1, 1, 1, 1, 1});
+  r.exits[1] = {{2, 8.0}};
+  r.choices[1] = 2;
+  const auto g = dm::buildGuidance(r, t, pts.back());
+  CHECK_EQ(g.steps.size(), static_cast<size_t>(3));
+  CHECK(g.steps[1].text.find("left") != std::string::npos);
+  // With nobody going straight on, it is a bend.
+  r.exits.clear();
+  r.choices.clear();
+  CHECK_EQ(dm::buildGuidance(r, t, pts.back()).steps.size(), static_cast<size_t>(2));
+}
+
+// Paint before a side street that is about the junction after it.
+TEST(guidance_lanes_reach_past_a_side_street) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"ref", "A40"}, {"oneway", "yes"}, {"turn:lanes", "through|through|right"}});
+  t.way(2, {{"highway", "primary"}, {"ref", "A40"}, {"oneway", "yes"}});
+  t.way(3, {{"highway", "unclassified"}, {"name", "Mill Lane"}});
+  t.way(4, {{"highway", "secondary"}, {"name", "Harley Street"}});
+  auto r = route({at(180, 300), kC, at(0, 50), dm::destination(at(0, 50), 90, 300)}, {1, 2, 4});
+  r.exits[1] = {{3, 270.0}};
+  r.exits[2] = {{2, 0.0}};
+  r.choices[1] = r.choices[2] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK(g.passes.empty());
+  const dm::Step* s = find(g, dm::Maneuver::Right);
+  CHECK(s && s->lanes.use == std::vector<bool>({false, false, true}));
+}
+
+TEST(guidance_staggered_crossroads_is_straight_over) {
+  FakeTags t;
+  t.way(1, {{"highway", "residential"}, {"name", "Bromleigh Drive"}});
+  t.way(2, {{"highway", "residential"}, {"name", "Momus Boulevard"}});
+  t.way(3, {{"highway", "residential"}, {"name", "Hill Road"}});
+  const auto over = dm::destination(kC, 270, 7);
+  auto r = route({at(180, 300), kC, over, dm::destination(over, 2, 300)}, {1, 2, 3});
+  r.exits[1] = {{2, 90.0}};
+  r.exits[2] = {{2, 270.0}};
+  r.choices[1] = r.choices[2] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK_EQ(g.steps.size(), static_cast<size_t>(3));
+  CHECK_EQ(g.steps[1].text, std::string("Go straight over the crossroads onto Hill Road"));
+  // 40 m apart they are two turns.
+  const auto wide = dm::destination(kC, 270, 40);
+  auto two = route({at(180, 300), kC, wide, dm::destination(wide, 2, 300)}, {1, 2, 3});
+  two.exits = r.exits;
+  two.choices = r.choices;
+  const auto h = dm::buildGuidance(two, t, two.points.back());
+  CHECK_EQ(h.steps.size(), static_cast<size_t>(4));
+  CHECK(h.steps[1].type == dm::Maneuver::Left && h.steps[2].type == dm::Maneuver::Right);
 }

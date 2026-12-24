@@ -40,7 +40,7 @@ jobs:
       - run: python3 tools/routing/fetch_core.py core
       - run: |
           cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_eta_eval dm_map_snapshot dm_search_eval dm_journey_eval dm_guidance_dump
+          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_eta_eval dm_map_snapshot dm_search_eval dm_journey_eval dm_guidance_dump dm_screen_eval
       - name: 1,000 journeys, same routes as the previous app
         run: |
           build/engine/dm_route_eval core/uk.dmcore route tools/routing/reference/journeys.tsv routes.tsv
@@ -59,6 +59,8 @@ jobs:
         run: |
           build/engine/dm_guidance_dump core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv guidance.jsonl
           python3 tools/guidance/audit.py guidance.jsonl tools/guidance/reference/valhalla.tsv
+      - name: The driving screen, second by second, over 300 long, city and rural drives
+        run: build/engine/dm_screen_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv
       - name: Report explicit average-speed tags available in this routing release
         run: |
           python3 - <<'PY'

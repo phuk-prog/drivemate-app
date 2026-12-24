@@ -274,8 +274,8 @@ private fun DriveCards(
 }
 
 /**
- * What to do next, in one panel: lanes on top when they are mapped, the turn, and the turn after it along the
- * bottom edge. DriveMate navy, with the distance as the biggest thing on the screen.
+ * What to do next, in one panel: the turn, or from lane range on the lanes for it in its place, and the turn after it
+ * along the bottom edge. DriveMate navy, with the distance as the biggest thing on the screen.
  */
 @Composable
 private fun GuidancePanel(
@@ -306,30 +306,71 @@ private fun GuidancePanel(
         // A2: the lanes for this turn; before that, those for a junction to go straight through on the way to it.
         val pass = if (ui.gpsLost || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
         val painted = pass?.lanes ?: if (s.showLanes(ui.gpsLost)) step.lanes else null
-        val lanes = painted != null
-        if (painted != null) Column(
-            Modifier.fillMaxWidth().background(Color(0xFF0B1B33)).padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            LaneStrip(painted)
-            // Whose lanes they are: the card below is about a turn further on.
-            if (pass != null) Text("Straight on · ${turnDistanceText(s.toPassM)}", color = Color(0xFFC9D8EE), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        }
-        TurnRow(ui, s, step, destinationName, lanes)
+        if (painted != null) {
+            // The lanes are the card: how far and which road are beside them, and nothing is said twice.
+            LanePanel(painted, s, step, pass)
+            if (pass != null) {
+                if (step.type != Navigation.Maneuver.Arrive) ThenRow(step, s.toStepM - s.toPassM)
+                return@Column
+            }
+        } else TurnRow(ui, s, step, destinationName)
         // C1, C4: arrow and distance only, and not for the arrival.
-        if (then != null && then.type != Navigation.Maneuver.Arrive) Row(
-            Modifier.fillMaxWidth().background(Color(0x40000000)).padding(horizontal = 18.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Then", color = Color(0xFFC9D8EE), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            ManeuverIcon(then.type, then.turnDeg, c.onBrand, 26.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
-            Text(turnDistanceText(s.thenGapM), color = c.onBrand, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        if (then != null && then.type != Navigation.Maneuver.Arrive) ThenRow(then, s.thenGapM)
+    }
+}
+
+@Composable
+private fun ThenRow(then: Navigation.Step, gapM: Double) = Row(
+    Modifier.fillMaxWidth().background(Color(0x40000000)).padding(horizontal = 18.dp, vertical = 7.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+) {
+    val c = LocalDmColors.current
+    Text("Then", color = Color(0xFFC9D8EE), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    ManeuverIcon(then.type, then.turnDeg, c.onBrand, 26.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
+    Text(turnDistanceText(gapM), color = c.onBrand, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+}
+
+/** Whether the lit lane arrows already show which way [step] goes. Bare lanes, and "ahead" at a fork, do not. */
+internal fun lanesShowTurn(lanes: Navigation.Lanes, step: Navigation.Step): Boolean {
+    val lit = lanes.arrows.indices.filter { lanes.use.getOrElse(it) { false } }
+        .map { i -> laneAngle(lanes.follow.getOrElse(i) { "" }.ifEmpty { lanes.arrows[i] }) }
+    if (lit.isEmpty() || lit.any { it == null }) return false
+    val way = step.arrowDeg
+    return lit.all { if (way == 0.0) it == 0.0 else it!! * way > 0 }
+}
+
+/** Big lanes, and one line with what they do not say: how far, which road, and at a roundabout which exit. */
+@Composable
+private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Navigation.Step, pass: Navigation.Pass?) {
+    val c = LocalDmColors.current
+    Column(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LaneStrip(lanes, Modifier.fillMaxWidth())
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val ring = step.type == Navigation.Maneuver.Roundabout
+            if (pass == null) when {
+                ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, c.onBrand, 52.dp)
+                !lanesShowTurn(lanes, step) -> ManeuverIcon(step.type, step.turnDeg, c.onBrand, 40.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+            }
+            Text(turnDistanceText(if (pass != null) s.toPassM else s.toStepM), color = c.onBrand, fontSize = 34.sp, lineHeight = 38.sp,
+                fontWeight = FontWeight.Bold, maxLines = 1)
+            if (pass != null) Text("Straight on", color = Color(0xFF9CCBFF), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            else {
+                val road = step.road.takeUnless { it == step.ref || it.startsWith("Junction ") }.orEmpty()
+                RoadChip(step.ref, step.refStyle, 17)
+                val label = listOf(if (step.junction.isBlank()) "" else "J${step.junction}", road).filter { it.isNotBlank() }.joinToString(" · ")
+                    .ifBlank { if (step.ref.isBlank()) step.towards else "" }
+                if (label.isNotBlank()) Text(label, color = Color(0xFF9CCBFF), fontSize = 20.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            }
         }
     }
 }
 
 @Composable
-private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigation.Step, destinationName: String, lanes: Boolean) {
+private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigation.Step, destinationName: String) {
     val c = LocalDmColors.current
     // Distance along the route to this decision, never to the following one.
     val type = step.type
@@ -366,7 +407,7 @@ private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigatio
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        val fork = !lanes && !cruise && !ui.gpsLost && step.branches.size in 2..5 && s.toStepM > 0 &&
+        val fork = !cruise && !ui.gpsLost && step.branches.size in 2..5 && s.toStepM > 0 &&
             s.toStepM <= minOf(500.0, s.laneRangeM) && keep && separateArms(step)
         when {
             fork -> JunctionFork(step, c.onBrand)

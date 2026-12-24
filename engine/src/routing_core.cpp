@@ -620,20 +620,28 @@ struct RoutingCore::Impl {
     route.choices[at] = static_cast<int>(out.size());
     std::vector<int32_t> shown = out;
     shown.insert(shown.end(), accessOnly.begin(), accessOnly.end());
+    const auto exitOf = [&](int32_t b) {
+      const LatLon from0 = point(pointOf(b, 0));
+      LatLon to0 = point(pointOf(b, 1));
+      double gone = distanceM(from0, to0);
+      for (int32_t k = 2; k < length(b >> 1) && gone < 25.0; ++k) {
+        const LatLon next = point(pointOf(b, k));
+        const double leg = distanceM(to0, next);
+        const double f = leg > 0 ? std::min(1.0, (25.0 - gone) / leg) : 1.0;
+        gone += leg;
+        to0 = {to0.lat + (next.lat - to0.lat) * f, to0.lon + (next.lon - to0.lon) * f};
+      }
+      return RouteExit{way(b >> 1), bearingDeg(from0, to0), std::find(accessOnly.begin(), accessOnly.end(), b) != accessOnly.end()};
+    };
     std::vector<RouteExit> others;
     for (int32_t b : shown)
-      if (b != base(taken) && length(b >> 1) > 1) {
-        const LatLon from0 = point(pointOf(b, 0));
-        LatLon to0 = point(pointOf(b, 1));
-        double gone = distanceM(from0, to0);
-        for (int32_t k = 2; k < length(b >> 1) && gone < 25.0; ++k) {
-          const LatLon next = point(pointOf(b, k));
-          const double leg = distanceM(to0, next);
-          const double f = leg > 0 ? std::min(1.0, (25.0 - gone) / leg) : 1.0;
-          gone += leg;
-          to0 = {to0.lat + (next.lat - to0.lat) * f, to0.lon + (next.lon - to0.lon) * f};
-        }
-        others.push_back({way(b >> 1), bearingDeg(from0, to0), std::find(accessOnly.begin(), accessOnly.end(), b) != accessOnly.end()});
+      if (b != base(taken) && length(b >> 1) > 1) others.push_back(exitOf(b));
+    // A state that follows a ban through connecting roads is a copy of the plain one, less the banned move.
+    if (base(from) != from)
+      for (int32_t i = i32(moveFirst, base(from)), e = i32(moveFirst, int64_t(base(from)) + 1); i < e; ++i) {
+        const int32_t b = base(moveTo(i));
+        if (segmentOf(b) != segmentOf(from) && b != base(taken) && length(b >> 1) > 1 && !isPrivate(b) && std::find(shown.begin(), shown.end(), b) == shown.end())
+          route.barred[at].push_back(exitOf(b));
       }
     route.exits[at] = others;
   }
@@ -1372,6 +1380,10 @@ Route joinRoutes(const Route& a, const Route& b) {
   for (size_t k = 1; k < b.elapsedS.size(); ++k) r.elapsedS.push_back(a.seconds + b.elapsedS[k]);
   for (const auto& [index, list] : b.exits) {
     auto& dst = r.exits[index + offset];
+    dst.insert(dst.end(), list.begin(), list.end());
+  }
+  for (const auto& [index, list] : b.barred) {
+    auto& dst = r.barred[index + offset];
     dst.insert(dst.end(), list.begin(), list.end());
   }
   for (const auto& [index, move] : b.choices) {

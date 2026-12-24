@@ -89,6 +89,9 @@ struct Route {
   std::vector<double> elapsedS;           // time from the start at each point
   // Other ways out at a junction, keyed by the index of the junction's point.
   std::unordered_map<int, std::vector<RouteExit>> exits;
+  // Ways out that are there but banned for a car coming the way this route does (it had a slip road for them).
+  // Not a choice, but at a roundabout a driver sees them and counts them.
+  std::unordered_map<int, std::vector<RouteExit>> barred;
   // Legal moves at each junction point, the one taken included.
   std::unordered_map<int, int> choices;
   double metres = 0.0;
