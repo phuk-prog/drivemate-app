@@ -1,0 +1,64 @@
+#pragma once
+// Speed limits and lanes from an online provider (TomTom, with the driver's own
+// key), shown in place of the map's, and the places where the two differ.
+//
+// A difference keeps what OUR map says and where, never what the provider says:
+// the driver is asked what the sign or the road said, and only that answer may
+// correct the map (the provider's data must not be copied into OpenStreetMap).
+
+#include <string>
+#include <vector>
+
+#include "dm/geo.hpp"
+#include "dm/guidance.hpp"
+#include "dm/routing_core.hpp"
+
+namespace dm {
+
+// The UK limit for a provider's km/h (48 is 30 mph); 0 when it is not one.
+int ukLimitMph(double kmh);
+
+// A lane's arrows in our words for the provider's ("SLIGHT_RIGHT" is "slight_right"); "" if unknown.
+std::string laneArrow(const std::string& providerDirection);
+
+struct LimitStretch {
+  double fromM = 0, toM = 0;  // along our route
+  int mph = 0;
+};
+struct LaneStretch {
+  double fromM = 0, toM = 0;  // the last stretch before the junction
+  LaneHint lanes;
+};
+
+struct Difference {
+  enum class Kind { Limit, Lanes } kind = Kind::Limit;
+  double fromM = 0, toM = 0;     // along the route it was found on
+  std::vector<LatLon> points;    // the road, the way it was driven
+  double headingDeg = 0;
+  std::string road;              // name or number
+  int64_t way = 0;               // the OpenStreetMap road in the middle of it
+  bool oneWay = false;
+  int mapMph = 0;                // what our map says; 0: nothing
+  std::string mapLanes;          // the same, "left|through"; "": nothing
+  // How much it matters: 0 the limits differ, 1 the lanes differ, 2 our map has no limit, 3 no lanes.
+  int rank = 0;
+};
+
+// What the driver said they saw, on this phone only until it is sent.
+struct Answer {
+  Difference::Kind kind = Difference::Kind::Limit;
+  std::vector<LatLon> points;
+  bool bothWays = false;
+  int mph = 0;
+  std::string lanes;
+};
+
+// Puts the driver's own answers onto a route's guidance. They come before the map and the provider.
+void useAnswers(const Route& route, Guidance& g, const std::vector<Answer>& answers);
+
+// Puts the provider's limits and lanes onto a route's guidance, except where the
+// driver has answered, and returns where our map said something else.
+std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::vector<LimitStretch>& limits,
+                                    const std::vector<LaneStretch>& lanes);
+
+}  // namespace dm

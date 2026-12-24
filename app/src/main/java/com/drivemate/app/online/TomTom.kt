@@ -104,7 +104,14 @@ class TomTom(private val key: String, private val base: String = "https://api.to
      * Live traffic along our own route: TomTom rebuilds the route through our points
      * (so it does not pick another way) and reports its slow pieces and the delay.
      */
-    fun traffic(latLon: DoubleArray): TrafficResult {
+    fun traffic(latLon: DoubleArray): TrafficResult =
+        parseTraffic(alongRoute(latLon, "&traffic=true&sectionType=traffic&computeTravelTimeFor=all"))
+
+    /** Speed limits and lanes along our own route, asked for the same way. [want]: speedLimit, lanes. */
+    fun roadFacts(latLon: DoubleArray, want: List<String>): RoadFacts =
+        parseRoadFacts(alongRoute(latLon, "&traffic=false" + want.joinToString("") { "&sectionType=$it" } + "&instructionsType=text&language=en-GB"))
+
+    private fun alongRoute(latLon: DoubleArray, extra: String): JSONObject {
         val n = latLon.size / 2
         require(n >= 2)
         // About one point every 150 m is plenty to hold TomTom to our route.
@@ -116,17 +123,14 @@ class TomTom(private val key: String, private val base: String = "https://api.to
         for (i in keep) pts.put(JSONObject().put("latitude", latLon[2 * i]).put("longitude", latLon[2 * i + 1]))
         val from = "${latLon[0]},${latLon[1]}"
         val to = "${latLon[2 * n - 2]},${latLon[2 * n - 1]}"
-        val j = Http.post(
-            "$base/routing/1/calculateRoute/$from:$to/json?key=$key&traffic=true&sectionType=traffic" +
-                "&computeTravelTimeFor=all&routeRepresentation=polyline&travelMode=car",
-            JSONObject().put("supportingPoints", pts),
+        return Http.post(
+            "$base/routing/1/calculateRoute/$from:$to/json?key=$key$extra&routeRepresentation=polyline&travelMode=car",
+            JSONObject().put("supportingPoints", pts), timeoutMs = 20_000,
         )
-        return parseTraffic(j)
     }
 
-    internal fun parseTraffic(j: JSONObject): TrafficResult {
-        val route = j.getJSONArray("routes").getJSONObject(0)
-        val sum = route.getJSONObject("summary")
+    /** The route's points, as lat, lon, ... */
+    private fun points(route: JSONObject): DoubleArray {
         val points = ArrayList<Double>()
         val legs = route.getJSONArray("legs")
         for (l in 0 until legs.length()) {
@@ -137,6 +141,43 @@ class TomTom(private val key: String, private val base: String = "https://api.to
                 points += o.getDouble("longitude")
             }
         }
+        require(points.size >= 4 && points.all { it.isFinite() })
+        return points.toDoubleArray()
+    }
+
+    internal fun parseRoadFacts(j: JSONObject): RoadFacts {
+        val route = j.getJSONArray("routes").getJSONObject(0)
+        val points = points(route)
+        val limits = mutableListOf<RoadFacts.Piece>()
+        val lanes = mutableListOf<RoadFacts.Piece>()
+        val secs = route.optJSONArray("sections") ?: JSONArray()
+        for (i in 0 until secs.length()) {
+            val s = secs.getJSONObject(i)
+            val a = s.getInt("startPointIndex")
+            val b = s.getInt("endPointIndex")
+            if (a < 0 || b <= a || b >= points.size / 2) continue
+            when (s.optString("sectionType")) {
+                // TomTom's figures are km/h; UK limits are mph.
+                "SPEED_LIMIT" -> TrafficLayer.ukLimit(s.optDouble("maxSpeedLimitInKmh", 0.0)).takeIf { it > 0 }
+                    ?.let { limits += RoadFacts.Piece(a, b, mph = it) }
+                "LANES" -> {
+                    val l = s.optJSONArray("lanes") ?: continue
+                    lanes += RoadFacts.Piece(a, b, lanes = (0 until l.length()).joinToString("|") { k ->
+                        val lane = l.getJSONObject(k)
+                        val d = lane.optJSONArray("directions") ?: JSONArray()
+                        (0 until d.length()).map { TrafficLayer.laneArrow(d.getString(it)) }.filter { it.isNotEmpty() }.distinct().joinToString(";") +
+                            if (lane.optString("follow").isNotEmpty()) "*" else ""
+                    })
+                }
+            }
+        }
+        return RoadFacts(points, limits, lanes)
+    }
+
+    internal fun parseTraffic(j: JSONObject): TrafficResult {
+        val route = j.getJSONArray("routes").getJSONObject(0)
+        val sum = route.getJSONObject("summary")
+        val points = points(route)
         val starts = ArrayList<Int>()
         val ends = ArrayList<Int>()
         val levels = ArrayList<Int>()
@@ -153,13 +194,12 @@ class TomTom(private val key: String, private val base: String = "https://api.to
         val travel = sum.getDouble("travelTimeInSeconds")
         val delay = sum.getDouble("trafficDelayInSeconds")
         require(travel.isFinite() && travel >= 0 && delay.isFinite() && delay >= 0)
-        require(points.size >= 4 && points.all { it.isFinite() })
         require(starts.indices.all { starts[it] >= 0 && ends[it] >= starts[it] && ends[it] < points.size / 2 })
         return TrafficResult(
             travelS = travel,
             noTrafficS = sum.optDouble("noTrafficTravelTimeInSeconds", travel),
             delayS = delay,
-            points = points.toDoubleArray(), starts = starts.toIntArray(), ends = ends.toIntArray(), levels = levels.toIntArray(),
+            points = points, starts = starts.toIntArray(), ends = ends.toIntArray(), levels = levels.toIntArray(),
         )
     }
 

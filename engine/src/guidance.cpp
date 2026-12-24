@@ -180,39 +180,6 @@ struct Ctx {
   }
 };
 
-// Lanes leading the route's way, from the approach's turn:lanes `v`. `dir` is
-// -1 left, 0 straight, +1 right. Empty when the map does not say or every lane
-// is fine anyway.
-LaneHint lanesFor(const std::string& v, int dir) {
-  LaneHint h;
-  if (v.empty()) return h;
-  size_t start = 0;
-  while (true) {
-    const size_t bar = v.find('|', start);
-    std::string lane = v.substr(start, bar == std::string::npos ? std::string::npos : bar - start);
-    // Unmarked lanes cannot be assumed to continue through the junction.
-    if (lane.empty() || lane == "none" || lane.find("merge_to_") != std::string::npos) return LaneHint{};
-    h.arrows.push_back(lane);
-    if (bar == std::string::npos) break;
-    start = bar + 1;
-  }
-  auto has = [](const std::string& lane, const char* word) { return lane.find(word) != std::string::npos; };
-  h.use.assign(h.arrows.size(), false);
-  int count = 0;
-  for (size_t i = 0; i < h.arrows.size(); ++i) {
-    const std::string& a = h.arrows[i];
-    bool ok;
-    if (dir < 0) ok = has(a, "left") && !has(a, "merge_to_left");
-    else if (dir > 0) ok = has(a, "right") && !has(a, "merge_to_right");
-    else ok = has(a, "through");
-    h.use[i] = ok;
-    count += ok;
-  }
-  // For forks lacking explicit markings, leave the arrow panel hidden.
-  if (count == 0 || count == static_cast<int>(h.arrows.size())) return LaneHint{};
-  return h;
-}
-
 // Whether going straight on needs a card for its lanes. On a two-way road the
 // usual extra lane is a pocket for turning right: whoever keeps left is fine,
 // and a card for each would hide the next real turn.
@@ -305,6 +272,36 @@ double SectionAverage::sample(bool valid, double along, double time) {
   return (along - startM) / (time - startT) / 0.44704;
 }
 
+LaneHint lanesFor(const std::string& v, int dir) {
+  LaneHint h;
+  if (v.empty()) return h;
+  size_t start = 0;
+  while (true) {
+    const size_t bar = v.find('|', start);
+    std::string lane = v.substr(start, bar == std::string::npos ? std::string::npos : bar - start);
+    // Unmarked lanes cannot be assumed to continue through the junction.
+    if (lane.empty() || lane == "none" || lane.find("merge_to_") != std::string::npos) return LaneHint{};
+    h.arrows.push_back(lane);
+    if (bar == std::string::npos) break;
+    start = bar + 1;
+  }
+  auto has = [](const std::string& lane, const char* word) { return lane.find(word) != std::string::npos; };
+  h.use.assign(h.arrows.size(), false);
+  int count = 0;
+  for (size_t i = 0; i < h.arrows.size(); ++i) {
+    const std::string& a = h.arrows[i];
+    bool ok;
+    if (dir < 0) ok = has(a, "left") && !has(a, "merge_to_left");
+    else if (dir > 0) ok = has(a, "right") && !has(a, "merge_to_right");
+    else ok = has(a, "through");
+    h.use[i] = ok;
+    count += ok;
+  }
+  // For forks lacking explicit markings, leave the arrow panel hidden.
+  if (count == 0 || count == static_cast<int>(h.arrows.size())) return LaneHint{};
+  return h;
+}
+
 std::string laneAdvice(const LaneHint& lanes) {
   if (lanes.use.size() != lanes.arrows.size() || lanes.use.size() < 2) return "";
   std::vector<int> use;
@@ -366,6 +363,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     p.kind = hw == "primary" || hw == "trunk" || hw == "primary_link" || hw == "trunk_link" ? RoadKind::ARoad
              : hw == "secondary" || hw == "tertiary" || hw == "secondary_link" || hw == "tertiary_link" ? RoadKind::Main
                                                                                                          : RoadKind::Minor;
+    p.oneWay = isOneway(*t);
     p.dual = p.speedLimitMph >= 50 && t->get("oneway") == "yes";
     g.pieces.push_back(p);
   }

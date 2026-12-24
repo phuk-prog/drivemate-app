@@ -46,6 +46,7 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
 
 void Navigator::use(Route r) {
   Guidance g = buildGuidance(r, tags_, to_, junctions_, roadside_);
+  useAnswers(r, g, answers_);
   etaElapsedS_ = driveTiming(r, g, conditions_);
   section_ = {};
   saved_.match(r, g);
@@ -59,6 +60,14 @@ void Navigator::use(Route r) {
   limitWarnedAtM_ = -1.0;
   incidents_.clear();  // they were placed along the old route
   incidentsSaid_.clear();
+  ahead_.clear();
+  lastAlongM_ = 0;
+}
+
+void Navigator::setProvider(const std::vector<LimitStretch>& limits, const std::vector<LaneStretch>& lanes) {
+  if (route_.points.empty()) return;
+  ahead_ = useProvider(route_, guidance_, limits, lanes);
+  etaElapsedS_ = driveTiming(route_, guidance_, conditions_);
 }
 
 void Navigator::startWith(Route route, LatLon to) {
@@ -206,6 +215,19 @@ NavState Navigator::update(const GpsEstimate& est) {
     }
   }
   s.match = m;
+  // A difference counts once the car has gone along it: from before its middle to past its end.
+  if (m.onRoute && !m.coasting) {
+    std::erase_if(ahead_, [&](const Difference& d) {
+      if (m.alongM < d.toM) return false;
+      const bool drove = lastAlongM_ > (d.fromM + d.toM) / 2 && m.alongM - d.toM < 200.0;
+      const bool known = std::any_of(passed_.begin(), passed_.end(), [&](const Difference& o) {
+        return o.kind == d.kind && o.way == d.way && distanceM(o.points.back(), d.points.back()) < 100.0;
+      });
+      if (drove && !known) passed_.push_back(d);
+      return true;
+    });
+    lastAlongM_ = m.alongM;
+  }
 
   const double along = m.alongM;
   const int piece = pieceAt(along);

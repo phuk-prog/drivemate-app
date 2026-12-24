@@ -34,6 +34,7 @@ import com.drivemate.app.ui.DriveScreen
 import com.drivemate.app.ui.GpsCard
 import com.drivemate.app.ui.HomeScreen
 import com.drivemate.app.ui.MapMistakesCard
+import com.drivemate.app.ui.RoadReviewScreen
 import com.drivemate.app.ui.MapUpdatesCard
 import com.drivemate.app.ui.MapsCard
 import com.drivemate.app.ui.OfflineDataCard
@@ -66,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private val feed get() = app.feed
 
     /** Which screen shows when not driving. */
-    private enum class Screen { Home, Search, SetHome, SetWork, Preview, Settings, Nearby }
+    private enum class Screen { Home, Search, SetHome, SetWork, Preview, Settings, Nearby, Review }
 
     /** Where to look for fuel, parking or charging, and what first. */
     private data class NearbyAt(val kind: NearbyKind, val lat: Double, val lon: Double, val title: String)
@@ -227,6 +228,8 @@ class MainActivity : ComponentActivity() {
                         onEnd = {
                             routing.endDrive()
                             goHome()
+                            // Stopped, and the maps disagreed on the way: ask now, while it is fresh.
+                            if ((gps.state.value.estimate?.speedMps ?: 0.0) < 2.0 && app.reviews.waiting.isNotEmpty()) screen = Screen.Review
                         },
                         onParking = {
                             routing.endDrive()
@@ -352,6 +355,14 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                    Screen.Review -> {
+                        val all by app.reviews.all.collectAsState()
+                        RoadReviewScreen(
+                            all.filter { it.state == com.drivemate.app.data.RoadReviews.State.Waiting },
+                            onLimit = { i, mph -> app.reviews.answer(i, mph = mph) }, onLanes = { i, l -> app.reviews.answer(i, lanes = l) },
+                            onNotSure = app.reviews::notSure, onDone = { goHome() },
+                        )
+                    }
                     Screen.Preview -> {
                         val p = preview
                         PreviewScreen(
@@ -413,6 +424,12 @@ class MainActivity : ComponentActivity() {
                                         .putExtra(android.content.Intent.EXTRA_TEXT, app.mistakes.text())
                                     ctx.startActivity(android.content.Intent.createChooser(send, "Send map mistakes"))
                                 },
+                            )
+                            val reviews by app.reviews.all.collectAsState()
+                            if (reviews.isNotEmpty()) com.drivemate.app.ui.RoadReviewCard(
+                                reviews.count { it.state == com.drivemate.app.data.RoadReviews.State.Waiting },
+                                reviews.count { it.state == com.drivemate.app.data.RoadReviews.State.Answered },
+                                moving = (e?.speedMps ?: 0.0) > 2.0, onOpen = { screen = Screen.Review }, onForget = app.reviews::forget,
                             )
                             MapsCard(packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh, onDownload = mapPacks::download, onDelete = mapPacks::delete)
                         },

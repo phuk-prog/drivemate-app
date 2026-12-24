@@ -22,6 +22,7 @@
 #include "dm/gps_filter.hpp"
 #include "dm/guidance.hpp"
 #include "dm/route_matcher.hpp"
+#include "dm/provider.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/traffic.hpp"
 #include "dm/way_tags.hpp"
@@ -92,6 +93,12 @@ class Navigator {
   void setConditions(const TripConditions& c);
   // Live trouble on the current route (layIncidents); replaces the last list. A new route drops it.
   void setIncidents(std::vector<RouteIncident> list) { incidents_ = std::move(list); }
+  // What the driver has said about the roads; for this and later routes.
+  void setAnswers(std::vector<Answer> a) { answers_ = std::move(a); }
+  // A provider's limits and lanes for the current route, shown in place of the map's.
+  void setProvider(const std::vector<LimitStretch>& limits, const std::vector<LaneStretch>& lanes);
+  // Where our map said something else, only on roads this drive has gone along.
+  const std::vector<Difference>& differences() const { return passed_; }
 
   // One GPS estimate (about once a second, and between fixes from the filter's prediction).
   NavState update(const GpsEstimate& est);
@@ -145,6 +152,9 @@ class Navigator {
   std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act
   std::vector<char> cameraSaid_;  // per speed camera on the route: warned, or passed
   std::vector<RouteIncident> incidents_, incidentsSaid_;
+  std::vector<Answer> answers_;
+  std::vector<Difference> ahead_, passed_;
+  double lastAlongM_ = 0;
   double limitWarnedAtM_ = -1.0;  // along the route, where the last lower limit was announced
 };
 

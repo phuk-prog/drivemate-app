@@ -41,6 +41,8 @@ class DriveMateApp : Application() {
     lateinit var voice: Voice
     lateinit var mistakes: com.drivemate.app.data.MapMistakes
         private set
+    lateinit var reviews: com.drivemate.app.data.RoadReviews
+        private set
     lateinit var updates: MapUpdates
         private set
     lateinit var mapPacks: MapPacks
@@ -56,6 +58,7 @@ class DriveMateApp : Application() {
         gps = GpsSource(this)
         settings = Settings(this)
         mistakes = com.drivemate.app.data.MapMistakes(this)
+        reviews = com.drivemate.app.data.RoadReviews(this)
         online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey })
         routing = RoutingController(this, scope, online, pace = { settings.values.value.pace },
             onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } })
@@ -72,6 +75,7 @@ class DriveMateApp : Application() {
         scope.launch(Dispatchers.IO) {
             com.drivemate.app.engine.Engine.version // loads the native library
             loadRoadside()
+            reviews.all.collect { Navigation.setAnswers(reviews.answers()) }
         }
         scope.launch { updates.watch() }
         scope.launch { settings.values.collect { voice.muted = !it.voice } }
@@ -123,6 +127,8 @@ class DriveMateApp : Application() {
                     return@collect
                 }
                 ContextCompat.startForegroundService(this@DriveMateApp, Intent(this@DriveMateApp, NavigationService::class.java))
+                val startMs = System.currentTimeMillis()
+                d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
                 trafficJob = scope.launch { trafficLoop(d) }
             }
         }
@@ -153,6 +159,7 @@ class DriveMateApp : Application() {
     private suspend fun trafficLoop(d: com.drivemate.app.routing.DriveController) {
         var lastRoute: DoubleArray? = null
         var lastFetch = 0L
+        var factsFor: DoubleArray? = null
         while (true) {
             val pts = d.routePoints()
             val now = SystemClock.elapsedRealtime()
@@ -162,6 +169,14 @@ class DriveMateApp : Application() {
                 lastFetch = now
                 val rest = restOfRoute(pts, d.alongM())
                 val t = if (rest.size >= 4) withContext(Dispatchers.IO) { online.traffic(rest) } else null
+                // Limits and lanes do not change on a drive: once for each route.
+                if (rest.size >= 4 && (factsFor == null || !pts.contentEquals(factsFor))) {
+                    val facts = withContext(Dispatchers.IO) { online.roadFacts(rest)?.let { TrafficLayer.layFacts(pts, it) } }
+                    if (facts != null && routing.drive.value === d) {
+                        d.setRoadFacts(pts, facts)
+                        factsFor = pts
+                    }
+                }
                 val laid = if (rest.size >= 4) withContext(Dispatchers.IO) { troubleOn(pts, rest) } else null
                 if (routing.drive.value === d && laid != null) d.setIncidents(pts, laid)
                 if (routing.drive.value === d && pts.contentEquals(d.routePoints())) {

@@ -27,6 +27,12 @@ data class TrafficResult(
 /** Something wrong on a road, from a provider: its line (lat, lon, ...), TomTom's category number and the delay. */
 class OnlineIncident(val points: DoubleArray, val category: Int, val delayS: Double)
 
+/** Speed limits (in mph) and lanes along a route, from a provider: pieces between two of its [points] (lat, lon, ...). */
+class RoadFacts(val points: DoubleArray, val limits: List<Piece>, val lanes: List<Piece>) {
+    /** [lanes]: "left|through;right*", left to right, with * on the lanes to use. */
+    class Piece(val start: Int, val end: Int, val mph: Int = 0, val lanes: String = "")
+}
+
 /** EV charging points free now. */
 data class ChargingNow(val available: Int, val total: Int, val kinds: List<String>)
 
@@ -38,8 +44,8 @@ enum class NearbyKind(val label: String, val offlineKinds: List<String>, val tom
 }
 
 /** The online extras with whichever keys the driver gave: TomTom first, HERE for search if that is the only key. */
-class Online(private val tomtomKey: () -> String, private val hereKey: () -> String) {
-    private fun tomtom() = tomtomKey().takeIf { it.isNotBlank() }?.let { TomTom(it.trim()) }
+class Online(private val tomtomKey: () -> String, private val hereKey: () -> String, private val tomtom: (String) -> TomTom = { TomTom(it) }) {
+    private fun tomtom() = tomtomKey().takeIf { it.isNotBlank() }?.let { tomtom(it.trim()) }
     private fun here() = hereKey().takeIf { it.isNotBlank() }?.let { Here(it.trim()) }
 
     val canSearch: Boolean get() = tomtom() != null || here() != null
@@ -60,6 +66,40 @@ class Online(private val tomtomKey: () -> String, private val hereKey: () -> Str
     /** What is wrong on the roads in a box (at most 10,000 square km), or null when it cannot be had. */
     fun incidents(south: Double, west: Double, north: Double, east: Double): List<OnlineIncident>? =
         runCatching { tomtom()?.incidents(south, west, north, east) }.getOrNull()
+
+    /** Keys that turned out not to give limits or lanes, so they are not asked for again until the app restarts. */
+    private val lacks = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * Speed limits and lanes along our route; null when there is no answer (ask again later). Empty when this
+     * key does not give them.
+     */
+    fun roadFacts(latLon: DoubleArray): RoadFacts? {
+        val key = tomtomKey().trim()
+        val t = tomtom() ?: return null
+        val want = listOf("speedLimit", "lanes").filter { "$key $it" !in lacks }
+        if (want.isEmpty()) return RoadFacts(DoubleArray(0), emptyList(), emptyList())
+        return try {
+            t.roadFacts(latLon, want)
+        } catch (e: Http.Refused) {
+            if (e.code != 400 && e.code != 403) return null
+            // One of the two is not for this key: find out which, and use the other.
+            val got = want.mapNotNull { w ->
+                try {
+                    t.roadFacts(latLon, listOf(w))
+                } catch (r: Http.Refused) {
+                    if (r.code == 400 || r.code == 403) lacks += "$key $w"
+                    null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            // Never two answers here: then both would have come together.
+            got.firstOrNull() ?: if (lacks.containsAll(want.map { "$key $it" })) RoadFacts(DoubleArray(0), emptyList(), emptyList()) else null
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     /** Traffic along our route, or null (no TomTom key, no signal, or TomTom could not follow the route). */
     fun traffic(latLon: DoubleArray): TrafficResult? = runCatching { tomtom()?.traffic(latLon) }.getOrNull()

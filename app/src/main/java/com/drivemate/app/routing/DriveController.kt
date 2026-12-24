@@ -77,6 +77,17 @@ class DriveController(
     fun setIncidents(on: DoubleArray, laid: DoubleArray) {
         if (on.contentEquals(navigation.routePoints())) navigation.setIncidents(laid)
     }
+
+    /** Speed limits and lanes from online for the route [on]; dropped if the route has changed since. */
+    fun setRoadFacts(on: DoubleArray, facts: com.drivemate.app.online.TrafficLayer.LaidFacts) {
+        if (!on.contentEquals(navigation.routePoints())) return
+        navigation.setProvider(facts)
+        _ui.value = _ui.value.copy(steps = navigation.steps)
+    }
+
+    /** Called with every place so far where the maps disagree, each time there is another. */
+    var onDifferences: (List<Navigation.Difference>) -> Unit = {}
+    private var differences = 0
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var wasOver = false
     private var movingSince = 0L
@@ -97,6 +108,10 @@ class DriveController(
             onRoute(navigation.routePoints(), navigation.routeMarkers())
         }
         s.say.forEach(voice::say)
+        if (s.differences > differences) {
+            differences = s.differences
+            onDifferences(navigation.differences())
+        }
         val mph = (e.speedMps * 2.236936).toInt()
         // Over the limit: speed shown red, one soft chime when it starts. Allow for speedometer error (+1 mph).
         val over = s.speedLimitMph > 0 && mph > s.speedLimitMph + 1

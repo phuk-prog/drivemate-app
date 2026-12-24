@@ -36,6 +36,15 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val branches: List<Double> = emptyList(),
     )
 
+    /** Somewhere on this drive where our map and the online service disagree. Only what our map says is kept. */
+    data class Difference(
+        val lanes: Boolean, val rank: Int, val road: String, val way: Long, val oneWay: Boolean, val headingDeg: Double,
+        /** Our map's limit (0: none), or its lanes ("left|through", "": none). */
+        val mapMph: Int, val mapLanes: String,
+        /** The road, as driven: "lat,lon;lat,lon;...". */
+        val points: String,
+    )
+
     data class State(
         val active: Boolean,
         val stepIndex: Int,
@@ -77,6 +86,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val troubleInM: Double = -1.0,
         val troubleDelayS: Double = 0.0,
         val roadClosed: Boolean = false,
+        /** How many [differences] there are so far. */
+        val differences: Int = 0,
     ) {
         val laneRangeM: Double get() = when {
             roadRefStyle == RefStyle.Motorway -> 1609.344
@@ -127,7 +138,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nextCameraM = v.getOrElse(22) { -1.0 }, camerasAhead = v.getOrElse(23) { 0.0 }.toInt(),
             nextSignalM = v.getOrElse(24) { -1.0 }, signalsAhead = v.getOrElse(25) { 0.0 }.toInt(),
             nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
-            trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED,
+            trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED, differences = v[31].toInt(),
         )
     }
 
@@ -142,6 +153,17 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
     /** Live trouble on the current route, from [com.drivemate.app.online.TrafficLayer.layIncidents]. A new route drops it. */
     fun setIncidents(laid: DoubleArray) = nativeSetIncidents(handle, laid)
+
+    /** An online service's limits and lanes for the current route, shown in place of the map's. Then read [steps] again. */
+    fun setProvider(facts: com.drivemate.app.online.TrafficLayer.LaidFacts) {
+        nativeSetProvider(handle, facts.limits, facts.laneAt, facts.lanes.toTypedArray())
+        steps = readSteps()
+    }
+
+    fun differences(): List<Difference> = nativeDifferences(handle).map { line ->
+        val f = line.split('\t')
+        Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8])
+    }
 
     /** What the arrival time allows for, from the next [update] on. */
     fun setConditions(c: TripConditions) = nativeSetConditions(handle, c.busyness, c.pace)
@@ -188,6 +210,13 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
                 (file?.readBytes() ?: assets.open("roadside/$name").use { it.readBytes() }) + '\n'.code.toByte()
             }.reduce { a, b -> a + b }
 
+        /** What the driver has said about roads ([com.drivemate.app.data.RoadReviews.answers]), for drives started after it. */
+        fun setAnswers(lines: List<String>) {
+            Engine.version // loads the native library
+            nativeSetAnswers(lines.toTypedArray())
+        }
+
+        @JvmStatic private external fun nativeSetAnswers(lines: Array<String>)
         @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
         @JvmStatic private external fun nativeSetRoadside(text: ByteArray): Int
     }
@@ -206,6 +235,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeSteps(handle: Long): Array<String>
     private external fun nativeRoutePoints(handle: Long): DoubleArray
     private external fun nativeSetConditions(handle: Long, busyness: Double, pace: Double)
+    private external fun nativeSetProvider(handle: Long, limits: DoubleArray, laneAt: DoubleArray, lanes: Array<String>)
+    private external fun nativeDifferences(handle: Long): Array<String>
     private external fun nativeSetIncidents(handle: Long, laid: DoubleArray)
     private external fun nativeRouteMarkers(handle: Long): DoubleArray
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)

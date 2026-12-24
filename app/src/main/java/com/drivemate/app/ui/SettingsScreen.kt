@@ -131,7 +131,7 @@ fun SettingsScreen(
             }
             Section("Online extras") {
                 Text(
-                    "Optional. With your own key: live traffic on the roads, crashes and closures ahead, arrival times with delays, online search, " +
+                    "Optional. With your own key: live traffic on the roads, crashes and closures ahead, speed limits and lanes where the key gives them, arrival times with delays, online search, " +
                         "and how many EV chargers are free. Keys stay on this phone. Without one, everything works offline.",
                     color = c.textMuted, fontSize = 14.sp,
                 )

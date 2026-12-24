@@ -69,6 +69,7 @@ struct Step {
   std::vector<double> ringArmsDeg;
   double ringExitDeg = -1.0;
   LaneHint lanes;
+  bool lanesAnswered = false;  // the driver has said what is painted here
   bool atLights = false;    // a turn at traffic lights, and they are the first the driver meets there
   std::vector<double> branches;  // chosen departure first, then alternatives, relative to approach
   bool destinationOnLeft = false;  // Arrive only
@@ -95,6 +96,8 @@ struct RoadPiece {
   bool averageZone = false;
   RoadKind kind = RoadKind::Minor;
   bool dual = false;  // a one-way carriageway of a fast road
+  bool oneWay = false;
+  bool answered = false;  // the driver has said what the limit is here (provider.hpp)
 };
 
 struct Guidance {
@@ -142,6 +145,10 @@ class JunctionSource {
 // details do not match the route.
 Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destination,
                        const JunctionSource* junctions = nullptr, const Roadside* roadside = nullptr);
+
+// Which lanes of an approach's turn:lanes lead left (-1), straight on (0) or right (+1).
+// Empty when the markings do not say, or every lane is fine anyway.
+LaneHint lanesFor(const std::string& turnLanes, int dir);
 
 // "1st", "2nd", "3rd", "4th", ...
 std::string ordinal(int n);

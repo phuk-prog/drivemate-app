@@ -4,6 +4,8 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -22,6 +24,7 @@
 #include "dm/data_delta.hpp"
 #include "dm/roadside.hpp"
 #include "dm/routing_core.hpp"
+#include "dm/provider.hpp"
 #include "dm/traffic.hpp"
 #include "dm/trip_time.hpp"
 #include "dm/search/search_index.hpp"
@@ -256,6 +259,31 @@ std::shared_ptr<const dm::Roadside> roadside() {
   return roadsideNow;
 }
 
+// What the driver has said about roads, for drives started after it.
+std::mutex answersMutex;
+std::vector<dm::Answer> answersNow;
+
+std::vector<std::string> split(const std::string& s, char by) {
+  std::vector<std::string> v;
+  for (size_t at = 0;;) {
+    const size_t end = s.find(by, at);
+    v.push_back(s.substr(at, end == std::string::npos ? end : end - at));
+    if (end == std::string::npos) return v;
+    at = end + 1;
+  }
+}
+std::vector<std::string> fromJava(JNIEnv* env, jobjectArray a) {
+  std::vector<std::string> v;
+  for (jsize i = 0; i < env->GetArrayLength(a); ++i) {
+    auto js = static_cast<jstring>(env->GetObjectArrayElement(a, i));
+    const char* c = env->GetStringUTFChars(js, nullptr);
+    v.emplace_back(c);
+    env->ReleaseStringUTFChars(js, c);
+    env->DeleteLocalRef(js);
+  }
+  return v;
+}
+
 // The navigator and the state of its last update, so Kotlin can read the texts.
 struct NavHolder {
   dm::Navigator nav;
@@ -264,6 +292,8 @@ struct NavHolder {
   NavHolder(const dm::RoutingCore& c, const dm::TagSource& t) : nav(c, t), side(roadside()) {
     nav.setJunctions(&junctions());
     nav.setRoadside(side.get());
+    std::lock_guard<std::mutex> l(answersMutex);
+    nav.setAnswers(answersNow);
   }
 };
 NavHolder* holder(jlong h) { return reinterpret_cast<NavHolder*>(h); }
@@ -337,6 +367,73 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetRoadsid
   return static_cast<jint>(r->cameraCount());
 }
 
+// The driver's answers, each as: limit or lanes (0/1), both ways (0/1), mph, lanes, "lat,lon;lat,lon;..." - tab separated.
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetAnswers(JNIEnv* env, jclass, jobjectArray lines) {
+  std::vector<dm::Answer> list;
+  for (const std::string& line : fromJava(env, lines)) {
+    const auto f = split(line, '\t');
+    if (f.size() != 5) continue;
+    dm::Answer a;
+    a.kind = f[0] == "1" ? dm::Difference::Kind::Lanes : dm::Difference::Kind::Limit;
+    a.bothWays = f[1] == "1";
+    a.mph = std::atoi(f[2].c_str());
+    a.lanes = f[3];
+    for (const std::string& p : split(f[4], ';')) {
+      dm::LatLon at;
+      if (std::sscanf(p.c_str(), "%lf,%lf", &at.lat, &at.lon) == 2) a.points.push_back(at);
+    }
+    list.push_back(std::move(a));
+  }
+  std::lock_guard<std::mutex> l(answersMutex);
+  answersNow = std::move(list);
+}
+
+// A provider's limits (from, to, mph) and lanes (from, to, and "left|through;right*" with * on the lanes to use).
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetProvider(JNIEnv* env, jobject, jlong h, jdoubleArray limits,
+                                                                                jdoubleArray laneAt, jobjectArray lanes) {
+  auto read = [&](jdoubleArray a) {
+    std::vector<double> v(static_cast<size_t>(env->GetArrayLength(a)));
+    env->GetDoubleArrayRegion(a, 0, static_cast<jsize>(v.size()), v.data());
+    return v;
+  };
+  const auto l = read(limits), at = read(laneAt);
+  const auto texts = fromJava(env, lanes);
+  std::vector<dm::LimitStretch> ls;
+  for (size_t i = 0; i + 2 < l.size(); i += 3) ls.push_back({l[i], l[i + 1], static_cast<int>(l[i + 2])});
+  std::vector<dm::LaneStretch> ns;
+  for (size_t i = 0; i < texts.size() && 2 * i + 1 < at.size(); ++i) {
+    dm::LaneStretch s{at[2 * i], at[2 * i + 1], {}};
+    for (std::string lane : split(texts[i], '|')) {
+      const bool use = !lane.empty() && lane.back() == '*';
+      if (use) lane.pop_back();
+      s.lanes.arrows.push_back(lane);
+      s.lanes.use.push_back(use);
+    }
+    ns.push_back(std::move(s));
+  }
+  holder(h)->nav.setProvider(ls, ns);
+}
+
+// Where our map said something else on the roads driven, each as: limit or lanes (0/1), rank, road, OpenStreetMap way,
+// one way (0/1), heading, our mph, our lanes, "lat,lon;..." - tab separated. Never what the provider says.
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDifferences(JNIEnv* env, jobject, jlong h) {
+  std::vector<std::string> v;
+  for (const auto& d : holder(h)->nav.differences()) {
+    std::string road = d.road;
+    std::replace(road.begin(), road.end(), '\t', ' ');
+    char b[64];
+    std::snprintf(b, sizeof b, "\t%.0f\t%d\t", d.headingDeg, d.mapMph);
+    std::string s = std::to_string(static_cast<int>(d.kind)) + "\t" + std::to_string(d.rank) + "\t" + road + "\t" +
+                    std::to_string(d.way) + "\t" + (d.oneWay ? "1" : "0") + b + d.mapLanes + "\t";
+    for (size_t i = 0; i < d.points.size(); ++i) {
+      std::snprintf(b, sizeof b, "%s%.6f,%.6f", i ? ";" : "", d.points[i].lat, d.points[i].lon);
+      s += b;
+    }
+    v.push_back(std::move(s));
+  }
+  return strings(env, v);
+}
+
 // Returns null when started, else the reason there is no route.
 JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeStart(JNIEnv* env, jobject, jlong h,
                                                                              jdouble fromLat, jdouble fromLon,
@@ -379,7 +476,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          (s.active && s.match.onRoute && !s.offRoute) ? 1.0 : 0.0, s.thenGapM, double(s.lowerLimitMph), s.lowerLimitInM, s.sectionMph, s.sectionActive ? 1.0 : 0.0,
                          s.nextCameraM, double(s.camerasAhead), s.nextSignalM, double(s.signalsAhead),
                          s.nextHumpM, double(s.humpsAhead),
-                         double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS};
+                         double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
+                         double(n->nav.differences().size())};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -652,6 +750,15 @@ jdoubleArray doubles(JNIEnv* env, const std::vector<double>& v) {
   return r;
 }
 }  // namespace
+
+// The UK limit for a provider's km/h, or 0; and our word for its lane arrow, or "".
+JNIEXPORT jint JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeUkLimit(JNIEnv*, jclass, jdouble kmh) { return dm::ukLimitMph(kmh); }
+JNIEXPORT jstring JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeLaneArrow(JNIEnv* env, jclass, jstring name) {
+  const char* c = env->GetStringUTFChars(name, nullptr);
+  const std::string s = dm::laneArrow(c);
+  env->ReleaseStringUTFChars(name, c);
+  return toJava(env, s);
+}
 
 // The tiles of road traffic to have around a place: zoom, x, y for each, the car's own first.
 JNIEXPORT jintArray JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeTiles(JNIEnv* env, jclass, jdouble lat, jdouble lon) {

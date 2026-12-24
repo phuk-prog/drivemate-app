@@ -55,11 +55,12 @@ tap "Settings" ui.xml
 sleep 2
 read -r W H < <(adb shell wm size | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
 : > ui2.xml
-for k in 1 2 3 4 5 6; do
+# Small slow steps: a long swipe flies past the line it is looking for once Settings is a long page.
+for k in $(seq 1 24); do
   adb shell uiautomator dump /sdcard/ui2.xml > /dev/null
   adb shell cat /sdcard/ui2.xml >> ui2.xml
   grep -q "mph" ui2.xml && break
-  adb shell input swipe $((W / 2)) $((H * 85 / 100)) $((W / 2)) $((H * 15 / 100)) 400
+  adb shell input swipe $((W / 2)) $((H * 75 / 100)) $((W / 2)) $((H * 40 / 100)) 1000
   sleep 1
 done
 grep -q "Avoid motorways" ui2.xml || { echo "Settings not shown"; exit 1; }
