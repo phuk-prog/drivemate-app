@@ -106,13 +106,14 @@ fun DriveScreen(
     onParking: (() -> Unit)? = null,
     searchStops: (String) -> List<Search.Result> = { emptyList() },
     onAddStop: (Search.Result) -> String? = { null },
+    onFaster: (Boolean) -> Unit = {},
 ) {
     val night = LocalDmColors.current == NightBlue
     DisposableEffect(map) { onDispose { map.follow() } }
     DriveLayout(
         ui, destinationName, nowMs, onEnd, voiceOn, toggleVoice, onParking, searchStops, onAddStop,
         follow = { map.follow() },
-        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) },
+        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster,
     ) { keep -> DriveMap(map, night = night, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
 }
 
@@ -125,7 +126,7 @@ internal fun DriveLayout(
     ui: DriveController.Ui, destinationName: String, nowMs: Long, onEnd: () -> Unit,
     voiceOn: Boolean, toggleVoice: () -> Unit, onParking: (() -> Unit)?,
     searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
-    follow: () -> Unit, showRoute: () -> Unit,
+    follow: () -> Unit, showRoute: () -> Unit, onFaster: (Boolean) -> Unit = {},
     map: @Composable (FloatArray) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -161,7 +162,7 @@ internal fun DriveLayout(
             follow = { overview = false; follow() },
             onTrip = { stopSearch = false; ending = false; tripSheet = true },
             onSearch = { stopSearch = true; ending = false; tripSheet = true },
-            onEnd = { stopSearch = false; ending = true; tripSheet = true },
+            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onFaster = onFaster,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
         if (tripSheet) TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop)
         LaunchedEffect(overview, s?.stepIndex, s?.offRoute, s?.rerouted) {
@@ -197,6 +198,7 @@ private fun DriveCards(
     onTrip: () -> Unit,
     onSearch: () -> Unit,
     onEnd: () -> Unit,
+    onFaster: (Boolean) -> Unit,
     report: (String, Rect?) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -210,6 +212,7 @@ private fun DriveCards(
                 ui.gpsLost -> StatusLine("No GPS signal: estimating your position", c.trafficSlow)
                 s != null && nowMs < ui.newRouteUntil -> StatusLine("New route", c.text)
             }
+            ui.faster?.let { FasterCard(it, onFaster) }
             if (overview && s != null && step != null && !s.arrived) RoadAhead(ui, s)
             if (s?.arrived == true && onParking != null) {
                 Button(
@@ -439,6 +442,26 @@ private fun RoadAhead(ui: DriveController.Ui, s: Navigation.State) {
             "${turnDistanceText((next.atM - s.alongM).coerceAtLeast(0.0))}  ·  ${next.text}",
             color = c.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** A faster way round: two big buttons, and it goes by itself if the driver does nothing (which means stay). */
+@Composable
+private fun FasterCard(f: DriveController.FasterWay, onFaster: (Boolean) -> Unit) {
+    val c = LocalDmColors.current
+    Column(
+        Modifier.widthIn(max = 420.dp).clip(RoundedCornerShape(20.dp)).background(c.surface).border(2.dp, c.route, RoundedCornerShape(20.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val mins = f.savesS?.let { (it / 60).toInt() }?.takeIf { it >= 1 }
+        Text(if (f.closed) "Road closed ahead" else "Faster way", color = c.text, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+        Text(if (f.closed) "There is a way round" + (mins?.let { ", $it min quicker" } ?: "") else "Saves about $mins min", color = c.text, fontSize = 17.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for ((yes, label) in listOf(true to "Take it", false to "Stay")) Box(
+                Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(16.dp)).background(if (yes) c.brand else c.surfaceLine)
+                    .clickable { onFaster(yes) }, contentAlignment = Alignment.Center,
+            ) { Text(label, color = if (yes) c.onBrand else c.text, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+        }
     }
 }
 

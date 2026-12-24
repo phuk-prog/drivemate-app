@@ -284,6 +284,14 @@ std::vector<std::string> fromJava(JNIEnv* env, jobjectArray a) {
   return v;
 }
 
+// Live trouble on the roads, for plans and drives from now on; null when none is known.
+std::mutex liveMutex;
+std::shared_ptr<const dm::LiveRoads> liveNow;
+std::shared_ptr<const dm::LiveRoads> live() {
+  std::lock_guard<std::mutex> l(liveMutex);
+  return liveNow;
+}
+
 // The navigator and the state of its last update, so Kotlin can read the texts.
 struct NavHolder {
   dm::Navigator nav;
@@ -434,6 +442,25 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDi
   return strings(env, v);
 }
 
+// The live trouble known now, for this drive's reroutes; and planning again from the car with it (true when done).
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeUseLive(JNIEnv*, jobject, jlong h) { holder(h)->nav.setLive(live()); }
+JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_Navigation_nativeReplan(JNIEnv*, jobject, jlong h, jdouble lat, jdouble lon,
+                                                                               jdouble heading) {
+  try {
+    return holder(h)->nav.replan({lat, lon}, heading);
+  } catch (const std::exception&) {
+    return JNI_FALSE;
+  }
+}
+// The stop still to come, as lat, lon; empty when there is none.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeStop(JNIEnv* env, jobject, jlong h) {
+  const auto& s = holder(h)->nav.stop();
+  const jdouble v[] = {s ? s->lat : 0.0, s ? s->lon : 0.0};
+  jdoubleArray out = env->NewDoubleArray(s ? 2 : 0);
+  if (s) env->SetDoubleArrayRegion(out, 0, 2, v);
+  return out;
+}
+
 // Returns null when started, else the reason there is no route.
 JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeStart(JNIEnv* env, jobject, jlong h,
                                                                              jdouble fromLat, jdouble fromLon,
@@ -571,14 +598,23 @@ dm::RouteOptions avoidOptions(int avoid) {
 JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv* env, jclass, jlong coreH, jlong waysH,
                                                                         jdouble fromLat, jdouble fromLon, jdouble toLat,
                                                                         jdouble toLon, jdouble heading, jint avoid,
-                                                                        jdouble busyness, jdouble pace) {
+                                                                        jdouble busyness, jdouble pace,
+                                                                        jdouble stopLat, jdouble stopLon) {
   auto p = std::make_unique<PlanHolder>();
   p->to = {toLat, toLon};
   dm::RouteOptions o = avoidOptions(avoid);
   o.headingDeg = heading;
   o.wanted = 3;
+  o.live = live();
   try {
-    p->routes = core(coreH)->routes({fromLat, fromLon}, {toLat, toLon}, o);
+    if (std::isnan(stopLat)) {
+      p->routes = core(coreH)->routes({fromLat, fromLon}, {toLat, toLon}, o);
+    } else {
+      o.wanted = 1;
+      const auto first = core(coreH)->routes({fromLat, fromLon}, {stopLat, stopLon}, o);
+      o.headingDeg = std::nan("");
+      p->routes = {dm::joinRoutes(first.front(), core(coreH)->routes({stopLat, stopLon}, {toLat, toLon}, o).front())};
+    }
     const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
     std::vector<std::pair<dm::RouteSummary, dm::Route>> all;
     for (auto& r : p->routes) {
@@ -586,7 +622,9 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
       all.emplace_back(std::move(s), std::move(r));
     }
     // Quickest first by the time it really takes: lights and busy roads can make the router's favourite slower.
-    std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first.seconds < b.first.seconds; });
+    // With live trouble, by that too; a way that is shut comes last.
+    auto time = [](const auto& x) { return x.first.seconds + x.second.liveDelayS + (x.second.closed ? 1e6 : 0.0); };
+    std::stable_sort(all.begin(), all.end(), [&](const auto& a, const auto& b) { return time(a) < time(b); });
     p->routes.clear();
     for (auto& [s, r] : all) {
       p->summaries.push_back(std::move(s));
@@ -608,9 +646,10 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Planner_nativeCount(JNIEnv*
 // metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeInfo(JNIEnv* env, jclass, jlong h, jint i) {
   const auto& s = plan(h)->summaries.at(static_cast<size_t>(i));
-  const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0, s.quietSeconds};
-  jdoubleArray out = env->NewDoubleArray(6);
-  env->SetDoubleArrayRegion(out, 0, 6, v);
+  const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0, s.quietSeconds,
+                       plan(h)->routes.at(static_cast<size_t>(i)).closed ? 1.0 : 0.0};
+  jdoubleArray out = env->NewDoubleArray(7);
+  env->SetDoubleArrayRegion(out, 0, 7, v);
   return out;
 }
 
@@ -787,10 +826,9 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_online_TrafficLayer_native
   return doubles(env, v);
 }
 
-// A provider's incidents (points one after another, `counts` for each) onto our route:
-// from, to, kind, queue (0/1), delay in seconds for each one worth a warning.
-JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeLayIncidents(
-    JNIEnv* env, jclass, jdoubleArray route, jdoubleArray points, jintArray counts, jintArray categories, jdoubleArray delays) {
+namespace {
+// A provider's incidents: points one after another, `counts` for each.
+std::vector<dm::Incident> incidents(JNIEnv* env, jdoubleArray points, jintArray counts, jintArray categories, jdoubleArray delays) {
   const auto n = static_cast<size_t>(env->GetArrayLength(counts));
   std::vector<jint> c(n), k(n);
   std::vector<double> d(n);
@@ -805,10 +843,41 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_online_TrafficLayer_native
     list.push_back({{all.begin() + static_cast<std::ptrdiff_t>(at), all.begin() + static_cast<std::ptrdiff_t>(end)}, k[i], d[i]});
     at = end;
   }
+  return list;
+}
+}  // namespace
+
+// A provider's incidents (points one after another, `counts` for each) onto our route:
+// from, to, kind, queue (0/1), delay in seconds for each one worth a warning.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeLayIncidents(
+    JNIEnv* env, jclass, jdoubleArray route, jdoubleArray points, jintArray counts, jintArray categories, jdoubleArray delays) {
+  const auto list = incidents(env, points, counts, categories, delays);
   std::vector<double> v;
   for (const auto& i : dm::layIncidents(latLons(env, route), list))
     v.insert(v.end(), {i.fromM, i.toM, static_cast<double>(static_cast<int>(i.kind)), i.queue ? 1.0 : 0.0, i.delayS});
   return doubles(env, v);
+}
+
+// The same incidents on this core's roads, for planning from now on; none when `core` is 0. Returns how many roads they are on.
+JNIEXPORT jint JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeSetLive(
+    JNIEnv* env, jclass, jlong coreH, jdoubleArray points, jintArray counts, jintArray categories, jdoubleArray delays) {
+  std::shared_ptr<const dm::LiveRoads> roads;
+  if (coreH) roads = core(coreH)->liveRoads(dm::liveLines(incidents(env, points, counts, categories, delays)));
+  std::lock_guard<std::mutex> l(liveMutex);
+  liveNow = roads;
+  return roads ? static_cast<jint>(roads->extraMs.size()) : 0;
+}
+
+// The areas to ask about for a trip: south, west, north, east for each.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeTripBoxes(JNIEnv* env, jclass, jdoubleArray route) {
+  std::vector<double> v;
+  for (const auto& b : dm::tripBoxes(latLons(env, route))) v.insert(v.end(), {b.south, b.west, b.north, b.east});
+  return doubles(env, v);
+}
+
+// How many metres of `other` are not on `route`.
+JNIEXPORT jdouble JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeNewRoad(JNIEnv* env, jclass, jdoubleArray route, jdoubleArray other) {
+  return dm::LineOnRoute(latLons(env, route)).offRouteM(latLons(env, other));
 }
 
 // What nativeLayIncidents returned, for the current route.

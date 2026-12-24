@@ -24,10 +24,17 @@ bool fastRoad(const RoadPiece& r) { return r.motorway || r.speedLimitMph >= 60; 
 Navigator::Navigator(const RoutingCore& core, const TagSource& tags, RouteOptions options, NavigatorConfig cfg)
     : core_(core), tags_(tags), options_(options), cfg_(cfg) {}
 
-bool Navigator::plan(LatLon from, double headingDeg, std::string* error) {
+bool Navigator::replan(LatLon from, double headingDeg) {
+  if (!active_ || arrived_) return false;
+  return plan(from, headingDeg, nullptr, 400'000);
+}
+
+bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liveEffort) {
   RouteOptions o = options_;
   o.headingDeg = headingDeg;
   o.wanted = 1;
+  o.live = live_;
+  o.liveEffort = liveEffort;  // a reroute must be quick: a longer look comes with the next live check
   try {
     // A stop the car has reached is done.
     if (stop_ && distanceM(from, *stop_) < 50.0) stop_.reset();

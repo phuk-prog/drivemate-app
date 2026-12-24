@@ -30,6 +30,8 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         val firstAction: String = "",
         /** On clear roads: what a live traffic delay is added to. */
         val quietSeconds: Double = seconds,
+        /** It uses a road that is closed now: there was no other way, or this is not the one to take. */
+        val closed: Boolean = false,
     ) {
         /** The journey time: with the live delay when there is one, else with the usual delay for the time of day. */
         fun secondsWith(liveDelayS: Double?): Double = if (liveDelayS == null) seconds else quietSeconds + liveDelayS
@@ -37,7 +39,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
 
     val options: List<Option> = (0 until nativeCount(handle)).map { i ->
         val v = nativeInfo(handle, i)
-        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i), v[5])
+        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i), v[5], v[6] != 0.0)
     }
 
     override fun close() {
@@ -53,14 +55,16 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         fun plan(
             core: RoutingCore, ways: WayDetails, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double,
             headingDeg: Double, avoid: Int, conditions: TripConditions = TripConditions(),
+            /** A stop on the way: then one route, through it. */
+            stopLat: Double = Double.NaN, stopLon: Double = Double.NaN,
         ): Planner = Planner(
             nativePlan(core.nativeHandle, ways.nativeHandle, fromLat, fromLon, toLat, toLon, headingDeg, avoid,
-                conditions.busyness, conditions.pace), toLat, toLon,
+                conditions.busyness, conditions.pace, stopLat, stopLon), toLat, toLon,
         )
 
         @JvmStatic private external fun nativePlan(
             core: Long, ways: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double, avoid: Int,
-            busyness: Double, pace: Double,
+            busyness: Double, pace: Double, stopLat: Double, stopLon: Double,
         ): Long
         @JvmStatic private external fun nativeFree(h: Long)
         @JvmStatic private external fun nativeCount(h: Long): Int

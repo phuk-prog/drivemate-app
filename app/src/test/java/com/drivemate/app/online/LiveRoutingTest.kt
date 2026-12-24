@@ -1,0 +1,155 @@
+package com.drivemate.app.online
+
+import com.drivemate.app.engine.GpsFilter
+import com.drivemate.app.engine.Navigation
+import com.drivemate.app.engine.Planner
+import com.drivemate.app.engine.RoutingCore
+import com.drivemate.app.engine.WayDetails
+import com.drivemate.app.routing.CoreDownloader
+import com.drivemate.app.routing.RoutingController
+import com.drivemate.app.ui.ScreenTestApp
+import com.sun.net.httpserver.HttpServer
+import java.io.File
+import java.net.InetSocketAddress
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Planning, rerouting and the faster way with live trouble, on real Oldham roads and with a stand-in for TomTom. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = ScreenTestApp::class, sdk = [34])
+class LiveRoutingTest {
+    private val from = doubleArrayOf(53.517, -2.105)
+    private val to = doubleArrayOf(53.512, -2.110)
+    private fun file(name: String) = File(javaClass.classLoader!!.getResource("update/old/$name")!!.path)
+
+    @After fun clear() { TrafficLayer.clearLive() }
+
+    /** The middle fifth of a route, as a provider draws it. */
+    private fun middle(pts: DoubleArray): DoubleArray {
+        val n = pts.size / 2
+        return pts.copyOfRange(2 * (n * 2 / 5), 2 * (n * 3 / 5))
+    }
+
+    private fun roads(use: (RoutingCore, WayDetails) -> Unit) = RoutingCore.open(file("uk.dmcore").path).use { c ->
+        WayDetails.open(file("uk.dmcore.ways").path).use { w -> use(c, w) }
+    }
+    private fun plan(c: RoutingCore, w: WayDetails) = Planner.plan(c, w, from[0], from[1], to[0], to[1], Double.NaN, 0)
+
+    @Test fun plans_and_reroutes_go_round_a_closed_road() = roads { c, w ->
+        val usual = plan(c, w).use { it.options.first() }
+        assertFalse(usual.closed)
+        val shut = OnlineIncident(middle(usual.points), 8, 0.0)
+        plan(c, w).use { before ->
+            Navigation(c, w).use { nav ->
+                nav.startWith(before, 0, 0)
+                assertTrue("on some roads", TrafficLayer.setLive(c, listOf(shut)) > 0)
+                plan(c, w).use { p ->
+                    val best = p.options.first()
+                    assertFalse("the best way is open", best.closed)
+                    assertTrue("it is another way: ${TrafficLayer.newRoadM(usual.points, best.points)} m", TrafficLayer.newRoadM(usual.points, best.points) > 50)
+                    assertTrue("the usual way is marked, and not first", p.options.drop(1).any { it.closed })
+                    assertEquals(0, TrafficLayer.layIncidents(best.points, listOf(shut)).size)
+                }
+                // The drive under way: on its next plan it goes round too.
+                nav.useLive()
+                assertTrue(nav.replan(from[0], from[1], Double.NaN))
+                assertEquals(0, TrafficLayer.layIncidents(nav.routePoints(), listOf(shut)).size)
+                // The other side of the road being shut changes nothing.
+                val back = shut.points.toList().chunked(2).reversed().flatten().toDoubleArray()
+                TrafficLayer.setLive(c, listOf(OnlineIncident(back, 8, 0.0)))
+                plan(c, w).use { assertEquals(usual.metres, it.options.first().metres, 1.0) }
+                TrafficLayer.clearLive()
+                plan(c, w).use { assertEquals(usual.metres, it.options.first().metres, 1.0) }
+            }
+        }
+    }
+
+    @Test fun a_long_queue_is_gone_round_and_a_short_one_is_not() = roads { c, w ->
+        val usual = plan(c, w).use { it.options.first() }
+        TrafficLayer.setLive(c, listOf(OnlineIncident(middle(usual.points), 6, 5.0)))
+        plan(c, w).use { assertEquals(usual.metres, it.options.first().metres, 1.0) }
+        TrafficLayer.setLive(c, listOf(OnlineIncident(middle(usual.points), 6, 1500.0)))
+        plan(c, w).use { assertTrue(TrafficLayer.newRoadM(usual.points, it.options.first().points) > 100) }
+    }
+
+    @Test fun a_faster_way_is_offered_only_when_it_is_worth_it() {
+        val app = RuntimeEnvironment.getApplication()
+        val dir = File(app.filesDir, "routing/map-2026-12-14").apply { mkdirs() }
+        for (n in listOf("uk.dmcore", "uk.dmcore.ways")) file(n).copyTo(File(dir, n), overwrite = true)
+        File(dir, CoreDownloader.MARKER).writeText("x")
+        File(app.filesDir, "routing/current.txt").writeText("map-2026-12-14")
+        var otherWayS = 500
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x ->
+            val pts = JSONObject(String(x.requestBody.readBytes())).getJSONArray("supportingPoints")
+            val body = JSONObject().put("routes", JSONArray().put(JSONObject()
+                .put("summary", JSONObject().put("travelTimeInSeconds", otherWayS).put("trafficDelayInSeconds", 0))
+                .put("legs", JSONArray().put(JSONObject().put("points", pts))))).toString().toByteArray()
+            x.sendResponseHeaders(200, body.size.toLong())
+            x.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val tomtom = TomTom("test-only", "http://127.0.0.1:${server.address.port}")
+            val r = RoutingController(app, CoroutineScope(Dispatchers.Unconfined), Online({ "test-only" }, { "" }, { tomtom }))
+            roads { c, w ->
+                val rest = plan(c, w).use { it.options.first().points }
+                val e = GpsFilter.Estimate(rest[0], rest[1], 0.0, Double.NaN, 5.0, false, 0.0)
+                fun now(s: Double) = TrafficResult(s, s, 0.0, rest, IntArray(0), IntArray(0), IntArray(0))
+                fun ask(travelS: Double, closed: Boolean = false) = r.fasterWay(e, to, null, 0, rest, now(travelS), closed, 1000L)
+                assertNull("the same way is no other way", ask(5000.0))
+                // The app's own copy of the roads learns of a queue.
+                val field = OnlineIncident(middle(rest), 6, 1500.0)
+                r.goRound(listOf(field))
+                val offer = ask(1100.0)
+                assertNotNull(offer)
+                assertEquals(600.0, offer!!.savesS!!, 1.0)
+                assertNull("two minutes is not worth a change", ask(620.0))
+                assertTrue("a closed road is, whatever the time", ask(400.0, closed = true)!!.closed)
+                otherWayS = 9000
+                assertNull(ask(1100.0))
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun news_replaces_old_news_and_old_news_goes() {
+        var clock = 0L
+        var answer: List<OnlineIncident>? = listOf(OnlineIncident(doubleArrayOf(53.51, -2.10, 53.511, -2.10), 1, 0.0))
+        var asked = 0
+        val t = LiveTrouble({ clock }) { asked++; answer }
+        // A trip of about 110 miles: several areas.
+        val long = DoubleArray(400) { if (it % 2 == 0) 53.51 - (it / 2) * 0.008 else -2.10 }
+        assertNotNull(t.refresh(long, whole = true))
+        assertTrue("areas asked: $asked", asked in 3..8)
+        val all = asked
+        t.refresh(long)
+        assertEquals("then only the road ahead", all + 1, asked)
+        answer = emptyList()
+        t.refresh(long)
+        assertEquals("the crash is cleared", 0, t.current().count { it.points[0] == 53.51 && it.points[1] == -2.10 })
+        answer = listOf(OnlineIncident(doubleArrayOf(53.51, -2.10, 53.511, -2.10), 1, 0.0))
+        t.refresh(long)
+        answer = null
+        assertNull("no signal", t.refresh(long))
+        assertEquals("the last news still counts", 1, t.current().size)
+        clock += LiveTrouble.OLD_MS
+        assertEquals("until it is old", 0, t.current().size)
+    }
+}

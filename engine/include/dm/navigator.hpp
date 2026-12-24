@@ -93,6 +93,11 @@ class Navigator {
   void setConditions(const TripConditions& c);
   // Live trouble on the current route (layIncidents); replaces the last list. A new route drops it.
   void setIncidents(std::vector<RouteIncident> list) { incidents_ = std::move(list); }
+  // Live trouble to go round when a new route is planned (reroutes, stops, replan).
+  void setLive(std::shared_ptr<const LiveRoads> live) { live_ = std::move(live); }
+  // The driver took the faster way offered: plans again from the car, with the live trouble.
+  bool replan(LatLon from, double headingDeg);
+  const std::optional<LatLon>& stop() const { return stop_; }
   // What the driver has said about the roads; for this and later routes.
   void setAnswers(std::vector<Answer> a) { answers_ = std::move(a); }
   // A provider's limits and lanes for the current route, shown in place of the map's.
@@ -109,7 +114,7 @@ class Navigator {
   int reroutes() const { return reroutes_; }
 
  private:
-  bool plan(LatLon from, double headingDeg, std::string* error);
+  bool plan(LatLon from, double headingDeg, std::string* error, int liveEffort = 60'000);
   void use(Route r);
   void prompts(const GpsEstimate& est, NavState& s);
   void cameras(const GpsEstimate& est, NavState& s, double alongM);
@@ -126,6 +131,7 @@ class Navigator {
   const Roadside* roadside_ = nullptr;
   TripConditions conditions_;
   RouteOptions options_;
+  std::shared_ptr<const LiveRoads> live_;
   NavigatorConfig cfg_;
   LatLon to_;
   std::optional<LatLon> stop_;

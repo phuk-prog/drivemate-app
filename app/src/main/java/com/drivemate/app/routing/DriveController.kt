@@ -41,10 +41,52 @@ class DriveController(
         val gpsDenied: Boolean = false,
         /** Live traffic delay on the rest of the route (online, with a TomTom key), or null. */
         val trafficDelayS: Double? = null,
+        /** A faster way round, waiting for the driver's yes. */
+        val faster: FasterWay? = null,
         /** Where the driver was going (for parking near it on arrival). */
         val toLat: Double = 0.0,
         val toLon: Double = 0.0,
     )
+
+    /** Another way that is quicker now ([savesS] seconds, or null when not known), or gets round a closed road. */
+    data class FasterWay(val savesS: Double?, val closed: Boolean, val untilMs: Long)
+
+    private var askedAt = -1e12.toLong()
+    private var last: GpsFilter.Estimate? = null
+
+    /** Where to plan from when looking for a faster way; null when now is no time to ask (no position, off route, a turn close by, just asked). */
+    fun placeToAsk(nowMs: Long): GpsFilter.Estimate? {
+        val s = _ui.value.state ?: return null
+        val e = last ?: return null
+        if (!s.onRoute || s.arrived || e.coasting || _ui.value.faster != null || nowMs - askedAt < ASK_AGAIN_MS) return null
+        return e.takeIf { s.toStepM > maxOf(it.speedMps, 8.0) * 15 }
+    }
+
+    fun stop(): DoubleArray? = navigation.stop()
+
+    /** Live trouble has been told to the engine: reroutes go round it. */
+    fun useLive() = navigation.useLive()
+
+    fun offer(f: FasterWay, nowMs: Long) {
+        askedAt = nowMs
+        _ui.value = _ui.value.copy(faster = f)
+        val mins = f.savesS?.let { (it / 60).toInt() } ?: 0
+        voice.say(if (f.closed) "The road is closed ahead. There is a way round." else "There is a faster way. It saves about $mins minutes.")
+    }
+
+    fun stay() {
+        _ui.value = _ui.value.copy(faster = null)
+    }
+
+    fun takeFaster() {
+        val e = last
+        val done = e != null && navigation.replan(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN)
+        if (done) {
+            trafficDelay = null
+            onRoute(navigation.routePoints(), navigation.routeMarkers())
+        }
+        _ui.value = _ui.value.copy(faster = null, steps = navigation.steps, routeChanged = _ui.value.routeChanged || done, trafficDelayS = trafficDelay)
+    }
 
     private val _ui = MutableStateFlow(Ui(steps = navigation.steps, toLat = toLat, toLon = toLon))
     private val startMs = android.os.SystemClock.elapsedRealtime()
@@ -117,6 +159,7 @@ class DriveController(
         val over = s.speedLimitMph > 0 && mph > s.speedLimitMph + 1
         if (over && !wasOver) voice.chime()
         wasOver = over
+        last = e
         val prev = _ui.value
         if (s.arrived && !learned) {
             learned = true
@@ -136,6 +179,7 @@ class DriveController(
             newRouteUntil = if (s.rerouted) nowMs + 4000 else prev.newRouteUntil,
             gpsLost = e.coasting,
             trafficDelayS = trafficDelay,
+            faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
             toLat = toLat, toLon = toLon,
         )
     }
@@ -148,4 +192,9 @@ class DriveController(
     }
 
     fun close() = navigation.close()
+
+    private companion object {
+        /** After asking, whatever the answer, it is left alone for a while. */
+        const val ASK_AGAIN_MS = 10 * 60_000L
+    }
 }
