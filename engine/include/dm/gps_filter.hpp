@@ -30,6 +30,7 @@ struct GpsEstimate {
   double accuracyM = 0.0;    // 68% radius of the estimate
   bool coasting = false;     // no usable fix recently (tunnel, outage)
   bool valid = false;        // false until the first fix
+  double courseDeg = kNoValue;  // the receiver's own direction in the last fix: not bent by a position that slides
 };
 
 struct GpsFilterConfig {
@@ -86,6 +87,7 @@ class GpsFilter {
   double lastFixT_ = 0.0;
   double lastRawAccuracy_ = 0.0;
   double heading_ = 0.0;
+  double course_ = kNoValue;
   int rejectsInRow_ = 0;
   int acceptedInRow_ = 0;  // since the start or the last long gap
   double rejectingSince_ = 0.0;

@@ -86,9 +86,9 @@ JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Engine_nativeDistanceM(J
 
 namespace {
 jdoubleArray toJava(JNIEnv* env, const dm::GpsEstimate& e) {
-  const jdouble v[7] = {e.pos.lat, e.pos.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting ? 1.0 : 0.0, e.t};
-  jdoubleArray out = env->NewDoubleArray(7);
-  env->SetDoubleArrayRegion(out, 0, 7, v);
+  const jdouble v[8] = {e.pos.lat, e.pos.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting ? 1.0 : 0.0, e.t, e.courseDeg};
+  jdoubleArray out = env->NewDoubleArray(8);
+  env->SetDoubleArrayRegion(out, 0, 8, v);
   return out;
 }
 dm::GpsFilter* filter(jlong h) { return reinterpret_cast<dm::GpsFilter*>(h); }
@@ -479,7 +479,7 @@ JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeStart(J
 //  offRoute, rerouted, arrived, onRouteLat, onRouteLon, roadRefStyle, motorway, alongM, onRoute, thenGapM, lowerLimitMph, lowerLimitInM]
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUpdate(
     JNIEnv* env, jobject, jlong h, jdouble t, jdouble lat, jdouble lon, jdouble speed, jdouble heading, jdouble acc,
-    jboolean coasting) {
+    jboolean coasting, jdouble course) {
   dm::GpsEstimate e;
   e.t = t;
   e.pos = {lat, lon};
@@ -487,6 +487,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
   e.headingDeg = heading;
   e.accuracyM = acc;
   e.coasting = coasting;
+  e.courseDeg = course;
   e.valid = true;
   NavHolder* n = holder(h);
   try {

@@ -194,7 +194,7 @@ std::pair<uint32_t, uint32_t> SearchIndex::wordRange(std::string_view prefix) co
   return {lo, end};
 }
 
-void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near, std::vector<Result>& out) const {
+void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near, std::vector<Result>& out, uint32_t* budget) const {
   const std::vector<std::string> qw = words(query);
   if (qw.empty()) return;
   std::vector<std::vector<std::string>> q;
@@ -227,6 +227,10 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
     uint32_t read = 0;
     for (const auto& r : w.ranges) {
       for (uint32_t k = r.first; k < r.second && read < kScanCap; ++k, ++read) {
+        if (budget && (*budget)-- <= 1) {
+          *budget = 0;
+          return;
+        }
         const uint32_t e = load<uint32_t>(wordBase_ + size_t(k) * kWord + 4);
         if (e >= entries_ || !seen.insert(e).second) continue;
         const Row rw = row(entryBase_, e);
@@ -284,22 +288,53 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
   }
 }
 
-std::vector<std::string> SearchIndex::corrected(std::string_view query) const {
-  constexpr size_t kMost = 12;
+void SearchIndex::placesCalled(std::string_view query, std::optional<LatLon> near, std::vector<Result>& out) const {
+  const std::vector<std::string> qw = words(query);
+  // In by the rarest of the words, each whole.
+  uint32_t from = 0, count = ~0u;
+  for (const auto& w : qw) {
+    const auto r = wordRange(w);
+    uint32_t n = 0;
+    // Sorted, so the whole word comes before the longer ones.
+    while (r.first + n < r.second && n < 4000 && w == str(load<uint32_t>(wordBase_ + size_t(r.first + n) * kWord))) ++n;
+    if (n < count) from = r.first, count = n;
+  }
+  if (qw.empty() || count >= 4000) return;
+  for (uint32_t k = from; k < from + count; ++k) {
+    const uint32_t e = load<uint32_t>(wordBase_ + size_t(k) * kWord + 4);
+    if (e >= entries_) continue;
+    const Row rw = row(entryBase_, e);
+    if (static_cast<Kind>(rw.kind) > Kind::Locality || words(str(rw.name)) != qw) continue;
+    Result res;
+    res.name = str(rw.name);
+    res.context = str(rw.context);
+    res.kind = static_cast<Kind>(rw.kind);
+    res.pos = {rw.lat / 1e6, rw.lon / 1e6};
+    scoreResult(res, near, rw.importance);
+    out.push_back(std::move(res));
+  }
+}
+
+std::vector<std::string> SearchIndex::corrected(std::string_view query, bool knownToo) const {
+  constexpr size_t kMost = 40;
   const std::vector<std::string> qw = words(query);
   std::vector<std::string> out;
   for (size_t i = 0; i < qw.size(); ++i) {
     const std::string& w = qw[i];
-    if (w.size() < 4 || std::any_of(w.begin(), w.end(), [](char c) { return c < 'a' || c > 'z'; })) continue;
+    if (w.size() < 3 || std::any_of(w.begin(), w.end(), [](char c) { return c < 'a' || c > 'z'; })) continue;
     const bool typing = i + 1 == qw.size();
     auto known = [&](const std::string& s) {
       const auto r = wordRange(s);
       if (r.first == r.second) return false;
       return typing || s == str(load<uint32_t>(wordBase_ + size_t(r.first) * kWord));
     };
-    if (known(w)) continue;
+    if (!knownToo && known(w)) continue;
     std::vector<std::string> found;
     auto offer = [&](std::string s) {
+      // As the index has it: "south" is kept as "s".
+      const auto folded = words(s);
+      if (folded.size() != 1) return;
+      s = folded.front();
       if (found.size() < kMost && s != w && std::find(found.begin(), found.end(), s) == found.end() && known(s)) found.push_back(std::move(s));
     };
     for (size_t k = 0; k + 1 < w.size(); ++k) {
@@ -308,7 +343,16 @@ std::vector<std::string> SearchIndex::corrected(std::string_view query) const {
       offer(std::move(s));
     }
     for (size_t k = 0; k < w.size(); ++k) offer(w.substr(0, k) + w.substr(k + 1));
-    // The first letter is hardly ever the wrong one.
+    // A letter meant twice, then the key next door, then any letter. The first is hardly ever the wrong one.
+    for (size_t k = 0; k < w.size(); ++k) offer(w.substr(0, k) + w[k] + w.substr(k));
+    static constexpr std::string_view kRows[] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    for (size_t k = 1; k < w.size(); ++k)
+      for (const auto row : kRows) {
+        const size_t at = row.find(w[k]);
+        if (at == std::string_view::npos) continue;
+        if (at > 0) offer(w.substr(0, k) + row[at - 1] + w.substr(k + 1));
+        if (at + 1 < row.size()) offer(w.substr(0, k) + row[at + 1] + w.substr(k + 1));
+      }
     for (size_t k = 1; k <= w.size(); ++k)
       for (char c = 'a'; c <= 'z'; ++c) {
         offer(w.substr(0, k) + c + w.substr(k));
@@ -319,7 +363,7 @@ std::vector<std::string> SearchIndex::corrected(std::string_view query) const {
       for (size_t j = 0; j < qw.size(); ++j) q += (j ? " " : "") + (j == i ? s : qw[j]);
       out.push_back(std::move(q));
     }
-    break;  // one slip
+    if (!knownToo) break;  // one slip
   }
   return out;
 }
@@ -448,10 +492,31 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
     if (pc.empty() || !isFullPostcode(pc)) ix->searchNames(trimmed, near, out);
   }
   if (out.empty()) {
+    // Likeliest first, and only so much reading: this runs as each letter is typed.
+    uint32_t budget = 20'000;
     for (const SearchIndex* ix : indexes)
-      for (const std::string& q : ix->corrected(trimmed)) ix->searchNames(q, near, out);
+      for (const std::string& q : ix->corrected(trimmed)) {
+        if (budget == 0 || out.size() >= 50) break;
+        ix->searchNames(q, near, out, &budget);
+      }
+  }
+  // Something was found, but nothing called just that ("Fores": every Forest Road there is). A place one slip
+  // away whose whole name fits may be what was meant: up to two of them, below the first three.
+  std::vector<Result> meant;
+  const auto asked = words(trimmed);
+  if (pc.empty() && asked.size() <= 4)
+    for (const SearchIndex* ix : indexes) ix->placesCalled(trimmed, near, meant);
+  const bool exact = !meant.empty();
+  meant.clear();
+  const auto called = [&](const Result& r, const std::vector<std::string>& w) { return words(r.name) == w; };
+  if (pc.empty() && trimmed.size() >= 4 && !asked.empty() && asked.size() <= 4 && !exact && std::none_of(out.begin(), out.end(), [&](const Result& r) { return called(r, asked); })) {
+    for (const SearchIndex* ix : indexes)
+      for (const std::string& q : ix->corrected(trimmed, true)) ix->placesCalled(q, near, meant);
+    std::sort(meant.begin(), meant.end(), [](const Result& a, const Result& b) { return a.score < b.score; });
+    if (meant.size() > 2) meant.resize(2);
   }
   std::sort(out.begin(), out.end(), [](const Result& a, const Result& b) { return a.score < b.score; });
+  if (!meant.empty()) out.insert(out.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(3, out.size())), meant.begin(), meant.end());
   // The same thing from two files (a street in the UK file and its region's).
   std::vector<Result> uniq;
   for (auto& r : out) {
