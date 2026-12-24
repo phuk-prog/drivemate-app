@@ -163,7 +163,7 @@ GpsEstimate GpsFilter::makeEstimate(double t, bool coasting) {
 GpsEstimate GpsFilter::ignore(double t) {
   if (!started_) return est_;
   propagate(t);
-  return makeEstimate(t_, t_ - lastFixT_ > cfg_.coastAfterS);
+  return makeEstimate(t_, t_ - lastFixT_ > cfg_.coastAfterS * usualGapS_);
 }
 
 GpsEstimate GpsFilter::update(const GpsFix& raw) {
@@ -182,8 +182,9 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
   }
   // Older than one already used, or the same one again.
   if (fix.t <= lastFixT_) return ignore(t_);
-  // The very same place to the last digit while driving: the receiver is stuck, not the car.
-  if (fix.pos.lat == lastRaw_.lat && fix.pos.lon == lastRaw_.lon && (frozenSince_ >= 0.0 || est_.speedMps > 4.0)) {
+  // The very same place to the last digit while driving: the receiver is stuck, not the car
+  // (unless it says itself that the car has all but stopped).
+  if (fix.pos.lat == lastRaw_.lat && fix.pos.lon == lastRaw_.lon && !(fix.speedMps < 2.0) && (frozenSince_ >= 0.0 || est_.speedMps > 4.0)) {
     if (frozenSince_ < 0.0) frozenSince_ = fix.t;
     if (fix.t - frozenSince_ < cfg_.frozenS) return ignore(fix.t);
   } else {
@@ -218,6 +219,9 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
     }
   } else {
     rejectsInRow_ = 0;
+    // Some phones give a fix every 2 or 5 seconds: that is not a tunnel.
+    const double gap = std::clamp(fix.t - lastFixT_, 1.0, 6.0);
+    usualGapS_ += (gap - usualGapS_) * (gap < usualGapS_ ? 0.5 : 0.2);
     acceptedInRow_ = fix.t - lastFixT_ > 5.0 ? 1 : acceptedInRow_ + 1;
     lastFixT_ = fix.t;
   }
@@ -245,7 +249,7 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
     }
   }
   recentreIfFar();
-  return makeEstimate(t_, !accepted && t_ - lastFixT_ > cfg_.coastAfterS);
+  return makeEstimate(t_, !accepted && t_ - lastFixT_ > cfg_.coastAfterS * usualGapS_);
 }
 
 GpsEstimate GpsFilter::predict(double t) {
@@ -253,7 +257,7 @@ GpsEstimate GpsFilter::predict(double t) {
   if (!std::isfinite(t)) return est_;
   propagate(t);
   recentreIfFar();
-  return makeEstimate(t_, t_ - lastFixT_ > cfg_.coastAfterS);
+  return makeEstimate(t_, t_ - lastFixT_ > cfg_.coastAfterS * usualGapS_);
 }
 
 }  // namespace dm

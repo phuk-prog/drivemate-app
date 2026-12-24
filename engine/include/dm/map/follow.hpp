@@ -36,8 +36,9 @@ struct FollowPose {
 };
 
 struct FollowConfig {
-  double maxPredictS = 1.6;  // move on at most this long past the last update
+  double maxPredictS = 3.5;  // move on at most this long past the last update (a fix can be a second or two old when it comes)
   double posTimeS = 0.18;    // easing time constants
+  double holdM = 12;         // drawn ahead of the car by no more than this: wait there, do not run backwards
   double headingTimeS = 0.45;
   double zoomTimeS = 1.2;    // zoom easing when cruising (1.2 s in and out, see plan section 13)
   double turnTimeS = 1.2;    // zoom and tilt easing into and out of a junction
@@ -80,7 +81,9 @@ class FollowCamera {
   FollowInput in_;
   FollowPose pose_;
   double lastT_ = 0;
-  double seenT_ = -1;  // the update the offset was taken for
+  bool fresh_ = false;     // an update came since the last frame
+  bool newRoute_ = false;  // the distances are along another route now
+  bool wasOnRoute_ = false;
   double offLat_ = 0, offLon_ = 0, offAlong_ = 0;
   double zoomOverride_ = std::nan("");
 };

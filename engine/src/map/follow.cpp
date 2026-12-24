@@ -32,9 +32,16 @@ double zoomForSpeed(double v) {
 }
 
 void FollowCamera::setRoute(const std::vector<LatLon>& points) {
+  // The same one again: nothing has changed.
+  if (points.size() == route_.size() &&
+      std::equal(points.begin(), points.end(), route_.begin(), [](LatLon a, LatLon b) { return a.lat == b.lat && a.lon == b.lon; }))
+    return;
   route_ = points;
+  // The last distance was along the old one: go by the place until the next update.
+  in_.onRoute = false;
   cum_.assign(points.size(), 0.0);
   for (size_t i = 1; i < points.size(); ++i) cum_[i] = cum_[i - 1] + distanceM(points[i - 1], points[i]);
+  newRoute_ = true;
 }
 
 LatLon FollowCamera::routeAt(double along, double* headingDeg) const {
@@ -66,6 +73,7 @@ std::vector<LatLon> FollowCamera::routeSlice(double fromM, double toM) const {
 
 void FollowCamera::update(const FollowInput& in) {
   in_ = in;
+  fresh_ = true;
   if (!have_) {
     have_ = true;
     pose_.valid = true;
@@ -97,21 +105,37 @@ FollowPose FollowCamera::frame(double t) {
   }
   // Ease out the correction, not the motion: the drawn car carries an offset
   // from where it should be that dies away, so at steady speed it is never
-  // behind.
+  // behind. On the route the correction runs along the road, so the car stays on it.
+  // A big one takes longer, so it glides rather than leaps.
+  auto keep = [&](double offM) { return 1.0 - ease(dt, cfg_.posTimeS + std::min(0.6, std::fabs(offM) / 40.0)); };
+  const bool byRoad = in_.onRoute && route_.size() >= 2;
   if (distanceM(pose_.pos, target) > cfg_.snapM) {
     offLat_ = offLon_ = offAlong_ = 0;
-  } else if (in_.t != seenT_) {
+  } else if (byRoad && wasOnRoute_ && !newRoute_) {
+    if (fresh_) {
+      offAlong_ = pose_.alongM - along;
+      // The route may pass here twice: a leap along it is not a drive along it.
+      if (std::fabs(offAlong_) > cfg_.snapM) offAlong_ = 0;
+    }
+  } else if (fresh_ || newRoute_) {
+    // Onto the route, off it, or onto another one: straight across.
     offLat_ = pose_.pos.lat - target.lat;
     offLon_ = pose_.pos.lon - target.lon;
-    offAlong_ = pose_.alongM - along;
+    offAlong_ = 0;
   }
-  seenT_ = in_.t;
-  const double keep = 1.0 - ease(dt, cfg_.posTimeS);
-  offLat_ *= keep;
-  offLon_ *= keep;
-  offAlong_ *= keep;
-  pose_.pos = {target.lat + offLat_, target.lon + offLon_};
-  pose_.alongM = along + offAlong_;
+  const bool same = byRoad && wasOnRoute_ && !newRoute_;
+  fresh_ = newRoute_ = false;
+  wasOnRoute_ = byRoad;
+  const double acrossKeep = keep(std::hypot(offLat_, offLon_ * std::cos(target.lat * 0.017453292519943295)) * 111320.0);
+  offLat_ *= acrossKeep;
+  offLon_ *= acrossKeep;
+  offAlong_ *= keep(offAlong_);
+  double drawn = along + offAlong_;
+  if (same && drawn < pose_.alongM && pose_.alongM - along <= cfg_.holdM) drawn = pose_.alongM;
+  offAlong_ = drawn - along;
+  const LatLon at = byRoad ? routeAt(drawn, &heading) : target;
+  pose_.pos = {at.lat + offLat_, at.lon + offLon_};
+  pose_.alongM = drawn;
   const double kh = ease(dt, cfg_.headingTimeS);
   pose_.headingDeg = std::fmod(pose_.headingDeg + wrap180(heading - pose_.headingDeg) * kh + 360.0, 360.0);
   pose_.bearingDeg = pose_.headingDeg;

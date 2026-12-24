@@ -510,7 +510,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.nextCameraM, double(s.camerasAhead), s.nextSignalM, double(s.signalsAhead),
                          s.nextHumpM, double(s.humpsAhead),
                          double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
-                         double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM};
+                         double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);

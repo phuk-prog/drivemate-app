@@ -116,6 +116,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             s == null -> b.setNavigationInfo(MessageInfo.Builder("Starting…").build())
             s.arrived -> b.setNavigationInfo(MessageInfo.Builder("You have arrived").setText(drive.destinationName).build())
             s.offRoute -> b.setNavigationInfo(MessageInfo.Builder("Finding a new route…").build())
+            s.turnRound -> b.setNavigationInfo(MessageInfo.Builder("Turn round where it is safe").build())
             else -> {
                 val step = ui.steps.getOrNull(s.stepIndex)
                 if (step != null) {

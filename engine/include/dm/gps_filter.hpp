@@ -42,7 +42,7 @@ struct GpsFilterConfig {
   double farJumpM = 120.0;
   double farJumpS = 12.0;
   double frozenS = 25.0;         // how long a place repeated to the last digit while driving is not believed
-  double coastAfterS = 1.5;      // no fix for this long = coasting
+  double coastAfterS = 1.5;      // no fix for this many times the usual gap between them (1 s or more) = coasting
   double recentreM = 10000.0;    // move the flat frame's origin after this distance
   // Phone GPS error drifts slowly, so averaging fixes does not remove it: the
   // estimate claims no better than this share of the phone's own accuracy.
@@ -85,6 +85,7 @@ class GpsFilter {
   Mat4 P_{};
   double t_ = 0.0;
   double lastFixT_ = 0.0;
+  double usualGapS_ = 1.0;  // between fixes
   double lastRawAccuracy_ = 0.0;
   double heading_ = 0.0;
   double course_ = kNoValue;

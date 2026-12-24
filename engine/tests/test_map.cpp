@@ -538,7 +538,7 @@ TEST(follow_glides_along_the_route_between_fixes) {
   CHECK_NEAR(p.bearingDeg, 0, 1e-6);
   // Never more than maxPredict past the last fix, however long the gap.
   for (int i = 0; i < 600; ++i) p = f.frame(11 + i / 60.0);
-  CHECK(p.alongM <= 200 + 20 * 1.6 + 0.5);
+  CHECK(p.alongM <= 200 + 20 * FollowConfig{}.maxPredictS + 0.5);
   // Faster: further out.
   CHECK(zoomForSpeed(31) < zoomForSpeed(13));
   // A far jump (after a tunnel) snaps instead of sliding.
@@ -548,6 +548,46 @@ TEST(follow_glides_along_the_route_between_fixes) {
   f.update(in);
   p = f.frame(30);
   CHECK_NEAR(p.alongM, 900, 0.5);
+}
+
+TEST(follow_neither_leaps_nor_runs_backwards) {
+  std::vector<dm::LatLon> route;
+  for (int i = 0; i <= 10; ++i) route.push_back(dm::destination({51.5, -0.1}, 0, i * 100.0));
+  FollowCamera f;
+  f.setRoute(route);
+  FollowInput in;
+  in.t = 10;
+  in.pos = route[2];
+  in.speedMps = 10;
+  in.onRoute = true;
+  in.alongM = 200;
+  f.update(in);
+  double last = f.frame(10.5).alongM;
+  // A late fix corrects the same moment: 16 m on, and it glides there.
+  in.alongM = 216;
+  f.update(in);
+  FollowPose p = f.frame(10.6);
+  CHECK(p.alongM - last < 8);
+  for (int i = 0; i < 20; ++i) p = f.frame(10.6 + i * 0.1);
+  CHECK_NEAR(p.alongM, 241, 1.0);
+  // The car has braked: the arrow waits for it.
+  in.t = 12.6;
+  in.alongM = 233;
+  in.pos = dm::destination(route[0], 0, 233);
+  in.speedMps = 2;
+  f.update(in);
+  last = p.alongM;
+  for (int i = 0; i < 40; ++i) {
+    p = f.frame(12.5 + i * 0.1);
+    CHECK(p.alongM >= last - 1e-9);
+    last = p.alongM;
+  }
+  // Another route: 200 m along the old one is not 200 m along the new one.
+  std::vector<dm::LatLon> next;
+  for (int i = 0; i <= 10; ++i) next.push_back(dm::destination(p.pos, 90, i * 100.0));
+  const dm::LatLon before = p.pos;
+  f.setRoute(next);
+  CHECK(dm::distanceM(f.frame(16.5).pos, before) < 3);
 }
 
 TEST(follow_junction_zoom_is_lower_when_the_turn_is_far) {
