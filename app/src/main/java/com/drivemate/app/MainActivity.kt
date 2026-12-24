@@ -439,7 +439,8 @@ class MainActivity : ComponentActivity() {
                                 ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
                             }
                         },
-                        testTomTom = { k -> TomTom(k).test() },
+                        testTomTom = { k -> online.use.forgetRefusals(); TomTom(k).test() },
+                        keyUse = online.use.summary(),
                         testHere = { k -> Here(k).test() },
                         onBack = { goHome() },
                     )

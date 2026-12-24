@@ -119,6 +119,9 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_route_eval PRIVATE dm_engine)
   add_executable(dm_drive_eval tools/drive_eval.cpp)
   target_link_libraries(dm_drive_eval PRIVATE dm_engine)
+  # Whole journeys, search to arrival, with GPS, driver and traffic faults.
+  add_executable(dm_journey_eval tools/journey_eval.cpp)
+  target_link_libraries(dm_journey_eval PRIVATE dm_engine)
   add_executable(dm_guide_eval tools/guide_eval.cpp)
   target_link_libraries(dm_guide_eval PRIVATE dm_engine)
   # Average speeds against the Department for Transport's.

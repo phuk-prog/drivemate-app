@@ -61,6 +61,9 @@ void GpsFilter::start(const GpsFix& fix) {
   t_ = lastFixT_ = fix.t;
   lastRawAccuracy_ = fix.accuracyM;
   rejectsInRow_ = 0;
+  acceptedInRow_ = 1;
+  frozenSince_ = -1.0;
+  lastRaw_ = fix.pos;
   started_ = true;
 }
 
@@ -155,25 +158,66 @@ GpsEstimate GpsFilter::makeEstimate(double t, bool coasting) {
   return e;
 }
 
-GpsEstimate GpsFilter::update(const GpsFix& fix) {
+// A fix that says nothing: carry on as if there had been none.
+GpsEstimate GpsFilter::ignore(double t) {
+  if (!started_) return est_;
+  propagate(t);
+  return makeEstimate(t_, t_ - lastFixT_ > cfg_.coastAfterS);
+}
+
+GpsEstimate GpsFilter::update(const GpsFix& raw) {
+  GpsFix fix = raw;
+  // No sense in it: no number, off the globe, or the 0,0 some receivers give before they know.
+  if (!std::isfinite(fix.t)) return est_;
+  if (!std::isfinite(fix.pos.lat) || !std::isfinite(fix.pos.lon) || std::fabs(fix.pos.lat) > 90.0 ||
+      std::fabs(fix.pos.lon) > 180.0 || (std::fabs(fix.pos.lat) < 0.01 && std::fabs(fix.pos.lon) < 0.01))
+    return ignore(fix.t);
+  if (!std::isfinite(fix.accuracyM) || fix.accuracyM <= 0.0) fix.accuracyM = 20.0;
+  if (!std::isfinite(fix.speedMps) || fix.speedMps < 0.0 || fix.speedMps > 90.0) fix.speedMps = kNoValue;
+  if (!std::isfinite(fix.bearingDeg)) fix.bearingDeg = kNoValue;
   if (!started_) {
     start(fix);
     return makeEstimate(fix.t, false);
   }
+  // Older than one already used, or the same one again.
+  if (fix.t <= lastFixT_) return ignore(t_);
+  // The very same place to the last digit while driving: the receiver is stuck, not the car.
+  if (fix.pos.lat == lastRaw_.lat && fix.pos.lon == lastRaw_.lon && (frozenSince_ >= 0.0 || est_.speedMps > 4.0)) {
+    if (frozenSince_ < 0.0) frozenSince_ = fix.t;
+    if (fix.t - frozenSince_ < cfg_.frozenS) return ignore(fix.t);
+  } else {
+    frozenSince_ = -1.0;
+  }
+  lastRaw_ = fix.pos;
   propagate(fix.t);
+  // Much better than the last: the errors of the poor ones went the same way, so do not lean on their average.
+  if (fix.accuracyM < 0.7 * lastRawAccuracy_) {
+    const double least = lastRawAccuracy_ / 1.5;
+    P_[0] = std::max(P_[0], least * least);
+    P_[5] = std::max(P_[5], least * least);
+  }
   lastRawAccuracy_ = fix.accuracyM;
-  const auto z = toLocal(fix.pos);
+  auto z = toLocal(fix.pos);
+  // It came after we had already moved on: where that puts the car now.
+  if (fix.t < t_) {
+    z[0] += x_[2] * (t_ - fix.t);
+    z[1] += x_[3] * (t_ - fix.t);
+  }
   const double sigma = std::max(1.0, fix.accuracyM / 1.5);
   const bool accepted = updatePosition(z[0], z[1], sigma);
   if (!accepted) {
     ++rejectedTotal_;
-    if (++rejectsInRow_ >= cfg_.maxRejectsBeforeReset) {
+    if (rejectsInRow_ == 0) rejectingSince_ = fix.t;
+    // (Only when it had settled: the first fix after a tunnel may itself be the false one.)
+    const bool leap = acceptedInRow_ >= 4 && std::hypot(z[0] - x_[0], z[1] - x_[1]) > cfg_.farJumpM && fix.t - lastFixT_ < 2.0 * cfg_.farJumpS;
+    if (++rejectsInRow_ >= cfg_.maxRejectsBeforeReset && (!leap || fix.t - rejectingSince_ >= cfg_.farJumpS)) {
       // Several fixes in a row disagree with us: we are the ones who are wrong.
       start(fix);
       return makeEstimate(fix.t, false);
     }
   } else {
     rejectsInRow_ = 0;
+    acceptedInRow_ = fix.t - lastFixT_ > 5.0 ? 1 : acceptedInRow_ + 1;
     lastFixT_ = fix.t;
   }
 
@@ -191,17 +235,23 @@ GpsEstimate GpsFilter::update(const GpsFix& fix) {
       updateVelocity(fix.speedMps * sb, fix.speedMps * cb, r);
     } else if (fix.speedMps < 0.5) {
       updateVelocity(0.0, 0.0, {0.09, 0.0, 0.0, 0.09});
+    } else {
+      // Crawling, or no direction given: the speed is known and the direction is most likely still the
+      // same. Without this a queue lets the position's wander spin the car round.
+      const double h = heading_ * kDegToRad, s = 0.3 + 0.5 * fix.speedMps;
+      updateVelocity(fix.speedMps * std::sin(h), fix.speedMps * std::cos(h), {s * s, 0.0, 0.0, s * s});
     }
   }
   recentreIfFar();
-  return makeEstimate(fix.t, !accepted && fix.t - lastFixT_ > cfg_.coastAfterS);
+  return makeEstimate(t_, !accepted && t_ - lastFixT_ > cfg_.coastAfterS);
 }
 
 GpsEstimate GpsFilter::predict(double t) {
   if (!started_) return est_;
+  if (!std::isfinite(t)) return est_;
   propagate(t);
   recentreIfFar();
-  return makeEstimate(t, t - lastFixT_ > cfg_.coastAfterS);
+  return makeEstimate(t_, t_ - lastFixT_ > cfg_.coastAfterS);
 }
 
 }  // namespace dm

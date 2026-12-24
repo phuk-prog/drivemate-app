@@ -17,7 +17,8 @@ class DriveController(
     private val toLat: Double = 0.0,
     private val toLon: Double = 0.0,
     private val plannedSeconds: Double = 0.0,
-    initialDelay: Double? = null,
+    /** Live traffic on the route picked in the preview. */
+    initialTraffic: com.drivemate.app.online.TrafficResult? = null,
     /** The driver's pace when the drive began. */
     private val pace: Double = 1.0,
     /** At the end of a drive that kept to its route: its real time over ours at pace 1. */
@@ -82,15 +83,14 @@ class DriveController(
         val e = last
         val done = e != null && navigation.replan(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN)
         if (done) {
-            trafficDelay = null
+            trafficAt = 0L
             onRoute(navigation.routePoints(), navigation.routeMarkers())
         }
-        _ui.value = _ui.value.copy(faster = null, steps = navigation.steps, routeChanged = _ui.value.routeChanged || done, trafficDelayS = trafficDelay)
+        _ui.value = _ui.value.copy(faster = null, steps = navigation.steps, routeChanged = _ui.value.routeChanged || done, trafficDelayS = if (done) null else _ui.value.trafficDelayS)
     }
 
     private val _ui = MutableStateFlow(Ui(steps = navigation.steps, toLat = toLat, toLon = toLon))
     private val startMs = android.os.SystemClock.elapsedRealtime()
-    @Volatile private var trafficDelay: Double? = initialDelay
 
     /** The route's points now (for the traffic refresh). */
     fun routePoints(): DoubleArray = navigation.routePoints()
@@ -109,10 +109,28 @@ class DriveController(
     /** How far along the route the car is, for the traffic refresh. */
     fun alongM(): Double = _ui.value.state?.alongM ?: 0.0
 
-    /** A new live traffic delay for the rest of the route (null: none known). */
-    fun setTrafficDelay(seconds: Double?) {
-        trafficDelay = seconds
-        _ui.value = _ui.value.copy(trafficDelayS = seconds)
+    /** When the live traffic shown was fetched; 0 when there is none. */
+    @Volatile private var trafficAt = 0L
+
+    /**
+     * New live traffic for the route [on] from [alongM] on; dropped if the route has changed since. With no
+     * answer the last one is kept while it is still worth something, then the usual delay for the time of day counts again.
+     */
+    fun setTraffic(on: DoubleArray, t: com.drivemate.app.online.TrafficResult?, alongM: Double, nowMs: Long) {
+        if (!on.contentEquals(navigation.routePoints())) return
+        if (t == null && nowMs - trafficAt < TRAFFIC_OLD_MS) return
+        trafficAt = if (t == null) 0L else nowMs
+        navigation.setDelays(t, alongM)
+        if (t == null) _ui.value = _ui.value.copy(trafficDelayS = null)
+    }
+
+    /** Live traffic is known for the route now. */
+    val hasTraffic get() = trafficAt > 0L
+
+    fun clearTraffic() {
+        trafficAt = 0L
+        navigation.setDelays(null, 0.0)
+        _ui.value = _ui.value.copy(trafficDelayS = null)
     }
 
     /** Live trouble on the route [on] (its points); dropped if the route has changed since. */
@@ -136,17 +154,18 @@ class DriveController(
     private var learned = false
 
     init {
+        if (initialTraffic != null) setTraffic(navigation.routePoints(), initialTraffic, 0.0, android.os.SystemClock.elapsedRealtime())
         onRoute(navigation.routePoints(), navigation.routeMarkers())
     }
 
     fun onEstimate(e: GpsFilter.Estimate, nowMs: Long) {
         // With live traffic its delay is added to clear roads; without, the usual delay for the time is in the time.
         val now = com.drivemate.app.engine.TripConditions.now(pace)
-        navigation.setConditions(if (trafficDelay == null) now else now.copy(busyness = com.drivemate.app.engine.TripConditions.QUIET))
+        navigation.setConditions(if (trafficAt == 0L) now else now.copy(busyness = com.drivemate.app.engine.TripConditions.QUIET))
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
         val s = navigation.update(e)
         if (s.rerouted) {
-            trafficDelay = null // it was for the old route
+            trafficAt = 0L // it was for the old route
             onRoute(navigation.routePoints(), navigation.routeMarkers())
         }
         s.say.forEach(voice::say)
@@ -178,7 +197,7 @@ class DriveController(
             headingDeg = if (e.speedMps > 1.5 && !e.headingDeg.isNaN()) e.headingDeg else prev.headingDeg,
             newRouteUntil = if (s.rerouted) nowMs + 4000 else prev.newRouteUntil,
             gpsLost = e.coasting,
-            trafficDelayS = trafficDelay,
+            trafficDelayS = s.liveDelayS,
             faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
             toLat = toLat, toLon = toLon,
         )
@@ -196,5 +215,8 @@ class DriveController(
     private companion object {
         /** After asking, whatever the answer, it is left alone for a while. */
         const val ASK_AGAIN_MS = 10 * 60_000L
+
+        /** Live traffic with no news for this long is not used any more. */
+        const val TRAFFIC_OLD_MS = 10 * 60_000L
     }
 }

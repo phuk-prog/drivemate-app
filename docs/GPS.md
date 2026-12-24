@@ -5,6 +5,7 @@
 - **Filters each fix** with DriveMate's own Kalman filter (position and velocity, in metres). It uses the phone's Doppler speed and bearing, rejects jumps it can't believe (more than 5 sigma), and resets if the receiver keeps insisting. `engine/src/gps_filter.cpp`
 - **Keeps going with no signal.** Between fixes the filter predicts, and says it is coasting and how unsure it is.
 - **Places the car on the route.** `engine/src/route_matcher.cpp` snaps the estimate to the planned route, weighing distance, direction and expected progress. In tunnels it follows the route's curves at the average speed of the last ~8 s.
+- **Trouble on the way** (false fixes, tall buildings, queues in tunnels, turning back): see JOURNEY_TESTS.md.
 - **Off route, without false alarms.** There are three ways to be judged off route:
   - Turned off: more than 20 m away (more if accuracy is poor) and heading more than 35° off the route, for 2 fixes.
   - Drifted off: more than 35 m away, for 3 fixes.

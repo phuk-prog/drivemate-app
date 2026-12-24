@@ -36,6 +36,11 @@ struct GpsFilterConfig {
   double accelSigma = 3.0;       // m/s², how hard a car may change speed or turn
   double gateSigma2 = 25.0;      // reject fixes beyond 5 sigma
   int maxRejectsBeforeReset = 3; // then trust the receiver again
+  // A leap of farJumpM that no car could make is not believed until the receiver has
+  // kept to it for this long: reflections and jamming give several false fixes in a row.
+  double farJumpM = 120.0;
+  double farJumpS = 12.0;
+  double frozenS = 25.0;         // how long a place repeated to the last digit while driving is not believed
   double coastAfterS = 1.5;      // no fix for this long = coasting
   double recentreM = 10000.0;    // move the flat frame's origin after this distance
   // Phone GPS error drifts slowly, so averaging fixes does not remove it: the
@@ -68,6 +73,7 @@ class GpsFilter {
   void updateVelocity(double vx, double vy, const std::array<double, 4>& r);
   void recentreIfFar();
   GpsEstimate makeEstimate(double t, bool coasting);
+  GpsEstimate ignore(double t);
   std::array<double, 2> toLocal(LatLon p) const;
   LatLon toLatLon(double x, double y) const;
 
@@ -81,6 +87,10 @@ class GpsFilter {
   double lastRawAccuracy_ = 0.0;
   double heading_ = 0.0;
   int rejectsInRow_ = 0;
+  int acceptedInRow_ = 0;  // since the start or the last long gap
+  double rejectingSince_ = 0.0;
+  LatLon lastRaw_;
+  double frozenSince_ = -1.0;
   int rejectedTotal_ = 0;
   bool started_ = false;
   GpsEstimate est_;

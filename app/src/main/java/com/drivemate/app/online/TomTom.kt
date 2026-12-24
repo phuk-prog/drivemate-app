@@ -181,10 +181,12 @@ class TomTom(private val key: String, private val base: String = "https://api.to
         val starts = ArrayList<Int>()
         val ends = ArrayList<Int>()
         val levels = ArrayList<Int>()
+        val delays = ArrayList<Double>()
         val secs = route.optJSONArray("sections") ?: JSONArray()
         for (i in 0 until secs.length()) {
             val s = secs.getJSONObject(i)
             if (s.optString("sectionType") != "TRAFFIC") continue
+            delays += s.optDouble("delayInSeconds", 0.0).let { if (it.isFinite() && it > 0) it else 0.0 }
             starts += s.getInt("startPointIndex")
             ends += s.getInt("endPointIndex")
             levels += TrafficLayer.level(
@@ -192,14 +194,17 @@ class TomTom(private val key: String, private val base: String = "https://api.to
             )
         }
         val travel = sum.getDouble("travelTimeInSeconds")
-        val delay = sum.getDouble("trafficDelayInSeconds")
+        // The delay it names can leave out ordinary busy roads; against the same way with no traffic it is all there.
+        val clear = sum.optDouble("noTrafficTravelTimeInSeconds", travel)
+        val delay = maxOf(sum.getDouble("trafficDelayInSeconds"), if (clear.isFinite()) travel - clear else 0.0)
         require(travel.isFinite() && travel >= 0 && delay.isFinite() && delay >= 0)
         require(starts.indices.all { starts[it] >= 0 && ends[it] >= starts[it] && ends[it] < points.size / 2 })
         return TrafficResult(
             travelS = travel,
-            noTrafficS = sum.optDouble("noTrafficTravelTimeInSeconds", travel),
+            noTrafficS = clear,
             delayS = delay,
             points = points, starts = starts.toIntArray(), ends = ends.toIntArray(), levels = levels.toIntArray(),
+            delays = delays.toDoubleArray(),
         )
     }
 

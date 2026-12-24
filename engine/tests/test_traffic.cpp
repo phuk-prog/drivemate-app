@@ -188,3 +188,18 @@ TEST(trouble_is_said_in_uk_units) {
   i.kind = IncidentKind::Queue;
   CHECK_EQ(dm::incidentTitle(i), std::string("Queue"));
 }
+
+TEST(delays_sit_in_their_queue_and_count_down) {
+  const auto ours = road(kStart, 90, 0, 10000);
+  const auto theirs = road(kStart, 90, 0, 10000, 3);
+  // 5 minutes in all: 4 in a queue from 4 to 6 km, the rest spread along.
+  const auto d = dm::layDelays(ours, theirs, {{40, 60, 2, 240.0}}, 300.0, 0.0);
+  CHECK_NEAR(d.aheadS(0, 10000), 300.0, 1.0);
+  CHECK_NEAR(d.aheadS(4000, 10000), 240.0 + 36.0, 3.0);
+  CHECK_NEAR(d.aheadS(5000, 10000), 120.0 + 30.0, 4.0);
+  CHECK_NEAR(d.aheadS(6100, 10000), 23.4, 1.0);
+  CHECK_NEAR(d.aheadS(10000, 10000), 0.0, 0.1);
+  // Pieces that add up to more than the whole: the whole is what counts. No sense in the figures: no delay.
+  CHECK_NEAR(dm::layDelays(ours, theirs, {{10, 20, 1, 100.0}, {30, 40, 1, 100.0}}, 120.0, 0.0).aheadS(0, 10000), 120.0, 0.5);
+  CHECK_NEAR(dm::layDelays(ours, theirs, {{10, 20, 1, std::nan("")}}, std::nan(""), 0.0).aheadS(0, 10000), 0.0, 0.01);
+}
