@@ -521,10 +521,9 @@ TEST(guidance_lanes_on_two_way_roads) {
   const auto quiet = dm::buildGuidance(on, t, at(0, 300), nullptr, &pocket), warned = dm::buildGuidance(on, t, at(0, 300), nullptr, &trap);
   CHECK_EQ(quiet.steps.size(), static_cast<size_t>(2));
   CHECK_EQ(warned.steps.size(), static_cast<size_t>(2));
-  CHECK_EQ(quiet.passes.size(), static_cast<size_t>(1));
+  CHECK(quiet.passes.empty());  // keeping left is fine: nothing to show
   CHECK_EQ(warned.passes.size(), static_cast<size_t>(1));
-  if (quiet.passes.empty() || warned.passes.empty()) return;
-  CHECK(!quiet.passes[0].say);
+  if (warned.passes.empty()) return;
   CHECK(warned.passes[0].say);
 }
 

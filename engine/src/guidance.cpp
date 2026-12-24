@@ -431,6 +431,24 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     p.dual = p.speedLimitMph >= 50 && t->get("oneway") == "yes";
     g.pieces.push_back(p);
   }
+  // A few metres of road without a limit, or with another (a crossing carriageway's), between two stretches with the
+  // same one: a gap in the map, not a change of limit.
+  for (size_t i = 1; i < g.pieces.size();) {
+    size_t e = i;
+    while (e < g.pieces.size() && g.pieces[e].speedLimitMph != g.pieces[i - 1].speedLimitMph) ++e;
+    const int limit = g.pieces[i - 1].speedLimitMph;
+    if (e == i) {
+      ++i;
+      continue;
+    }
+    const bool blank = std::all_of(g.pieces.begin() + static_cast<long>(i), g.pieces.begin() + static_cast<long>(e), [](const RoadPiece& p) { return p.speedLimitMph == 0; });
+    if (e < g.pieces.size() && limit > 0 && c.d[e] - c.d[i] < (blank ? 150.0 : 40.0)) {
+      for (size_t k = i; k < e; ++k) g.pieces[k].speedLimitMph = limit;
+      i = e + 1;
+    } else {
+      ++i;
+    }
+  }
   for (size_t i = 0; i < n; ++i) {
     const Tags* nt = tags.node(route.nodeIds[i]);
     if (nt && nt->get("highway") == "speed_camera") g.camerasAtM.push_back(c.d[i]);
@@ -476,6 +494,8 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
 
   auto pass = [&](const LaneHint& lanes, size_t i, const Tags& out, const Tags& in) {
     if (lanes.arrows.empty()) return;
+    // On a two-way road the usual extra lane is a pocket for turning right: whoever keeps left is fine.
+    if (!isOneway(in) && lanes.use.front()) return;
     for (const std::string& a : lanes.follow)
       if (!a.empty() && a != "through" && a != "none") return;  // not what a driver would call straight on
     LanePass p;

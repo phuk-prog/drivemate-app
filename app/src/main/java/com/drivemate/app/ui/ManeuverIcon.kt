@@ -212,15 +212,15 @@ internal fun laneAngle(arrow: String): Double? = when (arrow) {
  */
 @Composable
 fun LaneStrip(lanes: com.drivemate.app.engine.Navigation.Lanes, modifier: Modifier = Modifier) {
-    val many = lanes.arrows.size > 5
-    val size = if (many) 34.dp else 46.dp
-    androidx.compose.foundation.layout.Row(
-        modifier.semantics { contentDescription = "Lanes" },
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(
-            if (many) 3.dp else 8.dp, Alignment.CenterHorizontally),
-    ) {
-        lanes.arrows.forEachIndexed { i, a ->
-            LaneArrow(a, lanes.use.getOrElse(i) { false }, lanes.best.getOrElse(i) { false }, lanes.follow.getOrElse(i) { "" }, size)
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.semantics { contentDescription = "Lanes" }, contentAlignment = Alignment.Center) {
+        val n = lanes.arrows.size.coerceAtLeast(1)
+        val gap = if (n > 5) 4.dp else 10.dp
+        // As big as fits, up to a size that is read at a glance.
+        val size = ((maxWidth - gap * (n - 1)) / n).coerceAtMost(76.dp)
+        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
+            lanes.arrows.forEachIndexed { i, a ->
+                LaneArrow(a, lanes.use.getOrElse(i) { false }, lanes.best.getOrElse(i) { false }, lanes.follow.getOrElse(i) { "" }, size)
+            }
         }
     }
 }
