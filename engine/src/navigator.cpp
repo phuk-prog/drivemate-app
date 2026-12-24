@@ -524,7 +524,11 @@ NavState Navigator::update(const GpsEstimate& raw) {
     if (to <= 0.0) continue;
     const bool stepNear = s.stepIndex >= 0 && s.toStepM - to < 150.0 && s.toStepM <= s.laneRangeM && !steps[s.stepIndex].lanes.use.empty();
     // They take the place of the next turn on the screen, so only when they are the next thing to know.
-    if ((to <= 0.5 * laneRangeM(s.road, s.speedLimitMph, est.speedMps) * (newStep ? 1.3 : 1.0) || passNow_ == k) && (s.stepIndex < 0 || to < s.toStepM) && !stepNear) s.passIndex = k, s.toPassM = to;
+    // Its lanes have not begun: nor does a later one's show yet.
+    if (along < guidance_.passes[k].fromM) break;
+    // Someone has to move over: as early as for a turn.
+    const double share = guidance_.passes[k].say && s.road.motorway ? 1.0 : 0.5;
+    if ((to <= share * laneRangeM(s.road, s.speedLimitMph, est.speedMps) * (newStep ? 1.3 : 1.0) || passNow_ == k) && (s.stepIndex < 0 || to < s.toStepM) && !stepNear) s.passIndex = k, s.toPassM = to;
     break;
   }
   passNow_ = s.passIndex;
@@ -609,7 +613,7 @@ void Navigator::passes(const GpsEstimate& est, NavState& s) {
   if (s.passIndex < 0 || !s.say.empty() || est.coasting) return;
   const LanePass& p = guidance_.passes[static_cast<size_t>(s.passIndex)];
   const double v = std::max(est.speedMps, 5.0);
-  if (!p.say || std::fabs(p.atM - passSaidAtM_) < 1.0 || s.toPassM > std::clamp(v * 15.0, 150.0, 500.0) || s.toPassM < v * 5.0) return;
+  if (!p.say || std::fabs(p.atM - passSaidAtM_) < 1.0 || s.toPassM > (s.road.motorway ? 1000.0 : std::clamp(v * 15.0, 150.0, 500.0)) || s.toPassM < v * 5.0) return;
   // The turn itself is about to be said, or anything was a moment ago.
   if (est.t - lastPromptT_ < cfg_.minPromptGapS || (s.stepIndex >= 0 && s.toStepM < v * 14.0)) return;
   // Only the lanes that go on, not the one for the turn after: that comes with the turn.

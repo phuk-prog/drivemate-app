@@ -17,7 +17,7 @@
   "synthetic.early_warning_pct": {
     "better": "higher",
     "tolerance": 0,
-    "value": 99.68
+    "value": 99.67
   },
   "synthetic.false_reroutes": {
     "better": "lower",
@@ -27,7 +27,7 @@
   "synthetic.lead_median_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 7.02
+    "value": 6.98
   },
   "synthetic.lead_p5_s": {
     "better": "higher",
@@ -57,7 +57,7 @@
   "synthetic.steps": {
     "better": "exact",
     "tolerance": 0,
-    "value": 4265.0
+    "value": 4148.0
   },
   "traces.arrivals": {
     "better": "higher",

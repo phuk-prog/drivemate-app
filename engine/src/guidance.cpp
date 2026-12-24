@@ -302,6 +302,32 @@ int lanesBefore(const Ctx& c, size_t until) {
   return std::atoi(c.piece[k]->get("lanes").c_str());
 }
 
+int laneCount(const Tags& t) { return std::atoi(t.get("lanes").c_str()); }
+
+// Staying on a fast road past an exit: how many lanes it had for the people already on it, half a mile before (one opened
+// for the exit since then has nobody in it), and where the widest part starts.
+struct FastLanes {
+  int usual = 0;
+  double openedM = 0.0;
+};
+FastLanes fastLanesBefore(const Ctx& c, size_t i) {
+  const int now = laneCount(*c.piece[i - 1]);
+  FastLanes f{now, 0.0};
+  bool wide = true;
+  for (size_t k = i; k-- > 0 && c.d[i] - c.d[k + 1] < 800.0;) {
+    if (isLink(*c.piece[k])) {
+      // Just joined, on the left: in the very lanes that leave.
+      if (wide) f.usual = now;
+      return f;
+    }
+    const int lanes = laneCount(*c.piece[k]);
+    if (lanes <= 0) continue;
+    if (lanes < now && wide) wide = false, f.openedM = c.d[k + 1];
+    f.usual = std::min(f.usual, lanes);
+  }
+  return f;
+}
+
 void fillRoad(Step& s, const Tags& out) {
   s.road = displayRoad(out);
   s.ref = refOf(out);
@@ -517,6 +543,40 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     p.say = !lanes.use.front() && !(before > 0 && static_cast<int>(lanes.use.size()) > before) && !(isMotorway(in) && before == 0);
     if (!g.passes.empty() && p.atM - g.passes.back().atM < 40.0 && g.passes.back().lanes.arrows == lanes.arrows) g.passes.pop_back();
     g.passes.push_back(p);
+  };
+  // Staying on a motorway or dual carriageway past an exit. Lanes that leave are shown, and said when people are in them.
+  auto stay = [&](LaneHint lanes, size_t i, const Tags& out, const Tags& in, bool exitLeft) {
+    const int now = laneCount(in), after = laneCount(out);
+    const bool drops = now > 0 && after > 0 && after < now;
+    const auto used = std::count(lanes.use.begin(), lanes.use.end(), true);
+    // Fewer lanes for us than there are beyond: the paint is about something else.
+    if (drops && !lanes.arrows.empty() && used < after) lanes = LaneHint{};
+    if (drops && lanes.arrows.empty()) {
+      // The paint says that the lane by the exit goes on too.
+      const std::string paint = c.lanesUpTo(i);
+      const std::string outer = paint.empty() ? "" : exitLeft ? paint.substr(0, paint.find('|')) : paint.substr(paint.rfind('|') + 1);
+      if (std::count(paint.begin(), paint.end(), '|') + 1 == now && outer.find("through") != std::string::npos) return;
+      // No paint on the map, but the number of lanes is: four before the exit and three after it.
+      for (int k = 0; k < now; ++k) {
+        const bool ours = exitLeft ? k >= now - after : k < after;
+        lanes.arrows.push_back(ours ? "through" : exitLeft ? "slight_left" : "slight_right");
+        lanes.use.push_back(ours);
+        lanes.follow.push_back(ours ? "through" : "");
+      }
+    }
+    const size_t before = g.passes.size();
+    const double lastM = before ? g.passes.back().atM : -1.0;
+    pass(lanes, i, out, in);
+    if (g.passes.empty() || (g.passes.size() == before && g.passes.back().atM == lastM) || g.passes.back().point != static_cast<int>(i)) return;
+    if (!drops) return;
+    const FastLanes had = fastLanesBefore(c, i);
+    LanePass& p = g.passes.back();
+    p.say = had.usual > after;
+    if (p.say) return;
+    // A lane opened for the exit: on the screen once it is there, or the road would seem to lose the lane the driver
+    // is in. Gone in a moment: not at all.
+    if (had.openedM > 0.0 && c.d[i] - had.openedM < 250.0) g.passes.pop_back();
+    else p.fromM = had.openedM;
   };
   for (size_t i = 1; i + 1 < n; ++i) {
     const size_t at = i;  // i moves on past a roundabout
@@ -796,14 +856,14 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       const std::string markings = c.lanesUpTo(at);
       const bool forkArrows = others.size() == 1 && markings.find("slight_left") != std::string::npos &&
                               markings.find("slight_right") != std::string::npos && markings.find("through") == std::string::npos;
-      // The exit takes lanes with it: whoever is in them must move over to stay on.
-      const bool lanesDrop = std::atoi(out.get("lanes").c_str()) > 0 && std::atoi(out.get("lanes").c_str()) < std::atoi(in.get("lanes").c_str()) &&
-                             lanesBefore(c, i) >= std::atoi(in.get("lanes").c_str());
       for (const auto& o : others)
         if (std::fabs(o.first) < 60.0 && std::fabs(o.first - takenRel) >= 1.0 && std::fabs(o.first - takenRel) < 45.0 &&
-            (forkArrows || (isFast(in) && isFast(out) && isFast(*o.second)) || (isFast(in) && isFast(out) && isLink(*o.second) && lanesDrop)))
+            (forkArrows || (isFast(in) && isFast(out) && isFast(*o.second))))
           parting = &o;
       s.lanes = c.lanesOut(at, takenRel);
+      // Paint that leaves fewer lanes for us than the road has beyond the exit is about something else.
+      if (isFast(in) && isFast(out) && laneCount(out) < laneCount(in) &&
+          std::all_of(others.begin(), others.end(), [](const auto& o) { return isLink(*o.second); }) && std::count(s.lanes.use.begin(), s.lanes.use.end(), true) < laneCount(out)) s.lanes = LaneHint{};
       // The paint itself says it is no straight on: our lanes have only a left or right arrow.
       const bool sideArrow = !s.lanes.arrows.empty() && std::none_of(s.lanes.follow.begin(), s.lanes.follow.end(), [](const std::string& a) {
         return a == "through" || a == "none";
@@ -844,7 +904,11 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         }
       }
       // Nothing to do. If some lanes leave the road here, the screen shows which stay on it.
-      pass(s.lanes, i, out, in);
+      if (isFast(in) && isFast(out) && !others.empty() &&
+          std::all_of(others.begin(), others.end(), [&](const auto& o) { return isLink(*o.second) && (o.first < takenRel) == (others.front().first < takenRel); }))
+        stay(s.lanes, i, out, in, others.front().first < takenRel);
+      else
+        pass(s.lanes, i, out, in);
       continue;
     }
 

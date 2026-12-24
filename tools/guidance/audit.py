@@ -127,6 +127,26 @@ def main():
         for s in j.passes:
             n["straight on"] += 1
             lanes(j, s, "straight on")
+        # Staying on a fast road while a marked lane leaves it: no card, so the lanes must be there. Not for a lane that
+        # opens in the last 250 m, for the exit: nobody is in it.
+        for k, e in j.junctions.items():
+            i = int(k)
+            a, b = j.road(i - 1), j.road(i)
+            if a[1] not in ("motorway", "trunk") or b[1] not in ("motorway", "trunk") or not all(x[1].endswith("_link") for x in e[1:]):
+                continue
+            wide, after = int(a[8] or 0), int(b[8] or 0)
+            if not 0 < after < wide or any(s["point"] == i for s in j.steps) or not near(j, "L", j.points[i], 12):
+                continue
+            q = i - 1
+            while q > 0 and int(j.road(q)[8] or 0) >= wide:
+                q -= 1
+            if j.at[i] - j.at[q + 1] < 250:
+                continue
+            n["marked"] += 1
+            shown = any(abs(p["at"] - j.at[i]) < 60 for p in j.passes)
+            n["marked shown"] += shown
+            if not shown:
+                note("marked", j, {"point": i}, f"staying on {b[3]}, {a[6]}, {wide} lanes to {after}")
         # A real corner at a junction, and not a word about it.
         for k, e in j.junctions.items():
             i = int(k)

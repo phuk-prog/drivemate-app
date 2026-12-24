@@ -50,7 +50,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     )
 
     /** A junction to go straight through where some lanes leave the road: nothing to do, only the right lanes to be in. */
-    data class Pass(val road: String, val lanes: Lanes)
+    data class Pass(val road: String, val lanes: Lanes) {
+        /** "Stay on the M6" on a motorway, where lanes peel off to an exit; "Straight on" at any other junction. */
+        fun label(motorway: Boolean) = if (motorway && road.isNotBlank()) "Stay on $road" else "Straight on"
+    }
 
     /** Somewhere on this drive where our map and the online service disagree. Only what our map says is kept. */
     data class Difference(
