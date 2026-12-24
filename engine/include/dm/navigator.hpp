@@ -168,6 +168,7 @@ class Navigator {
   bool settled_ = false;    // the receiver has known where it is
   LatLon anchor_;           // where the car has been standing, and since when
   double anchorT_ = -1.0;
+  double sayStop_ = -1.0;   // a stop was reached then, not yet said
   double stoppedT_ = -1.0;  // when the car last moved
   double drivenM_ = 1e9, drivenT_ = 0.0;  // driven since last on the line
   int other_ = 0;      // fixes in a row where the GPS as it is, not as put right, is on another road

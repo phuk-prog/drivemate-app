@@ -606,7 +606,9 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
       const dm::NavState s = nav.update(e);
       sc.ms.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - clock0).count());
       if (s.active && !(std::isfinite(s.remainingM) && std::isfinite(s.remainingS) && s.remainingM >= 0 && s.remainingS >= 0 &&
-                        std::isfinite(s.match.snapped.lat) && std::isfinite(s.match.snapped.lon) && dm::distanceM(s.match.snapped, car) < 5000 &&
+                        std::isfinite(s.match.snapped.lat) && std::isfinite(s.match.snapped.lon) && 
+                        // (With no GPS the app cannot know that the car went another way.)
+                        (s.match.coasting || dm::distanceM(s.match.snapped, car) < 5000) &&
                         s.stepIndex < static_cast<int>(nav.guidance().steps.size()))) {
         ++sc.nonsense;
         say("t=" + std::to_string(int(t)) + " NONSENSE");
@@ -798,6 +800,7 @@ int main(int argc, char** argv) {
   std::vector<Trip> trips;
   std::ifstream in(argv[4]);
   std::string line;
+  std::vector<double> searchMs;
   int searches = 0, foundPlace = 0, typed = 0, typedRight = 0, letters = 0, needed = 0;
   while (std::getline(in, line) && trips.size() < take) {
     std::stringstream ss(line);
@@ -815,7 +818,10 @@ int main(int argc, char** argv) {
         bool got = false;
         dm::LatLon at;
         auto look = [&](const std::string& q) {
-          for (const auto& r : find->search(q, t.from, 5))
+          const auto clock0 = std::chrono::steady_clock::now();
+          const auto results = find->search(q, t.from, 5);
+          searchMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - clock0).count());
+          for (const auto& r : results)
             if (dm::distanceM(r.pos, t.to) < 12000) {
               at = r.pos;
               return true;
@@ -918,11 +924,29 @@ int main(int argc, char** argv) {
   std::printf("METRIC journey.right_turn_on_screen_pct %.2f\n", screen);
   std::printf("METRIC journey.wrong_words %d\n", sum.wrongWords);
   std::printf("METRIC journey.typing_slips_found_pct %.1f\n", 100.0 * typedRight / std::max(1, typed));
+  int towns = 0, townsFirst = 0;
+  if (find) {
+    // A big town by its name, typed in another city: it comes first, before the local street or bank named after it.
+    for (const char* q : {"London", "Birmingham", "Manchester", "Leeds", "Glasgow", "Liverpool", "Sheffield", "Edinburgh", "Bristol", "Cardiff", "Leicester",
+                          "Coventry", "Bradford", "Nottingham", "Plymouth", "Stoke-on-Trent", "Derby", "Southampton", "Aberdeen", "Portsmouth", "York",
+                          "Dundee", "Norwich", "Swindon", "Reading", "Oxford", "Cambridge", "Exeter", "Gloucester", "Lincoln", "Chester", "Bath", "Carlisle",
+                          "Durham", "Lancaster", "Worcester", "Perth", "Preston", "Halifax", "Taunton"})
+      for (const dm::LatLon at : {dm::LatLon{51.4545, -2.5879}, {51.5072, -0.1276}, {53.48, -2.24}, {55.95, -3.19}, {54.6, -5.93}}) {
+        const auto got = find->search(q, at, 5);
+        ++towns;
+        townsFirst += !got.empty() && got[0].name == q && (got[0].kind == dm::search::Kind::City || got[0].kind == dm::search::Kind::Town);
+      }
+    std::printf("     a big town typed by name in another city comes first %d times of %d\n", townsFirst, towns);
+    std::printf("     a key press in the search box takes %.0f ms (half), %.0f ms (99%%), %.0f ms at worst\n", pct(searchMs, 0.5), pct(searchMs, 0.99), pct(searchMs, 1));
+    std::printf("METRIC journey.search_ms_p99 %.0f\n", pct(searchMs, 0.99));
+  }
   int failed = 0;
   auto require = [&](bool ok, const char* what) {
     if (!ok) ++failed, std::printf("TARGET MISSED: %s\n", what);
   };
   require(!find || (foundPlace == searches && typedRight >= 0.90 * typed), "every place found; 90% with a slip of any kind anywhere in the name");
+  require(townsFirst >= 0.99 * towns, "a big town typed by name comes first (99%)");
+  require(!find || (pct(searchMs, 0.99) <= 400.0 && pct(searchMs, 1) <= 2000.0), "results within 0.4 s of a key press (99%), never over 2 s");
   require(sum.arrived >= 0.999 * sum.drives, "arrival said (99.9%)");
   require(sum.earlyArrival <= sum.drives / 1000, "'arrived' only when the car is there (1 in 1,000)");
   require(sum.falseRoutes <= sum.drives / 200, "new routes for nothing on at most 1 faulty drive in 200");

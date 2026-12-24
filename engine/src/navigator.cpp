@@ -451,10 +451,15 @@ NavState Navigator::update(const GpsEstimate& raw) {
       ((stoppedFor >= 5.0 && distanceM(est.pos, *stop_) < 70.0) ||
        (standingFor >= cfg_.parkedS && distanceM(est.pos, *stop_) < cfg_.parkedWithinM) ||
        (m.onRoute && stopAtM_ >= 0.0 && ((stoppedFor >= 5.0 && std::fabs(along - stopAtM_) < 60.0) || along > stopAtM_ + 30.0)))) {
-    if (est.t - lastPromptT_ >= cfg_.minPromptGapS) {
+    stop_.reset();  // at once: a wrong turn in the next seconds must not lead back to it
+    sayStop_ = est.t;
+  }
+  if (sayStop_ >= 0.0 && est.t - lastPromptT_ >= cfg_.minPromptGapS) {
+    const bool fresh = est.t - sayStop_ < 20.0;
+    sayStop_ = -1.0;
+    if (fresh) {
       s.say.push_back("You have reached your stop");
       lastPromptT_ = est.t;
-      stop_.reset();
       return s;
     }
   }

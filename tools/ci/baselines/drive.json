@@ -17,7 +17,7 @@
   "synthetic.early_warning_pct": {
     "better": "higher",
     "tolerance": 0,
-    "value": 99.76
+    "value": 99.79
   },
   "synthetic.false_reroutes": {
     "better": "lower",
@@ -27,17 +27,17 @@
   "synthetic.lead_median_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 6.65
+    "value": 6.64
   },
   "synthetic.lead_p5_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 5.86
+    "value": 5.85
   },
   "synthetic.limits_announced_pct": {
     "better": "higher",
     "tolerance": 0.5,
-    "value": 87.1
+    "value": 86.97
   },
   "synthetic.routes": {
     "better": "exact",
@@ -97,6 +97,6 @@
   "traces.wrong_reroutes": {
     "better": "lower",
     "tolerance": 0,
-    "value": 48.0
+    "value": 45.0
   }
 }

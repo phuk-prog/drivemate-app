@@ -273,6 +273,9 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
         // The whole name typed ("bedminster"): the place itself before streets named after it.
         // A town before its station or hotel of the same name.
         if (tier == 0 && nameWords.size() == qw.size() && lastExact) res.score -= res.kind == Kind::Poi ? 2 : 7;
+        // A city or a big town by its whole name is what is meant, however far away: "leeds" typed in Bristol is
+        // not the Leeds Building Society there.
+        if (tier == 0 && nameWords.size() == qw.size() && lastExact && (res.kind == Kind::City || res.kind == Kind::Town)) res.score -= res.kind == Kind::City ? 40 : 10;
         // A typed word names its area too ("edinburgh castle" -> the one in Edinburgh).
         if (tier < 3) {
           for (const auto& aw : areaWords)
