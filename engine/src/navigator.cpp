@@ -44,6 +44,7 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
       const Route first = core_.routes(from, *stop_, o).front();
       use(joinRoutes(first, core_.routes(*stop_, to_, o).front()));
       stopAtM_ = RouteLine(first.points).lengthM();
+      stopEnd_ = first.points.back();
     } else {
       use(core_.routes(from, to_, o).front());
     }
@@ -447,9 +448,11 @@ NavState Navigator::update(const GpsEstimate& raw) {
   if (anchorT_ < 0.0 || distanceM(est.pos, anchor_) > std::max(20.0, 2.0 * est.accuracyM)) anchor_ = est.pos, anchorT_ = est.t;
   const double standingFor = std::max(stoppedFor, est.t - anchorT_);
   // The stop on the way: reached when the car stands beside it, or has gone by it. Later routes leave it out.
+  // Beside it: the place asked for, or where the road to it ends (round a services car park the two can be far apart).
+  const double toStop = !stop_ ? 1e9 : std::min(distanceM(est.pos, *stop_), stopAtM_ >= 0.0 ? distanceM(est.pos, stopEnd_) : 1e9);
   if (stop_ && !m.coasting &&
-      ((stoppedFor >= 5.0 && distanceM(est.pos, *stop_) < 70.0) ||
-       (standingFor >= cfg_.parkedS && distanceM(est.pos, *stop_) < cfg_.parkedWithinM) ||
+      ((stoppedFor >= 5.0 && toStop < 70.0) ||
+       (standingFor >= cfg_.parkedS && toStop < cfg_.parkedWithinM) ||
        (m.onRoute && stopAtM_ >= 0.0 && ((stoppedFor >= 5.0 && std::fabs(along - stopAtM_) < 60.0) || along > stopAtM_ + 30.0)))) {
     stop_.reset();  // at once: a wrong turn in the next seconds must not lead back to it
     sayStop_ = est.t;

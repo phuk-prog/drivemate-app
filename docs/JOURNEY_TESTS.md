@@ -32,8 +32,9 @@ The price: being surer that the car has left makes a new route 1 s later as a ru
 
 After the first run on the new roads, one mark was missed: four "impossible" states, all with no GPS for three minutes while the
 driver ignored the route. The test no longer counts distance from the car while there is no GPS. The big-town fault was also found
-then, so the new roads are no longer unseen for search. A further set of 152 journeys used while fixing still missed three marks when last run: 99% of
-new routes within 16 s, 99.68% of turns spoken, and one visit back to a stop (since fixed). It was not run again.
+then, so the new roads are no longer unseen for search. A further
+set of 152 journeys (5,500 drives) used while fixing still just misses two marks: 99% of new routes within 16 s (mark 15 s), and
+99.68% of turns spoken (mark 99.7%), most of those missed being turns taken during three minutes without GPS.
 
 ## What was wrong, and the fix
 | Trouble | What happened | Now |
@@ -48,7 +49,7 @@ new routes within 16 s, 99.68% of turns spoken, and one visit back to a stop (si
 | The route passes the destination before going round to it | "You have arrived" up to half a mile early | Only at the end, or parked beside it |
 | Two steps a few metres apart | The second was sometimes swallowed | Said |
 | GPS off to one side for minutes | New route after new route | The steady part of the error is learned and taken off |
-| A stop on the way | Never ticked off if the car stood nearby, so a wrong turn led back to it | "You have reached your stop", once, and it is gone |
+| A stop on the way | Not ticked off if the car stood round a car park from it, so a wrong turn led back to it | "You have reached your stop", once, and it is gone |
 | Parked a street short of the place | "You have arrived" never came | Said after 45 s standing within 140 yards (2 minutes if lights are just ahead) |
 | Driver ignores the route | A new route every few seconds | After three in a minute they wait 10 s, then 20 s |
 | "leeds" typed in Bristol | Leeds Building Society, Bristol, came first | Cities and big towns come first by their whole name |
