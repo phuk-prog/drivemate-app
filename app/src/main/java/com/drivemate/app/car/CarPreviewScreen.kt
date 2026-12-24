@@ -69,6 +69,7 @@ class CarPreviewScreen(car: CarContext) : Screen(car) {
             val row = Row.Builder().setTitle("${durationText(o.secondsWith(live))} · arrive ${arrivalText(o.secondsWith(live))}")
             row.addText(distanceText(o.metres) + if (o.via.isNotEmpty()) " · via ${o.via.joinToString(", ")}" else "")
             row.addText(if (o.firstAction.isNotEmpty()) "At the start · ${o.firstAction}" else reason(o, plan.options) + if (delay >= 60) " · traffic +${(delay / 60).toInt()} min" else "")
+            if (o.closed) row.setTitle("Road closed on this way · ${durationText(o.secondsWith(live))}")
             list.addItem(row.build())
         }
         return b.setItemList(list.build())

@@ -34,6 +34,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "dm/geo.hpp"
@@ -45,6 +46,23 @@ class RoutingError : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+// Something live on a road, from an online provider: its line (in the direction
+// of travel), and what it costs or that the road is shut.
+struct LiveLine {
+  std::vector<LatLon> points;
+  double delayS = 0.0;
+  bool closed = false;
+};
+
+// Live trouble on the core's own roads: what each road and direction costs more
+// than usual. Made by RoutingCore::liveRoads, and only good for that core.
+struct LiveRoads {
+  std::unordered_map<int32_t, int32_t> extraMs;
+  std::unordered_set<int32_t> closed;
+  const void* core = nullptr;
+  bool empty() const { return extraMs.empty(); }
+};
+
 struct RouteOptions {
   bool avoidMotorways = false;
   bool avoidTolls = false;
@@ -52,6 +70,10 @@ struct RouteOptions {
   bool avoidUnpaved = false;
   double headingDeg = std::nan("");  // the way the car points: the route sets off that way if it can
   int wanted = 1;                    // the best route plus up to wanted-1 clearly different ones
+  // Live trouble to allow for: the first route is then the quickest with it. A closed
+  // road is only used when there is no other way.
+  std::shared_ptr<const LiveRoads> live;
+  int liveEffort = 1'500'000;       // roads to look at for a way round before settling for the usual one
 };
 
 struct RouteExit {
@@ -73,6 +95,8 @@ struct Route {
   int settled = 0;
   double startShortM = 0.0;  // how far the route starts and stops from the places asked for
   double endShortM = 0.0;
+  double liveDelayS = 0.0;   // from RouteOptions::live, not in `seconds`
+  bool closed = false;       // it uses a road that is closed now
 };
 
 // Joins two legs into one route: a ends where b starts (the stop). The shared
@@ -93,6 +117,15 @@ class RoutingCore {
 
   // The best route first, then alternatives. Throws RoutingError if there is no route.
   std::vector<Route> routes(LatLon from, LatLon to, const RouteOptions& options) const;
+
+  std::shared_ptr<const LiveRoads> liveRoads(const std::vector<LiveLine>& lines) const;
+
+  // For tests: the live search against a plain one with the same delays, in search ms; -1 = none.
+  struct LiveCheck {
+    int64_t quick = -1, plain = -1, usual = -1;  // usual: the ordinary route with the delays on it
+    int settled = 0;
+  };
+  LiveCheck checkLive(LatLon from, LatLon to, const RouteOptions& options) const;
 
   // For tests: {hierarchy answer, plain search of every move, cost of the
   // unpacked states, steps that are not legal moves}, in search ms; -1 = none.

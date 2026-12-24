@@ -109,8 +109,8 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, selected: Bo
                 delayS >= 60 -> "Traffic +${(delayS / 60).roundToInt()} min"
                 else -> "Delay under 1 min"
             }
-            val notes = listOfNotNull(reason(o, all), traffic, "Toll".takeIf { o.toll }, "Ferry".takeIf { o.ferry })
-            Text(notes.joinToString(" · "), color = if (o.index == 0) c.ok else c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            val notes = listOfNotNull("Road closed on this way".takeIf { o.closed }, reason(o, all).takeIf { !o.closed }, traffic, "Toll".takeIf { o.toll }, "Ferry".takeIf { o.ferry })
+            Text(notes.joinToString(" · "), color = if (o.closed) c.danger else if (o.index == 0) c.ok else c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text("Arrive", color = c.textMuted, fontSize = 13.sp)

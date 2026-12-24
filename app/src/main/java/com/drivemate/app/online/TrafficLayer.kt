@@ -42,14 +42,36 @@ object TrafficLayer {
     }
 
     /** The incidents that matter on our route, for [com.drivemate.app.engine.Navigation.setIncidents]. */
-    fun layIncidents(ourRoute: DoubleArray, list: List<OnlineIncident>): DoubleArray {
+    fun layIncidents(ourRoute: DoubleArray, list: List<OnlineIncident>): DoubleArray =
+        flat(list) { points, counts, categories, delays -> nativeLayIncidents(ourRoute, points, counts, categories, delays) }
+
+    /** Whether [layIncidents] found a closed road. */
+    fun closed(laid: DoubleArray): Boolean = laid.indices.any { it % 5 == 2 && laid[it].toInt() == 1 }
+
+    /** Plans and reroutes go round these from now on. Returns how many roads they are on. Call off the main thread. */
+    fun setLive(core: com.drivemate.app.engine.RoutingCore, list: List<OnlineIncident>): Int =
+        flat(list) { points, counts, categories, delays -> nativeSetLive(core.nativeHandle, points, counts, categories, delays) }
+
+    /** No live trouble is known any more. */
+    fun clearLive() = nativeSetLive(0, DoubleArray(0), IntArray(0), IntArray(0), DoubleArray(0))
+
+    /** An area to ask about. */
+    data class Box(val south: Double, val west: Double, val north: Double, val east: Double)
+
+    /** The areas to ask about for a trip, the start first. */
+    fun tripBoxes(route: DoubleArray): List<Box> = nativeTripBoxes(route).toList().chunked(4).map { (s, w, n, e) -> Box(s, w, n, e) }
+
+    /** How many metres of [other] are not on [route]. */
+    fun newRoadM(route: DoubleArray, other: DoubleArray): Double = nativeNewRoad(route, other)
+
+    private fun <T> flat(list: List<OnlineIncident>, use: (DoubleArray, IntArray, IntArray, DoubleArray) -> T): T {
         val points = DoubleArray(list.sumOf { it.points.size })
         var at = 0
         for (i in list) {
             i.points.copyInto(points, at)
             at += i.points.size
         }
-        return nativeLayIncidents(ourRoute, points, IntArray(list.size) { list[it].points.size / 2 }, IntArray(list.size) { list[it].category },
+        return use(points, IntArray(list.size) { list[it].points.size / 2 }, IntArray(list.size) { list[it].category },
             DoubleArray(list.size) { list[it].delayS })
     }
 
@@ -59,6 +81,9 @@ object TrafficLayer {
     @JvmStatic private external fun nativeLaneArrow(name: String): String
     @JvmStatic private external fun nativeTiles(lat: Double, lon: Double): IntArray
     @JvmStatic private external fun nativeReadTile(data: ByteArray, z: Int, x: Int, y: Int): DoubleArray
+    @JvmStatic private external fun nativeSetLive(core: Long, points: DoubleArray, counts: IntArray, categories: IntArray, delays: DoubleArray): Int
+    @JvmStatic private external fun nativeTripBoxes(route: DoubleArray): DoubleArray
+    @JvmStatic private external fun nativeNewRoad(route: DoubleArray, other: DoubleArray): Double
     @JvmStatic private external fun nativeLayIncidents(
         route: DoubleArray, points: DoubleArray, counts: IntArray, categories: IntArray, delays: DoubleArray,
     ): DoubleArray

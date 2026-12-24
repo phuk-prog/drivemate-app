@@ -160,6 +160,16 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         steps = readSteps()
     }
 
+    /** Reroutes from now on go round the live trouble known now ([com.drivemate.app.online.TrafficLayer.setLive]). */
+    fun useLive() = nativeUseLive(handle)
+
+    /** Plans again from the car, round the live trouble. False when it could not; the old route then stays. */
+    fun replan(lat: Double, lon: Double, headingDeg: Double): Boolean =
+        nativeReplan(handle, lat, lon, headingDeg).also { if (it) steps = readSteps() }
+
+    /** The stop still to come (lat, lon), or null. */
+    fun stop(): DoubleArray? = nativeStop(handle).takeIf { it.size == 2 }
+
     fun differences(): List<Difference> = nativeDifferences(handle).map { line ->
         val f = line.split('\t')
         Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8])
@@ -235,6 +245,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeSteps(handle: Long): Array<String>
     private external fun nativeRoutePoints(handle: Long): DoubleArray
     private external fun nativeSetConditions(handle: Long, busyness: Double, pace: Double)
+    private external fun nativeUseLive(handle: Long)
+    private external fun nativeReplan(handle: Long, lat: Double, lon: Double, heading: Double): Boolean
+    private external fun nativeStop(handle: Long): DoubleArray
     private external fun nativeSetProvider(handle: Long, limits: DoubleArray, laneAt: DoubleArray, lanes: Array<String>)
     private external fun nativeDifferences(handle: Long): Array<String>
     private external fun nativeSetIncidents(handle: Long, laid: DoubleArray)

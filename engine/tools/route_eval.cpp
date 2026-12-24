@@ -5,10 +5,13 @@
 // JOURNEYS.tsv lines: id, band, from lat, from lon, to lat, to lon.
 // "route" plans each journey and writes one line per journey:
 //   id, ok, ms, settled, metres, seconds, node ids (comma separated) or the error.
+// "live" puts a closed road and queues on every journey and checks that the
+//   way round them costs the same as a plain search finds, and how long it takes.
 // "check" proves the hierarchy: for every journey, with and without the avoid
 // options, the answer must equal a plain search over every legal move, and the
 // unpacked route must cost the same and use only legal moves.
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -95,6 +98,49 @@ int main(int argc, char** argv) {
                       static_cast<long long>(r.unpacked), static_cast<long long>(r.wrong));
       }
     std::printf("checked %d searches, mismatches %d\n", checked, bad);
+    return bad == 0 && checked > 0 ? 0 : 1;
+  }
+
+  if (mode == "live") {
+    int checked = 0, bad = 0, round = 0, closedLeft = 0, n = 0, plainDone = 0;
+    double worst = 0, total = 0;
+    std::vector<double> took;
+    for (const Journey& j : journeys) {
+      std::vector<dm::Route> usual;
+      try {
+        usual = core->routes(j.from, j.to, {});
+      } catch (const dm::RoutingError&) {
+        continue;
+      }
+      const auto& pts = usual.front().points;
+      auto part = [&](double a, double b) {
+        return std::vector<dm::LatLon>(pts.begin() + static_cast<std::ptrdiff_t>(a * pts.size()),
+                                       pts.begin() + static_cast<std::ptrdiff_t>(b * pts.size()));
+      };
+      if (pts.size() < 40) continue;
+      dm::RouteOptions o;
+      o.live = core->liveRoads({{part(0.3, 0.4), 1200, false}, {part(0.5, 0.55), 0, true}, {part(0.7, 0.8), 600, false}});
+      auto t = std::chrono::steady_clock::now();
+      const auto rs = core->routes(j.from, j.to, o);
+      took.push_back(msSince(t));
+      total += took.back();
+      if (took.back() > worst) worst = took.back();
+      ++n;
+      round += rs.front().nodeIds != usual.front().nodeIds;
+      closedLeft += rs.front().closed;
+      if (usual.front().metres > 60000) continue;  // the plain search would take minutes
+      const auto r = core->checkLive(j.from, j.to, o);
+      if (r.quick < 0) continue;
+      ++checked;
+      plainDone += r.plain >= 0;
+      if (std::llabs(r.quick - r.plain) > 2 && ++bad <= 10)
+        std::printf("MISMATCH %s with the hierarchy %lld, plain %lld, usual way %lld\n", j.id.c_str(), static_cast<long long>(r.quick),
+                    static_cast<long long>(r.plain), static_cast<long long>(r.usual));
+    }
+    std::sort(took.begin(), took.end());
+    std::printf("live: %d journeys, %d go another way, %d have no way but the closed road; %.0f ms on average, 95%% within %.0f, slowest %.0f ms\n",
+                n, round, closedLeft, total / std::max(1, n), took.empty() ? 0.0 : took[took.size() * 95 / 100], worst);
+    std::printf("live: %d checked against a plain search (%d answers), mismatches %d\n", checked, plainDone, bad);
     return bad == 0 && checked > 0 ? 0 : 1;
   }
 

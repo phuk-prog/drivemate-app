@@ -225,6 +225,7 @@ class MainActivity : ComponentActivity() {
                         routePoints = d::routePoints,
                         searchStops = { text -> routing.searchStops(text, ui.state?.snappedLat, ui.state?.snappedLon) },
                         onAddStop = { r -> d.addStop(r.lat, r.lon) },
+                        onFaster = { yes -> if (yes) d.takeFaster() else d.stay() },
                         onEnd = {
                             routing.endDrive()
                             goHome()

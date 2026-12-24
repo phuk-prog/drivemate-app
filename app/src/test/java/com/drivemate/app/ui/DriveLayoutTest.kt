@@ -70,13 +70,14 @@ class DriveLayoutTest {
     private var ended = 0
     private var muted = 0
     private var followed = 0
+    private val answers = mutableListOf<Boolean>()
 
     private fun show(ui: DriveController.Ui, w: Int = 412, h: Int = 915, night: Boolean = false, shot: String = "", out: String = shot) {
         rule.setContent {
             DriveMateTheme(if (night) ThemeChoice.Night else ThemeChoice.Day) {
                 Box(Modifier.size(w.dp, h.dp)) {
                     DriveLayout(ui, "2 Yew Street", 0L, { ended++ }, true, { muted++ }, null, { emptyList() }, { null },
-                        follow = { followed++ }, showRoute = {}) { mapPicture(shot, night)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) } }
+                        follow = { followed++ }, showRoute = {}, onFaster = { answers += it }) { mapPicture(shot, night)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) } }
                 }
             }
         }
@@ -134,6 +135,21 @@ class DriveLayoutTest {
         assertEquals("", warningFor(s)!!.trouble)
         assertEquals("Crash", warningFor(s.copy(troubleInM = 700.0))!!.trouble)
         assertEquals("1.2 mi · +5 min", warningFor(s.copy(camerasAhead = 0))!!.text)
+    }
+
+    private val faster = approach.copy(faster = DriveController.FasterWay(500.0, false, Long.MAX_VALUE))
+
+    @Test fun a_faster_way_is_offered_with_two_big_buttons() {
+        show(faster, shot = "traffic-d", out = "faster"); check("faster way")
+        rule.onNodeWithText("Saves about 8 min").assertIsDisplayed()
+        rule.onNodeWithText("Take it").performClick()
+        rule.onNodeWithText("Stay").performClick()
+        assertEquals(listOf(true, false), answers)
+    }
+    @Test fun a_way_round_a_closed_road() {
+        show(faster.copy(faster = DriveController.FasterWay(null, true, Long.MAX_VALUE)), 360, 640); check("way round 360x640")
+        rule.onNodeWithText("Road closed ahead").assertIsDisplayed()
+        rule.onNodeWithText("Take it").assertIsDisplayed()
     }
 
     @Test fun lanes_on_a_two_way_road() {

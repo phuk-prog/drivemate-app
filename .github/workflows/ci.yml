@@ -64,6 +64,8 @@ jobs:
           PY
       - name: Journey times - average speeds within 5% of the Department for Transport's
         run: build/engine/dm_eta_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/journeys.tsv
+      - name: Routes round closed roads and queues cost the same as a plain search of every road finds
+        run: head -50 tools/guidance/reference/journeys.tsv > live.tsv; build/engine/dm_route_eval core/uk.dmcore live live.tsv
       - name: Simulated drives (205 routes) - every step spoken in time, no false reroutes
         run: set -o pipefail; build/engine/dm_drive_eval core/uk.dmcore core/uk.dmcore.ways synthetic tools/guidance/reference/journeys.tsv --roadside app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --log drives.log | tee drives.out
       - name: Simulated drives with crashes, queues and closures ahead - each said once, in time, on our side only

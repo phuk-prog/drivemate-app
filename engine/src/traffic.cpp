@@ -219,6 +219,65 @@ bool LineOnRoute::lay(const std::vector<LatLon>& line, double* fromM, double* to
   return true;
 }
 
+double LineOnRoute::offRouteM(const std::vector<LatLon>& line, double maxOffM) const {
+  double off = 0;
+  Hit h;
+  for (size_t i = 1; i < line.size(); ++i) {
+    const double d = distanceM(line[i - 1], line[i]);
+    if (d < 0.05) continue;
+    const double b = bearingDeg(line[i - 1], line[i]);
+    const int n = std::max(1, static_cast<int>(std::ceil(d / 25.0)));
+    for (int k = 0; k < n; ++k) {
+      const double f = (k + 0.5) / n;
+      const LatLon p{line[i - 1].lat + (line[i].lat - line[i - 1].lat) * f, line[i - 1].lon + (line[i].lon - line[i - 1].lon) * f};
+      if (!nearest(p, b, std::nan(""), maxOffM, &h)) off += d / n;
+    }
+  }
+  return off;
+}
+
+// ---------------------------------------------------------------- trouble when choosing a route
+
+std::vector<LiveLine> liveLines(const std::vector<Incident>& incidents) {
+  std::vector<LiveLine> out;
+  for (const auto& i : incidents) {
+    LiveLine l{i.points, std::max(0.0, i.delayS), false};
+    switch (incidentKind(i.category)) {
+      case IncidentKind::Closed: l.closed = true; break;
+      case IncidentKind::Flood: l.delayS = std::max(l.delayS, 600.0); break;  // worth a detour even if it is moving
+      default: break;
+    }
+    if (l.closed || l.delayS > 0) out.push_back(std::move(l));
+  }
+  return out;
+}
+
+std::vector<Box> tripBoxes(const std::vector<LatLon>& route) {
+  constexpr double kSideM = 50000.0, kRoundM = 5000.0, kDegM = 111195.0;
+  constexpr size_t kMost = 8;
+  std::vector<Box> out;
+  Box b;
+  auto finish = [&] {
+    if (b.north < b.south) return;
+    const double lat = kRoundM / kDegM, lon = lat / std::cos((b.south + b.north) / 2 * 3.14159265358979 / 180);
+    out.push_back({b.south - lat, b.west - lon, b.north + lat, b.east + lon});
+    b = Box{};
+  };
+  for (const LatLon& p : route) {
+    const Box n{std::min(b.south, p.lat), std::min(b.west, p.lon), std::max(b.north, p.lat), std::max(b.east, p.lon)};
+    const double w = (n.east - n.west) * kDegM * std::cos(p.lat * 3.14159265358979 / 180), h = (n.north - n.south) * kDegM;
+    if (w > kSideM || h > kSideM) {
+      finish();
+      if (out.size() >= kMost) return out;
+      b = {p.lat, p.lon, p.lat, p.lon};
+    } else {
+      b = n;
+    }
+  }
+  finish();
+  return out;
+}
+
 // ---------------------------------------------------------------- what is causing it
 
 IncidentKind incidentKind(int category) {

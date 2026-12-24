@@ -18,7 +18,7 @@ not swap in its own way. Its slow pieces are between its own points; the engine
 (`dm::layTraffic`) projects them onto our route and returns stretches in metres;
 points that left our route by more than 60 m are dropped. Level: closures,
 major delays (magnitude 3+) or under 12 km/h → stopped; the rest slow.
-Owner decision kept: traffic colours the line and the times, it does not reroute.
+
 
 ## Roads around the car
 `RoadTraffic` keeps nine vector flow tiles (zoom 13, about 5 miles across), each fetched when missing or
@@ -32,6 +32,20 @@ on our road **going our way**, joins a queue to what causes it, and drops roadwo
 minutes. Shown from 2 miles away on fast roads (1 mile elsewhere); said once, never just before a turn.
 Checked by `dm_drive_eval ... synthetic ... --trouble` on the 205 UK journeys. TomTom's km/h and metres become
 mph, yards and miles in the app.
+
+## Choosing the route
+Owner decision (24 Dec 2026), replacing "traffic never reroutes": anything live that affects the route counts when
+planning and rerouting.
+- **Planning:** the usual routes show at once, then the crashes, closures and queues along the trip are fetched
+  (`LiveTrouble`, areas from `dm::tripBoxes`) and the routes planned again round them. The quickest with live traffic is
+  picked, unless the driver has already picked one. A way with a closed road says so and comes last.
+- **Leaving the route:** the new route goes round the trouble already known, offline.
+- **On the route:** checked every 3 minutes. A quicker way is **offered, never taken by itself**: "Take it" or "Stay",
+  gone after 30 s, not asked again for 10 minutes or close to a turn. It must save 3 minutes and 5% of the time left by
+  TomTom's times for both ways, or get round a closed road.
+- **How:** `RoutingCore::liveRoads` puts the delays on the core's own roads, each direction apart, and an exact search
+  uses the hierarchy's usual costs as its guide. A closed road is used only when nothing else gets there. `dm_route_eval CORE live`
+  proves it against a plain search of every road.
 
 ## Speed limits and lanes
 Asked for once per route (`sectionType=speedLimit&sectionType=lanes`, through our own points). TomTom's come before

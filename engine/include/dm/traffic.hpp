@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "dm/geo.hpp"
+#include "dm/routing_core.hpp"
 
 namespace dm {
 
@@ -62,6 +63,8 @@ class LineOnRoute {
   explicit LineOnRoute(const std::vector<LatLon>& route);
   // Metres along the route, or false. One point: its place on the route.
   bool lay(const std::vector<LatLon>& line, double* fromM, double* toM, double maxOffM = 15.0) const;
+  // How much of a line is not on the route: how different another route is.
+  double offRouteM(const std::vector<LatLon>& line, double maxOffM = 15.0) const;
 
  private:
   struct Hit {
@@ -93,6 +96,17 @@ struct RouteIncident {
   bool queue = false;  // there is a queue for it
   double delayS = 0;
 };
+
+// What an incident means for choosing a route: how long it holds a car up, or that
+// the road is shut. Nothing for one that costs no time.
+std::vector<LiveLine> liveLines(const std::vector<Incident>& incidents);
+
+// The areas to ask a provider about for a trip: its road with 3 miles either side, in
+// pieces small enough to ask for (up to 8, the start first).
+struct Box {
+  double south = 90, west = 180, north = -90, east = -180;
+};
+std::vector<Box> tripBoxes(const std::vector<LatLon>& route);
 
 // The incidents on our route that are worth a warning, in the order they are
 // met. A queue that leads to a crash (or closure, roadworks...) becomes one

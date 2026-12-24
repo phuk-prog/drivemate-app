@@ -35,6 +35,7 @@ constexpr double kOutwardStepM = 300.0;
 constexpr double kAlternativeStretch = 1.25;
 constexpr double kAlternativeShared = 0.7;
 constexpr double kAlternativeSlackS = 60.0;  // a short trip's alternative may be a minute slower
+constexpr int32_t kClosedMs = 4 * 3'600'000;  // a closed road: only when nothing else gets there
 constexpr int kMainRoadPart = 1000;  // a network bigger than this many states is a real road network
 
 // The previous app's distance (haversine, R = 6371000 m). Kept identical so the
@@ -717,7 +718,8 @@ struct RoutingCore::Impl {
   }
 
   // ---------------------------------------------------------------- alternatives
-  void alternatives(const Found& f, const std::vector<int32_t>& best, int wanted, std::vector<Route>& out) const {
+  void alternatives(const Found& f, const std::vector<int32_t>& best, int wanted, std::vector<Route>& out,
+                    const LiveRoads* live = nullptr) const {
     std::vector<std::pair<int64_t, int32_t>> others;
     for (const auto& [state, total] : f.meetings)
       if (total <= f.best * kAlternativeStretch) others.push_back({total, state});
@@ -749,9 +751,270 @@ struct RoutingCore::Impl {
       // penalties); the driver sees real minutes, so bound those too.
       Route r = build(f, states);
       if (r.seconds > out.front().seconds * kAlternativeStretch + kAlternativeSlackS) continue;
+      if (live && !live->empty() && live->core == this) {
+        priceLive(r, states, *live);
+        // The way round the trouble may well be this one: not twice.
+        if (std::any_of(out.begin(), out.end(), [&](const Route& have) { return have.nodeIds == r.nodeIds; })) continue;
+      }
       taken.emplace_back(states.begin(), states.end());
       out.push_back(std::move(r));
     }
+  }
+
+  // ---------------------------------------------------------------- live trouble
+  // What a road costs more than usual now, on entering it.
+  int32_t extraMs(const LiveRoads& live, int32_t state) const {
+    const auto it = live.extraMs.find(base(state));
+    return it == live.extraMs.end() ? 0 : it->second;
+  }
+
+  // The usual cost from the end of a state to the destination, from the hierarchy:
+  // exact without the delays, so never too much with them. That makes the search
+  // below exact and keeps it to roads that could be on the answer.
+  struct ToEnd {
+    const Impl& m;
+    int32_t avoid;
+    std::unordered_map<int32_t, int64_t> back, known;
+    static constexpr int64_t kNone = std::numeric_limits<int64_t>::max() / 4;
+
+    ToEnd(const Impl& impl, const std::unordered_map<int32_t, int64_t>& goals, int32_t avoidMask) : m(impl), avoid(avoidMask) {
+      std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> queue;
+      for (const auto& [state, cost] : goals) {
+        back[state] = cost;
+        queue.push({cost, state});
+      }
+      while (!queue.empty()) {
+        const auto [d, state] = queue.top();
+        queue.pop();
+        if (d > back[state]) continue;
+        for (int32_t i = m.i32(m.downFirst, state), e = m.i32(m.downFirst, int64_t(state) + 1); i < e; ++i) {
+          if ((m.arcFlags(m.downArcs, i) & avoid) != 0) continue;
+          const int32_t next = m.arcTo(m.downArcs, i);
+          const int64_t nd = d + m.arcWeight(m.downArcs, i);
+          const auto it = back.find(next);
+          if (it == back.end() || nd < it->second) {
+            back[next] = nd;
+            queue.push({nd, next});
+          }
+        }
+      }
+    }
+    // Every arc here goes up the hierarchy, so this ends; the stack is ours, not the thread's.
+    int64_t from(int32_t state) {
+      std::vector<int32_t> todo{state};
+      while (!todo.empty()) {
+        const int32_t s = todo.back();
+        if (known.count(s)) {
+          todo.pop_back();
+          continue;
+        }
+        bool ready = true;
+        const auto b = back.find(s);
+        int64_t best = b == back.end() ? kNone : b->second;
+        for (int32_t i = m.i32(m.upFirst, s), e = m.i32(m.upFirst, int64_t(s) + 1); i < e; ++i) {
+          if ((m.arcFlags(m.upArcs, i) & avoid) != 0) continue;
+          const int32_t next = m.arcTo(m.upArcs, i);
+          const auto k = known.find(next);
+          if (k == known.end()) {
+            todo.push_back(next);
+            ready = false;
+          } else if (k->second < kNone) {
+            best = std::min(best, k->second + m.arcWeight(m.upArcs, i));
+          }
+        }
+        if (!ready) continue;
+        known[s] = best;
+        todo.pop_back();
+      }
+      return known[state];
+    }
+  };
+
+  struct LivePath {
+    std::vector<int32_t> states;
+    int64_t cost = -1;
+    int settled = 0;
+  };
+
+  // The quickest way from any of `starts` (cost so far) to any of `goals` (cost to
+  // take off or add there) with the delays. `plain`: without the hierarchy's help, for the check.
+  LivePath liveSearch(const std::unordered_map<int32_t, int64_t>& starts, const std::unordered_map<int32_t, int64_t>& goals,
+                      const LiveRoads& live, int32_t avoid, bool plain, int effort) const {
+    LivePath out;
+    ToEnd toEnd(*this, goals, avoid);
+    auto left = [&](int32_t s) { return plain ? int64_t{0} : toEnd.from(s); };
+    std::unordered_map<int32_t, Label> labels;
+    std::priority_queue<QItem, std::vector<QItem>, std::greater<QItem>> queue;
+    for (const auto& [s, d] : starts) {
+      const int64_t h = left(s);
+      if (h >= ToEnd::kNone) continue;
+      labels[s] = {d, -1, -1, false};
+      queue.push({d + h, s});
+    }
+    int64_t best = std::numeric_limits<int64_t>::max();
+    int32_t bestState = -1;
+    const int limit = plain ? std::numeric_limits<int>::max() : effort;
+    while (!queue.empty() && out.settled < limit) {
+      const auto [key, state] = queue.top();
+      queue.pop();
+      // A goal's own cost can be below zero (part of its road is not driven): allow for it when plain.
+      if (key - (plain ? 3'600'000 : 0) >= best) break;
+      Label& l = labels[state];
+      if (l.settled) continue;
+      l.settled = true;
+      ++out.settled;
+      const int64_t d = l.distance;
+      const auto g = goals.find(state);
+      if (g != goals.end() && d + g->second < best) {
+        best = d + g->second;
+        bestState = state;
+      }
+      for (int32_t i = i32(moveFirst, state), e = i32(moveFirst, int64_t(state) + 1); i < e; ++i) {
+        const int32_t next = moveTo(i);
+        if ((avoidFlags(segmentOf(next)) & avoid) != 0) continue;
+        const int64_t nd = d + moveMs(i) + extraMs(live, next);
+        const auto it = labels.find(next);
+        if (it != labels.end() && it->second.distance <= nd) continue;
+        const int64_t h = left(next);
+        if (h >= ToEnd::kNone) continue;
+        labels[next] = {nd, state, i, false};
+        queue.push({nd + h, next});
+      }
+    }
+    if (bestState < 0) return out;
+    out.cost = best;
+    for (int32_t s = bestState; s >= 0; s = labels[s].parent) out.states.push_back(s);
+    std::reverse(out.states.begin(), out.states.end());
+    return out;
+  }
+
+  // The same trip with the delays, for a search already done. Empty when the usual way is still the quickest.
+  LivePath around(const Found& f, const std::vector<int32_t>& usual, const LiveRoads& live, int32_t avoid, bool plain,
+                  int effort, int64_t* usualCost) const {
+    // Only the public part can change: private roads at either end stay as they are.
+    size_t a = 0, b = usual.size();
+    while (a < b && isPrivate(usual[a])) ++a;
+    while (b > a && isPrivate(usual[b - 1])) --b;
+    LivePath none;
+    if (b - a < 2) return none;
+    int64_t along = 0, gate = 0;
+    bool trouble = false;
+    for (size_t i = a + 1; i < b; ++i) {
+      for (int32_t k = i32(moveFirst, usual[i - 1]), e = i32(moveFirst, int64_t(usual[i - 1]) + 1); k < e; ++k)
+        if (moveTo(k) == usual[i]) {
+          along += moveMs(k);
+          break;
+        }
+      const int32_t extra = extraMs(live, usual[i]);
+      along += extra;
+      trouble |= extra > 0;
+      gate |= avoidFlags(segmentOf(usual[i])) & kGate;
+    }
+    if (!trouble && !plain) return none;
+    std::unordered_map<int32_t, int64_t> starts, goals;
+    if (a == 0) {
+      for (const auto& [s, snap] : f.starts)
+        if (!isPrivate(s)) starts[s] = leftOf(snap);
+    } else {
+      starts[usual[a]] = 0;
+    }
+    if (b == usual.size()) {
+      for (const auto& [s, snap] : f.ends)
+        if (!isPrivate(s)) goals[s] = -leftOf(snap);
+    } else {
+      goals[usual[b - 1]] = 0;
+    }
+    // Starting on the destination's own road: nothing to go round.
+    for (const auto& [s, d] : starts)
+      if (goals.count(s)) return none;
+    const auto firstCost = starts.find(usual[a]), lastCost = goals.find(usual[b - 1]);
+    if (firstCost == starts.end() || lastCost == goals.end()) return none;
+    along += firstCost->second + lastCost->second;
+    if (usualCost) *usualCost = along;
+    LivePath p = liveSearch(starts, goals, live, avoid | (gate ? 0 : kGate), plain, effort);
+    if (p.cost < 0 || (!plain && p.cost >= along)) return none;
+    p.states.insert(p.states.begin(), usual.begin(), usual.begin() + static_cast<std::ptrdiff_t>(a));
+    p.states.insert(p.states.end(), usual.begin() + static_cast<std::ptrdiff_t>(b), usual.end());
+    return p;
+  }
+
+  void priceLive(Route& r, const std::vector<int32_t>& states, const LiveRoads& live) const {
+    for (size_t i = 1; i < states.size(); ++i) {
+      if (live.closed.count(base(states[i]))) r.closed = true;
+      else r.liveDelayS += extraMs(live, states[i]) / 1000.0;
+    }
+  }
+
+  std::shared_ptr<const LiveRoads> liveRoads(const std::vector<LiveLine>& lines) const {
+    auto out = std::make_shared<LiveRoads>();
+    out->core = this;
+    constexpr double kOffM = 15.0, kStepM = 20.0;
+    for (const LiveLine& line : lines) {
+      if (line.points.size() < 2 || (!line.closed && line.delayS <= 0)) continue;
+      std::unordered_map<int32_t, int> hits;
+      int samples = 0;
+      for (size_t i = 1; i < line.points.size(); ++i) {
+        const LatLon a = line.points[i - 1], b = line.points[i];
+        const double d = dist(a, b);
+        if (d < 0.05) continue;
+        const double heading = bearingDeg(a, b);
+        const int n = std::max(1, static_cast<int>(std::lround(d / kStepM)));
+        for (int k = 0; k < n; ++k) {
+          const double f = (k + 0.5) / n;
+          const LatLon p{a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f};
+          ++samples;
+          const int32_t s = roadUnder(p, heading, kOffM);
+          if (s >= 0) ++hits[s];
+        }
+      }
+      for (const auto& [s, n] : hits) {
+        const auto whole = along(s >> 1);
+        const double covered = n * kStepM;
+        // Touching the end of a road is not being on it.
+        if (covered < std::min(40.0, whole.back() * 0.5)) continue;
+        if (line.closed) {
+          out->closed.insert(s);
+          out->extraMs[s] = kClosedMs;
+        } else if (!out->closed.count(s)) {
+          // Two reports of one queue are not two queues: the worse one counts.
+          const auto ms = static_cast<int32_t>(std::min(3600.0, line.delayS * n / samples) * 1000);
+          int32_t& have = out->extraMs[s];
+          have = std::max(have, ms);
+        }
+      }
+    }
+    return out;
+  }
+
+  // The road and direction a car at `p` going `heading` is on, or -1.
+  int32_t roadUnder(LatLon p, double heading, double maxM) const {
+    const int64_t y = (javaRound(p.lat * 1e6) + 90'000'000LL) / cellSize;
+    const int64_t x = (javaRound(p.lon * 1e6) + 180'000'000LL) / cellSize;
+    int32_t best = -1;
+    double nearest = maxM;
+    std::unordered_set<int32_t> seen;
+    for (int64_t cy = y - 1; cy <= y + 1; ++cy)
+      for (int64_t cx = x - 1; cx <= x + 1; ++cx) {
+        const int32_t c = cell(cy << 32 | cx);
+        if (c < 0) continue;
+        for (int32_t i = i32(cellFirst, c), end = i32(cellFirst, int64_t(c) + 1); i < end; ++i) {
+          const int32_t seg = i32(cellSegments, i);
+          if (!seen.insert(seg).second) continue;
+          const int32_t first = firstPoint(seg), n = length(seg);
+          for (int32_t k = 0; k + 1 < n; ++k) {
+            const LatLon a = point(first + k), b = point(first + k + 1);
+            const auto q = projectOntoSegment(p, a, b);
+            if (q.distanceM >= nearest) continue;
+            const double way = bearingDeg(a, b);
+            for (int direction = 0; direction < 2; ++direction) {
+              if (!open(seg * 2 + direction) || bearingDiffDeg(direction ? way + 180.0 : way, heading) > 35.0) continue;
+              nearest = q.distanceM;
+              best = seg * 2 + direction;
+            }
+          }
+        }
+      }
+    return best;
   }
 
   static int32_t avoidMask(const RouteOptions& o) {
@@ -823,7 +1086,18 @@ struct RoutingCore::Impl {
     std::vector<Route> out;
     const auto bestStates = statesOf(f, f.bestState);
     out.push_back(build(f, bestStates));
-    if (o.wanted > 1) alternatives(f, bestStates, o.wanted, out);
+    if (o.live && !o.live->empty() && o.live->core == this) {
+      priceLive(out.back(), bestStates, *o.live);
+      const LivePath quick = around(f, bestStates, *o.live, avoid, false, o.liveEffort, nullptr);
+      if (!quick.states.empty()) {
+        Route r = build(f, quick.states);
+        r.settled += quick.settled;
+        priceLive(r, quick.states, *o.live);
+        out.insert(out.begin(), std::move(r));
+      }
+      if (o.wanted == 1) out.resize(1);
+    }
+    if (o.wanted > 1) alternatives(f, bestStates, o.wanted, out, o.live.get());
     for (Route& r : out) {
       r.startShortM = dist(from, r.points.front());
       r.endShortM = dist(to, r.points.back());
@@ -994,6 +1268,27 @@ std::vector<Route> RoutingCore::routes(LatLon from, LatLon to, const RouteOption
   return impl_->routes(from, to, options);
 }
 
+std::shared_ptr<const LiveRoads> RoutingCore::liveRoads(const std::vector<LiveLine>& lines) const {
+  return impl_->liveRoads(lines);
+}
+
+RoutingCore::LiveCheck RoutingCore::checkLive(LatLon from, LatLon to, const RouteOptions& o) const {
+  const Impl& m = *impl_;
+  const int32_t avoid = Impl::avoidMask(o) | kPrivate;
+  const auto starts = m.preferPublic(m.near(from, true, avoid & ~kPrivate));
+  const auto ends = m.preferPublic(m.near(to, false, avoid & ~kPrivate));
+  const auto f = m.search(m.at(starts, starts[0]), m.at(ends, ends[0]), avoid | kGate, 1.0);
+  LiveCheck r;
+  if (f.bestState < 0 || !o.live) return r;
+  const auto usual = m.statesOf(f, f.bestState);
+  const auto quick = m.around(f, usual, *o.live, avoid, false, o.liveEffort, &r.usual);
+  const auto plain = m.around(f, usual, *o.live, avoid, true, 0, nullptr);
+  r.quick = quick.cost >= 0 ? quick.cost : r.usual;
+  r.plain = plain.cost;
+  r.settled = quick.settled;
+  return r;
+}
+
 RoutingCore::Check RoutingCore::check(LatLon from, LatLon to, const RouteOptions& options) const {
   return impl_->check(from, to, options);
 }
@@ -1075,6 +1370,8 @@ Route joinRoutes(const Route& a, const Route& b) {
   r.seconds = a.seconds + b.seconds;
   r.settled = a.settled + b.settled;
   r.endShortM = b.endShortM;
+  r.liveDelayS = a.liveDelayS + b.liveDelayS;
+  r.closed = a.closed || b.closed;
   return r;
 }
 

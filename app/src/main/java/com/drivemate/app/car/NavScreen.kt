@@ -102,6 +102,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
                 Action.Builder().setTitle("Places").setOnClickListener { screenManager.push(CarPlacesScreen(carContext)) }.build(),
             )
         } else {
+            if (drive.ui.value.faster != null) strip.addAction(Action.Builder().setTitle("Faster way").setOnClickListener { drive.takeFaster() }.build())
             strip.addAction(Action.Builder().setTitle("End").setOnClickListener { app.routing.endDrive() }.build())
         }
         val b = NavigationTemplate.Builder()

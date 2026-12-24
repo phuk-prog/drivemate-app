@@ -45,7 +45,42 @@ class RoutingController(
         val planning: Boolean = true,
         /** Live traffic per route option (online, with a TomTom key). */
         val traffic: Map<Int, com.drivemate.app.online.TrafficResult> = emptyMap(),
+        /** The driver has picked one: leave it picked. */
+        val picked: Boolean = false,
     )
+
+    /** Crashes, closures and queues on the trip's roads. */
+    val trouble = com.drivemate.app.online.LiveTrouble(android.os.SystemClock::elapsedRealtime) { b -> online.incidents(b.south, b.west, b.north, b.east) }
+
+    /** Fetches the trouble on [route] and has plans and reroutes go round it. Null when there was no answer. Call off the main thread. */
+    fun learnTrouble(route: DoubleArray, whole: Boolean): List<com.drivemate.app.online.OnlineIncident>? {
+        val list = trouble.refresh(route, whole)
+        // With no signal the last news still counts, until it is old.
+        goRound(list ?: trouble.current())
+        return list
+    }
+
+    internal fun goRound(list: List<com.drivemate.app.online.OnlineIncident>) {
+        runCatching { com.drivemate.app.online.TrafficLayer.setLive(openRouting().first, list) }
+    }
+
+    /**
+     * Another way from the car that is worth offering, or null. [rest]: the route still to drive, [now] its live traffic.
+     * It must save three minutes and a twentieth of the time left, by the same live figures for both, or get round a closed road.
+     */
+    fun fasterWay(e: com.drivemate.app.engine.GpsFilter.Estimate, to: DoubleArray, stop: DoubleArray?, avoid: Int, rest: DoubleArray,
+        now: com.drivemate.app.online.TrafficResult?, closedAhead: Boolean, nowMs: Long): DriveController.FasterWay? {
+        val best = runCatching {
+            val (c, w) = openRouting()
+            Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid, conditions(),
+                stop?.get(0) ?: Double.NaN, stop?.get(1) ?: Double.NaN).use { it.options.first() }
+        }.getOrNull() ?: return null
+        if (best.closed || com.drivemate.app.online.TrafficLayer.newRoadM(rest, best.points) < 300) return null
+        val saves = now?.let { n -> online.traffic(best.points)?.let { n.travelS - it.travelS } }
+        val until = nowMs + 30_000
+        if (closedAhead) return DriveController.FasterWay(saves?.takeIf { it >= 60 }, true, until)
+        return if (saves != null && saves >= maxOf(180.0, (now?.travelS ?: 0.0) * 0.05)) DriveController.FasterWay(saves, false, until) else null
+    }
 
     val core = CoreDownloader(context)
     val searchData = SearchData(context)
@@ -164,19 +199,40 @@ class RoutingController(
                 return@launch
             }
             // Live traffic for each route, if the driver gave a TomTom key.
-            val plan = result.plan ?: return@launch
-            if (!online.canTraffic) return@launch
+            var plan = result.plan ?: return@launch
+            if (!online.canTraffic) {
+                com.drivemate.app.online.TrafficLayer.clearLive()
+                return@launch
+            }
+            // The trouble on the way, then the routes again, round it.
+            val live = withContext(Dispatchers.Default) {
+                if (learnTrouble(plan.options.first().points, whole = true).isNullOrEmpty()) null
+                else runCatching { val (c, w) = openRouting(); Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions()) }.getOrNull()
+            }
+            if (live != null) {
+                val cur = _preview.value
+                if (cur?.plan !== plan || cur.picked) live.close() else {
+                    _preview.value = cur.copy(plan = live, selected = 0)
+                    plan.close()
+                    plan = live
+                }
+            }
             for (o in plan.options) {
                 val t = withContext(Dispatchers.IO) { online.traffic(o.points) } ?: continue
                 val cur = _preview.value ?: return@launch
                 if (cur.plan !== plan) return@launch
                 _preview.value = cur.copy(traffic = cur.traffic + (o.index to t))
             }
+            // The quickest with the traffic now, unless the driver has picked one or it is shut.
+            val cur = _preview.value ?: return@launch
+            if (cur.plan !== plan || cur.picked || cur.traffic.size < plan.options.size) return@launch
+            val open = plan.options.filter { !it.closed }.ifEmpty { plan.options }
+            _preview.value = cur.copy(selected = open.minBy { it.secondsWith(cur.traffic[it.index]?.delayS) }.index)
         }
     }
 
     fun select(index: Int) {
-        _preview.value = _preview.value?.copy(selected = index)
+        _preview.value = _preview.value?.copy(selected = index, picked = true)
     }
 
     fun closePreview() {
@@ -195,6 +251,7 @@ class RoutingController(
             if (sectionFrom != null && sectionTo != null)
                 nav.setSection(sectionFrom.lat, sectionFrom.lon, sectionTo.lat, sectionTo.lon)
             nav.startWith(plan, p.selected, avoid)
+            nav.useLive()
             _drive.value?.close()
             val delay = p.traffic[p.selected]?.delayS
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
