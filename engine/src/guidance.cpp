@@ -154,6 +154,15 @@ std::string compass(double bearing) {
   return names[i];
 }
 
+// How big a road is, slip roads as the road they serve.
+int rank(const Tags& t) {
+  static const char* order[] = {"service", "residential", "tertiary", "secondary", "primary", "trunk", "motorway"};
+  const std::string& h = highway(t);
+  for (int k = 6; k > 1; --k)
+    if (h.rfind(order[k], 0) == 0) return k;
+  return h == "service" ? 0 : 1;
+}
+
 struct Ctx {
   const Route& r;
   const TagSource& tags;
@@ -216,9 +225,13 @@ struct Ctx {
   };
   // The two halves of one junction (across a central gap) count as one.
   bool sameJunction(size_t k, size_t i) const {
-    if (d[i] - d[k] > 35.0 || exitsAt(k).empty()) return false;
+    // Nor does a side street or a car park just before the junction end the paint for it.
+    bool minor = d[i] - d[k] <= 80.0;
+    for (const RouteExit& e : exitsAt(k)) minor &= rank(wayTags(e.way)) <= 1 || ignorable(wayTags(e.way));
+    if ((d[i] - d[k] > 35.0 && !minor) || exitsAt(k).empty()) return false;
     // Paint before a turn already made says nothing about the next junction.
     if (std::fabs(norm180(outBearing(k, 12.0) - inBearing(k))) > 30.0) return false;
+    if (minor) return true;
     for (const RouteExit& e : exitsAt(k)) {
       const Tags& t = wayTags(e.way);
       if (!isOneway(t) && !ignorable(t)) return false;
@@ -250,6 +263,8 @@ struct Ctx {
         const double rel = norm180(e.bearingDeg - base);
         // The road ahead between the two halves of a junction is the way we go.
         if (k < i && std::fabs(rel) < 20.0) continue;
+        // Nor is a side street passed on the way what the arrows are about.
+        if (k < i && (rank(wayTags(e.way)) <= 1 || ignorable(wayTags(e.way)))) continue;
         others.push_back(rel);
       }
     return lanesTo(p.lanes, norm180(turn + inBearing(i) - base), others);
@@ -291,15 +306,6 @@ void fillRoad(Step& s, const Tags& out) {
   s.road = displayRoad(out);
   s.ref = refOf(out);
   s.refStyle = styleOf(out, s.ref);
-}
-
-// How big a road is, slip roads as the road they serve.
-int rank(const Tags& t) {
-  static const char* order[] = {"service", "residential", "tertiary", "secondary", "primary", "trunk", "motorway"};
-  const std::string& h = highway(t);
-  for (int k = 6; k > 1; --k)
-    if (h.rfind(order[k], 0) == 0) return k;
-  return h == "service" ? 0 : 1;
 }
 
 std::string onto(const Tags& out) {
@@ -496,6 +502,9 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     if (lanes.arrows.empty()) return;
     // On a two-way road the usual extra lane is a pocket for turning right: whoever keeps left is fine.
     if (!isOneway(in) && lanes.use.front()) return;
+    // The same arrows are still painted beyond: they are about a junction further on.
+    const std::string ahead = isOneway(out) ? out.get("turn:lanes") : roadside ? roadside->lanesTowards(route.ways[i], route.nodeIds[i + 1]) : "";
+    if (!ahead.empty() && ahead == c.lanesUpTo(i)) return;
     for (const std::string& a : lanes.follow)
       if (!a.empty() && a != "through" && a != "none") return;  // not what a driver would call straight on
     LanePass p;
@@ -563,8 +572,11 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
           s.ringArmsDeg.push_back(std::fmod(ringAt[p - i] + nudge + 360.0, 360.0));
         }
       };
-      for (size_t p = i + 1; p < leave; ++p)
+      for (size_t p = i + 1; p < leave; ++p) {
         for (const RouteExit& e : c.exitsAt(p)) consider(e, p, 0.0);
+        if (const auto barred = route.barred.find(static_cast<int>(p)); barred != route.barred.end())
+          for (const RouteExit& e : barred->second) consider(e, p, 0.0);
+      }
       const Tags& exitWay = leaves ? *c.piece[leave] : out;
       double overall = 0.0;
       if (leaves) {
@@ -675,6 +687,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     std::vector<std::pair<double, const Tags*>> others;
     for (const RouteExit& e : c.exitsAt(i)) others.push_back({norm180(e.bearingDeg - inB), &c.wayTags(e.way)});
 
+    const double takenFirst = norm180(bearingDeg(route.points[i], route.points[i + 1]) - inB);
     if (std::fabs(takenRel) < 75.0) {
       s.branches.push_back(takenRel);
       for (const auto& o : others)
@@ -700,10 +713,55 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       continue;
     }
 
+    // ---- a staggered crossroads: a sharp turn, and within a car's length or two the opposite one back into line
+    if (std::fabs(takenFirst) >= 50.0) {
+      size_t k = i + 1;
+      while (k + 1 < n && c.d[k] - c.d[i] < 14.0 && c.choicesAt(k) <= 1) ++k;
+      if (k + 1 < n && c.d[k] - c.d[i] < 14.0 && c.d[k] + 25.0 < c.d.back()) {
+        const double after = norm180(bearingDeg(route.points[k], c.along(c.d[k] + 25.0)) - inB);
+        if (std::fabs(after) < 30.0) {
+          const Tags& over = *c.piece[k];
+          s.type = Maneuver::Continue;
+          s.turnDeg = 0.0;
+          s.leaveAtM = c.d[k];
+          fillRoad(s, over);
+          s.text = "Go straight over the crossroads" + (nameOf(in) == nameOf(over) && !nameOf(in).empty() ? std::string() : onto(over));
+          g.steps.push_back(s);
+          i = k;  // the loop's ++ moves past it
+          continue;
+        }
+      }
+    }
+
     // ---- following the road: same road, and it is the straightest way on.
     // Continuing can still require a lane choice before the next turn.
     const bool sameRoad = (!nameOf(in).empty() && nameOf(in) == nameOf(out)) ||
                           (!refOf(in).empty() && refOf(in) == refOf(out));
+    // The corner measured where it is done, 20 to 45 m on: it often starts some metres past the point where the roads part.
+    // Up to the next junction with a real road; one within 30 m is a part of this one.
+    // One within 30 m is a part of this one; a later one ends the look.
+    double upTo = 45.0, open = 80.0;  // how far to the next junction with a real road
+    for (size_t k = i + 1; k + 1 < n && c.d[k] < c.d[i] + open; ++k)
+      if (c.choicesAt(k) > 1 && c.d[k] > c.d[i] + 30.0)
+        for (const RouteExit& e : c.exitsAt(k))
+          if (rank(c.wayTags(e.way)) >= 2) open = c.d[k] - c.d[i];
+    upTo = std::min(upTo, open);
+    double round = c.d[i] + upTo < c.d.back() ? norm180(bearingDeg(c.along(c.d[i] + upTo - 20.0), c.along(c.d[i] + upTo)) - inB) : turn;
+    // Not when it sets off the other way: that is a turn, and then another.
+    if (std::fabs(takenFirst) >= 30.0 && takenFirst * round < 0) round = turn;
+    if (std::fabs(turn) > std::fabs(round) && turn * round > 0) round = turn;
+    // The road goes straight on without us: however gently ours peels off, the driver must be told.
+    bool leaves = false;
+    if (open >= 80.0 && std::fabs(round) < 25.0 && c.d[i] + 80.0 < c.d.back() && !isFast(in))
+      for (const auto& o : others)
+        if (std::fabs(o.first) < 12.0 && !ignorable(*o.second) && !isLink(*o.second) && rank(*o.second) >= rank(out)) {
+          const double far = norm180(bearingDeg(c.along(c.d[i] + 60.0), c.along(c.d[i] + 80.0)) - inB);
+          if (std::fabs(far) >= 30.0 && far * takenRel >= 0.0 && std::fabs(far) > std::fabs(round)) round = far;
+        }
+    if (!isFast(in))
+      for (const auto& o : others)
+        leaves |= !ignorable(*o.second) && !isLink(*o.second) && std::fabs(o.first) < 20.0 && rank(*o.second) >= std::min(2, rank(out)) &&
+                  ((std::fabs(round) >= 25.0 && std::fabs(round - o.first) >= 25.0) || (isLink(out) && !isLink(in)));
     bool straightest = true;
     for (const auto& o : others) straightest &= std::fabs(o.first) >= std::fabs(takenRel) - 10.0;
     // A main road carrying on past a slip road or service road is also the obvious way.
@@ -732,7 +790,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         continue;
       }
     }
-    if (straightest && std::fabs(turn) < 60.0 && (sameRoad || (overMinor && !isLink(out) && std::fabs(turn) < 30.0))) {
+    if (straightest && !leaves && std::fabs(turn) < 60.0 && (sameRoad || (overMinor && !isLink(out) && std::fabs(turn) < 30.0))) {
       // Two fast roads part (M6 and M6 Toll), or both arms have fork arrows: staying on takes a choice.
       const std::pair<double, const Tags*>* parting = nullptr;
       const std::string markings = c.lanesUpTo(at);
@@ -762,18 +820,25 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         continue;
       }
       // The road itself goes round a corner at a junction, and another road leaves there: on the ground that is a turn.
-      const double round = norm180(bearingDeg(c.along(c.d[i] + 5.0), c.along(std::min(c.d.back(), c.d[i] + 35.0))) - inB);
-      if ((std::fabs(turn) >= 45.0 || std::fabs(round) >= 50.0) && turn * round > 0 && sameRoad) {
+      // Or the other road leaves as straight as ours: which is it?
+      bool either = false;
+      for (const auto& o : others)
+        either |= !isFast(in) && std::fabs(takenRel) >= 20.0 && std::fabs(o.first) < std::fabs(takenRel) + 15.0 && o.first * takenRel < 0 &&
+                  !isLink(*o.second) && rank(*o.second) >= std::min(2, rank(out)) && rank(*o.second) >= rank(out) - 1;
+      if ((std::fabs(round) >= 45.0 || either) && sameRoad) {
         const bool lit = nodeTags && nodeTags->get("highway") == "traffic_signals";
         bool rival = false;
         for (const auto& o : others)
           rival |= highway(*o.second) != "service" && !isLink(*o.second) &&
-                   (lit || std::fabs(o.first) < 60.0 || (rank(*o.second) >= 2 && rank(*o.second) >= rank(out) - 1));
+                   (lit || std::fabs(o.first) < 60.0 || (rank(*o.second) >= std::min(2, rank(out)) && (either || std::fabs(round) >= 50.0 || rank(*o.second) >= rank(out) - 1)));
         if (rival) {
           fillRoad(s, out);
-          s.type = turn < 0 ? Maneuver::Left : Maneuver::Right;
-          s.text = std::string("Turn ") + (turn < 0 ? "left" : "right") + toStay(out);
-          s.lanes = c.lanesOut(at, turn);
+          const bool left = round < 0, bear = std::fabs(round) < 45.0;
+          s.type = left ? (bear ? Maneuver::SlightLeft : Maneuver::Left) : (bear ? Maneuver::SlightRight : Maneuver::Right);
+          s.turnDeg = round;
+          if (std::fabs(round - turn) > 15.0) s.leaveAtM = c.d[i] + 20.0;
+          s.text = std::string(bear ? "Bear " : "Turn ") + (left ? "left" : "right") + toStay(out);
+          s.lanes = c.lanesOut(at, round);
           g.steps.push_back(s);
           continue;
         }
@@ -823,9 +888,15 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     }
 
     // ---- ordinary junctions
-    const double a = std::fabs(turn);
-    const bool left = turn < 0;
-    s.lanes = c.lanesOut(at, turn);
+    double seen = turn;
+    if (std::fabs(turn) < 45.0 && std::fabs(round) > std::fabs(turn)) {
+      bool rival = leaves;
+      for (const auto& o : others) rival |= std::fabs(round) >= 45.0 && !ignorable(*o.second) && !isLink(*o.second) && rank(*o.second) >= std::min(2, rank(out));
+      if (rival) seen = round, s.turnDeg = round, s.leaveAtM = c.d[i] + 20.0;
+    }
+    const double a = std::fabs(seen);
+    const bool left = seen < 0;
+    s.lanes = c.lanesOut(at, seen);
     if (a < 25.0) {
       // Straight on: only worth saying if the road changes and another way also looks straight.
       bool ambiguous = false;
@@ -955,6 +1026,12 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   };
   const auto within = [&](int point) { return isFast(*c.piece[static_cast<size_t>(std::max(0, point - 1))]) ? 1200.0 : 400.0; };
   for (size_t k = 1; k + 1 < g.steps.size(); ++k) prefer(g.steps[k].lanes, std::max(g.steps[k].atM, g.steps[k].leaveAtM), g.steps[k + 1], within(g.steps[k].point));
+  // Paint that a turn close ahead uses is the turn's.
+  std::erase_if(g.passes, [&](const LanePass& p) {
+    return std::any_of(g.steps.begin(), g.steps.end(), [&](const Step& s) {
+      return s.atM >= p.atM - 1.0 && s.atM - p.atM < 80.0 && s.type != Maneuver::Arrive && (s.lanes.arrows == p.lanes.arrows || s.atM - p.atM < 25.0);
+    });
+  });
   for (LanePass& p : g.passes) {
     const auto next = std::find_if(g.steps.begin(), g.steps.end(), [&](const Step& s) { return s.atM > p.atM; });
     if (next != g.steps.end()) prefer(p.lanes, p.atM, *next, within(p.point));
