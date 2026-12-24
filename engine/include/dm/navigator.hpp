@@ -67,6 +67,10 @@ struct NavigatorConfig {
   double arriveWithinM = 30.0;  // arrived when this close to the end of the route
   double blindSureS = 30.0;     // without GPS, how long the car's place along the route is still trusted
   double blindSayS = 12.0;      // ... and from when a direction says that it is a guess
+  double biasMaxM = 80.0;       // the most a GPS is taken to slide
+  double parkedS = 45.0;        // standing this long near the end...
+  double parkedAtLightsS = 120.0;  // ...with traffic lights just ahead it may only be waiting
+  double parkedWithinM = 130.0; // ...is having parked there
   double besideM = 45.0;        // this far to one side with no other road there is the GPS, not the car
   double minPromptGapS = 3.0;   // between an early prompt and the one before it
 };
@@ -156,11 +160,22 @@ class Navigator {
   int otherRoad_ = 0;  // fixes in a row that fit another road better than the route
   double steeredM_ = 0.0;  // how far the car has steered to one side of the route lately (metres, right is positive)
   double steeredT_ = 0.0;
+  double biasE_ = 0.0, biasN_ = 0.0;  // how far the GPS has slid off without the car steering (metres)
+  std::vector<double> rerouteT_;      // new routes in the last minute
+  double stopAtM_ = -1.0;             // the added stop, along the route
   double firstT_ = -1.0;    // the first estimate of this drive
   int goodFixes_ = 0;
   bool settled_ = false;    // the receiver has known where it is
+  LatLon anchor_;           // where the car has been standing, and since when
+  double anchorT_ = -1.0;
+  LatLon stopEnd_;          // where the road to the stop ends
+  double sayStop_ = -1.0;   // a stop was reached then, not yet said
   double stoppedT_ = -1.0;  // when the car last moved
   double drivenM_ = 1e9, drivenT_ = 0.0;  // driven since last on the line
+  int other_ = 0;      // fixes in a row where the GPS as it is, not as put right, is on another road
+  bool otherwise_ = false;
+  int fitted_ = 0;
+  int nowhere_ = 0;    // fixes in a row that looked off the route but on no road at all
   int beside_ = 0;     // fixes in a row that fit another road, steered there or not
   bool joined_ = true;   // the car has been on the current route since it was planned
   int misses_ = 0;       // reroutes in a row without the car joining the new route

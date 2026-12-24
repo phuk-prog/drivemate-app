@@ -43,6 +43,7 @@ struct RouteMatch {
   bool onRoute = true;
   bool leftRoute = false;    // true once, on the update where the car is judged off route
   bool coasting = false;     // placed by dead reckoning along the route
+  bool goingBack = false;    // with leftRoute: on its line, but driving back along it
   bool sameWay = false;      // with leftRoute: only to one side of the route, still heading its way
 };
 

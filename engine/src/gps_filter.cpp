@@ -154,6 +154,7 @@ GpsEstimate GpsFilter::makeEstimate(double t, bool coasting) {
                          coasting ? 0.0 : cfg_.accuracyFloorShare * lastRawAccuracy_);
   e.coasting = coasting;
   e.valid = true;
+  e.courseDeg = coasting ? kNoValue : course_;
   est_ = e;
   return e;
 }
@@ -222,6 +223,7 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
   }
 
   // Doppler speed and bearing are usually good even when the position jumps.
+  course_ = isNum(fix.speedMps) && fix.speedMps >= 2.0 ? fix.bearingDeg : kNoValue;
   if (isNum(fix.speedMps)) {
     if (fix.speedMps >= 1.0 && isNum(fix.bearingDeg)) {
       const double b = fix.bearingDeg * kDegToRad;

@@ -159,8 +159,11 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
                          c.headingDiff > cfg_.turnOffHeadingDeg;
   // On the line but driving back along it: turned round, or turned the wrong way out of somewhere.
   const bool back = headingKnown && c.headingDiff > 120.0;
-  if (!back || backCount_ == 0) backFromM_ = c.alongM;
-  backCount_ = back ? backCount_ + 1 : 0;
+  // Too slow to tell for a moment (a gap in the traffic) proves nothing either way.
+  if (headingKnown) {
+    if (!back || backCount_ == 0) backFromM_ = c.alongM;
+    backCount_ = back ? backCount_ + 1 : 0;
+  }
   const bool goingBack = backCount_ >= cfg_.backFixes * (poor ? 2 : 1) && backFromM_ - c.alongM > 15.0;
   const bool driftedOff = c.offsetM > std::max(cfg_.driftOffMinM, cfg_.driftOffAccFactor * est.accuracyM);
   const bool steadyOff = c.offsetM > std::max(cfg_.steadyOffMinM, cfg_.steadyOffAccFactor * est.accuracyM);
@@ -173,6 +176,7 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
     m.onRoute = !(goingBack || turnCount_ >= cfg_.turnOffFixes * (poor ? 3 : 1) || driftCount_ >= cfg_.driftOffFixes ||
                   steadyCount_ >= cfg_.steadyOffFixes);
     m.leftRoute = !m.onRoute;
+    m.goingBack = m.leftRoute && goingBack;
     m.sameWay = m.leftRoute && turnCount_ == 0 && backCount_ == 0 &&
                 bearingDiffDeg(est.headingDeg, route_.segmentBearing(c.seg)) < 25.0;
   } else {

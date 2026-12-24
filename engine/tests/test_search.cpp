@@ -52,6 +52,7 @@ TEST(search_index_round_trip_and_ranking) {
       {"Edinburgh Castle", "Castle \xC2\xB7 Old Town, Edinburgh", Kind::Poi, 200, {55.9486, -3.1999}},
       {"Penzance", "", Kind::Town, 130, {50.1186, -5.5371}},
       {"Bristol", "", Kind::City, 250, {51.4545, -2.5879}},
+      {"Bristol", "Pub \xC2\xB7 Ancoats, Manchester", Kind::Poi, 110, {53.481, -2.241}},
       {"Penzance", "Station \xC2\xB7 Treneere, Penzance", Kind::Poi, 180, {50.1217, -5.5328}},
   };
   std::vector<PostcodeIn> p = {{"BS16QF", {51.4497, -2.5806}}, {"BS11AA", {51.458, -2.574}},
@@ -62,7 +63,7 @@ TEST(search_index_round_trip_and_ranking) {
   close(fd);
   writeIndex(path, e, p);
   auto ix = SearchIndex::open(path);
-  CHECK_EQ(ix->entryCount(), 15u);
+  CHECK_EQ(ix->entryCount(), 16u);
   CHECK_EQ(ix->postcodeCount(), 4u);
   const dm::LatLon bristol{51.4545, -2.5879};
   // Nearest High Street first.
@@ -109,6 +110,14 @@ TEST(search_index_round_trip_and_ranking) {
   }
   r = ix->search("bedmisnter parade", bristol);
   CHECK(!r.empty() && r[0].name == "Bedminster Parade");
+  // One slip in a name of several words, the short ones too.
+  for (const char* q : {"edinburhg castle", "edinburgh castel", "bedminster paade"}) CHECK(!ix->search(q, bristol).empty());
+  // A name that is right as typed keeps its place at the top.
+  r = ix->search("bristol", bristol);
+  CHECK(!r.empty() && r[0].name == "Bristol");
+  // The city first, however far, not the local pub named after it.
+  r = ix->search("bristol", dm::LatLon{53.48, -2.24});
+  CHECK(!r.empty() && r[0].kind == Kind::City);
   CHECK(ix->search("qqqqzzzz", bristol).empty());
   unlink(path);
 }

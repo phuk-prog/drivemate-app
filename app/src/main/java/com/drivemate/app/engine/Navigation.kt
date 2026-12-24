@@ -124,7 +124,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     fun clearStop() = nativeClearStop(handle)
 
     fun update(e: GpsFilter.Estimate): State {
-        val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting)
+        val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting, e.courseDeg)
         val t = nativeTexts(handle)
         val rerouted = v[9] != 0.0
         if (rerouted) steps = readSteps()
@@ -250,7 +250,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeDestroy(handle: Long)
     private external fun nativeStart(handle: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double): String?
     private external fun nativeUpdate(
-        handle: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, acc: Double, coasting: Boolean,
+        handle: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, acc: Double, coasting: Boolean, course: Double,
     ): DoubleArray
     private external fun nativeTexts(handle: Long): Array<String>
     private external fun nativeSteps(handle: Long): Array<String>

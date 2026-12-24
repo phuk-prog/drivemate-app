@@ -82,7 +82,7 @@ jobs:
           echo "$sha  uk.dmsearch.gz" | sha256sum -c
           gunzip -f uk.dmsearch.gz
           build/engine/dm_search_eval uk.dmsearch tools/search/checks.tsv core/uk.dmcore | tee search.log
-      - name: Whole journeys, search to arrival, with 20 kinds of trouble on the way (GPS, wrong turns, queues, closures)
+      - name: Whole journeys, search to arrival, with 36 kinds of trouble on the way (GPS, wrong turns, queues, closures)
         run: set -o pipefail; build/engine/dm_journey_eval core/uk.dmcore core/uk.dmcore.ways uk.dmsearch tools/guidance/reference/journeys.tsv --max-km 60 --roadside app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --log journeys.log | tee journeys.out
       - name: UK overview map (as built into the app), cached
         uses: actions/cache@v4

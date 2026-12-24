@@ -38,9 +38,13 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
   try {
     // A stop the car has reached is done.
     if (stop_ && distanceM(from, *stop_) < 50.0) stop_.reset();
+    stopAtM_ = -1.0;
     if (stop_) {
       // Car to the stop, then the stop to the destination, as one route.
-      use(joinRoutes(core_.routes(from, *stop_, o).front(), core_.routes(*stop_, to_, o).front()));
+      const Route first = core_.routes(from, *stop_, o).front();
+      use(joinRoutes(first, core_.routes(*stop_, to_, o).front()));
+      stopAtM_ = RouteLine(first.points).lengthM();
+      stopEnd_ = first.points.back();
     } else {
       use(core_.routes(from, to_, o).front());
     }
@@ -73,7 +77,8 @@ void Navigator::use(Route r) {
   lastAlongM_ = 0;
   steeredM_ = steeredT_ = 0.0;
   drivenM_ = 1e9;  // it may start off it
-  beside_ = 0;
+  beside_ = nowhere_ = other_ = 0;
+  otherwise_ = false;
   // Places on the old route mean nothing on this one; the words last said still do.
   lastSpokenStep_ = -1;
   lastSpokenAtM_ = -1e9;
@@ -91,8 +96,10 @@ void Navigator::startWith(Route route, LatLon to) {
   arrived_ = false;
   departSaid_ = false;
   reroutes_ = 0;
-  joined_ = true;
+  joined_ = false;  // it may set off from a car park
   misses_ = 0;
+  stop_.reset();
+  firstT_ = -1.0;
   use(std::move(route));
   active_ = true;
 }
@@ -117,8 +124,9 @@ bool Navigator::start(LatLon from, LatLon to, double headingDeg, std::string* er
   arrived_ = false;
   departSaid_ = false;
   reroutes_ = 0;
-  joined_ = true;
+  joined_ = false;
   misses_ = 0;
+  firstT_ = -1.0;
   active_ = plan(from, headingDeg, error);
   return active_;
 }
@@ -182,12 +190,13 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
   return text;
 }
 
-NavState Navigator::update(const GpsEstimate& est) {
+NavState Navigator::update(const GpsEstimate& raw) {
+  GpsEstimate est = raw;
   NavState s;
   if (!active_ || !est.valid) return s;
   s.active = true;
 
-  if (firstT_ < 0.0) firstT_ = est.t;
+  if (firstT_ < 0.0) firstT_ = lastRerouteTry_ = est.t;
   if (!est.coasting && est.accuracyM <= 20.0) {
     if (++goodFixes_ >= 3) settled_ = true;
   } else {
@@ -206,6 +215,9 @@ NavState Navigator::update(const GpsEstimate& est) {
     }
   }
   matcher_->holdAt(hold);
+  // Less what the GPS has slid to one side by itself.
+  if (!est.coasting && (biasE_ != 0.0 || biasN_ != 0.0))
+    est.pos = destination(destination(est.pos, 90.0, -biasE_), 0.0, -biasN_);
   RouteMatch m = matcher_->update(est);
   // To one side of the route but still going its way: tall buildings and trees do that to GPS. The car has
   // only left if there is another road there for it to be on.
@@ -216,17 +228,81 @@ NavState Navigator::update(const GpsEstimate& est) {
     if (m.coasting) beside_ = 45, drivenM_ = 1e9;  // what it did without GPS is not known
   } else if (est.speedMps >= 2.0 && steeredT_ > 0.0) {
     const double dt = std::clamp(est.t - steeredT_, 0.0, 3.0);
-    const double d = std::remainder(est.headingDeg - line_->bearingAt(m.alongM), 360.0);
+    const double course = std::isnan(est.courseDeg) ? est.headingDeg : est.courseDeg;
+    const double d = std::remainder(course - line_->bearingAt(m.alongM), 360.0);
     if (std::fabs(d) < 100.0) steeredM_ = steeredM_ * std::exp(-dt / 25.0) + est.speedMps * dt * std::sin(d * 3.14159265358979 / 180.0);
   }
+  if (m.onRoute && !m.coasting && est.speedMps >= 2.0 && steeredT_ > 0.0 && m.headingDiffDeg < 25.0) {
+    const double dt = std::clamp(est.t - steeredT_, 0.0, 3.0);
+    const double way = line_->bearingAt(m.alongM);
+    // To the right of the route, and how much of that no steering explains.
+    const double right = m.offsetM * std::sin((bearingDeg(m.snapped, est.pos) - way) * 3.14159265358979 / 180.0);
+    const double strange = right - steeredM_;
+    const double keep = std::exp(-dt / 120.0);
+    biasE_ *= keep;
+    biasN_ *= keep;
+    if (strange * right > 0.0) {
+      const double step = std::clamp(0.2 * dt * std::copysign(std::min(std::fabs(strange), std::fabs(right)), right), -3.0 * dt, 3.0 * dt);
+      biasE_ += step * std::cos(way * 3.14159265358979 / 180.0);
+      biasN_ -= step * std::sin(way * 3.14159265358979 / 180.0);
+    }
+    const double size = std::hypot(biasE_, biasN_);
+    if (size > cfg_.biasMaxM) biasE_ *= cfg_.biasMaxM / size, biasN_ *= cfg_.biasMaxM / size;
+  } else if (m.coasting) {
+    biasE_ = biasN_ = 0.0;
+  }
   steeredT_ = est.t;
+  // Put right by a lot, yet as it came it sits squarely on another road going the same way, and goes on doing
+  // so: that is a car on that road (a service road beside the main one), not a slide.
+  if (m.onRoute && !m.coasting && est.speedMps >= 3.0 && est.accuracyM <= 10.0 && std::hypot(biasE_, biasN_) >= 8.0) {
+    RoutingCore::NearRoad q;
+    const double beside = distanceM(raw.pos, m.snapped);
+    const bool there = beside >= 14.0 && core_.nearestRoad(raw.pos, raw.headingDeg, 25.0, &q) && q.distanceM <= 6.0 &&
+                       q.distanceM + 8.0 <= beside && !routeUsesWayNear(q.way, m.alongM);
+    other_ = there ? other_ + 1 : std::max(0, other_ - 2);
+    if (other_ >= 25) {
+      other_ = 0;
+      m.onRoute = false;
+      m.leftRoute = true;
+      m.sameWay = false;
+      otherwise_ = true;
+    }
+  } else if (est.speedMps >= 3.0) {
+    other_ = 0;
+  }
   // Nor can a car be further from the route than it has driven since it was on it.
   if (m.offsetM < 10.0) drivenM_ = 0.0;
   drivenM_ += est.speedMps * std::clamp(est.t - drivenT_, 0.0, 3.0);
   drivenT_ = est.t;
   if (m.leftRoute && !est.coasting && est.speedMps < 3.0 && m.offsetM < cfg_.besideM && drivenM_ < 1.5 * m.offsetM &&
       std::fabs(steeredM_) < 0.5 * m.offsetM) m = matcher_->stay();
-  const bool steered = std::fabs(steeredM_) >= 0.35 * m.offsetM || beside_ >= 45;
+  // A car that has turned off is on some road. If where the GPS puts it is on none going that way, it is
+  // more likely the GPS (a corner cut by an error of 30 m looks just like a turn): look for a few fixes more.
+  if (otherwise_) {
+    otherwise_ = false;  // settled above
+  } else if (m.leftRoute && !m.goingBack && m.offsetM < 70.0) {
+    RoutingCore::NearRoad q;
+    // Hardly moving: wait until it goes somewhere.
+    const bool still = est.speedMps < 2.0;
+    // It plainly steered there: no need to look for the road. Unless the route itself goes that way a little
+    // before or after: then it may be taking the route's own corner, with the GPS ahead or behind.
+    bool corner = false;
+    for (double x = -80.0; x <= 80.0 && !corner; x += 10.0)
+      corner = bearingDiffDeg(est.headingDeg, line_->bearingAt(std::clamp(m.alongM + x, 0.0, line_->lengthM()))) < 25.0;
+    const bool turned = !corner && std::fabs(steeredM_) >= 0.7 * m.offsetM && m.headingDiffDeg > 35.0;
+    const bool fits = !still && (turned || (core_.nearestRoad(raw.pos, raw.headingDeg, 35.0, &q) && q.distanceM < std::max(10.0, est.accuracyM) &&
+                      q.distanceM + 6.0 <= m.offsetM));
+    // At the route's own corner one fix on some road is not enough.
+    fitted_ = fits ? fitted_ + 1 : 0;
+    const bool sureOfIt = fits && (turned || !corner || fitted_ >= 2);
+    nowhere_ = sureOfIt ? 0 : nowhere_ + 1;
+    if (!sureOfIt && nowhere_ < (still ? 30 : corner ? 20 : 8)) m = matcher_->stay();
+  } else if (m.offsetM < 10.0) {
+    nowhere_ = fitted_ = 0;
+  }
+  // Once the GPS has been put right by a good deal, a little apparent steering is no proof (bends met early or late).
+  const bool slid = std::hypot(biasE_, biasN_) >= 12.0;
+  const bool steered = (!slid && std::fabs(steeredM_) >= 0.35 * m.offsetM) || beside_ >= 45;
   if (m.leftRoute && m.sameWay && m.offsetM < cfg_.besideM) {
     RoutingCore::NearRoad q;
     const bool other = steered && core_.nearestRoad(est.pos, est.headingDeg, 30.0, &q) &&
@@ -265,14 +341,21 @@ NavState Navigator::update(const GpsEstimate& est) {
     const double wait = std::min(cfg_.rerouteMaxWaitS, cfg_.rerouteRetryS * std::pow(2.0, std::max(0, misses_ - 1)));
     // The receiver has only just started and does not know yet: wait for it.
     const bool settling = !settled_ && est.t - firstT_ < 60.0;
-    const bool due = settling ? false : (m.leftRoute && joined_) || (est.t - lastRerouteTry_ >= wait);
+    // New route after new route helps nobody: the car is somewhere the map does not know, or the driver has
+    // a way of their own. After three in a minute, take longer over each.
+    std::erase_if(rerouteT_, [&](double x) { return x < est.t - 60.0; });
+    const bool enough = rerouteT_.size() >= 3 && est.t - lastRerouteTry_ < (rerouteT_.size() >= 4 ? 20.0 : 10.0);
+    const bool due = settling || enough ? false : (m.leftRoute && joined_) || (est.t - lastRerouteTry_ >= wait);
     if (due) {
       if (!joined_) ++misses_;
       joined_ = false;
       onIt_ = 0;
       lastRerouteTry_ = est.t;
       const double heading = est.speedMps >= 3.0 ? est.headingDeg : std::nan("");
+      biasE_ = biasN_ = 0.0;
+      est = raw;
       if (plan(est.pos, heading, nullptr)) {
+        rerouteT_.push_back(est.t);
         ++reroutes_;
         s.rerouted = true;
         s.offRoute = false;
@@ -359,18 +442,44 @@ NavState Navigator::update(const GpsEstimate& est) {
     }
   }
 
+  if (est.speedMps > 1.0 || stoppedT_ < 0.0) stoppedT_ = est.t;
+  const double stoppedFor = est.t - stoppedT_;
+  // Standing by where it is, not by speed: some receivers give none, and then the position's wander looks like motion.
+  if (anchorT_ < 0.0 || distanceM(est.pos, anchor_) > std::max(20.0, 2.0 * est.accuracyM)) anchor_ = est.pos, anchorT_ = est.t;
+  const double standingFor = std::max(stoppedFor, est.t - anchorT_);
+  // The stop on the way: reached when the car stands beside it, or has gone by it. Later routes leave it out.
+  // Beside it: the place asked for, or where the road to it ends (round a services car park the two can be far apart).
+  const double toStop = !stop_ ? 1e9 : std::min(distanceM(est.pos, *stop_), stopAtM_ >= 0.0 ? distanceM(est.pos, stopEnd_) : 1e9);
+  if (stop_ && !m.coasting &&
+      ((stoppedFor >= 5.0 && toStop < 70.0) ||
+       (standingFor >= cfg_.parkedS && toStop < cfg_.parkedWithinM) ||
+       (m.onRoute && stopAtM_ >= 0.0 && ((stoppedFor >= 5.0 && std::fabs(along - stopAtM_) < 60.0) || along > stopAtM_ + 30.0)))) {
+    stop_.reset();  // at once: a wrong turn in the next seconds must not lead back to it
+    sayStop_ = est.t;
+  }
+  if (sayStop_ >= 0.0 && est.t - lastPromptT_ >= cfg_.minPromptGapS) {
+    const bool fresh = est.t - sayStop_ < 20.0;
+    sayStop_ = -1.0;
+    if (fresh) {
+      s.say.push_back("You have reached your stop");
+      lastPromptT_ = est.t;
+      return s;
+    }
+  }
+
   // Arrived: at the end of the route, or at the place asked for by another way in.
   const bool atEnd = m.onRoute && s.remainingM <= cfg_.arriveWithinM;
   // Passing close to the destination on another carriageway must not silence
   // the remaining turns. Allow a different entrance only at the end of the drive.
   const bool finalApproach = s.stepIndex >= 0 && steps[s.stepIndex].type == Maneuver::Arrive;
   const double toPlace = distanceM(est.pos, to_);
-  if (est.speedMps > 1.0 || stoppedT_ < 0.0) stoppedT_ = est.t;
-  const double stoppedFor = est.t - stoppedT_;
   // Parked: beside the place or the end of the road to it, as near as this receiver can tell.
   const bool parked = !m.coasting && stoppedFor >= 8.0 &&
                       std::min(toPlace, distanceM(est.pos, route_.points.back())) <= std::clamp(2.5 * est.accuracyM, 20.0, 40.0);
-  const bool alternateEntrance = parked || (!m.coasting && est.speedMps <= 9.0 && toPlace <= 20.0 &&
+  // Or in the street close by, for long enough that it is no queue: people park where they can.
+  const bool parkedNear = !m.coasting && standingFor >= (s.nextSignalM >= 0.0 && s.nextSignalM < 80.0 ? cfg_.parkedAtLightsS : cfg_.parkedS) &&
+                          !stop_ && (s.remainingM <= cfg_.parkedWithinM || toPlace <= cfg_.parkedWithinM * 0.8);
+  const bool alternateEntrance = parked || parkedNear || (!m.coasting && est.speedMps <= 9.0 && toPlace <= 20.0 &&
                                             s.remainingM < 200.0 && (stoppedFor >= 3.0 || !m.onRoute));
   const bool atPlace = alternateEntrance ||
                        (finalApproach && s.remainingM < 200.0 && toPlace <= cfg_.arriveWithinM + 10.0 &&
@@ -471,7 +580,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     if (s.stepIndex < 0 || s.toStepM > 400.0) {
       s.say.push_back(steps.front().text);
       lastPromptT_ = est.t;
-    } else if (s.stepIndex >= 1 && s.toStepM > 0.0 && s.toStepM <= 50.0) {
+    } else if (s.stepIndex >= 1 && s.toStepM <= 50.0 && steps[s.stepIndex].type != Maneuver::Arrive) {
       // The first real manoeuvre is at the start (a route that begins at a junction):
       // say that, not "Head ...", and do not repeat it at the junction.
       said_[s.stepIndex] |= kFar | kHalf | kPrepare | kAct;
