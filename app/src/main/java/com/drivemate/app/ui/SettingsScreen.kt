@@ -55,6 +55,8 @@ fun SettingsScreen(
     gpsCard: @Composable () -> Unit,
     testTomTom: suspend (String) -> String,
     testHere: suspend (String) -> String,
+    /** What the TomTom key has been asked for this month, or "". */
+    keyUse: String = "",
     onBack: () -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -136,6 +138,7 @@ fun SettingsScreen(
                     color = c.textMuted, fontSize = 14.sp,
                 )
                 KeyRow("TomTom key", v.tomtomKey, { k -> onChange { it.copy(tomtomKey = k) } }, testTomTom)
+                if (v.tomtomKey.isNotBlank() && keyUse.isNotBlank()) Text("Used this month on this phone: $keyUse.", color = c.textMuted, fontSize = 14.sp)
                 KeyRow("HERE key (search only)", v.hereKey, { k -> onChange { it.copy(hereKey = k) } }, testHere)
             }
             offlineCard()

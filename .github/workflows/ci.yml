@@ -40,7 +40,7 @@ jobs:
       - run: python3 tools/routing/fetch_core.py core
       - run: |
           cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_eta_eval dm_map_snapshot dm_search_eval
+          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_eta_eval dm_map_snapshot dm_search_eval dm_journey_eval
       - name: 1,000 journeys, same routes as the previous app
         run: |
           build/engine/dm_route_eval core/uk.dmcore route tools/routing/reference/journeys.tsv routes.tsv
@@ -82,6 +82,8 @@ jobs:
           echo "$sha  uk.dmsearch.gz" | sha256sum -c
           gunzip -f uk.dmsearch.gz
           build/engine/dm_search_eval uk.dmsearch tools/search/checks.tsv core/uk.dmcore | tee search.log
+      - name: Whole journeys, search to arrival, with 20 kinds of trouble on the way (GPS, wrong turns, queues, closures)
+        run: set -o pipefail; build/engine/dm_journey_eval core/uk.dmcore core/uk.dmcore.ways uk.dmsearch tools/guidance/reference/journeys.tsv --max-km 60 --roadside app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --log journeys.log | tee journeys.out
       - name: UK overview map (as built into the app), cached
         uses: actions/cache@v4
         with:
@@ -110,6 +112,8 @@ jobs:
             drives.log
             traces.log
             search.log
+            journeys.out
+            journeys.log
             pictures
 
   android:

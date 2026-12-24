@@ -284,6 +284,46 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
   }
 }
 
+std::vector<std::string> SearchIndex::corrected(std::string_view query) const {
+  constexpr size_t kMost = 12;
+  const std::vector<std::string> qw = words(query);
+  std::vector<std::string> out;
+  for (size_t i = 0; i < qw.size(); ++i) {
+    const std::string& w = qw[i];
+    if (w.size() < 4 || std::any_of(w.begin(), w.end(), [](char c) { return c < 'a' || c > 'z'; })) continue;
+    const bool typing = i + 1 == qw.size();
+    auto known = [&](const std::string& s) {
+      const auto r = wordRange(s);
+      if (r.first == r.second) return false;
+      return typing || s == str(load<uint32_t>(wordBase_ + size_t(r.first) * kWord));
+    };
+    if (known(w)) continue;
+    std::vector<std::string> found;
+    auto offer = [&](std::string s) {
+      if (found.size() < kMost && s != w && std::find(found.begin(), found.end(), s) == found.end() && known(s)) found.push_back(std::move(s));
+    };
+    for (size_t k = 0; k + 1 < w.size(); ++k) {
+      std::string s = w;
+      std::swap(s[k], s[k + 1]);
+      offer(std::move(s));
+    }
+    for (size_t k = 0; k < w.size(); ++k) offer(w.substr(0, k) + w.substr(k + 1));
+    // The first letter is hardly ever the wrong one.
+    for (size_t k = 1; k <= w.size(); ++k)
+      for (char c = 'a'; c <= 'z'; ++c) {
+        offer(w.substr(0, k) + c + w.substr(k));
+        if (k < w.size()) offer(w.substr(0, k) + c + w.substr(k + 1));
+      }
+    for (const auto& s : found) {
+      std::string q;
+      for (size_t j = 0; j < qw.size(); ++j) q += (j ? " " : "") + (j == i ? s : qw[j]);
+      out.push_back(std::move(q));
+    }
+    break;  // one slip
+  }
+  return out;
+}
+
 void SearchIndex::searchPostcodes(std::string_view compact, std::optional<LatLon> near, std::vector<Result>& out) const {
   if (!postcodes_) return;
   auto codeAt = [&](uint32_t i) {
@@ -406,6 +446,10 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
     if (!pc.empty()) ix->searchPostcodes(pc, near, out);
     // A postcode-looking query that is a whole postcode needs nothing else.
     if (pc.empty() || !isFullPostcode(pc)) ix->searchNames(trimmed, near, out);
+  }
+  if (out.empty()) {
+    for (const SearchIndex* ix : indexes)
+      for (const std::string& q : ix->corrected(trimmed)) ix->searchNames(q, near, out);
   }
   std::sort(out.begin(), out.end(), [](const Result& a, const Result& b) { return a.score < b.score; });
   // The same thing from two files (a street in the UK file and its region's).

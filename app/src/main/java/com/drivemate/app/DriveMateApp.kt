@@ -59,7 +59,9 @@ class DriveMateApp : Application() {
         settings = Settings(this)
         mistakes = com.drivemate.app.data.MapMistakes(this)
         reviews = com.drivemate.app.data.RoadReviews(this)
-        online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey })
+        val used = getSharedPreferences("key-use", MODE_PRIVATE)
+        online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey },
+            use = com.drivemate.app.online.KeyUse(load = { used.getString("month", null) }, save = { used.edit().putString("month", it).apply() }))
         routing = RoutingController(this, scope, online, pace = { settings.values.value.pace },
             onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } })
         voice = Voice(this)
@@ -155,20 +157,27 @@ class DriveMateApp : Application() {
         }
     }
 
-    /** Live traffic (online, with a TomTom key): every 3 minutes, and soon after a new route. */
+    /** Live traffic (online, with a TomTom key): every 3 minutes, soon after a new route, and soon again when there was no answer. */
     private suspend fun trafficLoop(d: com.drivemate.app.routing.DriveController) {
         var lastRoute: DoubleArray? = null
         var lastFetch = 0L
+        var failed = false
         var factsFor: DoubleArray? = null
         while (true) {
             val pts = d.routePoints()
             val now = SystemClock.elapsedRealtime()
             val newRoute = lastRoute == null || !pts.contentEquals(lastRoute)
-            if (online.canTraffic && (newRoute || now - lastFetch > 180_000)) {
+            // Close to the end there is nothing left to know. A run of new routes (a car park) is not a run of requests.
+            val worth = (d.ui.value.state?.remainingM ?: 1e9) > 1_500 && d.ui.value.state?.arrived != true
+            val since = now - lastFetch
+            val due = if (newRoute) lastFetch == 0L || since > 20_000 else since > (if (failed) 45_000L else 180_000L * online.use.stretch(com.drivemate.app.online.KeyUse.Service.Incidents))
+            if (online.canTraffic && worth && due) {
                 lastRoute = pts
                 lastFetch = now
-                val rest = restOfRoute(pts, d.alongM())
+                val along = d.alongM()
+                val rest = restOfRoute(pts, along)
                 val t = if (rest.size >= 4) withContext(Dispatchers.IO) { online.traffic(rest) } else null
+                failed = t == null
                 // Limits and lanes do not change on a drive: once for each route.
                 if (rest.size >= 4 && (factsFor == null || !pts.contentEquals(factsFor))) {
                     val facts = withContext(Dispatchers.IO) { online.roadFacts(rest)?.let { TrafficLayer.layFacts(pts, it) } }
@@ -183,8 +192,8 @@ class DriveMateApp : Application() {
                 if (routing.drive.value === d) d.useLive()
                 if (routing.drive.value === d && laid != null) d.setIncidents(pts, laid)
                 if (routing.drive.value === d && pts.contentEquals(d.routePoints())) {
-                    feed.setTraffic(if (t == null) DoubleArray(0) else TrafficLayer.lay(pts, t))
-                    d.setTrafficDelay(t?.delayS)
+                    d.setTraffic(pts, t, along, SystemClock.elapsedRealtime())
+                    if (t != null || !d.hasTraffic) feed.setTraffic(if (t == null) DoubleArray(0) else TrafficLayer.lay(pts, t))
                 }
                 // Is there a better way now? Asked of the driver, never done for them.
                 val from = d.placeToAsk(System.currentTimeMillis())
@@ -205,17 +214,17 @@ class DriveMateApp : Application() {
                 lastRoute = null
                 TrafficLayer.clearLive()
                 d.useLive()
-                d.setTrafficDelay(null)
+                d.clearTraffic()
                 d.setIncidents(d.routePoints(), DoubleArray(0))
                 feed.setTraffic(DoubleArray(0))
             }
-            delay(15_000)
+            delay(5_000)
         }
     }
 
     /** Colours for the roads around the car, wherever there is trouble: on a drive, or while the app is on screen. */
     private suspend fun roadTrafficLoop() {
-        val roads = com.drivemate.app.online.RoadTraffic(SystemClock::elapsedRealtime, online::roadTraffic)
+        val roads = com.drivemate.app.online.RoadTraffic(SystemClock::elapsedRealtime, online::roadTraffic) { online.use.stretch(com.drivemate.app.online.KeyUse.Service.Tiles) }
         while (true) {
             val e = gps.state.value.estimate
             if (!online.canTraffic) {

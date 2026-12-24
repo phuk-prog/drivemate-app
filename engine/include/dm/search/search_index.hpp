@@ -69,6 +69,9 @@ class SearchIndex {
   // Word index range for words starting with `prefix`.
   std::pair<uint32_t, uint32_t> wordRange(std::string_view prefix) const;
   void searchNames(std::string_view query, std::optional<LatLon> near, std::vector<Result>& out) const;
+  // For a query that found nothing: the same with one slip put right in a word nobody knows
+  // (two letters swapped, one wrong, one missing or one too many), likeliest first.
+  std::vector<std::string> corrected(std::string_view query) const;
   void searchPostcodes(std::string_view compact, std::optional<LatLon> near, std::vector<Result>& out) const;
 
   int fd_ = -1;

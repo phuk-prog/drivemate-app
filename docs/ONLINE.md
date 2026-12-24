@@ -7,7 +7,7 @@ repo or the APK.
 
 | With | What it adds |
 |---|---|
-| TomTom key | Live traffic: the route line turns orange (slow) or dark red (stopped, closed) where TomTom reports delays; arrival times and route-preview times include the delay ("Traffic +6 min"). Refreshed every 3 minutes while driving and right after a new route. Online search results under the offline ones. Nearby fuel/parking/EV from TomTom, with how many EV chargers are free now. |
+| TomTom key | Live traffic: the route line turns orange (slow) or dark red (stopped, closed) where TomTom reports delays; arrival times and route-preview times include the delay ("Traffic +6 min"). Refreshed every 3 minutes while driving and right after a new route; with no answer, again after 45 seconds. Online search results under the offline ones. Nearby fuel/parking/EV from TomTom, with how many EV chargers are free now. |
 | TomTom key | Other roads around the car are coloured the same way, only where there is trouble. Crashes, breakdowns, closures, roadworks and queues ahead on the route: one warning on the screen and said once. |
 | HERE key | Online search and nearby places (if there is no TomTom key). |
 
@@ -19,6 +19,26 @@ not swap in its own way. Its slow pieces are between its own points; the engine
 points that left our route by more than 60 m are dropped. Level: closures,
 major delays (magnitude 3+) or under 12 km/h → stopped; the rest slow.
 
+
+## The delay in the arrival time
+The whole delay is TomTom's time for our route less its time with clear roads (`noTrafficTravelTimeInSeconds`), because
+`trafficDelayInSeconds` may leave out ordinary busy roads. `dm::layDelays` puts each queue's part where the queue is and
+spreads the rest, so the delay counts down as the car gets through it, not at the next refresh. With no answer the last figures
+are used for 10 minutes, then the usual delay for the time of day.
+
+## Looking after the key
+`KeyUse` counts requests by the month (shown in Settings) and holds back after trouble, each service apart:
+
+| Answer | Wait, doubling up to |
+|---|---|
+| 403, key refused or free requests used up | 10 minutes, 1 hour |
+| 429, too many at once | 1 minute, 15 minutes |
+| No signal, or the service is in trouble | 15 seconds, 3 minutes |
+
+TomTom's price page (23 Dec 2026) lists free requests by the **month**: 20,000 for routes, 2,500 for traffic incidents, 2,500 for
+search, 200,000 for traffic tiles. Its older page still says 2,500 a day in all. At 75% of the monthly figures routine checks
+come half as often, at 95% a quarter as often. They never stop, as the driver may have a bigger plan.
+About 20 route checks, 24 to 50 incident checks and 220 or more tiles are used for each hour of driving.
 
 ## Roads around the car
 `RoadTraffic` keeps nine vector flow tiles (zoom 13, about 5 miles across), each fetched when missing or
@@ -71,5 +91,6 @@ OpenStreetMap places; online adds what the map lacks, and for EV uses TomTom's
 list so each charger can show what is free.
 
 ## Not yet
+`sectionType=lanes` is not in the public list of section types any more (Dec 2026): Settings → Test shows whether a key still gives them.
 Google and Mapbox keys (can be added the same way if wanted); community reports
 (needs a DriveMate server, after v1).

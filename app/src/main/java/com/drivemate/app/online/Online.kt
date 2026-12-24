@@ -22,6 +22,8 @@ data class TrafficResult(
     val starts: IntArray,
     val ends: IntArray,
     val levels: IntArray,
+    /** What each piece costs, in seconds (0 when not said). */
+    val delays: DoubleArray = DoubleArray(starts.size),
 )
 
 /** Something wrong on a road, from a provider: its line (lat, lon, ...), TomTom's category number and the delay. */
@@ -44,7 +46,10 @@ enum class NearbyKind(val label: String, val offlineKinds: List<String>, val tom
 }
 
 /** The online extras with whichever keys the driver gave: TomTom first, HERE for search if that is the only key. */
-class Online(private val tomtomKey: () -> String, private val hereKey: () -> String, private val tomtom: (String) -> TomTom = { TomTom(it) }) {
+class Online(
+    private val tomtomKey: () -> String, private val hereKey: () -> String, private val tomtom: (String) -> TomTom = { TomTom(it) },
+    val use: KeyUse = KeyUse(),
+) {
     private fun tomtom() = tomtomKey().takeIf { it.isNotBlank() }?.let { tomtom(it.trim()) }
     private fun here() = hereKey().takeIf { it.isNotBlank() }?.let { Here(it.trim()) }
 
@@ -53,22 +58,23 @@ class Online(private val tomtomKey: () -> String, private val hereKey: () -> Str
 
     /** Online search (call off the main thread); empty when no key or no signal. */
     fun search(q: String, lat: Double?, lon: Double?): List<OnlinePlace> =
-        runCatching { tomtom()?.search(q, lat, lon) ?: here()?.search(q, lat, lon) }.getOrNull().orEmpty()
+        runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Search) { t.search(q, lat, lon) } } ?: here()?.search(q, lat, lon) }.getOrNull().orEmpty()
 
     fun nearby(kind: NearbyKind, lat: Double, lon: Double): List<OnlinePlace> =
-        runCatching { tomtom()?.nearby(kind, lat, lon) ?: here()?.nearby(kind, lat, lon) }.getOrNull().orEmpty()
+        runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Search) { t.nearby(kind, lat, lon) } } ?: here()?.nearby(kind, lat, lon) }.getOrNull().orEmpty()
 
-    fun chargingNow(id: String): ChargingNow? = runCatching { tomtom()?.chargingNow(id) }.getOrNull()
+    fun chargingNow(id: String): ChargingNow? = runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Chargers) { t.chargingNow(id) } } }.getOrNull()
 
     /** Traffic on the roads in one tile. Throws when it cannot be had, so the caller can wait before asking again. */
-    fun roadTraffic(t: TrafficLayer.TileId): ByteArray = (tomtom() ?: throw java.io.IOException("No key")).roadTraffic(t)
+    fun roadTraffic(t: TrafficLayer.TileId): ByteArray = (tomtom() ?: throw java.io.IOException("No key")).let { k -> use.ask(KeyUse.Service.Tiles) { k.roadTraffic(t) } }
 
     /** What is wrong on the roads in a box (at most 10,000 square km), or null when it cannot be had. */
     fun incidents(south: Double, west: Double, north: Double, east: Double): List<OnlineIncident>? =
-        runCatching { tomtom()?.incidents(south, west, north, east) }.getOrNull()
+        runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Incidents) { t.incidents(south, west, north, east) } } }.getOrNull()
 
-    /** Keys that turned out not to give limits or lanes, so they are not asked for again until the app restarts. */
-    private val lacks = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    /** What a key turned out not to give, and when to try again: a refusal can also mean the free requests are used up. */
+    private val lacks = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun lacking(what: String) = (lacks[what] ?: 0L) > System.currentTimeMillis()
 
     /**
      * Speed limits and lanes along our route; null when there is no answer (ask again later). Empty when this
@@ -77,30 +83,37 @@ class Online(private val tomtomKey: () -> String, private val hereKey: () -> Str
     fun roadFacts(latLon: DoubleArray): RoadFacts? {
         val key = tomtomKey().trim()
         val t = tomtom() ?: return null
-        val want = listOf("speedLimit", "lanes").filter { "$key $it" !in lacks }
+        val want = listOf("speedLimit", "lanes").filter { !lacking("$key $it") }
         if (want.isEmpty()) return RoadFacts(DoubleArray(0), emptyList(), emptyList())
         return try {
-            t.roadFacts(latLon, want)
+            use.ask(KeyUse.Service.Facts) { t.roadFacts(latLon, want) }
         } catch (e: Http.Refused) {
             if (e.code != 400 && e.code != 403) return null
             // One of the two is not for this key: find out which, and use the other.
             val got = want.mapNotNull { w ->
                 try {
-                    t.roadFacts(latLon, listOf(w))
+                    use.forgetRefusals(KeyUse.Service.Facts)
+                    use.ask(KeyUse.Service.Facts) { t.roadFacts(latLon, listOf(w)) }
                 } catch (r: Http.Refused) {
-                    if (r.code == 400 || r.code == 403) lacks += "$key $w"
+                    if (r.code == 400 || r.code == 403) lacks["$key $w"] = System.currentTimeMillis() + LACKS_MS
                     null
                 } catch (_: Exception) {
                     null
                 }
             }
+            // The one it does give can be asked for again at once.
+            if (got.isNotEmpty()) use.forgetRefusals(KeyUse.Service.Facts)
             // Never two answers here: then both would have come together.
-            got.firstOrNull() ?: if (lacks.containsAll(want.map { "$key $it" })) RoadFacts(DoubleArray(0), emptyList(), emptyList()) else null
+            got.firstOrNull() ?: if (want.all { lacking("$key $it") }) RoadFacts(DoubleArray(0), emptyList(), emptyList()) else null
         } catch (_: Exception) {
             null
         }
     }
 
     /** Traffic along our route, or null (no TomTom key, no signal, or TomTom could not follow the route). */
-    fun traffic(latLon: DoubleArray): TrafficResult? = runCatching { tomtom()?.traffic(latLon) }.getOrNull()
+    fun traffic(latLon: DoubleArray): TrafficResult? = runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Route) { t.traffic(latLon) } } }.getOrNull()
+
+    private companion object {
+        const val LACKS_MS = 60 * 60_000L
+    }
 }

@@ -504,7 +504,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.nextCameraM, double(s.camerasAhead), s.nextSignalM, double(s.signalsAhead),
                          s.nextHumpM, double(s.humpsAhead),
                          double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
-                         double(n->nav.differences().size())};
+                         double(n->nav.differences().size()), s.liveDelayS};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -888,6 +888,27 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetInciden
   for (size_t i = 0; i + 4 < v.size(); i += 5)
     list.push_back({v[i], v[i + 1], static_cast<dm::IncidentKind>(static_cast<int>(v[i + 2])), v[i + 3] != 0, v[i + 4]});
   holder(h)->nav.setIncidents(std::move(list));
+}
+
+// Live delays from a provider on the current route: its points, its slow pieces with what each costs, and the
+// whole delay from `along` metres on. A total below 0: not known (any more).
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetDelays(JNIEnv* env, jobject, jlong h, jdoubleArray theirs,
+                                                                                jintArray starts, jintArray ends, jdoubleArray delays,
+                                                                                jdouble total, jdouble along) {
+  if (total < 0) {
+    holder(h)->nav.setDelays(std::nullopt);
+    return;
+  }
+  const jsize n = env->GetArrayLength(starts);
+  if (env->GetArrayLength(ends) != n || env->GetArrayLength(delays) != n) return;
+  std::vector<jint> s(static_cast<size_t>(n)), e(static_cast<size_t>(n));
+  std::vector<jdouble> d(static_cast<size_t>(n));
+  env->GetIntArrayRegion(starts, 0, n, s.data());
+  env->GetIntArrayRegion(ends, 0, n, e.data());
+  env->GetDoubleArrayRegion(delays, 0, n, d.data());
+  std::vector<dm::TrafficPiece> pieces;
+  for (size_t i = 0; i < s.size(); ++i) pieces.push_back({s[i], e[i], 1, d[i]});
+  holder(h)->nav.setDelays(dm::layDelays(holder(h)->nav.route().points, latLons(env, theirs), pieces, total, along));
 }
 
 // Places of these kinds (newline-separated UTF-8) near a point, as for nativeQuery.

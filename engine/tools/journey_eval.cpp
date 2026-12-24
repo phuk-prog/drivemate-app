@@ -259,6 +259,15 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
     outS = 35;
   }
   const double specialM = len * 0.45;
+  // The queue is 300 s of stop and start: about 500 m. The app is told, as live traffic would.
+  double etaJam = -1, etaJamAt = 0;
+  if (has(Fault::Jam)) {
+    double usual = 0;
+    for (double m = specialM; m < specialM + 500 && m < len; m += Path::kCell) usual += Path::kCell / path.mps(m);
+    dm::RouteDelays d;
+    d.queues = {{specialM, std::min(len, specialM + 500), 2, std::max(0.0, 300 - usual)}};
+    nav.setDelays(d);
+  }
   double jamLeft = has(Fault::Jam) || all ? 300 : 0;
   double parkLeft = has(Fault::Services) ? 180 : 0;
   bool closureDue = has(Fault::Closure);
@@ -432,8 +441,6 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
         std::snprintf(b, sizeof b, "[off %.0f m, heading %.0f, acc %.0f, v %.0f, est err %.0f, along %.0f]", s.match.offsetM, s.match.headingDiffDeg,
                       e.accuracyM, e.speedMps, dm::distanceM(e.pos, car), s.match.alongM);
         lastMatch = b;
-        if (std::getenv("DM_TRACE") && t >= std::atoi(std::getenv("DM_TRACE")) && t < std::atoi(std::getenv("DM_TRACE")) + 25)
-          std::printf("t=%d truth along %.0f heading %.0f v %.1f | est heading %.0f %s on %d turn at %.0f\n", int(t), along, heading, v, e.headingDeg, b, s.match.onRoute, s.stepIndex >= 0 ? nav.guidance().steps[size_t(s.stepIndex)].atM : -1);
       }
       if (s.rerouted) {
         ++sc.reroutes;
@@ -496,7 +503,8 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
           }
         }
       }
-      if (etaShown < 0 && t >= 30 && e.valid) etaShown = s.remainingS, etaAt = t;
+      if (etaShown < 0 && t >= 30 && e.valid) etaShown = s.remainingS + std::max(0.0, s.liveDelayS), etaAt = t;
+      if (has(Fault::Jam) && etaJam < 0 && jamLeft <= 150) etaJam = s.remainingS + std::max(0.0, s.liveDelayS), etaJamAt = t;
       // The driver takes up the new route once on it.
       if (adoptAt >= 0 && t >= adoptAt && !nav.route().points.empty()) {
         if (nextOf != version) next = pathOf(nav.route(), w.ways, to, &w.side), nextOf = version;
@@ -541,7 +549,8 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
     ++sc.stuck;
     say("NEVER ARRIVED, on its route " + std::to_string(onRoute) + ", " + std::to_string(int(path.length() - along)) + " m left");
   }
-  if (arrived && endT > 0 && etaShown > 0 && (has(Fault::Clean) || has(Fault::Outage60)))
+  if (etaJam > 0 && endT > etaJamAt + 60) sc.eta.push_back(100 * std::fabs(etaJam - (endT - etaJamAt)) / (endT - etaJamAt));
+  if (arrived && endT > 0 && etaShown > 0 && (has(Fault::Clean) || has(Fault::Outage60) || has(Fault::Jam)))
     sc.eta.push_back(100 * std::fabs(etaShown - (endT - etaAt)) / (endT - etaAt));
 }
 
@@ -607,6 +616,7 @@ int main(int argc, char** argv) {
             needed += static_cast<int>(n);
           }
         foundPlace += got;
+        if (got) t.to = at;
         // Two letters the wrong way round.
         if (name.size() >= 6) {
           std::string typo = name;
@@ -616,7 +626,6 @@ int main(int argc, char** argv) {
           ++typedRight;
         }
         if (!got && w.log) log << "search " << t.id << " NOT FOUND " << name << "\n";
-        if (got) t.to = at;
       }
     }
     trips.push_back(t);
@@ -653,5 +662,30 @@ int main(int argc, char** argv) {
               "p95 %.0f s), %d of %d turns spoken in time, %d wrong words and %d crowded in %d prompts\n",
               sum.drives, sum.arrived, sum.earlyArrival, sum.falseRoutes, sum.found, sum.mistakes, pct(sum.lag, 0.5), pct(sum.lag, 0.95),
               sum.spoken, sum.turns, sum.wrongWords, sum.crowded, sum.prompts);
-  return 0;
+  if (!only.empty()) return 0;
+  // Machine-readable, for tools/ci/check_metrics.py.
+  std::printf("METRIC journey.drives %d\n", sum.drives);
+  std::printf("METRIC journey.arrived_pct %.2f\n", 100.0 * sum.arrived / std::max(1, sum.drives));
+  std::printf("METRIC journey.said_arrived_too_early %d\n", sum.earlyArrival);
+  std::printf("METRIC journey.needless_new_routes %d\n", sum.falseRoutes);
+  std::printf("METRIC journey.mistakes_noticed_pct %.2f\n", 100.0 * sum.found / std::max(1, sum.mistakes));
+  std::printf("METRIC journey.new_route_p95_s %.1f\n", pct(sum.lag, 0.95));
+  std::printf("METRIC journey.turns_spoken_pct %.2f\n", 100.0 * sum.spoken / std::max(1, sum.turns));
+  std::printf("METRIC journey.wrong_words %d\n", sum.wrongWords);
+  std::printf("METRIC journey.typing_slips_found_pct %.1f\n", 100.0 * typedRight / std::max(1, searches));
+  int failed = 0;
+  auto require = [&](bool ok, const char* what) {
+    if (!ok) ++failed, std::printf("TARGET MISSED: %s\n", what);
+  };
+  require(!find || (foundPlace == searches && typedRight >= 0.85 * searches), "every place found; 85% with two letters swapped");
+  require(sum.arrived == sum.drives, "every drive arrives");
+  require(sum.earlyArrival <= sum.drives / 1000, "'arrived' only when the car is there (1 in 1,000)");
+  require(sum.falseRoutes <= sum.drives / 100, "new routes for nothing on at most 1 faulty drive in 100");
+  require(sum.found >= 0.99 * sum.mistakes, "99% of mistakes noticed");
+  require(pct(sum.lag, 0.95) <= 8.0, "a new route within 8 s (95%)");
+  require(sum.spoken >= 0.995 * sum.turns, "99.5% of turns spoken in time, whatever goes wrong");
+  require(sum.wrongWords <= sum.prompts / 1000, "wrong words at most 1 in 1,000");
+  require(sum.crowded <= sum.prompts / 5000, "no prompt on top of another (1 in 5,000)");
+  std::printf("%s\n", failed ? "FAIL" : "PASS");
+  return failed ? 1 : 0;
 }

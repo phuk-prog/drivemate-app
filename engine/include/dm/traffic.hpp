@@ -17,17 +17,30 @@ namespace dm {
 struct TrafficPiece {
   int startPoint = 0, endPoint = 0;  // indexes into the provider's points
   int level = 1;                     // 1 slow (amber), 2 stopped or closed (dark red)
+  double delayS = 0.0;               // what it costs a driver, when the provider says
 };
 
 struct TrafficStretch {
   double fromM = 0, toM = 0;  // along our route
   int level = 1;
+  double delayS = 0.0;
 };
 
 // The provider's slow pieces on our route. Points further than `maxOffM` from
 // our route are dropped (the provider went another way there).
 std::vector<TrafficStretch> layTraffic(const std::vector<LatLon>& ourRoute, const std::vector<LatLon>& theirPoints,
                                        const std::vector<TrafficPiece>& pieces, double maxOffM = 60);
+
+// Live delays on a route: each queue where it is, and the rest (busy roads in general) spread over
+// the road from `restFromM` on. What is behind the car no longer counts.
+struct RouteDelays {
+  std::vector<TrafficStretch> queues;
+  double restS = 0.0, restFromM = 0.0;
+  double aheadS(double alongM, double lengthM) const;
+};
+// `totalS`: the whole delay the provider gives. What its pieces do not explain is the rest.
+RouteDelays layDelays(const std::vector<LatLon>& ourRoute, const std::vector<LatLon>& theirPoints,
+                      const std::vector<TrafficPiece>& pieces, double totalS, double alongM);
 
 // UK-style level from a provider's figures: closures and major delays stopped,
 // the rest slow. `magnitude`: 0 unknown .. 4 indefinite (TomTom's scale).

@@ -32,12 +32,12 @@
   "synthetic.lead_p5_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 5.92
+    "value": 5.86
   },
   "synthetic.limits_announced_pct": {
     "better": "higher",
     "tolerance": 0.5,
-    "value": 87.16
+    "value": 87.1
   },
   "synthetic.routes": {
     "better": "exact",
@@ -47,6 +47,11 @@
   "synthetic.spoken_before_junction_pct": {
     "better": "higher",
     "tolerance": 0,
+    "value": 100.0
+  },
+  "synthetic.start_manoeuvre_said_at_start_pct": {
+    "better": "exact",
+    "tolerance": 0.0,
     "value": 100.0
   },
   "synthetic.steps": {
@@ -92,6 +97,6 @@
   "traces.wrong_reroutes": {
     "better": "lower",
     "tolerance": 0,
-    "value": 49.0
+    "value": 48.0
   }
 }

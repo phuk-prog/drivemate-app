@@ -63,9 +63,38 @@ std::vector<TrafficStretch> layTraffic(const std::vector<LatLon>& route, const s
     const double b = project(route, cum, theirs[static_cast<size_t>(p.endPoint)], c, &off2);
     if (off1 > maxOffM || off2 > maxOffM || b <= a) continue;
     cursor = afterStart;
-    out.push_back({a, b, p.level});
+    out.push_back({a, b, p.level, p.delayS});
   }
   return out;
+}
+
+RouteDelays layDelays(const std::vector<LatLon>& route, const std::vector<LatLon>& theirs, const std::vector<TrafficPiece>& pieces,
+                      double totalS, double alongM) {
+  RouteDelays out;
+  out.restFromM = alongM;
+  double known = 0.0;
+  for (auto& s : layTraffic(route, theirs, pieces)) {
+    if (!(s.delayS > 0.0) || !std::isfinite(s.delayS)) continue;
+    known += s.delayS;
+    out.queues.push_back(s);
+  }
+  if (!std::isfinite(totalS) || totalS < 0.0) totalS = 0.0;
+  // Pieces that overlap, or one the total leaves out: the total is what counts.
+  if (known > totalS && known > 0.0)
+    for (auto& q : out.queues) q.delayS *= totalS / known;
+  out.restS = std::max(0.0, totalS - known);
+  return out;
+}
+
+double RouteDelays::aheadS(double alongM, double lengthM) const {
+  double s = 0.0;
+  for (const auto& q : queues) {
+    const double len = q.toM - q.fromM;
+    s += q.delayS * (alongM <= q.fromM ? 1.0 : len > 0.0 ? std::clamp((q.toM - alongM) / len, 0.0, 1.0) : 0.0);
+  }
+  const double road = lengthM - restFromM;
+  if (restS > 0.0 && road > 0.0) s += restS * std::clamp((lengthM - alongM) / road, 0.0, 1.0);
+  return s;
 }
 
 // ---------------------------------------------------------------- roads around the car

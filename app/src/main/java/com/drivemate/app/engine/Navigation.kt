@@ -88,6 +88,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val roadClosed: Boolean = false,
         /** How many [differences] there are so far. */
         val differences: Int = 0,
+        /** Live delay still ahead on the route (seconds), or null when it is not known. Not in [remainingS]. */
+        val liveDelayS: Double? = null,
     ) {
         val laneRangeM: Double get() = when {
             roadRefStyle == RefStyle.Motorway -> 1609.344
@@ -139,6 +141,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nextSignalM = v.getOrElse(24) { -1.0 }, signalsAhead = v.getOrElse(25) { 0.0 }.toInt(),
             nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
             trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED, differences = v[31].toInt(),
+            liveDelayS = v[32].takeIf { it >= 0 },
         )
     }
 
@@ -153,6 +156,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
     /** Live trouble on the current route, from [com.drivemate.app.online.TrafficLayer.layIncidents]. A new route drops it. */
     fun setIncidents(laid: DoubleArray) = nativeSetIncidents(handle, laid)
+
+    /**
+     * Live traffic on the current route from [alongM] on: each delay is put where it is, and counts down as the car
+     * gets through it. Null: not known (any more). A new route drops it.
+     */
+    fun setDelays(t: com.drivemate.app.online.TrafficResult?, alongM: Double) =
+        if (t == null) nativeSetDelays(handle, DoubleArray(0), IntArray(0), IntArray(0), DoubleArray(0), -1.0, 0.0)
+        else nativeSetDelays(handle, t.points, t.starts, t.ends, t.delays, t.delayS, alongM)
 
     /** An online service's limits and lanes for the current route, shown in place of the map's. Then read [steps] again. */
     fun setProvider(facts: com.drivemate.app.online.TrafficLayer.LaidFacts) {
@@ -251,6 +262,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeSetProvider(handle: Long, limits: DoubleArray, laneAt: DoubleArray, lanes: Array<String>)
     private external fun nativeDifferences(handle: Long): Array<String>
     private external fun nativeSetIncidents(handle: Long, laid: DoubleArray)
+    private external fun nativeSetDelays(handle: Long, theirs: DoubleArray, starts: IntArray, ends: IntArray, delays: DoubleArray, total: Double, along: Double)
     private external fun nativeRouteMarkers(handle: Long): DoubleArray
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?

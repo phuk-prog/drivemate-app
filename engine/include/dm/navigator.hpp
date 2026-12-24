@@ -53,7 +53,8 @@ struct NavState {
   double sectionMph = 0;
   bool sectionActive = false;
   double remainingM = 0.0;
-  double remainingS = 0.0;
+  double remainingS = 0.0;     // without the live delay
+  double liveDelayS = -1.0;    // live traffic still ahead on the route; -1 when it is not known
   bool offRoute = false;
   bool rerouted = false;       // true on the update that switched to a new route
   bool arrived = false;
@@ -96,6 +97,8 @@ class Navigator {
   void setConditions(const TripConditions& c);
   // Live trouble on the current route (layIncidents); replaces the last list. A new route drops it.
   void setIncidents(std::vector<RouteIncident> list) { incidents_ = std::move(list); }
+  // Live delays on the current route (layDelays); none: not known. A new route drops them.
+  void setDelays(std::optional<RouteDelays> d) { delays_ = std::move(d); }
   // Live trouble to go round when a new route is planned (reroutes, stops, replan).
   void setLive(std::shared_ptr<const LiveRoads> live) { live_ = std::move(live); }
   // The driver took the faster way offered: plans again from the car, with the live trouble.
@@ -135,6 +138,7 @@ class Navigator {
   TripConditions conditions_;
   RouteOptions options_;
   std::shared_ptr<const LiveRoads> live_;
+  std::optional<RouteDelays> delays_;
   NavigatorConfig cfg_;
   LatLon to_;
   std::optional<LatLon> stop_;

@@ -101,6 +101,15 @@ TEST(search_index_round_trip_and_ranking) {
   CHECK_EQ(r.size(), 3u);
   for (const auto& x : r) CHECK(x.name.rfind("BS1 ", 0) == 0);
   CHECK(ix->search("x", bristol).empty());
+  // A slip of the finger: swapped, missing, doubled and wrong letters, also while still typing.
+  for (const char* q : {"pnezance", "penznce", "pennzance", "penzamce", "penzamc"}) {
+    r = ix->search(q, bristol);
+    CHECK(!r.empty());
+    if (!r.empty()) CHECK_EQ(r[0].name, std::string("Penzance"));
+  }
+  r = ix->search("bedmisnter parade", bristol);
+  CHECK(!r.empty() && r[0].name == "Bedminster Parade");
+  CHECK(ix->search("qqqqzzzz", bristol).empty());
   unlink(path);
 }
 

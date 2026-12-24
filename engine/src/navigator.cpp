@@ -68,6 +68,7 @@ void Navigator::use(Route r) {
   limitWarnedAtM_ = -1.0;
   incidents_.clear();  // they were placed along the old route
   incidentsSaid_.clear();
+  delays_.reset();
   ahead_.clear();
   lastAlongM_ = 0;
   steeredM_ = steeredT_ = 0.0;
@@ -307,6 +308,7 @@ NavState Navigator::update(const GpsEstimate& est) {
   s.sectionActive = section_.active;
   s.remainingM = std::max(0.0, line_->lengthM() - along);
   s.remainingS = std::max(0.0, etaElapsedS_.back() - elapsedAt(along));
+  if (delays_) s.liveDelayS = delays_->aheadS(along, line_->lengthM());
   for (double c : guidance_.camerasAtM) {
     const double d = c - along;
     if (d < 0.0) continue;
@@ -365,9 +367,11 @@ NavState Navigator::update(const GpsEstimate& est) {
   const double toPlace = distanceM(est.pos, to_);
   if (est.speedMps > 1.0 || stoppedT_ < 0.0) stoppedT_ = est.t;
   const double stoppedFor = est.t - stoppedT_;
-  const bool alternateEntrance = !m.coasting && est.speedMps <= 9.0 &&
-                                 toPlace <= std::min(20.0, cfg_.arriveWithinM) &&
-                                 (stoppedFor >= 8.0 || (s.remainingM < 200.0 && (stoppedFor >= 3.0 || !m.onRoute)));
+  // Parked: beside the place or the end of the road to it, as near as this receiver can tell.
+  const bool parked = !m.coasting && stoppedFor >= 8.0 &&
+                      std::min(toPlace, distanceM(est.pos, route_.points.back())) <= std::clamp(2.5 * est.accuracyM, 20.0, 40.0);
+  const bool alternateEntrance = parked || (!m.coasting && est.speedMps <= 9.0 && toPlace <= 20.0 &&
+                                            s.remainingM < 200.0 && (stoppedFor >= 3.0 || !m.onRoute));
   const bool atPlace = alternateEntrance ||
                        (finalApproach && s.remainingM < 200.0 && toPlace <= cfg_.arriveWithinM + 10.0 &&
                         (s.remainingM < 60.0 || stoppedFor >= 3.0));
@@ -515,7 +519,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
                            s.speedLimitMph >= 50 ? 804.672 : 274.32;
   const std::string lanes = !est.coasting && d <= laneRange ? laneAdvice(st.lanes) : "";
   const bool gapOk = est.t - lastPromptT_ >= cfg_.minPromptGapS;
-  const bool unsure = est.coasting && matcher_->blindS() > cfg_.blindSayS;
+  const bool unsure = st.type != Maneuver::Arrive && est.coasting && matcher_->blindS() > cfg_.blindSayS;
   auto speak = [&](int level, std::string text) {
     // No GPS for a while: where the car is, is a guess. Say what comes next, not that it is here.
     if (unsure) text = "No GPS signal. Next, " + lowerFirst(spoken(k, true, std::max(est.speedMps, 5.0)));

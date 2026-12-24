@@ -253,9 +253,9 @@ class RoutingController(
             nav.startWith(plan, p.selected, avoid)
             nav.useLive()
             _drive.value?.close()
-            val delay = p.traffic[p.selected]?.delayS
+            val live = p.traffic[p.selected]
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
-                plan.options[p.selected].secondsWith(delay), delay, pace(), onLearned)
+                plan.options[p.selected].secondsWith(live?.delayS), live, pace(), onLearned)
             closePreview()
             null
         } catch (e: IOException) {
