@@ -1,5 +1,6 @@
 package com.drivemate.app.car
 
+import android.os.SystemClock
 import android.text.SpannableString
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
@@ -25,7 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import com.drivemate.app.DriveMateApp
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.routing.DriveController
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
@@ -38,7 +39,6 @@ import java.time.ZonedDateTime
 class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
     private val app = car.applicationContext as DriveMateApp
     private val nav = car.getCarService(NavigationManager::class.java)
-    private var driveJob: Job? = null
     private var navigating = false
     private var lastDraw = 0L
 
@@ -71,6 +71,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             if (navigating) nav.navigationEnded()
             navigating = false
             map.limitMph = 0
+            map.overLimit = false
             invalidate()
             return
         }
@@ -78,16 +79,16 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             nav.navigationStarted()
             navigating = true
         }
-        d.ui.collect { ui ->
+        d.ui.collectLatest { ui ->
             map.speedMph = ui.speedMph
-            map.limitMph = ui.state?.speedLimitMph ?: 0
-            // The car screen asks for few redraws: about once a second, or on a new step.
-            val now = System.currentTimeMillis()
-            if (now - lastDraw > 1000) {
-                lastDraw = now
-                trip(ui)?.let { nav.updateTrip(it) }
-                invalidate()
-            }
+            map.limitMph = if (ui.gpsLost) 0 else ui.state?.speedLimitMph ?: 0
+            map.overLimit = ui.overLimit
+            // The car screen asks for few redraws: about one a second. What comes sooner waits its turn, unless newer news takes its place.
+            val wait = lastDraw + 900 - SystemClock.elapsedRealtime()
+            if (wait > 0) delay(wait)
+            lastDraw = SystemClock.elapsedRealtime()
+            trip(ui)?.let { nav.updateTrip(it) }
+            invalidate()
         }
     }
 
@@ -179,18 +180,21 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
     }
 
     private fun estimate(metres: Double, seconds: Double): TravelEstimate {
-        val at = ZonedDateTime.now().plusSeconds(seconds.toLong())
+        // To the nearest minute, as the phone says it.
+        val at = ZonedDateTime.now().plusMinutes(Math.round(seconds / 60).coerceAtLeast(if (seconds > 0) 1 else 0))
         return TravelEstimate.Builder(distance(metres), DateTimeWithZone.create(at))
             .setRemainingTimeSeconds(seconds.toLong().coerceAtLeast(0))
             .build()
     }
 
-    /** UK distances: yards close up, miles further out. */
+    /** UK distances, the same as the phone's turnDistanceText: miles from half a mile up, yards below that. */
     private fun distance(m: Double): Distance {
+        val miles = m / 1609.344
+        val tenths = Math.round(miles * 10)
         return when {
-            m < 1609.344 -> Distance.create(com.drivemate.app.engine.Engine.displayDistance(m).value.toDouble(), Distance.UNIT_YARDS)
-            m < 16_093 -> Distance.create(Math.round(m / 1609.344 * 10) / 10.0, Distance.UNIT_MILES_P1)
-            else -> Distance.create(Math.round(m / 1609.344).toDouble(), Distance.UNIT_MILES)
+            miles < 0.5 -> Distance.create(com.drivemate.app.engine.Engine.displayDistance(m).value.toDouble(), Distance.UNIT_YARDS)
+            miles >= 9.95 || tenths % 10 == 0L -> Distance.create(Math.round(miles).toDouble(), Distance.UNIT_MILES)
+            else -> Distance.create(tenths / 10.0, Distance.UNIT_MILES_P1)
         }
     }
 }

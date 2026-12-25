@@ -1,6 +1,7 @@
 package com.drivemate.app.map
 
 import com.drivemate.app.routing.CoreDownloader
+import com.drivemate.app.search.SearchData
 import com.drivemate.app.ui.ScreenTestApp
 import com.drivemate.app.ui.score
 import com.sun.net.httpserver.HttpServer
@@ -9,9 +10,12 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -90,7 +94,7 @@ class DownloadTest {
         assertEquals(MapPacks.Status.OnPhone, get())
     }
 
-    @Test fun closed_after_the_last_byte() = score("Detailed map: app closed after the last byte, before the check", known = "asks for bytes past the end, gets 416, and says \"Download failed (416)\" for ever") {
+    @Test fun closed_after_the_last_byte() = score("Detailed map: app closed after the last byte, before the check") {
         folder.mkdirs()
         part.writeBytes(whole)
         val first = get()
@@ -139,8 +143,43 @@ class DownloadTest {
             val error = runBlocking { runCatching { c.fetchWhole(next) }.exceptionOrNull() }
             assertTrue("$error", error is IOException && "damaged" in error.message!!)
             assertEquals("2026-12-22", c.mapDate)
+            assertTrue("routing works on: ${c.state.value}", c.state.value is CoreDownloader.State.Ready)
             assertTrue(c.installed())
         }
+    }
+
+    @Test fun routing_stopped_by_the_driver() = score("Routing data: stopped, then carries on") {
+        File(app.filesDir, "routing").deleteRecursively()
+        val started = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        val c = core { if (it == 1) { started.countDown(); go.await(5, TimeUnit.SECONDS) }; parts[it].inputStream() }
+        runBlocking {
+            val job = launch(Dispatchers.IO) { c.download(true) { edition } }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            job.cancel()
+            go.countDown()
+            job.join()
+            assertEquals(CoreDownloader.State.NotInstalled, c.state.value)
+            asked.clear()
+            c.download(true) { edition }
+        }
+        assertTrue("${c.state.value}", c.state.value is CoreDownloader.State.Ready)
+        assertFalse("from the start again: $asked", "p0" in asked)
+    }
+
+    @Test fun search_file_cut_off_and_damaged() = score("Search data: cut off carries on, damaged is refused") {
+        val s = SearchData(app, pack.url)
+        val gz = File(s.file.parentFile, "uk.dmsearch.gz.partial")
+        cutAfter = 1_200_000
+        runBlocking { s.download() }
+        assertTrue("${s.state.value}", s.state.value is SearchData.State.Failed)
+        val kept = gz.length()
+        assertTrue("some of it is kept: $kept", kept in 1_000_000..1_300_000)
+        cutAfter = -1
+        runBlocking { s.download() } // the rest comes, but it is not the search file
+        assertEquals(listOf("all", "bytes=$kept-"), asked)
+        assertTrue("${s.state.value}", (s.state.value as SearchData.State.Failed).message.contains("damaged"))
+        assertFalse(s.installed() || gz.exists())
     }
 
     @Test fun half_a_file_never_counts_as_installed() = score("Routing data: half a file is not taken for a map") {

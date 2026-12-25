@@ -244,9 +244,10 @@ class WholeAppTest {
         wait("Home") { has("Drive to Home") }
         main { app.gps.stop() }
         rule.waitForIdle()
-        score("App: Fuel with no position yet says why nothing happens", known = "the tap is swallowed: MainActivity onNearby has no answer without a position") {
+        score("App: Fuel with no position yet says why nothing happens") {
             rule.onNodeWithText("Fuel").performClick(); rule.waitForIdle()
-            assertTrue("still on Home, with not a word", !has("Drive to Home") || shows("Waiting for your position"))
+            wait("why") { shows("Waiting for your position") }
+            tap("Back"); wait("Home again") { has("Drive to Home") }
         }
         score("App: Drive to Home with no position yet says why") { tap("Drive to Home"); wait("why") { shows("Waiting for your position") } }
     }
@@ -279,6 +280,8 @@ class WholeAppTest {
         val all = seconds(app.routing.drive.value!!.routePoints())
         val diff = sortedMapOf<String, MutableList<String>>()
         var looked = 0
+        var withLanes = 0
+        var withLimit = 0
         fun differ(what: String, phone: String, car: String) { diff.getOrPut(what) { mutableListOf() }; if (phone != car) diff[what]!! += "phone $phone, car $car" }
         val clock = DateTimeFormatter.ofPattern("HH:mm")
         fun compare() {
@@ -296,14 +299,21 @@ class WholeAppTest {
             differ("lanes", "${lanes?.arrows?.size ?: 0}", "${info.currentStep!!.lanes.size}")
             differ("arrival time", eta, tpl.destinationTravelEstimate!!.arrivalTimeAtDestination!!.let { java.time.Instant.ofEpochMilli(it.timeSinceEpochMillis).atZone(java.time.ZoneId.systemDefault()).format(clock) })
             differ("distance left", turnDistanceText(s.remainingM), text(tpl.destinationTravelEstimate!!.remainingDistance!!))
+            // What CarMap draws in its corner.
+            differ("speed limit", "${if (u.gpsLost) 0 else s.speedLimitMph}", "${map.limitMph}")
+            differ("speed", "${u.speedMph}", "${map.speedMph}")
+            differ("red over the limit", "${u.overLimit}", "${map.overLimit}")
+            if (lanes != null) ++withLanes
+            if (map.limitMph > 0) ++withLimit
             differ("next step", u.steps.getOrNull(s.thenIndex).takeIf { pass == null }?.text ?: if (pass != null) step.text else "", info.nextStep?.cue?.toString() ?: "")
         }
         drive(all.take(all.size - 8)) { compare() }
-        note("CAR\t$looked looked at")
+        note("CAR\t$looked looked at, $withLanes with lanes, $withLimit with a limit")
+        score("Car: looked at all along the drive") { assertTrue("$looked of ${all.size}", looked > all.size / 2) }
         for ((what, d) in diff) score("Car: $what as on the phone") { assertTrue("${d.size} of $looked differ, as: ${d.distinct().take(4)}", d.isEmpty()) }
 
         // Seven positions, a second apart as a phone gives them, some a little early.
-        score("Car: a new picture for every position", known = "NavScreen drops one that comes under a second after the last, and does not come back to it") {
+        score("Car: a new picture for every position") {
             val trips = car.getCarService(TestNavigationManager::class.java)
             val before = trips.tripsSent.size
             for (k in 0 until 8) { val p = all[all.size - 30 + k]; place(p[0], p[1], p[2], 8.0); Thread.sleep(if (k % 2 == 0) 960 else 1000) }
@@ -324,9 +334,19 @@ class WholeAppTest {
             i.close()
             main { map.onSurfaceDestroyed(SurfaceContainer(reader.surface, 800, 480, 160)) }
         }
-        score("Car: red over the limit when the phone is", known = "the car has no 1 mph allowance: at 31 in a 30 it is red and the phone is not") {
-            val source = "speedMph > limitMph" // CarMap.kt, Overlay.draw
-            for (mph in 25..40) assertEquals("at $mph mph ($source)", mph > 30 + 1, mph > 30)
+        score("Car: red over the limit when the phone is, from 2 mph over") {
+            val p = all[all.size / 2]
+            var limit = 0
+            for (over in listOf(0, 1, 2, 5)) {
+                give(GpsFilter.Estimate(p[0], p[1], (limit + over + 0.3) / 2.236936, p[2], 5.0, false, 0.0))
+                if (limit == 0) {
+                    limit = ui.state!!.speedLimitMph
+                    assertTrue("a limit is known here", limit > 0)
+                    continue
+                }
+                assertEquals("$limit + $over", "${limit + over} mph, red ${over > 1}", "${map.speedMph} mph, red ${map.overLimit}")
+                assertEquals(ui.overLimit, map.overLimit)
+            }
         }
         score("Car: unplugged in the middle of a drive, the phone goes on") {
             main { control.moveToState(Lifecycle.State.DESTROYED) }

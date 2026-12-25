@@ -12,7 +12,8 @@ import org.junit.Test
 class KeepTest {
     private val step = InstrumentationRegistry.getArguments().getString("step").orEmpty()
     private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as DriveMateApp
-    private val mine = Settings.Values(ThemeChoice.Night, voice = false, setupDone = true, avoidTolls = true, home = SavedPlace("1 High Street", "Wells", 51.2, -2.6), tomtomKey = "test-only-1234")
+    private val mine = Settings.Values(ThemeChoice.Night, voice = false, setupDone = true, avoidTolls = true, home = SavedPlace("1 High Street", "Wells", 51.2, -2.6),
+        work = SavedPlace("Office", "Bath", 51.38, -2.36), recents = listOf(SavedPlace("Tesco", "Wells", 51.21, -2.65), SavedPlace("Wells Station", "Wells", 51.218, -2.633)), tomtomKey = "test-only-1234")
     private fun set(v: Settings.Values) = InstrumentationRegistry.getInstrumentation().runOnMainSync { app.settings.update { v } }
 
     @Test fun settings_and_key_are_kept() {

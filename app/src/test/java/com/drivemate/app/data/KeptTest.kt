@@ -39,8 +39,13 @@ class KeptTest {
     }
 
     // Robolectric has no Android Keystore, which is just what a phone with a broken one looks like.
-    @Test fun a_phone_whose_key_store_fails() = score("Settings: a phone whose key store fails does not crash", known = "SecretBox.seal throws, from every change of a setting") {
-        Settings(app).update { it.copy(tomtomKey = "test-only-1234") }
+    @Test fun a_phone_whose_key_store_fails() = score("Settings: a phone whose key store fails does not crash") {
+        val s = Settings(app)
+        s.update { it.copy(tomtomKey = "test-only-1234") }
+        s.update { it.copy(home = place) }
+        assertEquals("the key works until the app closes", "test-only-1234", s.values.value.tomtomKey)
+        assertFalse("never kept in the clear", app.getSharedPreferences("settings", Context.MODE_PRIVATE).all.values.any { "1234" in it.toString() })
+        assertEquals("the rest is kept", place, Settings(app).values.value.home)
     }
 
     @Test fun without_a_key_nobody_is_asked() = score("Privacy: with no key nothing is asked online") {

@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(drivemate_jni LANGUAGES CXX)
+# The engine's headers need it here too: its own setting does not reach this file.
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # The shared engine lives at the repo root; the app only adds the JNI bridge.
 set(DM_BUILD_TESTS OFF CACHE BOOL "" FORCE)

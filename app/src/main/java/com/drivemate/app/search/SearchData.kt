@@ -4,6 +4,7 @@ import com.drivemate.app.BuildConfig
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +23,7 @@ import java.util.zip.GZIPInputStream
  * this repo's "Search data" workflow by SHA-256. Downloaded with the routing
  * data; works offline after that.
  */
-class SearchData(context: Context) {
+class SearchData(context: Context, private val address: String = URL_GZ) {
     sealed interface State {
         data object NotInstalled : State
         data class Downloading(val done: Long, val total: Long) : State
@@ -75,7 +76,7 @@ class SearchData(context: Context) {
             var have = if (gz.length() <= GZ_BYTES) gz.length() else 0L
             _state.value = State.Downloading(have, GZ_BYTES)
             if (have < GZ_BYTES) {
-                val c = URL(URL_GZ).openConnection() as HttpURLConnection
+                val c = URL(address).openConnection() as HttpURLConnection
                 c.connectTimeout = 30_000
                 c.readTimeout = 60_000
                 c.setRequestProperty("User-Agent", "DriveMate-Android/0.1")
@@ -87,6 +88,7 @@ class SearchData(context: Context) {
                             val buf = ByteArray(1 shl 16)
                             var since = 0L
                             while (true) {
+                                kotlin.coroutines.coroutineContext.ensureActive()
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 out.write(buf, 0, n)
@@ -118,6 +120,9 @@ class SearchData(context: Context) {
             gz.delete()
             marker.writeText(RAW_SHA256)
             _state.value = State.Ready(file)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            _state.value = State.NotInstalled
+            throw e
         } catch (e: IOException) {
             _state.value = State.Failed(e.message ?: "Download failed")
         }

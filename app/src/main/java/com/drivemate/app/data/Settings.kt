@@ -86,8 +86,13 @@ class Settings(context: Context) {
     }
 
     fun update(change: (Values) -> Values) {
-        val v = change(_values.value)
+        val was = _values.value
+        val v = change(was)
         _values.value = v
+        // A key that cannot be sealed this time keeps what is stored, if it is the same key and sealed.
+        fun sealed(name: String, now: String, before: String) = SecretBox.seal(now).ifEmpty {
+            prefs.getString(name, "")!!.takeIf { now.isNotEmpty() && now == before && it.startsWith(SecretBox.PREFIX) }.orEmpty()
+        }
         prefs.edit()
             .putString("theme", v.theme.name)
             .putBoolean("voice", v.voice)
@@ -103,8 +108,8 @@ class Settings(context: Context) {
             .putString("work", v.work?.toJson()?.toString())
             .putString("driveRatios", v.driveRatios.joinToString(","))
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
-            .putString("tomtomKey", SecretBox.seal(v.tomtomKey))
-            .putString("hereKey", SecretBox.seal(v.hereKey))
+            .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))
+            .putString("hereKey", sealed("hereKey", v.hereKey, was.hereKey))
             .apply()
     }
 
