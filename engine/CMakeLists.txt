@@ -113,6 +113,8 @@ add_executable(dm_search_build tools/search_build.cpp)
 target_link_libraries(dm_search_build PRIVATE dm_engine)
 add_executable(dm_search tools/search_query.cpp)
 target_link_libraries(dm_search PRIVATE dm_engine)
+  add_executable(dm_search_batch tools/search_batch.cpp)
+  target_link_libraries(dm_search_batch PRIVATE dm_engine)
 add_executable(dm_search_eval tools/search_eval.cpp)
 target_link_libraries(dm_search_eval PRIVATE dm_engine)
 
