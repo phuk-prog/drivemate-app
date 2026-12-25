@@ -12,8 +12,17 @@ import org.json.JSONObject
 data class SavedPlace(val name: String, val area: String, val lat: Double, val lon: Double) {
     fun toJson(): JSONObject = JSONObject().put("name", name).put("area", area).put("lat", lat).put("lon", lon)
 
+    /**
+     * The same place to the driver: the same spot, or the same name in the same area or within 100 m (the area can be
+     * blank at first and filled in later, and the online spot is not quite the offline one).
+     */
+    fun samePlace(o: SavedPlace): Boolean = (lat == o.lat && lon == o.lon) || (name.equals(o.name, ignoreCase = true) &&
+        (area.equals(o.area, ignoreCase = true) || com.drivemate.app.ui.near(lat, lon, o.lat, o.lon) < 100))
+
     companion object {
+        /** Throws when it is damaged. A spot that is not on the map counts as damaged: it could not be saved again. */
         fun fromJson(o: JSONObject) = SavedPlace(o.getString("name"), o.optString("area"), o.getDouble("lat"), o.getDouble("lon"))
+            .also { require(it.lat in -90.0..90.0 && it.lon in -180.0..180.0) }
     }
 }
 
@@ -54,15 +63,15 @@ class Settings(context: Context) {
 
     private fun load(): Values {
         fun place(key: String) = prefs.getString(key, null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }
-        val recents = prefs.getString("recents", null)?.let { s ->
-            runCatching { JSONArray(s).let { a -> (0 until a.length()).map { SavedPlace.fromJson(a.getJSONObject(it)) } } }.getOrNull()
-        }.orEmpty()
+        // One damaged place is left out; the rest of the list is kept.
+        fun places(key: String): List<SavedPlace> {
+            val a = runCatching { JSONArray(prefs.getString(key, null) ?: "[]") }.getOrNull() ?: return emptyList()
+            return (0 until a.length()).mapNotNull { i -> runCatching { SavedPlace.fromJson(a.getJSONObject(i)) }.getOrNull() }
+        }
+        val recents = places("recents").fold(emptyList<SavedPlace>()) { kept, p -> if (kept.any(p::samePlace)) kept else kept + p }
         return Values(
             theme = runCatching { ThemeChoice.valueOf(prefs.getString("theme", "Auto")!!) }.getOrDefault(ThemeChoice.Auto),
-            addresses = runCatching {
-                val a = JSONArray(prefs.getString("addresses", "[]") ?: "[]")
-                List(a.length()) { SavedPlace.fromJson(a.getJSONObject(it)) }
-            }.getOrDefault(emptyList()),
+            addresses = places("addresses"),
             setupDone = prefs.getBoolean("setupDone", prefs.contains("voice")),
             voice = prefs.getBoolean("voice", true),
             recordDrives = prefs.getBoolean("recordDrives", false),
@@ -101,6 +110,6 @@ class Settings(context: Context) {
 
     /** Puts [p] first in the recent destinations (at most 12, no repeats). */
     fun addRecent(p: SavedPlace) = update { v ->
-        v.copy(recents = (listOf(p) + v.recents.filterNot { it.name == p.name && it.area == p.area }).take(12))
+        v.copy(recents = (listOf(p) + v.recents.filterNot(p::samePlace)).take(12))
     }
 }
