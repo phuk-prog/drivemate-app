@@ -68,6 +68,9 @@ class SearchIndex {
   const char* str(uint32_t off) const;
   // Word index range for words starting with `prefix`.
   std::pair<uint32_t, uint32_t> wordRange(std::string_view prefix) const;
+  // The same for that word only.
+  std::pair<uint32_t, uint32_t> wholeWordRange(std::string_view word) const;
+  Result result(uint32_t entry, int tier, double score, std::optional<LatLon> near) const;
   void searchNames(std::string_view query, std::optional<LatLon> near, std::vector<Result>& out, uint32_t* budget = nullptr) const;
   // Towns, suburbs and villages with exactly this name; quick, for trying many spellings.
   void placesCalled(std::string_view query, std::optional<LatLon> near, std::vector<Result>& out) const;
