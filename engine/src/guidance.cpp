@@ -1089,6 +1089,14 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       default: return 0;
     }
   };
+  // Where the first of them is only the way across to the second (a stop line, then the real corner a car's length or two
+  // on), the first is no turn at all: its bend was measured round the second. Then the road names may differ.
+  auto leadsIn = [&](const Step& a, const Step& b) {
+    const size_t i = static_cast<size_t>(a.point);
+    if (b.atM - a.atM > 25.0 || i == 0 || i + 1 >= n) return false;
+    const double first = norm180(bearingDeg(route.points[i], route.points[i + 1]) - c.inBearing(i));
+    return std::fabs(first) < 30.0 || first * side(a.type) < 0;
+  };
   for (size_t k = 1; k + 1 < g.steps.size();) {
     Step& a = g.steps[k];
     const Step& b = g.steps[k + 1];
@@ -1115,7 +1123,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       continue;
     }
     if (side(a.type) != 0 && side(a.type) == side(b.type) && b.atM - a.atM < 40.0 &&
-        (a.road == b.road || a.road.empty() || b.road.empty() ||
+        (a.road == b.road || a.road.empty() || b.road.empty() || leadsIn(a, b) ||
          a.road == displayRoad(*c.piece[static_cast<size_t>(a.point) - 1]))) {  // the slip still has the old road's name
       a.road = b.road.empty() ? a.road : b.road;
       a.ref = b.road.empty() ? a.ref : b.ref;
