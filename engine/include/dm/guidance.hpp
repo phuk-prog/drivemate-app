@@ -51,6 +51,12 @@ struct LaneHint {
   std::vector<bool> best;           // of those to use, the ones that suit the turn after this; empty: any
 };
 
+// The lanes that are on the road from here on: three, and a fourth only from where it opens for the exit.
+struct LaneStage {
+  double fromM = 0.0;  // distance from the route start
+  LaneHint lanes;
+};
+
 struct Step {
   Maneuver type = Maneuver::Continue;
   int point = 0;            // index of the route point where it happens
@@ -71,6 +77,7 @@ struct Step {
   std::vector<double> ringArmsDeg;
   double ringExitDeg = -1.0;
   LaneHint lanes;
+  std::vector<LaneStage> stages;  // fast roads: the lanes as they open on the way there, the last being `lanes`; else empty
   bool lanesAnswered = false;  // the driver has said what is painted here
   bool atLights = false;    // a turn at traffic lights, and they are the first the driver meets there
   std::vector<double> branches;  // chosen departure first, then alternatives, relative to approach
@@ -108,10 +115,22 @@ struct LanePass {
   double atM = 0.0;
   int point = 0;
   LaneHint lanes;
+  std::vector<LaneStage> stages;  // as on Step
+  int side = 0;                   // the lanes that leave are on the left (-1) or the right (1)
   bool say = false;
   double fromM = 0.0;  // not on the screen before here: the lanes that leave have only just begun
   std::string road;  // the road carried on along: "the A34", "Coronation Road" or ""
 };
+
+// The lanes to show at `alongM`: those of the stage it is in, all of them when there are no stages, and null before the
+// first: the road has other lanes there.
+inline const LaneHint* lanesAt(const LaneHint& all, const std::vector<LaneStage>& stages, double alongM) {
+  if (stages.empty()) return &all;
+  const LaneHint* now = nullptr;
+  for (const LaneStage& x : stages)
+    if (x.fromM <= alongM) now = &x.lanes;
+  return now;
+}
 
 struct Guidance {
   std::vector<Step> steps;            // Depart first, Arrive last

@@ -49,9 +49,14 @@ after that, and the figures here are from after. The arrow figure for "before" l
 - **Staying on a motorway past a lane that leaves** (four lanes, the left one goes to the exit, three go on). Never a "keep right"
   arrow: the road does not turn. The lanes come up a mile before with "Stay on the M6", and the voice says once "In half a mile, use
   the right three lanes to stay on the M6". Android Auto shows the same.
-  - Where the map has no painted arrows but has the number of lanes (4, then 3 after the exit), the lanes come from that.
-  - A lane that opens only for the exit has nobody in it: not said. Shown from where it opens, or not at all if it is under 250 m long.
-    One open for half a mile, or that the driver joined on, counts as a lane people are in.
+  - Where the map has no painted arrows but has the number of lanes (4, then 3 after the exit), the lanes come from that, staying on
+    or leaving. Where the arrows and the number differ, the arrows count.
+  - **Only the lanes that are on the road here.** On three lanes the screen shows three, and the fourth appears where it opens. The same
+    when taking the exit: the left of three lanes first, then the new one. Where the number of lanes earlier on cannot be
+    explained (a lane ends, or the car is still on the slip road), the turn card shows until the lanes match. `dm_screen_eval`
+    compares the screen with the road: on motorways it was wrong 28% of the time, now 0.4% (new roads 0.1%, mark 2%).
+  - A lane that opens only for the exit has nobody in it: shown (from a quarter of a mile before), not said.
+    One open for half a mile, or that the driver joined on, counts as a lane people are in, and is said.
   - An exit that shares the left lane (it goes both ways) needs nothing.
 - **"Keep left/right"**: two fast roads part, or the road divides.
 - **"Turn"** from about 50 degrees, or 30 where the road left carries straight on. **"Bear"** where a road divides.
@@ -98,3 +103,11 @@ few metres in the map. All fixed; both sets pass every mark.
 - Agreeing with another engine is not the same as being right: both read OpenStreetMap.
 - The voice and the screen have not been checked on a phone on the road since these changes.
 - Android Auto shows the lanes for a turn, not those for going straight on.
+
+## Lanes that open for an exit: what others do (25 Dec 2026, public pages)
+- Waze: "all lanes on the road" at the top, on motorways from about 1 km (Waze Help; press). A map editor reports that it can show the
+  next stretch's lanes before the car is on it, and that this confuses.
+- TomTom GO: a banner with all the lanes and the one to use, then a drawing of the junction close to it (press).
+- HERE's kit for app makers gives both: the lanes for the next turn, and the lanes where the car is.
+- Google's newest version, in one car model, uses its camera to see the car's own lane (press). A phone app cannot.
+- None says publicly what it does in the last few hundred yards where a lane opens. This was read, not driven.

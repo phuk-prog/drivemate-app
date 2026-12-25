@@ -532,6 +532,11 @@ NavState Navigator::update(const GpsEstimate& raw) {
     break;
   }
   passNow_ = s.passIndex;
+  const std::vector<LaneStage>* stages = s.passIndex >= 0 ? &guidance_.passes[s.passIndex].stages : s.stepIndex >= 0 ? &steps[s.stepIndex].stages : nullptr;
+  if (stages && !stages->empty()) {
+    s.laneStage = -1;
+    for (const LaneStage& x : *stages) s.laneStage += x.fromM <= along;
+  }
 
   if (est.speedMps > 1.0 || stoppedT_ < 0.0) stoppedT_ = est.t;
   const double stoppedFor = est.t - stoppedT_;
@@ -617,11 +622,11 @@ void Navigator::passes(const GpsEstimate& est, NavState& s) {
   // The turn itself is about to be said, or anything was a moment ago.
   if (est.t - lastPromptT_ < cfg_.minPromptGapS || (s.stepIndex >= 0 && s.toStepM < v * 14.0)) return;
   // Only the lanes that go on, not the one for the turn after: that comes with the turn.
-  LaneHint any = p.lanes;
+  LaneHint any = p.stages.empty() ? p.lanes : p.stages[static_cast<size_t>(std::max(0, s.laneStage))].lanes;
   any.best.clear();
   const std::string advice = laneAdvice(any);
+  if (advice.empty()) return;  // any lane will do so far
   passSaidAtM_ = p.atM;
-  if (advice.empty()) return;
   s.say.push_back("In " + ukSpokenDistance(s.toPassM) + ", " + lowerFirst(advice) + (p.road.empty() ? " to go straight on" : " to stay on " + p.road));
   lastPromptT_ = est.t;
 }
@@ -755,7 +760,8 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const bool fast = fastRoad(s.road) || est.speedMps > 22.0;
   int& said = said_[k];
   // Not while the screen shows the lanes of a junction before this one: they are said once that is behind.
-  const std::string lanes = !est.coasting && d <= s.laneRangeM && s.passIndex < 0 ? laneAdvice(st.lanes) : "";
+  const std::string lanes = !est.coasting && d <= s.laneRangeM && s.passIndex < 0 && s.laneStage >= 0
+                                ? laneAdvice(k != s.stepIndex || st.stages.empty() ? st.lanes : st.stages[static_cast<size_t>(s.laneStage)].lanes) : "";
   const bool gapOk = est.t - lastPromptT_ >= cfg_.minPromptGapS;
   const bool unsure = st.type != Maneuver::Arrive && est.coasting && matcher_->blindS() > cfg_.blindSayS;
   auto speak = [&](int level, std::string text) {

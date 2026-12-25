@@ -38,7 +38,12 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val laneFollow: List<String> = emptyList(),
         /** Per lane: whether it also suits the turn after this one. */
         val laneBest: List<Boolean> = laneUse,
+        /** Fast roads: the lanes as they open on the way there; empty when they are always [lanes]. */
+        val stages: List<Lanes> = emptyList(),
     ) {
+        /** The lanes that are on the road at [stage], or null where it has others. */
+        fun lanesAt(stage: Int): Lanes? = if (stages.isEmpty()) lanes else stages.getOrNull(stage)
+
         /** The angle to draw the turn at: the road's own, kept to what the words say. */
         val arrowDeg: Double get() = arrowDeg(type, turnDeg)
         val lanes: Lanes? get() = if (laneArrows.isEmpty()) null else Lanes(laneArrows, laneUse, laneFollow, laneBest)
@@ -50,7 +55,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     )
 
     /** A junction to go straight through where some lanes leave the road: nothing to do, only the right lanes to be in. */
-    data class Pass(val road: String, val lanes: Lanes) {
+    data class Pass(val road: String, val lanes: Lanes, val stages: List<Lanes> = emptyList()) {
+        fun lanesAt(stage: Int): Lanes = stages.getOrNull(stage) ?: lanes
+
         /** "Stay on the M6" on a motorway, where lanes peel off to an exit; "Straight on" at any other junction. */
         fun label(motorway: Boolean) = if (motorway && road.isNotBlank()) "Stay on $road" else "Straight on"
     }
@@ -116,6 +123,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val toPassM: Double = 0.0,
         /** The route goes the other way and there is no way on: turn round first. */
         val turnRound: Boolean = false,
+        /** Which of the stages of the pass on the screen, or else of the next step, the car is in; -1: before the first. */
+        val laneStage: Int = 0,
     ) {
         fun showLanes(lost: Boolean) = active && !lost && !turnRound && onRoute && !offRoute && !arrived &&
             toStepM > 0.0 && toStepM <= laneRangeM
@@ -166,7 +175,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nextSignalM = v.getOrElse(24) { -1.0 }, signalsAhead = v.getOrElse(25) { 0.0 }.toInt(),
             nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
             trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED, differences = v[31].toInt(),
-            liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0,
+            liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
         )
     }
 
@@ -224,8 +233,11 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         return Lanes(arrows.split('|'), u.map { it != "0" }, u.map { it.drop(1) }, u.map { it.startsWith("2") })
     }
 
+    private fun readStages(text: String): List<Lanes> =
+        if (text.isEmpty()) emptyList() else text.split('#').map { s -> readLanes(s.substringBefore('~'), s.substringAfter('~')) }
+
     private fun readSteps(): List<Step> {
-        passes = nativePasses(handle).map { line -> line.split('\t').let { Pass(it[0], readLanes(it[1], it[2])) } }
+        passes = nativePasses(handle).map { line -> line.split('\t').let { Pass(it[0], readLanes(it[1], it[2]), readStages(it.getOrElse(3) { "" })) } }
         return nativeSteps(handle).map(::readStep)
     }
 
@@ -241,6 +253,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             ringArmsDeg = f.getOrElse(12) { "" }.split(',').mapNotNull { it.toDoubleOrNull() },
             ringExitDeg = f.getOrElse(13) { "-1" }.toDoubleOrNull() ?: -1.0,
             leaveAtM = f.getOrElse(14) { "0" }.toDoubleOrNull() ?: 0.0,
+            stages = readStages(f.getOrElse(16) { "" }),
         )
     }
 

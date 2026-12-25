@@ -240,6 +240,25 @@ class DriveLayoutTest {
         lanesAreTheCard("motorway stay", "")
     }
 
+    /** Three lanes, and a fourth that opens for the exit: the screen shows the lanes that are there. */
+    @Test fun only_the_lanes_that_are_on_the_road() {
+        val three = Navigation.Lanes(List(3) { "through" }, List(3) { true }, List(3) { "through" })
+        val four = Navigation.Lanes(listOf("slight_left", "through", "through", "through"), listOf(false, true, true, true), listOf("", "through", "through", "through"))
+        val pass = Navigation.Pass("the M6", four, listOf(three, four))
+        val far = step(Maneuver.KeepLeft, -8.0, "")
+        fun at(stage: Int, m: Double) = approach.copy(passes = listOf(pass), steps = listOf(depart, far),
+            state = state.copy(toStepM = 19000.0, passIndex = 0, toPassM = m, laneStage = stage, roadRef = "M6", roadRefStyle = Navigation.RefStyle.Motorway))
+        assertEquals(three, pass.lanesAt(0))
+        assertEquals(four, pass.lanesAt(1))
+        show(at(0, 350.0), out = "motorway-three")
+        rule.onNodeWithText("Stay on the M6").assertIsDisplayed()
+        lanesAreTheCard("motorway three", "")
+        // Taking the exit, before the first stretch whose lanes we know: the turn, not lanes.
+        val exit = step(Maneuver.ExitLeft, -10.0, "", lanes = four.arrows, use = four.use.map { !it }).copy(stages = listOf(three, four))
+        assertEquals(null, exit.lanesAt(-1))
+        assertEquals(four, exit.lanesAt(1))
+    }
+
     @Test fun arrows_are_drawn_as_the_road_goes() {
         assertEquals(52.0, Navigation.arrowDeg(Maneuver.Right, 52.0), 0.1)
         assertEquals(-105.0, Navigation.arrowDeg(Maneuver.Left, -105.0), 0.1)
