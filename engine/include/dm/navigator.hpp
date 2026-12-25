@@ -63,7 +63,7 @@ struct NavState {
   bool offRoute = false;
   bool rerouted = false;       // true on the update that switched to a new route
   bool arrived = false;
-  bool turnRound = false;      // the route goes the other way: there is no way on (a dead end)
+  bool turnRound = false;      // the route goes the other way: no way on (a dead end), or going on costs minutes
   std::vector<std::string> say;  // speak these now, in order
 };
 
@@ -80,6 +80,7 @@ struct NavigatorConfig {
   double parkedWithinM = 130.0; // ...is having parked there
   double besideM = 45.0;        // this far to one side with no other road there is the GPS, not the car
   double minPromptGapS = 3.0;   // between an early prompt and the one before it
+  double turnRoundSavesS = 180.0;  // after a wrong turn, turning round must save this much to be suggested
   double remindM = 23.0;        // in town, a turn is said once more this far before it (25 yards)
 };
 
@@ -132,7 +133,8 @@ class Navigator {
   int reroutes() const { return reroutes_; }
 
  private:
-  bool plan(LatLon from, double headingDeg, std::string* error, int liveEffort = 60'000, double speedMps = 0.0);
+  bool plan(LatLon from, double headingDeg, std::string* error, int liveEffort = 60'000, double speedMps = 0.0, bool mayTurn = false);
+  std::optional<Route> turningRound(LatLon from, const RouteOptions& o, const Route& on) const;
   void use(Route r);
   bool pastFirstTurn(LatLon from, const RouteOptions& o, double speedMps);
   void prompts(const GpsEstimate& est, NavState& s);
@@ -182,7 +184,8 @@ class Navigator {
   double headingT_ = -1e9;           // when the car last moved fast enough to be sure of its direction
   bool turnRound_ = false;           // the route starts against the way the car points
   int against_ = 0;                  // fixes in a row going against a route it has not joined yet
-  double turnRoundT_ = -1e9, turnRoundSaidT_ = -1e9;
+  double turnRoundT_ = -1e9, turnRoundSaidT_ = -1e9, turnAskedT_ = -1e9;
+  bool turnChosen_ = false;          // the last plan turns round to save time, though there is a way on
   int stepNow_ = -1, passNow_ = -1;  // what the screen shows
   bool lanesUp_ = false;             // the lanes for that step are up
   int longStep_ = -1;           // "Continue on the M4 for 29 miles": for this step, said or not

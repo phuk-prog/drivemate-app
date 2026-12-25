@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <set>
 
 #include "dm/uk_distance.hpp"
 
@@ -50,7 +51,30 @@ bool Navigator::replan(LatLon from, double headingDeg) {
   return plan(from, headingDeg, nullptr, 400'000);
 }
 
-bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liveEffort, double speedMps) {
+// After a mistake, the way back by turning round, where that saves minutes and the road is one to do it on: a street with
+// two-way traffic, 40 mph or less, no main road, no lights close by. A sign against it is not on the map there: "where it
+// is safe" leaves the place to the driver.
+std::optional<Route> Navigator::turningRound(LatLon from, const RouteOptions& o, const Route& on) const {
+  if (!std::isfinite(o.headingDeg)) return std::nullopt;
+  const Tags* here = on.ways.empty() ? nullptr : tags_.way(on.ways.front());
+  if (!here) return std::nullopt;
+  static const std::set<std::string> kStreets{"residential", "unclassified", "living_street", "tertiary", "secondary"};
+  if (!kStreets.count(here->get("highway")) || !here->get("junction").empty()) return std::nullopt;
+  if (const std::string& way = here->get("oneway"); !way.empty() && way != "no") return std::nullopt;
+  RouteOptions either = o;
+  either.headingDeg = std::nan("");
+  Route back = core_.routes(from, to_, either).front();
+  if (back.points.size() < 2 || back.ways.front() != on.ways.front()) return std::nullopt;
+  const RouteLine line(back.points);
+  if (bearingDiffDeg(o.headingDeg, line.bearingAt(std::min(3.0, line.lengthM() / 2))) <= 120.0) return std::nullopt;
+  if (on.seconds + on.liveDelayS - (back.seconds + back.liveDelayS) < cfg_.turnRoundSavesS || back.closed) return std::nullopt;
+  const Guidance g = buildGuidance(on, tags_, to_, junctions_, roadside_);
+  if (g.pieces.empty() || g.pieces.front().dual || g.pieces.front().speedLimitMph > 40) return std::nullopt;
+  if (!g.signalsAtM.empty() && g.signalsAtM.front() < 60.0) return std::nullopt;
+  return back;
+}
+
+bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liveEffort, double speedMps, bool mayTurn) {
   RouteOptions o = options_;
   o.headingDeg = headingDeg;
   o.wanted = 1;
@@ -67,8 +91,14 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
       stopAtM_ = RouteLine(first.points).lengthM();
       stopEnd_ = first.points.back();
     } else {
-      use(core_.routes(from, to_, o).front());
-      if (speedMps >= 3.0) pastFirstTurn(from, o, speedMps);
+      Route on = core_.routes(from, to_, o).front();
+      if (std::optional<Route> back = mayTurn ? turningRound(from, o, on) : std::nullopt) {
+        use(std::move(*back));
+        turnChosen_ = true;
+      } else {
+        use(std::move(on));
+        if (speedMps >= 3.0) pastFirstTurn(from, o, speedMps);
+      }
     }
     turnRound_ = std::isfinite(headingDeg) && bearingDiffDeg(headingDeg, line_->bearingAt(std::min(3.0, line_->lengthM() / 2))) > 120.0;
   } catch (const RoutingError& e) {
@@ -403,7 +433,9 @@ NavState Navigator::update(const GpsEstimate& raw) {
     joined_ = true;
     misses_ = 0;
   }
-  if (!m.onRoute && !arrived_) {
+  // Told to turn round: a little further on is where it is done, and no reason to plan again. Not for long.
+  const bool turning = turnChosen_ && turnRound_ && est.t - turnAskedT_ < 20.0 && distanceM(est.pos, route_.points.front()) < 80.0;
+  if (!m.onRoute && !arrived_ && !turning) {
     s.offRoute = true;
     // Plan again at once if the car had joined this route and then left it. If it
     // never joined (it is on a road the map does not route, a car park, a track),
@@ -425,9 +457,14 @@ NavState Navigator::update(const GpsEstimate& raw) {
       const double heading = est.speedMps >= 3.0 || est.t - headingT_ < 60.0 ? est.headingDeg : std::nan("");
       biasE_ = biasN_ = 0.0;
       est = raw;
-      if (plan(est.pos, heading, nullptr, 60'000, est.speedMps)) {
+      // Asked once: a driver who goes on is not told again at the next corner.
+      const bool mayTurn = est.t - turnAskedT_ > 180.0 && est.speedMps >= 3.0;
+      turnChosen_ = false;
+      if (plan(est.pos, heading, nullptr, 60'000, est.speedMps, mayTurn)) {
         rerouteT_.push_back(est.t);
-        turnRoundT_ = est.t;
+        // Chosen, not forced: the car's direction was sure enough to choose by, so say it at once.
+        turnRoundT_ = turnChosen_ ? est.t - 5.0 : est.t;
+        if (turnRound_) turnAskedT_ = est.t;
         ++reroutes_;
         s.rerouted = true;
         s.offRoute = false;
