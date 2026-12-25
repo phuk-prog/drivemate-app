@@ -61,6 +61,12 @@ std::string_view shortForm(std::string_view w) {
   return w;
 }
 
+bool isShortForm(std::string_view w) {
+  for (const auto& a : kAbbrevs)
+    if (w == a.shortWord) return true;
+  return false;
+}
+
 size_t words(std::string_view text, std::vector<std::string>& out) {
   size_t n = 0;
   if (out.empty()) out.emplace_back();
