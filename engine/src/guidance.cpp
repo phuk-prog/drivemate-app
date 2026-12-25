@@ -304,6 +304,13 @@ int lanesBefore(const Ctx& c, size_t until) {
 
 int laneCount(const Tags& t) { return std::atoi(t.get("lanes").c_str()); }
 
+// The lanes of a stretch: as many as have arrows painted, else the number on the map. Where the two differ, the paint was
+// looked at lane by lane.
+int lanesOn(const Tags& t) {
+  const std::string& paint = t.get("turn:lanes");
+  return paint.empty() ? laneCount(t) : static_cast<int>(std::count(paint.begin(), paint.end(), '|')) + 1;
+}
+
 // Staying on a fast road past an exit: how many lanes it had for the people already on it, half a mile before (one opened
 // for the exit since then has nobody in it), and where the widest part starts.
 struct FastLanes {
@@ -311,7 +318,7 @@ struct FastLanes {
   double openedM = 0.0;
 };
 FastLanes fastLanesBefore(const Ctx& c, size_t i) {
-  const int now = laneCount(*c.piece[i - 1]);
+  const int now = lanesOn(*c.piece[i - 1]);
   FastLanes f{now, 0.0};
   bool wide = true;
   for (size_t k = i; k-- > 0 && c.d[i] - c.d[k + 1] < 800.0;) {
@@ -320,12 +327,58 @@ FastLanes fastLanesBefore(const Ctx& c, size_t i) {
       if (wide) f.usual = now;
       return f;
     }
-    const int lanes = laneCount(*c.piece[k]);
+    const int lanes = lanesOn(*c.piece[k]);
     if (lanes <= 0) continue;
     if (lanes < now && wide) wide = false, f.openedM = c.d[k + 1];
     f.usual = std::min(f.usual, lanes);
   }
   return f;
+}
+
+// Lanes for junction i, back along the road to where each of them begins, so that a driver on three lanes is shown three.
+// `side`: where lanes open, -1 left, 1 right. For a road that divides, the side the route takes: the lanes lit on the way
+// there are then right wherever the new one opens.
+std::vector<LaneStage> laneStages(const Ctx& c, size_t i, const LaneHint& all, int side) {
+  const int full = static_cast<int>(all.arrows.size());
+  if (full < 2 || side == 0) return {};
+  // Painted a little before the junction itself.
+  size_t last = i;
+  while (last > 1 && lanesOn(*c.piece[last - 1]) != full && c.d[i] - c.d[last - 1] < 100.0) --last;
+  if (lanesOn(*c.piece[last - 1]) != full) return {};
+  const bool onSlip = isLink(*c.piece[last - 1]);
+  std::vector<LaneStage> out{{0.0, all}};
+  int now = full;
+  for (size_t k = last; k-- > 0 && c.d[i] - c.d[k + 1] < 1700.0;) {
+    const int lanes = lanesOn(*c.piece[k]);
+    if (lanes == now || (lanes <= 0 && isLink(*c.piece[k]) == onSlip)) continue;
+    out.front().fromM = c.d[k + 1];
+    // A few metres with another number is a slip in the map.
+    if (out.size() > 1 && out[1].fromM - out[0].fromM < 30.0) out.erase(out.begin());
+    // The slip road the driver came on by, a lane that ends, or a single lane: no lanes to show before that.
+    if (isLink(*c.piece[k]) != onSlip || lanes > now || lanes < 2) return out;
+    LaneStage x;
+    const size_t skip = side < 0 ? static_cast<size_t>(full - lanes) : 0;
+    bool any = false;
+    for (size_t l = skip; l < skip + static_cast<size_t>(lanes); ++l) {
+      x.lanes.use.push_back(all.use[l]);
+      if (!all.best.empty()) x.lanes.best.push_back(all.best[l]);
+      any |= all.use[l];
+    }
+    // The lane for the exit is not there yet: be in the one beside it.
+    if (!any) {
+      x.lanes.best.clear();
+      (side < 0 ? x.lanes.use.front() : x.lanes.use.back()) = true;
+    }
+    if (std::none_of(x.lanes.best.begin(), x.lanes.best.end(), [](bool b) { return b; })) x.lanes.best.clear();
+    // They all go ahead here: the arrows are painted later.
+    for (int l = 0; l < lanes; ++l) {
+      x.lanes.arrows.push_back("through");
+      x.lanes.follow.push_back(x.lanes.use[static_cast<size_t>(l)] ? "through" : "");
+    }
+    out.insert(out.begin(), x);
+    now = lanes;
+  }
+  return out;
 }
 
 void fillRoad(Step& s, const Tags& out) {
@@ -546,7 +599,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   };
   // Staying on a motorway or dual carriageway past an exit. Lanes that leave are shown, and said when people are in them.
   auto stay = [&](LaneHint lanes, size_t i, const Tags& out, const Tags& in, bool exitLeft) {
-    const int now = laneCount(in), after = laneCount(out);
+    const int now = lanesOn(in), after = lanesOn(out);
     const bool drops = now > 0 && after > 0 && after < now;
     const auto used = std::count(lanes.use.begin(), lanes.use.end(), true);
     // Fewer lanes for us than there are beyond: the paint is about something else.
@@ -568,15 +621,15 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     const double lastM = before ? g.passes.back().atM : -1.0;
     pass(lanes, i, out, in);
     if (g.passes.empty() || (g.passes.size() == before && g.passes.back().atM == lastM) || g.passes.back().point != static_cast<int>(i)) return;
+    g.passes.back().side = exitLeft ? -1 : 1;
     if (!drops) return;
-    const FastLanes had = fastLanesBefore(c, i);
     LanePass& p = g.passes.back();
+    const FastLanes had = fastLanesBefore(c, i);
     p.say = had.usual > after;
     if (p.say) return;
-    // A lane opened for the exit: on the screen once it is there, or the road would seem to lose the lane the driver
-    // is in. Gone in a moment: not at all.
-    if (had.openedM > 0.0 && c.d[i] - had.openedM < 250.0) g.passes.pop_back();
-    else p.fromM = had.openedM;
+    // A lane opens for the exit: the lanes of the road first, then with the new one from where it is there. Up for a
+    // quarter of a mile, or since it opened.
+    if (had.openedM > 0.0) p.fromM = std::min(had.openedM, c.d[i] - 400.0);
   };
   for (size_t i = 1; i + 1 < n; ++i) {
     const size_t at = i;  // i moves on past a roundabout
@@ -1074,6 +1127,24 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     ++k;
   }
 
+  // An exit off a fast road that takes lanes with it, by their number: four before it, three on the road beyond.
+  for (Step& s : g.steps) {
+    if ((s.type != Maneuver::ExitLeft && s.type != Maneuver::ExitRight) || s.point < 1 || !s.lanes.arrows.empty()) continue;
+    const size_t i = static_cast<size_t>(s.point);
+    const int now = lanesOn(*c.piece[i - 1]);
+    int after = 0;
+    for (const RouteExit& e : c.exitsAt(i))
+      if (isFast(c.wayTags(e.way))) after = lanesOn(c.wayTags(e.way));
+    if (after < 1 || after >= now || !c.lanesUpTo(i).empty()) continue;
+    const bool left = s.type == Maneuver::ExitLeft;
+    for (int k = 0; k < now; ++k) {
+      const bool ours = left ? k < now - after : k >= after;
+      s.lanes.arrows.push_back(!ours ? "through" : left ? "slight_left" : "slight_right");
+      s.lanes.use.push_back(ours);
+      s.lanes.follow.push_back(ours ? s.lanes.arrows.back() : "");
+    }
+  }
+
   // Two or more lanes would do, and another turn follows soon: the ones on that side save a lane change.
   auto towards = [](const Step& s) {
     switch (s.type) {
@@ -1099,6 +1170,16 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   for (LanePass& p : g.passes) {
     const auto next = std::find_if(g.steps.begin(), g.steps.end(), [&](const Step& s) { return s.atM > p.atM; });
     if (next != g.steps.end()) prefer(p.lanes, p.atM, *next, within(p.point));
+  }
+  for (Step& s : g.steps)
+    if (!s.lanes.arrows.empty() && s.point > 0 && (isFast(*c.piece[static_cast<size_t>(s.point) - 1]) || highway(*c.piece[static_cast<size_t>(s.point) - 1]) == "motorway_link")) {
+      const bool left = s.type == Maneuver::ExitLeft || s.type == Maneuver::KeepLeft, right = s.type == Maneuver::ExitRight || s.type == Maneuver::KeepRight;
+      if ((left && s.lanes.use.front()) || (right && s.lanes.use.back())) s.stages = laneStages(c, static_cast<size_t>(s.point), s.lanes, left ? -1 : 1);
+    }
+  for (LanePass& p : g.passes) {
+    if (p.side == 0 && p.lanes.use.front() != p.lanes.use.back() && isMotorway(*c.piece[static_cast<size_t>(p.point) - 1])) p.side = p.lanes.use.front() ? 1 : -1;
+    p.stages = laneStages(c, static_cast<size_t>(p.point), p.lanes, p.side);
+    if (!p.stages.empty()) p.fromM = std::max(p.fromM, p.stages.front().fromM);
   }
 
   // "At the lights, turn right": the lights are at the turn (OpenStreetMap puts

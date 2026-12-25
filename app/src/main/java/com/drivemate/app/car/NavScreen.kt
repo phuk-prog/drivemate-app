@@ -126,7 +126,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
                         // Some lanes leave the road before the next turn: which stay on it, with the turn after.
                         info.setCurrentStep(carStep(passStep(pass, s), true), distance(s.toPassM)).setNextStep(carStep(step))
                     } else {
-                        info.setCurrentStep(carStep(step, s.showLanes(ui.gpsLost)), distance(s.toStepM))
+                        info.setCurrentStep(carStep(here(step, s), s.showLanes(ui.gpsLost) && step.lanesAt(s.laneStage) != null), distance(s.toStepM))
                         ui.steps.getOrNull(s.thenIndex)?.let { info.setNextStep(carStep(it)) }
                     }
                     b.setNavigationInfo(info.build())
@@ -137,10 +137,16 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         return b.build()
     }
 
-    private fun passStep(pass: Navigation.Pass, s: Navigation.State) = Navigation.Step(
+    /** The step with the lanes that are on the road now. */
+    private fun here(step: Navigation.Step, s: Navigation.State): Navigation.Step {
+        val now = step.lanesAt(s.laneStage) ?: return step
+        return step.copy(laneArrows = now.arrows, laneUse = now.use, laneFollow = now.follow, laneBest = now.best)
+    }
+
+    private fun passStep(pass: Navigation.Pass, s: Navigation.State) = pass.lanesAt(s.laneStage).let { now -> Navigation.Step(
         Navigation.Maneuver.Continue, 0, "", "", s.roadRefStyle, "", pass.label(s.roadRefStyle == Navigation.RefStyle.Motorway),
-        pass.lanes.arrows, pass.lanes.use, 0.0, 0.0, laneFollow = pass.lanes.follow, laneBest = pass.lanes.best,
-    )
+        now.arrows, now.use, 0.0, 0.0, laneFollow = now.follow, laneBest = now.best,
+    ) }
 
     private fun carStep(st: Navigation.Step, approaching: Boolean = false): Step {
         val ring = st.type == Navigation.Maneuver.Roundabout && st.ringExitDeg >= 0
@@ -163,7 +169,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         val s = ui.state ?: return null
         val step = ui.steps.getOrNull(s.stepIndex) ?: return null
         val t = Trip.Builder()
-            .addStep(carStep(step, s.showLanes(ui.gpsLost)), estimate(s.toStepM, 0.0))
+            .addStep(carStep(here(step, s), s.passIndex < 0 && s.showLanes(ui.gpsLost) && step.lanesAt(s.laneStage) != null), estimate(s.toStepM, 0.0))
             .addDestination(
                 Destination.Builder().setName(ui.let { app.routing.drive.value?.destinationName ?: "" }).build(),
                 estimate(s.remainingM, s.remainingS + (ui.trafficDelayS ?: 0.0)),

@@ -306,7 +306,7 @@ private fun GuidancePanel(
         }
         // A2: the lanes for this turn; before that, those for a junction to go straight through on the way to it.
         val pass = if (ui.gpsLost || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
-        val painted = pass?.lanes ?: if (s.showLanes(ui.gpsLost)) step.lanes else null
+        val painted = pass?.lanesAt(s.laneStage) ?: if (s.showLanes(ui.gpsLost)) step.lanesAt(s.laneStage) else null
         if (painted != null) {
             // The lanes are the card: how far and which road are beside them, and nothing is said twice.
             LanePanel(painted, s, step, pass)

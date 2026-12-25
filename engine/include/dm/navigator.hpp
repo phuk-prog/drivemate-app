@@ -39,6 +39,7 @@ struct NavState {
   double thenGapM = 0.0;       // from the next step to the one after it
   double laneRangeM = 0.0;     // lanes are shown from this far away
   int passIndex = -1;          // a junction to go straight through before the next step, near enough to show its lanes
+  int laneStage = 0;           // which of the stages of that junction, or of the next step, is on the road here; -1: none yet
   double toPassM = 0.0;        // (into Guidance::passes); -1 when there is none
   int roundaboutExitsPassed = 0;  // on a roundabout: exits already passed
   RoadPiece road;              // the road the car is on

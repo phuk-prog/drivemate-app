@@ -510,7 +510,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.nextCameraM, double(s.camerasAhead), s.nextSignalM, double(s.signalsAhead),
                          s.nextHumpM, double(s.humpsAhead),
                          double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
-                         double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0};
+                         double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage)};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -569,12 +569,22 @@ std::string laneFields(const dm::LaneHint& l) {
   }
   return arrows + "\t" + use;
 }
+// The stages, each as laneFields with a '~' for the tab, between '#'; "" when there are none.
+std::string stageFields(const std::vector<dm::LaneStage>& stages) {
+  std::string out;
+  for (size_t k = 0; k < stages.size(); ++k) {
+    std::string f = laneFields(stages[k].lanes);
+    f[f.find('\t')] = '~';
+    out += (k ? "#" : "") + f;
+  }
+  return out;
+}
 }  // namespace
 
 // The lanes at junctions the route goes straight through (Guidance::passes): road, then the two lane fields.
 JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativePasses(JNIEnv* env, jobject, jlong h) {
   std::vector<std::string> v;
-  for (const dm::LanePass& p : holder(h)->nav.guidance().passes) v.push_back(p.road + "\t" + laneFields(p.lanes));
+  for (const dm::LanePass& p : holder(h)->nav.guidance().passes) v.push_back(p.road + "\t" + laneFields(p.lanes) + "\t" + stageFields(p.stages));
   return strings(env, v);
 }
 
@@ -592,7 +602,7 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSt
                 "\t" + st.ref + "\t" + std::to_string(refStyle(st.refStyle)) + "\t" + st.towards + "\t" + st.text +
                 "\t" + laneFields(st.lanes) + "\t" + std::to_string(st.turnDeg) + "\t" + std::to_string(st.atM) +
                 "\t" + st.junction + "\t" + arms + "\t" + std::to_string(st.ringExitDeg) + "\t" +
-                std::to_string(st.leaveAtM) + "\t" + branches);
+                std::to_string(st.leaveAtM) + "\t" + branches + "\t" + stageFields(st.stages));
   }
   return strings(env, v);
 }

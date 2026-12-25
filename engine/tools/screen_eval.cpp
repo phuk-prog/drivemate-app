@@ -30,12 +30,12 @@ double pct(std::vector<double> v, double q) {
 
 struct Score {
   int drives = 0, arrived = 0, panels = 0, flickers = 0, lanePanels = 0, laneShort = 0, laneWords = 0, laneWordsWrong = 0, wentUp = 0, wentBack = 0,
-      etaJumps = 0, signs = 0, signBlips = 0, prompts = 0, busy = 0, reroutes = 0, steps = 0, unseen = 0, stale = 0, leaving = 0, leavingUnsaid = 0;
+      etaJumps = 0, signs = 0, signBlips = 0, prompts = 0, busy = 0, reroutes = 0, steps = 0, unseen = 0, stale = 0, leaving = 0, leavingUnsaid = 0, fastPanels = 0, fastWrong = 0;
   double miles = 0, seconds = 0;
   std::vector<double> laneFor;  // seconds the lanes for a turn were up before it
   std::vector<std::string> log;
   void add(const Score& o) {
-    for (int Score::*x : {&Score::drives, &Score::arrived, &Score::panels, &Score::flickers, &Score::lanePanels, &Score::laneShort, &Score::laneWords, &Score::laneWordsWrong, &Score::wentUp, &Score::wentBack, &Score::etaJumps, &Score::signs, &Score::signBlips, &Score::prompts, &Score::busy, &Score::reroutes, &Score::steps, &Score::unseen, &Score::stale, &Score::leaving, &Score::leavingUnsaid})
+    for (int Score::*x : {&Score::drives, &Score::arrived, &Score::panels, &Score::flickers, &Score::lanePanels, &Score::laneShort, &Score::laneWords, &Score::laneWordsWrong, &Score::wentUp, &Score::wentBack, &Score::etaJumps, &Score::signs, &Score::signBlips, &Score::prompts, &Score::busy, &Score::reroutes, &Score::steps, &Score::unseen, &Score::stale, &Score::leaving, &Score::leavingUnsaid, &Score::fastPanels, &Score::fastWrong})
       this->*x += o.*x;
     miles += o.miles;
     seconds += o.seconds;
@@ -85,6 +85,7 @@ Score drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon t
   std::map<int, double> lanesFrom;  // step: when its lanes came up
   std::map<int, bool> seen, told;  // steps on the screen; passes whose lanes were said
   size_t passed = 0;
+  std::map<int, int> wrongFor;
   std::vector<double> said;
   // A car cannot change speed at once: the usual pace, every 5 m, within what brakes and engine do.
   constexpr double kCell = 5.0;
@@ -147,6 +148,28 @@ Score drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon t
     Panel p{'c', s.stepIndex};
     if (s.passIndex >= 0) p = {'s', s.passIndex};
     else if (!st.lanes.arrows.empty() && s.toStepM > 0 && s.toStepM <= s.laneRangeM) p = {'l', s.stepIndex};
+    const dm::LaneHint* up = p.kind == 's' ? dm::lanesAt(g.passes[static_cast<size_t>(p.index)].lanes, g.passes[static_cast<size_t>(p.index)].stages, s.match.alongM)
+                                           : dm::lanesAt(st.lanes, st.stages, s.match.alongM);
+    if (p.kind == 'l' && !up) p.kind = 'c';
+    // On a motorway (not its slip roads, which widen at their end), away from where the number changes: are the lanes on the screen the lanes on the road?
+    if (p.kind != 'c' && up && w.tags.way(r.ways[i - 1])->get("highway") == "motorway") {
+      const auto count = [&](double m) {
+        const size_t k = static_cast<size_t>(std::lower_bound(at.begin(), at.end(), m) - at.begin());
+        if (k < 1 || k >= at.size()) return 0;
+        // Arrows painted lane by lane are surer than the bare number, where the map has both.
+        const dm::Tags& t = *w.tags.way(r.ways[k - 1]);
+        const std::string& paint = t.get("turn:lanes");
+        return paint.empty() ? std::atoi(t.get("lanes").c_str()) : static_cast<int>(std::count(paint.begin(), paint.end(), '|')) + 1;
+      };
+      const int road = count(along);
+      if (road > 0 && road == count(along - 40) && road == count(along + 40)) {
+        ++sc.fastPanels;
+        if (road != static_cast<int>(up->arrows.size())) {
+          ++sc.fastWrong;
+          if (!wrongFor[p.kind == 's' ? -1 - p.index : p.index]++) note(along, "LANES on the screen " + std::to_string(up->arrows.size()) + ", on the road " + std::to_string(road) + " (" + p.kind + ")");
+        }
+      }
+    }
     if (!(p == shown)) {
       ++sc.panels;
       // Up for under 2.5 s, and not because the car passed the place it was about.
@@ -214,7 +237,7 @@ Score drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon t
       // Lanes in the words are the lanes on the screen.
       if (const size_t k = text.find("se the "); k != std::string::npos && text.find(" lane") != std::string::npos) {
         ++sc.laneWords;
-        const dm::LaneHint* lanes = p.kind == 's' ? &g.passes[static_cast<size_t>(p.index)].lanes : p.kind == 'l' ? &st.lanes : nullptr;
+        const dm::LaneHint* lanes = p.kind == 'c' ? nullptr : up;
         dm::LaneHint any = lanes ? *lanes : dm::LaneHint{};
         any.best.clear();
         const auto in = [&](const std::string& advice) { return advice.size() > 1 && text.find(advice.substr(1)) != std::string::npos; };
@@ -269,6 +292,7 @@ int main(int argc, char** argv) {
   mark(all.laneWordsWrong <= all.laneWords / 200, "lanes said that are not the ones shown, %", 100.0 * all.laneWordsWrong / std::max(1, all.laneWords), 0.5);
   mark(all.leavingUnsaid <= all.leaving / 50, "motorway lanes that leave, and nobody told, %", 100.0 * all.leavingUnsaid / std::max(1, all.leaving), 2);
   std::printf("         (%d of them)\n", all.leaving);
+  mark(all.fastWrong <= all.fastPanels / 50, "motorway lanes on the screen that are not the lanes on the road, % of the time", 100.0 * all.fastWrong / std::max(1, all.fastPanels), 2);
   least("distance to the turn goes up, in 100 miles", all.wentUp, 0.2);
   least("turn on the screen goes back, in 100 miles", all.wentBack, 0.02);
   least("arrival time jumps by 45 s, in 100 miles", all.etaJumps, 0.1);

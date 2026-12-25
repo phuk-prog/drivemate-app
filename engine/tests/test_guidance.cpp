@@ -352,7 +352,7 @@ TEST(guidance_earlier_split_precedes_actual_exit) {
   if (g.steps.size() < 3 || g.passes.empty()) return;
   CHECK(g.passes[0].lanes.use == std::vector<bool>({false, true, true}));
   CHECK(g.passes[0].lanes.follow == std::vector<std::string>({"", "through", "through"}));
-  CHECK(!g.passes[0].say);
+  CHECK(g.passes[0].say);  // the lane that leaves there has been there for over half a mile
   CHECK(g.steps[1].type == dm::Maneuver::ExitLeft);
   CHECK(g.steps[1].lanes.use == std::vector<bool>({true, false}));
 
@@ -767,8 +767,31 @@ TEST(guidance_staying_on_a_motorway_past_a_lane_that_leaves) {
     CHECK(!g.passes[0].say);
     CHECK_NEAR(g.passes[0].fromM, 2500, 5);
   }
-  // It opens just before the exit: not worth a flash.
-  CHECK(drive(150).passes.empty());
+  // It opens just before the exit: three lanes on the screen while there are three, and then four.
+  g = drive(150);
+  CHECK_EQ(g.passes.size(), static_cast<size_t>(1));
+  if (!g.passes.empty()) {
+    const auto& p = g.passes[0];
+    CHECK_NEAR(p.fromM, 2600, 5);
+    CHECK_EQ(p.stages.size(), static_cast<size_t>(2));
+    CHECK(dm::lanesAt(p.lanes, p.stages, 2800)->use == std::vector<bool>({true, true, true}));
+    CHECK(dm::lanesAt(p.lanes, p.stages, 2900)->use == rightThree);
+  }
+  // The same place, taking the exit: the left lane of three, then the fourth.
+  {
+    m6(2, "4", "");
+    auto r = route({at(180, 3000), at(180, 300), kC, at(352, 500)}, {1, 2, 9});
+    r.exits[2] = {{3, 0.0}};
+    r.choices[2] = 2;
+    const auto h = dm::buildGuidance(r, t, r.points.back());
+    const dm::Step* s = find(h, dm::Maneuver::ExitLeft);
+    CHECK(s && s->stages.size() == 2);
+    if (s && s->stages.size() == 2) {
+      CHECK(dm::lanesAt(s->lanes, s->stages, 2000)->use == std::vector<bool>({true, false, false}));
+      CHECK(dm::lanesAt(s->lanes, s->stages, 2800)->use == std::vector<bool>({true, false, false, false}));
+      CHECK_EQ(dm::laneAdvice(*dm::lanesAt(s->lanes, s->stages, 2000)), std::string("Use the left lane"));
+    }
+  }
   // Open for over half a mile, people have moved into it.
   g = drive(1200);
   CHECK(g.passes.size() == 1 && g.passes[0].say);
