@@ -3,7 +3,7 @@
 - This repo is the full rebuild of DriveMate, a UK driving navigation app. All of the navigation code (GPS, routing, guidance, map display) is DriveMate's own.
 - The owner (Peter) reads replies on a phone: keep replies short and plain. Make decisions yourself and keep going. Stop only when a step can't be undone and could reasonably go either way.
 - Never push to `main`. Create a branch, push it, open a pull request, and merge it once CI passes.
-- No release signing keys or other secrets in GitHub. `app/debug.keystore` is a public test-only key, so every test APK installs over the previous one.
+- No release signing keys in GitHub, and no key in any file, log or pull request. One exception, by the owner's choice (25 Dec 2026): the TomTom key as the encrypted Actions secret `TOMTOM_KEY`, used only by `compare.yml`. `app/debug.keystore` is a public test-only key, so every test APK installs over the previous one.
 - Online services (TomTom, HERE, Google, Mapbox, parking, EV charging) stay optional. With no keys, the app must still plan routes, give directions and search offline.
 - Decisions and design: the Project docs `claude/drivemate-driving-screen-plan.md` (screen) and `claude/drivemate-targets.md` (targets). Units are yards and miles.
 
