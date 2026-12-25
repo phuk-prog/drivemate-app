@@ -34,9 +34,9 @@ class SearchData(context: Context) {
     companion object {
         const val RELEASE = BuildConfig.SEARCH_RELEASE // from data-versions.json
         const val GZ_SHA256 = BuildConfig.SEARCH_GZ_SHA256
-        const val GZ_BYTES = 40_419_362L
-        /** Size of the unpacked index (checked on the published release, 20 Dec 2026). */
-        const val RAW_BYTES = 94_106_696L
+        const val GZ_BYTES = BuildConfig.SEARCH_GZ_BYTES
+        /** Size of the unpacked index. */
+        const val RAW_BYTES = BuildConfig.SEARCH_RAW_BYTES
         const val RAW_SHA256 = BuildConfig.SEARCH_RAW_SHA256
         private const val URL_GZ = "https://github.com/phuk-prog/drivemate-app/releases/download/$RELEASE/uk.dmsearch.gz"
     }

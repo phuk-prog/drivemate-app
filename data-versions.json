@@ -1,9 +1,10 @@
 {
-  "_comment": "The one place that pins published data releases. CI, tools and the app read it: app/build.gradle.kts generates BuildConfig fields from it, so the Kotlin pins are no longer hard-coded. Change a release here only.",
+  "_comment": "The one place that pins published data releases. CI, tools and the app read it: app/build.gradle.kts passes it to the app. Change it with tools/update_data.py, not by hand.",
   "routing_core": {
     "release": "routing-core-5-20261202T105716Z-7d3fb1d7c0d7",
     "manifest_sha256": "6ef47a7f273ebd48084c4b84d1efd41b4729451410e2c3091939f76b236a139d",
-    "repo": "phuk-prog/Drivemate-map"
+    "repo": "phuk-prog/Drivemate-map",
+    "download_bytes": 859632789
   },
   "overview_map": {
     "release": "map-packs-20261204",
@@ -15,6 +16,8 @@
     "release": "search-uk-20261220T073839Z",
     "gz_sha256": "00cae11d81eca27557272dbc8cb17ee3bdfcc6259478ffeaf1bf1775bbbb2b14",
     "raw_sha256": "a71f53e7ba520853dd1333c71e70195becaa2c2561d5d3ba2e328584679b1102",
-    "repo": "phuk-prog/drivemate-app"
+    "repo": "phuk-prog/drivemate-app",
+    "gz_bytes": 40419362,
+    "raw_bytes": 94106696
   }
 }
