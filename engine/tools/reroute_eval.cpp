@@ -1,4 +1,7 @@
-// reroute_eval CORE WAYS JOURNEYS.tsv ROADSIDE.tsv,... [--log OUT] [--max-km K] [--turns N]
+// reroute_eval CORE WAYS JOURNEYS.tsv ROADSIDE.tsv,... [--log OUT] [--max-km K] [--turns N] [--size N] [--routes OUT]
+//
+// --size N takes N journeys spread evenly over the file. --routes writes every new route to OUT.jsonl and OUT.jsonl.nodes, as
+// tools/guidance/legal.py reads them, with where the car was, the seconds since the mistake and whether it says to turn round.
 //
 // Is the new route a good one? On each journey the driver turns off by mistake at up to N places (default 4), a drive
 // each. When a new route comes it is held against where the car really is:
@@ -26,6 +29,37 @@ struct Totals {
   std::vector<double> notice, lead, lostS, planMs;
 };
 
+std::ofstream routesOut, nodesOut;
+int routesN = 0;
+
+// A new route as dm_guidance_dump writes one, less the road details.
+void writeRoute(const std::string& id, const dm::Navigator& nav, dm::LatLon car, double heading, double sinceS, int nth) {
+  const dm::Route& r = nav.route();
+  const dm::Guidance& g = nav.guidance();
+  const std::string key = id + "#" + std::to_string(++routesN);
+  char b[200];
+  routesOut << "{\"id\":\"" << key << "\",\"points\":[";
+  for (size_t i = 0; i < r.points.size(); ++i) std::snprintf(b, sizeof b, "%s[%.6f,%.6f]", i ? "," : "", r.points[i].lat, r.points[i].lon), routesOut << b;
+  routesOut << "],\"at\":[";
+  for (size_t i = 0; i < g.pointAtM.size(); ++i) std::snprintf(b, sizeof b, "%s%.1f", i ? "," : "", g.pointAtM[i]), routesOut << b;
+  routesOut << "],\"ways\":[";
+  for (size_t i = 0; i < r.ways.size(); ++i) routesOut << (i ? "," : "") << r.ways[i];
+  std::snprintf(b, sizeof b, "],\"car\":[%.6f,%.6f,%.0f],\"since\":%.1f,\"nth\":%d,\"seconds\":%.0f", car.lat, car.lon, heading, sinceS, nth, r.seconds);
+  routesOut << b << ",\"roads\":[],\"passes\":[],\"steps\":[";
+  for (size_t k = 0; k < g.steps.size(); ++k) {
+    const dm::Step& s = g.steps[k];
+    routesOut << (k ? "," : "") << "{\"type\":" << static_cast<int>(s.type) << ",\"point\":" << s.point << ",\"at\":" << s.atM << ",\"text\":\"";
+    for (char c : s.text) if (c != '"' && c != '\\') routesOut << c;
+    routesOut << "\",\"lanes\":[";
+    for (size_t j = 0; j < s.lanes.arrows.size(); ++j) routesOut << (j ? "," : "") << "\"" << s.lanes.arrows[j] << (s.lanes.use[j] ? "**" : "") << "\"";
+    routesOut << "]}";
+  }
+  routesOut << "]}\n";
+  nodesOut << key << "\t1\t0\t0\t" << r.metres << "\t" << r.seconds << "\t";
+  for (size_t i = 0; i < r.nodeIds.size(); ++i) nodesOut << (i ? "," : "") << r.nodeIds[i];
+  nodesOut << "\n";
+}
+
 constexpr double kReact = 4.0;  // seconds to hear a new instruction and start to do it
 
 void mistake(const sim::World& w, const sim::Trip& trip, const dm::Route& route, const std::vector<double>& at, double after, double before, unsigned seed, Totals& T,
@@ -49,6 +83,7 @@ void mistake(const sim::World& w, const sim::Trip& trip, const dm::Route& route,
   bool counted = false;
   double againstAt = -1;
   std::string againstSays;
+  bool roundNoted = false;
   bool wentOff = false, saidSome = false, firstRoute = true;
   int routes = 0;
   double ex = 0, ey = 0, best = -1;
@@ -93,6 +128,10 @@ void mistake(const sim::World& w, const sim::Trip& trip, const dm::Route& route,
     const auto c0 = std::chrono::steady_clock::now();
     const dm::NavState s = nav.update(filter.update(f));
     if (s.arrived) return;
+    if (s.turnRound && !roundNoted) {
+      roundNoted = true;
+      note("ROUND: told to turn round");
+    }
     if (againstAt >= 0) {
       if (s.turnRound) {
         ++T.told;  // finds a drive to turn in
@@ -110,6 +149,7 @@ void mistake(const sim::World& w, const sim::Trip& trip, const dm::Route& route,
       if (!wentOff) return note("NEEDLESS before the mistake");
       ++routes;
       ++T.routes;
+      if (routesOut.is_open()) writeRoute(trip.id + "-" + std::to_string(seed), nav, line, heading, t - tLeft, routes);
       if (firstRoute) T.notice.push_back(t - tLeft);
       firstRoute = false;
       const dm::Route& r = nav.route();
@@ -214,16 +254,21 @@ int main(int argc, char** argv) {
   std::ofstream out;
   double maxKm = 1e9;
   int turns = 4;
+  size_t size = 1000000;
   for (int i = 5; i + 1 < argc; i += 2) {
     if (std::string(argv[i]) == "--log") out.open(argv[i + 1]);
     if (std::string(argv[i]) == "--max-km") maxKm = std::stod(argv[i + 1]);
     if (std::string(argv[i]) == "--turns") turns = std::stoi(argv[i + 1]);
+    if (std::string(argv[i]) == "--size") size = std::stoul(argv[i + 1]);
+    if (std::string(argv[i]) == "--routes") routesOut.open(argv[i + 1]), nodesOut.open(std::string(argv[i + 1]) + ".nodes");
   }
   const sim::World w{*core, *ways, side, nullptr};
   Totals T;
   std::vector<std::string> log;
-  for (const sim::Trip& trip : sim::readTrips(argv[3])) {
-    if (dm::distanceM(trip.from, trip.to) > maxKm * 1000) continue;
+  std::vector<sim::Trip> trips = sim::readTrips(argv[3]);
+  std::erase_if(trips, [&](const sim::Trip& t) { return dm::distanceM(t.from, t.to) > maxKm * 1000; });
+  for (size_t k = 0, all = trips.size(); k < std::min(size, all); ++k) {
+    const sim::Trip trip = trips[size < all ? k * all / size : k];
     dm::Route r;
     try {
       r = core->routes(trip.from, trip.to, {}).front();
