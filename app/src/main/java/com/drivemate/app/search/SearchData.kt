@@ -1,5 +1,7 @@
 package com.drivemate.app.search
 
+import com.drivemate.app.BuildConfig
+
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,12 +32,12 @@ class SearchData(context: Context) {
     }
 
     companion object {
-        const val RELEASE = "search-uk-20261220T073839Z"
-        const val GZ_SHA256 = "00cae11d81eca27557272dbc8cb17ee3bdfcc6259478ffeaf1bf1775bbbb2b14"
+        const val RELEASE = BuildConfig.SEARCH_RELEASE // from data-versions.json
+        const val GZ_SHA256 = BuildConfig.SEARCH_GZ_SHA256
         const val GZ_BYTES = 40_419_362L
         /** Size of the unpacked index (checked on the published release, 20 Dec 2026). */
         const val RAW_BYTES = 94_106_696L
-        const val RAW_SHA256 = "a71f53e7ba520853dd1333c71e70195becaa2c2561d5d3ba2e328584679b1102"
+        const val RAW_SHA256 = BuildConfig.SEARCH_RAW_SHA256
         private const val URL_GZ = "https://github.com/phuk-prog/drivemate-app/releases/download/$RELEASE/uk.dmsearch.gz"
     }
 

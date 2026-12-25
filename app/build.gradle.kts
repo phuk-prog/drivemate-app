@@ -1,6 +1,11 @@
 import java.net.URI
 import java.security.MessageDigest
 
+// Every published release pin lives in data-versions.json (see that file).
+@Suppress("UNCHECKED_CAST")
+val dataVersions = groovy.json.JsonSlurper().parse(rootProject.file("data-versions.json")) as Map<String, Map<String, String>>
+fun pin(section: String, key: String): String = dataVersions.getValue(section).getValue(key)
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -46,8 +51,8 @@ abstract class FetchMapBase : DefaultTask() {
 }
 
 val fetchMapBase = tasks.register<FetchMapBase>("fetchMapBase") {
-    url.set("https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-20261204/uk-base.pmtiles")
-    sha256.set("5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a")
+    url.set("https://github.com/${pin("overview_map", "repo")}/releases/download/${pin("overview_map", "release")}/${pin("overview_map", "file")}")
+    sha256.set(pin("overview_map", "sha256"))
     cacheDir.set(File(gradle.gradleUserHomeDir, "drivemate-cache"))
 }
 
@@ -65,6 +70,11 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
+        buildConfigField("String", "CORE_RELEASE", "\"${pin("routing_core", "release")}\"")
+        buildConfigField("String", "CORE_MANIFEST_SHA256", "\"${pin("routing_core", "manifest_sha256")}\"")
+        buildConfigField("String", "SEARCH_RELEASE", "\"${pin("search", "release")}\"")
+        buildConfigField("String", "SEARCH_GZ_SHA256", "\"${pin("search", "gz_sha256")}\"")
+        buildConfigField("String", "SEARCH_RAW_SHA256", "\"${pin("search", "raw_sha256")}\"")
         // New id, so the rebuild installs next to the old DriveMate
         // (com.drivemate.android) and the two can be compared on one phone.
         applicationId = "com.drivemate.app"
@@ -108,6 +118,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     androidResources {
