@@ -3,6 +3,7 @@
 route_ask.py ends PLANS.jsonl JOURNEYS.tsv OUT.tsv             the same journeys, begun and ended exactly on the road
 route_ask.py random ROADS.osm.pbf OUT.tsv [--size 40]          places on public roads that DriveMate had no say in
 route_ask.py ENGINE FOLDER WORK ASKS.tsv                       valhalla or graphhopper: WORK/ENGINE.routes.jsonl
+route_ask.py lines WORK ASKS_NAME                              every engine's routes as lines: WORK/NAME.lines.tsv
 route_ask.py clock ENGINE FOLDER WORK NAME...                  that engine times NAME's routes: WORK/NAME.by-ENGINE.jsonl
 
 Gets the answers that route_check.py scores. dm_make_journeys only keeps journeys that DriveMate can route, so "is a route
@@ -80,6 +81,22 @@ def on_public_roads(pbf, out):
             f.write(f"random-{i}\trandom\t{a[0]:.6f}\t{a[1]:.6f}\t{b[0]:.6f}\t{b[1]:.6f}\n")
 
 
+def lines(work, stem):
+    """Each one's routes as plain lines, for the clocks: dm is the route the app shows, dm1 the router's own favourite when that is another."""
+    for name in ("dm", "dm1", "valhalla", "graphhopper"):
+        source = work / (f"{stem}.plans.jsonl" if name[:2] == "dm" else f"{name}.{stem}.jsonl")
+        if not source.exists():
+            continue
+        with open(work / f"{name}.lines.tsv", "w") as out:
+            for l in open(source):
+                r = json.loads(l)
+                p = r.get("points")
+                if name[:2] == "dm" and "routes" in r:
+                    p = next((x["points"] for i, x in enumerate(r["routes"]) if (i == 0 if name == "dm" else i > 0 and x["first"])), None)
+                if p:
+                    out.write(r["id"] + "\t" + " ".join(f"{a:.6f},{b:.6f}" for a, b in p) + "\n")
+
+
 def ask(name, folder, work, asks):
     e = {"valhalla": Valhalla, "graphhopper": GraphHopper}[name](folder)
     with open(work / f"{name}.{Path(asks).stem}.jsonl", "w") as out:
@@ -88,7 +105,8 @@ def ask(name, folder, work, asks):
             a, b = (float(f[2]), float(f[3])), (float(f[4]), float(f[5]))
             r = {"id": f[0]}
             try:
-                e.route(a, b)  # once to warm it
+                if metres(a, b) < 100000 or name == "valhalla":
+                    e.route(a, b)  # once to warm it
                 t = time.perf_counter()
                 m, s, p = e.route(a, b)
                 r |= {"ms": 1000 * (time.perf_counter() - t), "m": m, "s": s, "points": p}
@@ -113,15 +131,29 @@ def thin(points, gap):
 
 
 def valhalla_clock(e, p):
+    """Halved where it loses the line (a road closed or changed since its map was made): then only that bit is off."""
+    want = sum(metres(a, b) for a, b in zip(p, p[1:]))
+    try:
+        s, m = valhalla_trace(e, p)
+    except Exception:
+        s, m = 0, 0
+    if abs(m - want) <= 0.01 * want + 40 or want < 1500 or len(p) < 6:
+        return s, m
+    k = len(p) // 2
+    x, y = valhalla_clock(e, p[:k + 1]), valhalla_clock(e, p[k:])
+    return x[0] + y[0], x[1] + y[1]
+
+
+def valhalla_trace(e, p):
     t = e.a.trace_route({"shape": [{"lat": a, "lon": b} for a, b in p], "costing": "auto", "shape_match": "map_snap", "directions_type": "none",
                          "trace_options": {"search_radius": 5, "gps_accuracy": 3, "turn_penalty_factor": 0}})["trip"]
     return t["summary"]["time"], t["summary"]["length"] * 1000
 
 
 def graphhopper_clock(e, p):
-    g = '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>' + "".join(f'<trkpt lat="{a}" lon="{b}"></trkpt>' for a, b in thin(p, 25)) + "</trkseg></trk></gpx>"
+    g = '<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>' + "".join(f'<trkpt lat="{a}" lon="{b}"></trkpt>' for a, b in thin(p, 40)) + "</trkseg></trk></gpx>"
     r = urllib.request.Request("http://127.0.0.1:8989/match?profile=car&points_encoded=false&instructions=false&gps_accuracy=4", g.encode(), {"Content-Type": "application/xml"})
-    x = json.load(e.open(r, timeout=300))["paths"][0]
+    x = json.load(e.open(r, timeout=90))["paths"][0]
     return x["time"] / 1000, x["distance"]
 
 
@@ -149,6 +181,8 @@ def main():
         pick(a[1], a[2:])
     elif a[0] == "ends":
         ends(*a[1:])
+    elif a[0] == "lines":
+        lines(Path(a[1]), a[2])
     elif a[0] == "random":
         on_public_roads(a[1], a[2])
     elif a[0] == "clock":

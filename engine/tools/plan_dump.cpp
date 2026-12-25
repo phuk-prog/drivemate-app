@@ -7,7 +7,7 @@
 //   may be left empty: the way the car faces, avoid (1 motorways, 2 tolls, 4 ferries, 8 unpaved), stop lat, stop lon.
 //   Of the routes, "first" marks the one the router itself likes best (the one a new route on the move takes).
 // "hold" times somebody else's route by DriveMate's own clock: it is planned again in short hops between places on that
-//   line, each with the line's own direction. "m" against the line's own length says whether it kept to the road.
+//   line, each with the line's own direction. "m" against the line's own length says whether it kept to the road; "runs" is each road on it.
 //   LINES.tsv lines: id, then "lat,lon lat,lon ...".
 
 #include <algorithm>
@@ -48,25 +48,43 @@ std::string quoted(const std::string& s) {
 }
 
 dm::Route held(const dm::RoutingCore& core, const std::vector<dm::LatLon>& line) {
-  std::vector<std::pair<dm::LatLon, double>> via;
-  double since = 0.0, left = 0.0;
-  for (size_t i = 1; i < line.size(); ++i) left += dm::distanceM(line[i - 1], line[i]);
+  struct Place { dm::LatLon at; double heading, alongM; };
+  std::vector<Place> via;
+  double since = 0.0, along = 0.0, whole = 0.0;
+  for (size_t i = 1; i < line.size(); ++i) whole += dm::distanceM(line[i - 1], line[i]);
   for (size_t i = 1; i < line.size(); ++i) {
     const double piece = dm::distanceM(line[i - 1], line[i]);
     since += piece;
-    left -= piece;
-    if (via.empty() ? piece > 0.5 : (since >= kHopM && piece > 8.0 && left > 60.0)) {
+    along += piece;
+    if (via.empty() ? piece > 0.5 : (since >= kHopM && piece > 8.0 && whole - along > 60.0)) {
       const dm::LatLon at = via.empty() ? line[0] : dm::LatLon{(line[i - 1].lat + line[i].lat) / 2, (line[i - 1].lon + line[i].lon) / 2};
-      via.push_back({at, dm::bearingDeg(line[i - 1], line[i])});
+      via.push_back({at, dm::bearingDeg(line[i - 1], line[i]), via.empty() ? 0.0 : along - piece / 2});
       since = piece / 2;
     }
   }
-  dm::Route all;
-  for (size_t i = 0; i < via.size(); ++i) {
+  via.push_back({line.back(), 0.0, whole});
+  auto hop = [&](size_t i, size_t j, bool* ok) {
     dm::RouteOptions o;
-    o.headingDeg = via[i].second;
-    const dm::Route r = core.routes(via[i].first, i + 1 < via.size() ? via[i + 1].first : line.back(), o).front();
-    all = i ? dm::joinRoutes(all, r) : r;
+    o.headingDeg = via[i].heading;
+    dm::Route r = core.routes(via[i].at, via[j].at, o).front();
+    const double want = via[j].alongM - via[i].alongM;
+    *ok = std::fabs(r.metres - want) < 25.0 + 0.02 * want;
+    return r;
+  };
+  // A place where two roads lie on top of each other can put a hop on the wrong one: then it is left out.
+  dm::Route all;
+  for (size_t i = 0; i + 1 < via.size();) {
+    dm::Route best;
+    size_t to = i + 1;
+    for (size_t j = i + 1; j < via.size() && j <= i + 8; ++j) {
+      bool ok = false, on = true;
+      dm::Route r = hop(i, j, &ok);
+      if (ok && j + 1 < via.size()) hop(j, j + 1, &on);
+      if (j == i + 1 || (ok && on)) best = std::move(r), to = j;
+      if (ok && on) break;
+    }
+    all = i ? dm::joinRoutes(all, best) : best;
+    i = to;
   }
   return all;
 }
@@ -97,8 +115,17 @@ int main(int argc, char** argv) {
         while (p >> a >> comma >> b) pts.push_back({a, b});
         const dm::Route r = held(*core, pts);
         const dm::Guidance g = dm::buildGuidance(r, *ways, pts.back());
-        out << ",\"m\":" << r.metres << ",\"router\":" << r.seconds << ",\"quiet\":" << dm::driveTiming(r, g, kQuiet).back() << ",\"day\":"
-            << dm::driveTiming(r, g, kDay).back() << "}\n";
+        const auto day = dm::driveTiming(r, g, kDay);
+        out << ",\"m\":" << r.metres << ",\"router\":" << r.seconds << ",\"quiet\":" << dm::driveTiming(r, g, kQuiet).back() << ",\"day\":" << day.back() << ",\"runs\":[";
+        // Each road along it: way, where it begins, metres, router's seconds, seconds on a Tuesday at 11.
+        for (size_t i = 0, j = 0; i < r.ways.size(); i = j) {
+          while (j < r.ways.size() && r.ways[j] == r.ways[i]) ++j;
+          char b[160];
+          std::snprintf(b, sizeof b, "%s[%lld,%.5f,%.5f,%.0f,%.1f,%.1f]", i ? "," : "", static_cast<long long>(r.ways[i]), r.points[i].lat, r.points[i].lon,
+                        g.pointAtM[j] - g.pointAtM[i], r.elapsedS[j] - r.elapsedS[i], day[j] - day[i]);
+          out << b;
+        }
+        out << "]}\n";
         continue;
       }
       const dm::LatLon from{std::stod(f[2]), std::stod(f[3])}, to{std::stod(f[4]), std::stod(f[5])};
