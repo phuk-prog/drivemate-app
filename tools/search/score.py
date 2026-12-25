@@ -57,12 +57,14 @@ def questions(truth, each, seed):
     out = []
     for key, test in (("pc-GB", "postcode"), ("pc-NI", "postcode, Northern Ireland")):
         for pc, *p in pick(key)[:each]:
-            out.append([test, pc if r.random() < 0.5 else pc.lower().replace(" ", ""), car(p), [p], 500, 1])
+            # A postcode in the country is spread over a mile of farms: at any address that has it is right.
+            out.append([test, pc if r.random() < 0.5 else pc.lower().replace(" ", ""), car(p), [p] + truth.get("same postcode", {}).get(pc, []), 500, 1])
     houses = [h for h in pick("house") if ascii_only(h[1] + h[2])]
     for hn, st, city, pc, *p in houses[:each]:
-        out.append(["street and town", f"{st} {city}".lower(), car(p), [p], 1000, 3])
+        # A town may have three Chapel Streets, and the question does not say which: any of them is right.
+        out.append(["street and town", f"{st} {city}".lower(), car(p), [p] + truth.get("same street", {}).get(f"{st}|{city}".lower(), []), 1000, 3])
     for hn, st, city, pc, *p in houses[each:2 * each]:
-        out.append(["house number, street and town", f"{hn} {st} {city}", car(p), [p], 60, 3])
+        out.append(["house number, street and town", f"{hn} {st} {city}", car(p), [p] + truth.get("same house", {}).get(f"{hn}|{st}|{city}".lower(), []), 60, 3])
     for size, keys in (("town", ("place:city", "place:town")), ("village or suburb", ("place:village", "place:suburb"))):
         names = [x for k in keys for x in pick(k)[:each]]
         r.shuffle(names)
