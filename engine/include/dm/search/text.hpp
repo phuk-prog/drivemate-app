@@ -5,6 +5,7 @@
 //  - apostrophes removed ("Mary's" -> "marys"), other punctuation splits words
 //  - common long words shortened to one form (street -> st, road -> rd ...)
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,9 +14,13 @@ namespace dm::search {
 
 // The words of a name, folded and shortened.
 std::vector<std::string> words(std::string_view text);
+// The same into a list used again and again, so that reading thousands of names takes no memory each time.
+// Returns how many there are; the list may be longer.
+size_t words(std::string_view text, std::vector<std::string>& into);
 
 // The short form of a word, or the word itself ("street" -> "st").
 std::string_view shortForm(std::string_view folded);
+bool isShortForm(std::string_view folded);
 
 // For the last word of a query, still being typed: the short forms of the
 // long words it could be the start of ("stre" -> "st"), besides itself.

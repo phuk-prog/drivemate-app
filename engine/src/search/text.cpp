@@ -38,8 +38,8 @@ uint32_t nextChar(std::string_view s, size_t& i) {
 char fold(uint32_t cp) {
   if (cp < 0x80) {
     const char c = static_cast<char>(cp);
-    if (std::isalnum(static_cast<unsigned char>(c))) return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return 0;
+    if (c >= 'A' && c <= 'Z') return static_cast<char>(c + 32);
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ? c : static_cast<char>(0);
   }
   // Latin-1 supplement and Latin Extended-A, by ranges.
   static const char* latin1 = "aaaaaaaceeeeiiiidnooooo/ouuuuyty";  // U+00E0..U+00FF
@@ -61,25 +61,41 @@ std::string_view shortForm(std::string_view w) {
   return w;
 }
 
-std::vector<std::string> words(std::string_view text) {
-  std::vector<std::string> out;
-  std::string cur;
+bool isShortForm(std::string_view w) {
+  for (const auto& a : kAbbrevs)
+    if (w == a.shortWord) return true;
+  return false;
+}
+
+size_t words(std::string_view text, std::vector<std::string>& out) {
+  size_t n = 0;
+  if (out.empty()) out.emplace_back();
+  out[0].clear();
   auto flush = [&] {
-    if (!cur.empty()) out.emplace_back(shortForm(cur));
-    cur.clear();
+    if (out[n].empty()) return;
+    const std::string_view s = shortForm(out[n]);
+    if (s.data() != out[n].data()) out[n] = s;
+    if (++n == out.size()) out.emplace_back();
+    out[n].clear();
   };
   for (size_t i = 0; i < text.size();) {
     const uint32_t cp = nextChar(text, i);
     if (cp == '\'' || cp == 0x2019 || cp == 0x2018) continue;  // Mary's -> marys
     if (cp == 0xDF) {  // ß
-      cur += "ss";
+      out[n] += "ss";
       continue;
     }
     const char f = fold(cp);
-    if (f) cur.push_back(f);
+    if (f) out[n].push_back(f);
     else flush();
   }
   flush();
+  return n;
+}
+
+std::vector<std::string> words(std::string_view text) {
+  std::vector<std::string> out;
+  out.resize(words(text, out));
   return out;
 }
 
