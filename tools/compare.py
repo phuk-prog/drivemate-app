@@ -72,10 +72,11 @@ def tomtom(a, b):
     base = os.environ.get("TOMTOM_BASE", "https://api.tomtom.com")
     url = (f"{base}/routing/1/calculateRoute/{a[0]},{a[1]}:{b[0]},{b[1]}/json?travelMode=car&routeType=fastest"
            f"&computeTravelTimeFor=all&routeRepresentation=summaryOnly&departAt={tuesday()}")
-    head = {"TomTom-Api-Key": os.environ["TOMTOM_KEY"]} if os.environ.get("TOMTOM_KEY") else {}
+    key = os.environ.get("TOMTOM_KEY", "").strip()  # in the address, as the app sends it; so never print the address
+    url += f"&key={key}" if key else ""
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=head), timeout=30) as r:
+            with urllib.request.urlopen(url, timeout=30) as r:
                 s = json.load(r)["routes"][0]["summary"]
             return s["lengthInMeters"], s["noTrafficTravelTimeInSeconds"], s["historicTrafficTravelTimeInSeconds"]
         except urllib.error.HTTPError as e:
