@@ -8,7 +8,18 @@ trap 'adb logcat -d > logcat.txt 2>/dev/null || true' EXIT
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee device-tests.log
+# The score of the whole-app tests, and their pictures (small, as text: there is no other way out of the emulator here).
+adb exec-out run-as "$PKG" cat files/score.tsv || true
+for f in $(adb shell run-as "$PKG" ls files/shots 2>/dev/null | tr -d '\r'); do
+  echo "PICTURE $f $(adb exec-out run-as "$PKG" cat "files/shots/$f" | base64 -w 0)"
+done
+adb shell run-as "$PKG" rm -rf files/score.tsv files/shots
 grep -Eq 'OK \([1-9][0-9]* tests?\)' device-tests.log
+# An update of the app over itself: settings and the sealed key are still there.
+keep() { adb shell am instrument -w -e class com.drivemate.app.KeepTest -e step "$1" "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tee keep.log; grep -q 'OK (1 test)' keep.log; }
+keep write
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+keep read
 adb shell pm grant "$PKG" android.permission.ACCESS_FINE_LOCATION
 adb shell pm grant "$PKG" android.permission.ACCESS_COARSE_LOCATION
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
