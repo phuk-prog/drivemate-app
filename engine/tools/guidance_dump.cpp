@@ -44,6 +44,18 @@ int main(int argc, char** argv) {
       const auto r = core->routes({std::stod(a), std::stod(b)}, to, {}).front();
       const dm::Guidance g = dm::buildGuidance(r, *ways, to, nullptr, &roadside);
       char num[96];
+      const auto writeLanes = [&](const dm::LaneHint& h) {
+        for (size_t j = 0; j < h.arrows.size(); ++j)
+          out << (j ? "," : "") << quoted(h.arrows[j] + (h.use[j] ? (h.best.empty() || h.best[j] ? "**" : "*") : ""));
+      };
+      // The lanes as they open on the way up: where from, then the lanes.
+      const auto writeStages = [&](const std::vector<dm::LaneStage>& v) {
+        for (size_t k = 0; k < v.size(); ++k) {
+          out << (k ? "," : "") << "[" << v[k].fromM << ",[";
+          writeLanes(v[k].lanes);
+          out << "]]";
+        }
+      };
       out << "{\"id\":" << quoted(id) << ",\"points\":[";
       for (size_t i = 0; i < r.points.size(); ++i) {
         std::snprintf(num, sizeof num, "%s[%.6f,%.6f]", i ? "," : "", r.points[i].lat, r.points[i].lon);
@@ -86,7 +98,9 @@ int main(int argc, char** argv) {
         out << (k ? "," : "") << "{\"type\":" << static_cast<int>(s.type) << ",\"point\":" << s.point << ",\"at\":" << s.atM << ",\"leave\":" << s.leaveAtM
             << ",\"turn\":" << s.turnDeg << ",\"exit\":" << s.roundaboutExit << ",\"road\":" << quoted(s.road) << ",\"ref\":" << quoted(s.ref)
             << ",\"towards\":" << quoted(s.towards) << ",\"text\":" << quoted(s.text) << ",\"lanes\":[";
-        for (size_t j = 0; j < s.lanes.arrows.size(); ++j) out << (j ? "," : "") << quoted(s.lanes.arrows[j] + (s.lanes.use[j] ? (s.lanes.best.empty() || s.lanes.best[j] ? "**" : "*") : ""));
+        writeLanes(s.lanes);
+        out << "],\"stages\":[";
+        writeStages(s.stages);
         out << "],\"branches\":[";
         for (size_t j = 0; j < s.branches.size(); ++j) std::snprintf(num, sizeof num, "%s%.0f", j ? "," : "", s.branches[j]), out << num;
         out << "]}";
@@ -95,8 +109,9 @@ int main(int argc, char** argv) {
       for (size_t k = 0; k < g.passes.size(); ++k) {
         const dm::LanePass& p = g.passes[k];
         out << (k ? "," : "") << "{\"at\":" << p.atM << ",\"point\":" << p.point << ",\"say\":" << (p.say ? 1 : 0) << ",\"road\":" << quoted(p.road) << ",\"lanes\":[";
-        for (size_t j = 0; j < p.lanes.arrows.size(); ++j)
-          out << (j ? "," : "") << quoted(p.lanes.arrows[j] + (p.lanes.use[j] ? (p.lanes.best.empty() || p.lanes.best[j] ? "**" : "*") : ""));
+        writeLanes(p.lanes);
+        out << "],\"stages\":[";
+        writeStages(p.stages);
         out << "]}";
       }
       out << "]}\n";

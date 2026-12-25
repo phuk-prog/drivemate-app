@@ -1,28 +1,68 @@
 #!/usr/bin/env python3
-"""lanes.py UK.osm.pbf OUT.tsv: turn lanes on two-way roads, with the node at each end of the road.
+"""lanes.py UK.osm.pbf OUT.tsv: turn lanes the road details file cannot give, from OpenStreetMap.
 
-The road details file has these tags but not which way the road was drawn, so it cannot say which
-arrows face the driver. With the end nodes the engine can: "forward" lanes lead to the last node,
-"backward" lanes to the first. Needs pyosmium. Lines out:
-  L  way  first_node  last_node  forward  backward      ("-" when that way has none)
+Two-way roads: that file has their arrows but not which way the road was drawn, so it cannot say which face the driver.
+With the end nodes the engine can: "forward" lanes lead to the last node, "backward" lanes to the first.
+Roads with a lane that is not for cars: a bus lane is written as "bus" in place of its arrow, so it is never one to use;
+a cycle lane is left out. A bus lane with hours counts as one all day: the app cannot know when it may be used.
+Needs pyosmium. Lines out:
+  L  way  first_node  last_node  forward  backward      two-way ("-" when that way has none)
+  O  way  lanes                                         one-way, only where it differs from turn:lanes
 """
 import sys
 
 import osmium
 
 
+def cars_only(tags, side):
+    """turn:lanes for a car: `side` is "", ":forward" or ":backward"."""
+    paint = tags.get("turn:lanes" + side)
+    if not paint:
+        return None
+    lanes = paint.split("|")
+
+    def who(key):
+        v = tags.get(f"{key}:lanes{side}")
+        v = v.split("|") if v else []
+        return v if len(v) == len(lanes) else [""] * len(lanes)
+
+    # The most exact rule for a car wins.
+    car = [a or b or c or d for a, b, c, d in zip(who("motorcar"), who("motor_vehicle"), who("vehicle"), who("access"))]
+    bus = [a or b for a, b in zip(who("bus"), who("psv"))]
+    bike = who("bicycle")
+    out = []
+    for arrow, c, b, k in zip(lanes, car, bus, bike):
+        shut = c in ("no", "private") or (not c and (b == "designated" or k == "designated"))
+        if not shut:
+            out.append(arrow)
+        elif b in ("designated", "yes"):
+            out.append("bus")
+        # else a cycle lane, or a strip nobody drives in
+    return "|".join(out)
+
+
 def main(src, out):
-    n = 0
-    f = osmium.FileProcessor(src, osmium.osm.WAY).with_filter(osmium.filter.KeyFilter("turn:lanes:forward", "turn:lanes:backward"))
+    two = one = 0
+    f = osmium.FileProcessor(src, osmium.osm.WAY).with_filter(osmium.filter.KeyFilter("turn:lanes", "turn:lanes:forward", "turn:lanes:backward"))
     with open(out, "w") as o:
-        o.write("# Turn lanes on two-way roads, (c) OpenStreetMap contributors, ODbL 1.0. Built by tools/roadside/lanes.py.\n")
+        o.write("# Turn lanes, (c) OpenStreetMap contributors, ODbL 1.0. Built by tools/roadside/lanes.py.\n")
         for w in f:
-            if "highway" not in w.tags or w.tags.get("oneway") in ("yes", "1", "-1") or len(w.nodes) < 2:
+            if "highway" not in w.tags or w.tags.get("oneway") == "-1" or len(w.nodes) < 2:
                 continue
-            clean = [(w.tags.get(k) or "-").replace("\t", " ") for k in ("turn:lanes:forward", "turn:lanes:backward")]
+            if w.tags.get("oneway") in ("yes", "1") or (w.tags["highway"] in ("motorway", "motorway_link") and w.tags.get("oneway") != "no") \
+                    or w.tags.get("junction") in ("roundabout", "circular"):
+                side = "" if w.tags.get("turn:lanes") else ":forward"
+                paint = cars_only(w.tags, side)
+                if paint is not None and paint != w.tags.get("turn:lanes" + side):
+                    o.write(f"O\t{w.id}\t{paint or '-'}\n")
+                    one += 1
+                continue
+            clean = [(cars_only(w.tags, s) or "-").replace("\t", " ") for s in (":forward", ":backward")]
+            if "turn:lanes:forward" not in w.tags and "turn:lanes:backward" not in w.tags:
+                continue
             o.write(f"L\t{w.id}\t{w.nodes[0].ref}\t{w.nodes[-1].ref}\t{clean[0]}\t{clean[1]}\n")
-            n += 1
-    print(n, "two-way roads with turn lanes")
+            two += 1
+    print(two, "two-way roads with turn lanes,", one, "one-way roads with a lane not for cars")
 
 
 if __name__ == "__main__":

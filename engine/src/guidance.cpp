@@ -238,12 +238,21 @@ struct Ctx {
     }
     return true;
   }
+  // The arrows of piece k as they face a driver on the route, for a car.
+  std::string lanesOn(size_t k) const {
+    const Tags& t = *piece[k];
+    if (!isOneway(t)) return roadside ? roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1]) : "";
+    const std::string* cars = roadside ? roadside->oneWayLanes(r.ways[k]) : nullptr;
+    return cars ? *cars : t.get("turn:lanes");
+  }
   Painted paintedUpTo(size_t i) const {
     for (size_t k = i; k-- > 0;) {
       const Tags& t = *piece[k];
       if (k + 1 == i || r.ways[k] != r.ways[k + 1]) {
         std::string v = isOneway(t) ? t.get("turn:lanes") : "";
         if (v.empty() && isOneway(t)) v = t.get("turn:lanes:forward");
+        if (roadside && isOneway(t))
+          if (const std::string* cars = roadside->oneWayLanes(r.ways[k])) v = *cars;
         if (v.empty() && roadside) v = roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1]);
         if (!v.empty()) return {v, k + 1};
       }
@@ -308,7 +317,10 @@ int laneCount(const Tags& t) { return std::atoi(t.get("lanes").c_str()); }
 // looked at lane by lane.
 int lanesOn(const Tags& t) {
   const std::string& paint = t.get("turn:lanes");
-  return paint.empty() ? laneCount(t) : static_cast<int>(std::count(paint.begin(), paint.end(), '|')) + 1;
+  if (paint.empty()) return laneCount(t);
+  const int painted = static_cast<int>(std::count(paint.begin(), paint.end(), '|')) + 1;
+  // Arrows for fewer lanes than the road has: one was missed.
+  return isFast(t) && isOneway(t) ? std::max(painted, laneCount(t)) : painted;
 }
 
 // Staying on a fast road past an exit: how many lanes it had for the people already on it, half a mile before (one opened
@@ -582,8 +594,13 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     // On a two-way road the usual extra lane is a pocket for turning right: whoever keeps left is fine.
     if (!isOneway(in) && lanes.use.front()) return;
     // The same arrows are still painted beyond: they are about a junction further on.
-    const std::string ahead = isOneway(out) ? out.get("turn:lanes") : roadside ? roadside->lanesTowards(route.ways[i], route.nodeIds[i + 1]) : "";
+    const std::string ahead = c.lanesOn(i);
     if (!ahead.empty() && ahead == c.lanesUpTo(i)) return;
+    // Keeping out of a bus lane is nothing new to know.
+    size_t first = lanes.use.size(), leaving = 0;
+    for (size_t k = 0; k < lanes.use.size(); ++k)
+      if (lanes.arrows[k] != "bus") first = std::min(first, k), leaving += !lanes.use[k];
+    if (leaving == 0) return;
     for (const std::string& a : lanes.follow)
       if (!a.empty() && a != "through" && a != "none") return;  // not what a driver would call straight on
     LanePass p;
@@ -593,13 +610,15 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     p.road = ontoName(out);
     // The left lane, where people drive, goes elsewhere. Not when it is a lane added for the exit: nobody is in it.
     const int before = lanesBefore(c, c.paintedUpTo(i).until);
-    p.say = !lanes.use.front() && !(before > 0 && static_cast<int>(lanes.use.size()) > before) && !(isMotorway(in) && before == 0);
+    p.say = !lanes.use[first] && !(before > 0 && static_cast<int>(lanes.use.size()) > before) && !(isMotorway(in) && before == 0);
     if (!g.passes.empty() && p.atM - g.passes.back().atM < 40.0 && g.passes.back().lanes.arrows == lanes.arrows) g.passes.pop_back();
     g.passes.push_back(p);
   };
   // Staying on a motorway or dual carriageway past an exit. Lanes that leave are shown, and said when people are in them.
   auto stay = [&](LaneHint lanes, size_t i, const Tags& out, const Tags& in, bool exitLeft) {
     const int now = lanesOn(in), after = lanesOn(out);
+    // Arrows for fewer lanes than the road has: one lane was missed, so the number of lanes is the better guide.
+    if (!lanes.arrows.empty() && isOneway(in) && now > static_cast<int>(lanes.arrows.size())) lanes = LaneHint{};
     const bool drops = now > 0 && after > 0 && after < now;
     const auto used = std::count(lanes.use.begin(), lanes.use.end(), true);
     // Fewer lanes for us than there are beyond: the paint is about something else.

@@ -187,6 +187,11 @@ class DriveLayoutTest {
         val lanes = rule.onNodeWithContentDescription("Lanes").fetchSemanticsNode().size.height / rule.density.density
         assertTrue("the lanes are big: $lanes dp", lanes >= 72)
     }
+    @Test fun a_bus_lane_is_marked_as_one() {
+        val bus = park.copy(laneArrows = listOf("bus", "through", "right"), laneUse = listOf(false, false, true), laneFollow = listOf("", "", "right"), laneBest = emptyList())
+        show(approach.copy(steps = listOf(depart, bus)), shot = "carrs-d", out = "lanes-bus")
+        rule.onNodeWithText("BUS").assertIsDisplayed()
+    }
     @Test fun lanes_at_night() { show(approach.copy(steps = listOf(depart, park)), night = true, shot = "carrs-n", out = "lanes-n"); lanesAreTheCard("night", park.text) }
     @Test fun lanes_small_phone() { show(approach.copy(steps = listOf(depart, park)), 360, 640, out = "lanes-s"); check("lanes 360x640"); lanesAreTheCard("360x640", park.text) }
     @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun lanes_landscape() { show(approach.copy(steps = listOf(depart, park)), 800, 360, shot = "land", out = "lanes-l"); check("lanes 800x360"); lanesAreTheCard("800x360", park.text) }

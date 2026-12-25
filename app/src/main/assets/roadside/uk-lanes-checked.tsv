@@ -2,3 +2,9 @@
 # Photos (c) KartaView contributors, CC BY-SA 4.0; roads (c) OpenStreetMap contributors, ODbL 1.0. Remove a line once OpenStreetMap has it.
 # Hollywood Way down to Brinksway, Stockport: left lane "Cheadle, Town Ctre", right lane right only. KartaView photos 1784680633 and 1784680649, 12 Aug 2023.
 L	280508430	27270560	27270559	left;right|right	-
+# M5 northbound to the M42: left lane leaves (thick line), three stay. KartaView photos 2632512758 and 2632512751, 16 Aug 2026.
+O	508548794	slight_left|none|none|none
+# Calthorpe Road, Birmingham, at Westbourne Road: ahead, ahead and right, right (sign and road). KartaView photos 356610651 and 356610051, 3 Feb 2019.
+O	456936494	through|through;right|right
+# M6 at junction 14, Stafford: left lane leaves (thick line), three stay. KartaView photos 2574844713 and 2574844617, 7 Jun 2025.
+O	1551097561	slight_left|none|none|none
