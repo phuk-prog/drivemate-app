@@ -8,9 +8,12 @@ import os
 import sys
 import urllib.request
 
-RELEASE = "routing-core-5-20261202T105716Z-7d3fb1d7c0d7"
-MANIFEST_SHA256 = "6ef47a7f273ebd48084c4b84d1efd41b4729451410e2c3091939f76b236a139d"
-BASE = f"https://github.com/phuk-prog/Drivemate-map/releases/download/{RELEASE}/"
+VERSIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data-versions.json")
+with open(VERSIONS) as _f:
+    _core = json.load(_f)["routing_core"]
+RELEASE = _core["release"]
+MANIFEST_SHA256 = _core["manifest_sha256"]
+BASE = f"https://github.com/{_core['repo']}/releases/download/{RELEASE}/"
 
 
 def get(url):
