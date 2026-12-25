@@ -134,3 +134,18 @@ app's answer. `tools/guidance/road_key.py` marks a guidance dump against it, and
 - Three junctions were put right from their own photos (`uk-lanes-checked.tsv`), so they no longer test anything.
 - Lanes painted with a road number ("A5 E", Weeford Island) cannot be written as arrows. Trying it lit the wrong lane, so it was
   taken out.
+
+## What else to compare with, 25 December 2026
+
+| Source | Lanes | Use |
+|---|---|---|
+| Street photos (`road_key.py`) | What is painted | The answer key. Runs in CI |
+| TomTom (Settings > Compare lanes, or `tomtom_lanes.py`) | Its own map, with the lane to follow | Best other map to mark. Needs a key that gives lanes. Its terms (11.6.10) ban comparing with competitors without written approval; the owner says he has it (25 Dec 2026). Only the marks are kept |
+| National Highways (`national_highways.py`) | Number of lanes, England's motorways and main A roads, updated daily, open licence | Places to look at |
+| HERE | Its web routing gives no lanes; only the paid Navigate kit does. Its terms ban using it to improve a competing product | Not used |
+| Valhalla, OSRM, GraphHopper | The same OpenStreetMap as ours | Tests our rules, not the map |
+
+National Highways against our map, on 5,277 miles of road from 1,165 journeys: the same number of lanes on 92% of motorway
+and 96% of A road. Where they differ between exits, 18 photos could be read: 10 backed National Highways, 7 our map, 1
+neither. Near exits (39 junctions of the road key) photos backed our map 34 times and National Highways 21, as it leaves
+out most lanes that open for an exit. So it is not copied into the app.

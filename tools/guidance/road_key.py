@@ -28,10 +28,37 @@ def matches(lanes, total, use):
 
 def x_at(j, point): return j['at'][min(point, len(j['at'])-1)]
 
+def rows_of(key): return [l.rstrip('\n').split('\t') for l in open(key) if l.strip() and l[0] != '#']
+
+def nearest(j, here): return min(range(len(j['points'])), key=lambda k: metres(j['points'][k], here))
+
+def marks_of(j, r):
+    """The mark for one junction, and the lanes the app shows there."""
+    here = (float(r[3]), float(r[4])); stay = r[1].startswith('stay')
+    near = []
+    for x in (j['passes'] if stay else j['steps']):
+        d = metres(j['points'][x['point']], here)
+        if d < (250 if stay else 40): near.append((d, x['point'], x['lanes'], x.get('stages', [])))
+    lanes = min(near)[2] if near else []
+    # The photos are 25 to 120 m before the junction. A lane that opens there may be in the photo or not yet.
+    shown = [lanes]
+    if near:
+        at = x_at(j, min(near)[1])
+        for photo in (120, 60, 25):
+            up = [s[1] for s in min(near)[3] if s[0] <= at - photo]
+            if up and up[-1] not in shown: shown.append(up[-1])
+    oks = [matches(s, r[6], r[7]) for s in shown] if lanes else [None]
+    ok = True if True in oks else oks[0]
+    if lanes and ok is False: m = 'wrong lanes'
+    elif lanes and r[8] == 'no': m = 'shown, not needed'
+    elif not lanes and r[8] == 'yes': m = 'missing'
+    else: m = 'right'
+    return m, lanes
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     key = args[1] if len(args) > 1 else 'tools/guidance/reference/road-key.tsv'
-    rows = [l.rstrip('\n').split('\t') for l in open(key) if l.strip() and l[0] != '#']
+    rows = rows_of(key)
     want = collections.defaultdict(list)
     for r in rows: want[r[5]].append(r)
     marks = collections.Counter(); bad = []; seen = 0
@@ -40,25 +67,7 @@ def main():
         if jid not in want: continue
         j = json.loads(l)
         for r in want.pop(jid):
-            here = (float(r[3]), float(r[4])); stay = r[1].startswith('stay')
-            near = []
-            for x in (j['passes'] if stay else j['steps']):
-                d = metres(j['points'][x['point']], here)
-                if d < (250 if stay else 40): near.append((d, x['point'], x['lanes'], x.get('stages', [])))
-            lanes = min(near)[2] if near else []
-            # The photos are 25 to 120 m before the junction. A lane that opens there may be in the photo or not yet.
-            shown = [lanes]
-            if near:
-                at = x_at(j, min(near)[1])
-                for photo in (120, 60, 25):
-                    up = [s[1] for s in min(near)[3] if s[0] <= at - photo]
-                    if up and up[-1] not in shown: shown.append(up[-1])
-            oks = [matches(s, r[6], r[7]) for s in shown] if lanes else [None]
-            ok = True if True in oks else oks[0]
-            if lanes and ok is False: m = 'wrong lanes'
-            elif lanes and r[8] == 'no': m = 'shown, not needed'
-            elif not lanes and r[8] == 'yes': m = 'missing'
-            else: m = 'right'
+            m, lanes = marks_of(j, r)
             marks[m] += 1; seen += 1
             if m != 'right' or '--list' in sys.argv:
                 bad.append(f"  {r[0]:>4} {m:18} {r[2]:8} {r[1]:28} road {r[6]} {r[7]} ({r[8]}, {r[9]})  app {' '.join(lanes) or '-'}  {r[3]},{r[4]}")

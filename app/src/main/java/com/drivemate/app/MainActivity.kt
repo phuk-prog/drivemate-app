@@ -440,6 +440,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         testTomTom = { k -> online.use.forgetRefusals(); TomTom(k).test() },
+                        compareLanes = { say -> online.compareLanes(app.assets.open("roadside/lane-compare.tsv").bufferedReader().use { it.readText() }, say) },
                         keyUse = online.use.summary(),
                         testHere = { k -> Here(k).test() },
                         onBack = { goHome() },
