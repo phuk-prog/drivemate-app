@@ -864,7 +864,14 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     // (a T-junction onto a dual carriageway, where only one way is legal) does.
     if (choices <= 1) {
       const bool otherRoad = nameOf(in) != nameOf(out) || refOf(in) != refOf(out);
-      if (!otherRoad || std::fabs(turn) < 45.0) continue;
+      // The same name, but at the end of the road there is a way left and a way right, and only one of them is allowed.
+      bool forbidden = false;
+      if (const auto no = route.barred.find(static_cast<int>(i)); no != route.barred.end() && !isRoundabout(in) && !isRoundabout(out))
+        for (const RouteExit& e : no->second) {
+          const double there = norm180(e.bearingDeg - inB);
+          forbidden |= rank(c.wayTags(e.way)) >= 2 && there * turn < 0 && std::fabs(there) >= 45.0 && std::fabs(there) < 100.0;
+        }
+      if ((!otherRoad && !(forbidden && rank(in) >= 2)) || std::fabs(turn) < 45.0) continue;
     }
 
     // The other ways out, relative to the way the car is heading.
@@ -1179,7 +1186,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       merged.point = a.point;
       merged.atM = a.atM;
       merged.leaveAtM = b.atM;
-      if (merged.lanes.arrows.empty()) merged.lanes = a.lanes;
+      if (!a.lanes.arrows.empty()) merged.lanes = a.lanes;  // those the driver meets first
       g.steps[k] = merged;
       g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
       continue;

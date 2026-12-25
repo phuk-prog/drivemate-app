@@ -252,6 +252,9 @@ class Check:
         come = bearing(j.place(j.at[i] - 30), j.place(j.at[i] - 2))
         ours = norm(bearing(j.place(j.at[i] + 5), j.place(j.at[i] + 35)) - come)
         same = set(names(a)) & set(names(b))
+        painted = self.paint(j, N, i)
+        if painted and abs(ours) >= 35 and all(x and all(POINTS.get(q, 0) * ours > 0 for q in x.split(";")) for x in painted[0]):
+            return  # every lane is painted for the way the route goes: there is no other
         for w, t, br, _ in arms:
             other = norm(br - come)
             if abs(other) > 130:  # nearly the way we came: another carriageway joining, not a choice

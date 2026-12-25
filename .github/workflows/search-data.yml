@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev osmium-tool && pip install --break-system-packages -q "osmium==4.*"
       - name: UK routing core (release 5), cached
         uses: actions/cache@v4
         with:
@@ -37,22 +37,15 @@ jobs:
             curl -sSL -o maps/uk-base.pmtiles "https://github.com/$OV_REPO/releases/download/$OV_REL/$OV_FILE"
           fi
           echo "$(jq -r .overview_map.sha256 data-versions.json)  maps/uk-base.pmtiles" | sha256sum -c
-          # Detailed region maps (for named places: shops, stations, attractions), SHA-256 checked.
-          python3 - <<'EOF'
-          import hashlib, json, urllib.request
-          cat = json.load(urllib.request.urlopen("https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-latest/map-packs.json"))
-          for p in cat["packs"]:
-              if p.get("bundled"):
-                  continue
-              path = "maps/" + p["id"] + ".pmtiles"
-              urllib.request.urlretrieve(p["urls"][0], path)
-              h = hashlib.sha256()
-              with open(path, "rb") as f:
-                  for b in iter(lambda: f.read(1 << 20), b""):
-                      h.update(b)
-              assert h.hexdigest() == p["sha256"], path
-              print(path, p["bytes"])
-          EOF
+          # The raw map: named places, house numbers, and the postcodes Code-Point Open does not cover (MD5 checked).
+          url=https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf
+          curl -fsSL --retry 3 -o input/uk.osm.pbf "$url"
+          echo "$(curl -fsSL "$url.md5" | cut -d' ' -f1)  input/uk.osm.pbf" | md5sum -c
+          osmium tags-filter input/uk.osm.pbf nwr/amenity nwr/shop nwr/tourism nwr/historic nwr/leisure \
+            nwr/railway=station,halt nwr/aeroway=aerodrome nwr/highway=services,rest_area nwr/addr:housenumber nwr/addr:postcode \
+            -o input/places.osm.pbf
+          rm input/uk.osm.pbf
+          python3 tools/search/extract.py input/places.osm.pbf input/places.tsv input/addresses.tsv
           # OS Code-Point Open (Open Government Licence)
           curl -sSL -o input/codepo.zip "https://api.os.uk/downloads/v1/products/CodePointOpen/downloads?area=GB&format=CSV&redirect"
           python3 - <<'EOF'
@@ -66,11 +59,14 @@ jobs:
       - name: Build
         run: |
           cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDM_BUILD_MAP_GL=OFF
-          cmake --build build --target dm_search_build dm_search dm_search_eval
+          cmake --build build --target dm_search_build dm_search_batch dm_search_eval
           build/dm_search_build --places maps/uk-base.pmtiles --core core/uk.dmcore --ways core/uk.dmcore.ways \
-            --postcodes input/codepo.csv $(for f in maps/*.pmtiles; do [ "$f" = maps/uk-base.pmtiles ] || echo --region "$f"; done) \
+            --postcodes input/codepo.csv --pois input/places.tsv --addresses input/addresses.tsv \
             --out uk.dmsearch
           build/dm_search_eval uk.dmsearch tools/search/checks.tsv core/uk.dmcore
+          # Real places picked at random, asked as a driver would. A bad build is not published.
+          python3 tools/search/score.py build/dm_search_batch uk.dmsearch tools/search/reference/truth.json.gz --each 200 --seed 5 | tee score.txt
+          awk '/^(postcode|street and town|house number|town|village|named place) /{split($0,a,/  +/); v=$(NF-1); sub("%","",v); if (v+0 < 88) {print "::error::" $0; bad=1}} END {exit bad}' score.txt
           gzip -9 -k uk.dmsearch
           python3 - <<'EOF'
           import hashlib, json, os, time
@@ -100,4 +96,4 @@ jobs:
         run: |
           tag="search-uk-$(date -u +%Y%m%dT%H%M%SZ)"
           gh release create "$tag" uk.dmsearch.gz search.json --title "UK search data $tag" \
-            --notes "Offline search: places and streets (OpenStreetMap), postcodes (OS Code-Point Open). Contains OS data (c) Crown copyright and database right."
+            --notes "Offline search: places, streets and house numbers (OpenStreetMap), postcodes (OS Code-Point Open). Contains OS data (c) Crown copyright and database right."

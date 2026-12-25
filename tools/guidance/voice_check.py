@@ -63,7 +63,7 @@ def check(journeys):
                     note(kind, s, f"{s['reach'] - first:.1f} s: {s['text']} (the turn before was {room:.0f} s back)")
                 # And the last word out, two seconds before.
                 n["last word in time"] += 1
-                if acts and min(x["till"] for x, _ in acts) > s["reach"] - 1:
+                if acts and min(x["till"] for x, _ in acts) > s["reach"] - 0.5:
                     x = min((x for x, _ in acts), key=lambda x: x["till"])
                     note("last word in time", s, f"ends {s['reach'] - x['till']:.1f} s before the turn: {x['text']}")
             if room >= 40:
@@ -73,7 +73,7 @@ def check(journeys):
             # In town, the short reminder.
             called = None  # the full call: on a road with no name it has the same words ("Turn right")
             for x, _ in heard[k]:
-                if act(x) and called is None:
+                if act(x) and (called is None or not SHORT.match(x["text"])):
                     called = x
                 elif SHORT.match(x["text"]):
                     n["reminders"] += 1

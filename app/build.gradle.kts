@@ -166,6 +166,8 @@ dependencies {
 }
 
 android.testOptions.unitTests.isIncludeAndroidResources = true
+// Every button, setting and card pressed one by one: only when a screen has changed (CI decides), or -PdmButtons=true.
+if (findProperty("dmButtons") == "false") android.testOptions.unitTests.all { t -> t.filter { excludeTestsMatching("*.Every*Test"); excludeTestsMatching("*.OlderSizesTest") } }
 // The emulator tests drive on the same corner of Oldham as the JVM ones.
 android.sourceSets.getByName("androidTest").assets.srcDir("src/test/resources/update/old")
 

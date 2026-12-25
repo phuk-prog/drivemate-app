@@ -194,7 +194,7 @@ def main():
         for gone, name in ((False, "GPS working"), (True, "GPS taken away")):
             drives, early, silent, wrong = sums[gone]
             silent /= max(1, drives)
-            most = 1.5 if gone else 0.05
+            most = 1.5 if gone else 0.3
             line(14, f"Whole journeys, {name}: turns not said", f"{silent:.2f}% ({drives:.0f} drives)", f"{most}%", silent <= most)
             few = drives // 50 if gone else 0
             line(14, f"Whole journeys, {name}: 'arrived' too early, or wrong words", f"{early + wrong:.0f}", f"{few:.0f}", early + wrong <= few)

@@ -784,6 +784,18 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
       lastPromptT_ = est.t;
     }
   }
+  // A new route made while the car waits at the very corner where it begins: its first turn is at the bonnet, and by the
+  // GPS maybe behind it. Say it all the same.
+  if (reroutes_ > 0 && est.t - lastRerouteTry_ < 4.0 && est.speedMps < 3.0 && steps.size() > 2 && steps[1].atM <= 12.0 && steps[1].type != Maneuver::Continue &&
+      s.match.alongM < steps[1].atM + 8.0 && !(said_[1] & kAct) && est.t - lastPromptT_ >= 1.5) {
+    said_[1] |= kFar | kHalf | kPrepare | kAct;
+    lastSpoken_ = spoken(1, true, 5.0);
+    lastSpokenStep_ = 1;
+    lastSpokenAtM_ = steps[1].atM;
+    lastSpokenT_ = lastPromptT_ = est.t;
+    s.say.push_back(lastSpoken_);
+    return;
+  }
   if (s.stepIndex < 0) return;
   const int k = s.stepIndex;
   const Step& st = steps[k];
@@ -894,7 +906,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const bool slip = fast && (st.type == Maneuver::ExitLeft || st.type == Maneuver::ExitRight || st.type == Maneuver::KeepLeft || st.type == Maneuver::KeepRight || st.type == Maneuver::Join);
   // A long line starts sooner: its last word is out two seconds before the turn.
   const double sayS = 3.0 + static_cast<double>(spoken(k, true, v).size()) / 14.0;
-  const double act = std::clamp(std::max(v * (slip ? 9.0 : 7.0), std::max(v, 7.0) * sayS), 40.0, fast ? 350.0 : 150.0);
+  const double act = std::clamp(std::max(v * (slip ? 9.0 : 7.0), std::max({v, 7.0, 0.55 * s.speedLimitMph * 0.44704}) * sayS), 40.0, fast ? 350.0 : 150.0);
   // A junction prompt waits for the gap after the last prompt, unless the junction is
   // so close that waiting would leave too little time to say it.
   const bool urgent = d <= v * 2.0 && est.t - lastPromptT_ >= 1.5;
@@ -930,7 +942,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const double prepare = std::clamp(v * 25.0, 150.0, 500.0);
   // Only with time to say it all before the call at the turn itself is due.
   const double prepareS = 1.8 + static_cast<double>(spoken(k, false, v).size() + 12 + (lanes.empty() ? 0 : 24)) / 14.0;
-  if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && d - act >= std::max(v, 7.0) * prepareS && gapOk) {
+  if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && d - act >= (v + 3.0) * prepareS && gapOk) {
     said |= lanes.empty() ? 0 : kLanes;
     speak(kPrepare, "In " + ukSpokenDistance(d) + ", " + lowerFirst(withLanes(spoken(k, false, v), lanes)));
   }

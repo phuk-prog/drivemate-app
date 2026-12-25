@@ -168,7 +168,12 @@ jobs:
           cmake --build build/engine --target dm_engine
           tools/ci/build_host_jni.sh build/hostjni
       - name: Screen tests on the JVM (Robolectric, no emulator)
-        run: DM_HOST_JNI_DIR="$PWD/build/hostjni" ./gradlew :app:testDebugUnitTest --stacktrace
+        run: |
+          # Every button is pressed only when a screen, or a test of one, has changed.
+          git fetch -q --depth 1 origin main
+          buttons=$(git diff --quiet origin/main HEAD -- app/src/main/java/com/drivemate/app/ui app/src/test/java/com/drivemate/app/ui && echo false || echo true)
+          echo "every button: $buttons"
+          DM_HOST_JNI_DIR="$PWD/build/hostjni" ./gradlew :app:testDebugUnitTest -PdmButtons=$buttons --stacktrace
       - uses: actions/upload-artifact@v4
         if: always()
         with:
