@@ -1,5 +1,5 @@
 {
-  "_comment": "The one place that pins published data releases used by CI and tools. Change a release here, not in each workflow. The Kotlin app still has its own copies (CoreDownloader.kt, SearchData.kt, app/build.gradle.kts) until they are moved.",
+  "_comment": "The one place that pins published data releases. CI, tools and the app read it: app/build.gradle.kts generates BuildConfig fields from it, so the Kotlin pins are no longer hard-coded. Change a release here only.",
   "routing_core": {
     "release": "routing-core-5-20261202T105716Z-7d3fb1d7c0d7",
     "manifest_sha256": "6ef47a7f273ebd48084c4b84d1efd41b4729451410e2c3091939f76b236a139d",
@@ -10,5 +10,11 @@
     "file": "uk-base.pmtiles",
     "sha256": "5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a",
     "repo": "phuk-prog/Drivemate-map"
+  },
+  "search": {
+    "release": "search-uk-20261220T073839Z",
+    "gz_sha256": "00cae11d81eca27557272dbc8cb17ee3bdfcc6259478ffeaf1bf1775bbbb2b14",
+    "raw_sha256": "a71f53e7ba520853dd1333c71e70195becaa2c2561d5d3ba2e328584679b1102",
+    "repo": "phuk-prog/drivemate-app"
   }
 }

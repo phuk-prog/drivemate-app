@@ -92,8 +92,8 @@ jobs:
         run: python3 tools/ci/check_metrics.py drives.out tools/ci/baselines/drive.json
       - name: Search - 17 known searches find the right place, and a route to it (the app's pinned search file)
         run: |
-          rel=$(sed -n 's/.*const val RELEASE = "\(.*\)"/\1/p' app/src/main/java/com/drivemate/app/search/SearchData.kt)
-          sha=$(sed -n 's/.*const val GZ_SHA256 = "\(.*\)"/\1/p' app/src/main/java/com/drivemate/app/search/SearchData.kt)
+          rel=$(jq -r .search.release data-versions.json)
+          sha=$(jq -r .search.gz_sha256 data-versions.json)
           curl -sSL -o uk.dmsearch.gz "https://github.com/phuk-prog/drivemate-app/releases/download/$rel/uk.dmsearch.gz"
           echo "$sha  uk.dmsearch.gz" | sha256sum -c
           gunzip -f uk.dmsearch.gz
