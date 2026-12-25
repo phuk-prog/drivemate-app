@@ -22,6 +22,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -102,6 +103,9 @@ int main(int argc, char** argv) {
     std::vector<std::string> maps;
     std::string out = "map.png", theme = "night", core, ways, roadside;
     double mph = 25, density = 0;
+    std::vector<std::array<float, 4>> cards;
+    std::vector<dm::LatLon> arrow;
+    dm::map::FollowConfig followCfg;  // --tilt and --junction-tilt: the driver's view at other tilts than the app's
     dm::map::Camera cam;
     cam.width = 1080;
     cam.height = 2160;
@@ -125,6 +129,12 @@ int main(int argc, char** argv) {
       else if (a == "--ways") ways = next();
       else if (a == "--roadside") roadside = next();
       else if (a == "--mph") mph = std::atof(next());
+      else if (a == "--clear") {  // a card, in pixels: no names under it (may be repeated)
+        std::array<float, 4> b{};
+        if (std::sscanf(next(), "%f,%f,%f,%f", &b[0], &b[1], &b[2], &b[3]) != 4) fail("--clear needs x0,y0,x1,y1");
+        cards.push_back(b);
+      } else if (a == "--tilt") followCfg.pitchDeg = std::atof(next());
+      else if (a == "--junction-tilt") followCfg.junctionPitchDeg = std::atof(next());
       else if (a == "--density") density = std::atof(next());
       else if (a == "--to") parsePair(next(), &toLat, &toLon);
       else if (a == "--drive") drive = std::atof(next());
@@ -229,10 +239,10 @@ int main(int argc, char** argv) {
         }();
         const dm::Step* turn = nullptr;
         for (const auto& s : g.steps) {
-          std::printf("step %5.0f m  exit %d  lanes %zu  %s\n", s.atM, s.roundaboutExit, s.lanes.arrows.size(), s.text.c_str());
-          if (!turn && s.atM > drive && s.type != dm::Maneuver::Arrive && s.type != dm::Maneuver::Continue) turn = &s;
+          std::printf("step %5.0f m  exit %d  lanes %zu  round %.0f m  %s\n", s.atM, s.roundaboutExit, s.lanes.arrows.size(), std::max(0.0, s.leaveAtM - s.atM), s.text.c_str());
+          if (!turn && std::max(s.atM, s.leaveAtM) > drive && s.type != dm::Maneuver::Arrive && s.type != dm::Maneuver::Continue) turn = &s;
         }
-        dm::map::FollowCamera follow;
+        dm::map::FollowCamera follow(followCfg);
         follow.setRoute(pts);
         dm::map::FollowInput in;
         in.pos = {cam.lat, cam.lon};
@@ -242,7 +252,9 @@ int main(int argc, char** argv) {
         in.speedMps = mph * 0.44704;
         if (turn) {
           in.nextTurnAtM = turn->atM;
-          if (turn->leaveAtM > turn->atM) in.nextTurnEndM = turn->leaveAtM;
+          const bool slip = turn->type == dm::Maneuver::ExitLeft || turn->type == dm::Maneuver::ExitRight;  // as DriveMateApp.kt tells the map
+          if (!slip && turn->leaveAtM > turn->atM) in.nextTurnEndM = turn->leaveAtM;
+          in.closeUp = slip;
         }
         dm::map::FollowPose pose;
         for (int k = 0; k < 200; ++k) {  // let the easing settle, standing still in time
@@ -264,7 +276,8 @@ int main(int argc, char** argv) {
         if (turn && turn->atM - drive < 500) {
           const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
           const double end = std::max(turn->atM, turn->leaveAtM);
-          view.setTurnArrow(follow.routeSlice(turn->atM - 30 * scale, end + 22 * scale));
+          arrow = follow.routeSlice(turn->atM - 30 * scale, end + 22 * scale);
+          view.setTurnArrow(arrow);
           add(dm::map::MarkerKind::NextRoad, end + 70 * scale, turn->road);
         }
         std::printf("view zoom %.2f pitch %.0f; %zu cameras %zu lights %zu bumps\n", cam.zoom, cam.pitchDeg,
@@ -281,6 +294,22 @@ int main(int argc, char** argv) {
     dm::map::MarkerOptions mo;
     mo.density = lo.density;
     mo.carAlongM = drive;
+    if (car) {
+      // As the app does: no names on the car, under the cards or on the turn arrow.
+      const float r = 56 * lo.density, x = cam.width / 2.0f, y = static_cast<float>(cam.height * cam.centerY);
+      cards.push_back({x - r, y - r, x + r, y + r});
+      mo.keepClear = lo.keepClear = cards;
+      if (!arrow.empty()) {
+        std::array<float, 4> b{1e9f, 1e9f, -1e9f, -1e9f};
+        for (const auto& p : arrow) {
+          double sx, sy;
+          if (!cam.project(dm::map::Camera::mercX(p.lon) * cam.worldSize, dm::map::Camera::mercY(p.lat) * cam.worldSize, &sx, &sy)) continue;
+          b = {std::min(b[0], float(sx)), std::min(b[1], float(sy)), std::max(b[2], float(sx)), std::max(b[3], float(sy))};
+        }
+        const float pad = 14 * lo.density;
+        if (b[2] >= b[0]) lo.keepClear.push_back({b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad});
+      }
+    }
     const auto marks = dm::map::placeMarkers(cam, markers, mo);
     for (const auto& m : marks) lo.keepClear.push_back(dm::map::markerBox(m));
     view.setLabelOptions(lo);

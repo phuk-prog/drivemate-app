@@ -140,6 +140,10 @@ android {
 dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("junit:junit:4.13.2")
+    // The whole app pressed on the emulator, and its car screens beside it.
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation("androidx.car.app:app-testing:${libs.versions.carApp.get()}")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -162,6 +166,8 @@ dependencies {
 }
 
 android.testOptions.unitTests.isIncludeAndroidResources = true
+// The emulator tests drive on the same corner of Oldham as the JVM ones.
+android.sourceSets.getByName("androidTest").assets.srcDir("src/test/resources/update/old")
 
 // Robolectric's Android runtime, fetched by Gradle (which works on CI) and handed to
 // Robolectric as a local folder, instead of Robolectric downloading it itself at test time.
