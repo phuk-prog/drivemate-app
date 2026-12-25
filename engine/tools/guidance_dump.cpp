@@ -1,5 +1,7 @@
 // guidance_dump CORE WAYS JOURNEYS.tsv ROADSIDE.tsv,... OUT.jsonl
 //
+// A seventh column in JOURNEYS is the way the car points (degrees), as for a new route on the move.
+//
 // Everything DriveMate would show and say on each journey, one JSON object a line, with the road's own
 // geometry and junctions, for tools/guidance/compare_valhalla.py (another engine on the very same roads).
 
@@ -36,12 +38,14 @@ int main(int argc, char** argv) {
   int routes = 0, failed = 0;
   while (std::getline(in, line)) {
     std::stringstream ss(line);
-    std::string id, band, a, b, c, d;
-    for (std::string* s : {&id, &band, &a, &b, &c, &d}) std::getline(ss, *s, '\t');
+    std::string id, band, a, b, c, d, heading;
+    for (std::string* s : {&id, &band, &a, &b, &c, &d, &heading}) std::getline(ss, *s, '\t');
     if (d.empty()) continue;
     const dm::LatLon to{std::stod(c), std::stod(d)};
     try {
-      const auto r = core->routes({std::stod(a), std::stod(b)}, to, {}).front();
+      dm::RouteOptions o;
+      if (!heading.empty()) o.headingDeg = std::stod(heading);
+      const auto r = core->routes({std::stod(a), std::stod(b)}, to, o).front();
       const dm::Guidance g = dm::buildGuidance(r, *ways, to, nullptr, &roadside);
       char num[96];
       const auto writeLanes = [&](const dm::LaneHint& h) {
