@@ -1,0 +1,14 @@
+{
+  "_comment": "The one place that pins published data releases used by CI and tools. Change a release here, not in each workflow. The Kotlin app still has its own copies (CoreDownloader.kt, SearchData.kt, app/build.gradle.kts) until they are moved.",
+  "routing_core": {
+    "release": "routing-core-5-20261202T105716Z-7d3fb1d7c0d7",
+    "manifest_sha256": "6ef47a7f273ebd48084c4b84d1efd41b4729451410e2c3091939f76b236a139d",
+    "repo": "phuk-prog/Drivemate-map"
+  },
+  "overview_map": {
+    "release": "map-packs-20261204",
+    "file": "uk-base.pmtiles",
+    "sha256": "5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a",
+    "repo": "phuk-prog/Drivemate-map"
+  }
+}

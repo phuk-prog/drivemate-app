@@ -36,7 +36,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: core
-          key: routing-core-5-20261202T105716Z-7d3fb1d7c0d7
+          key: routing-core-${{ hashFiles('data-versions.json') }}
       - run: python3 tools/routing/fetch_core.py core
       - run: |
           cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -104,14 +104,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: maps
-          key: map-uk-base-5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a
+          key: map-uk-base-${{ hashFiles('data-versions.json') }}
       - name: Map pictures - drawn by DriveMate's renderer without a screen
         run: |
           mkdir -p maps pictures
           if [ ! -f maps/uk-base.pmtiles ]; then
-            curl -sSL -o maps/uk-base.pmtiles https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-20261204/uk-base.pmtiles
+            OV_REPO=$(jq -r .overview_map.repo data-versions.json); OV_REL=$(jq -r .overview_map.release data-versions.json); OV_FILE=$(jq -r .overview_map.file data-versions.json)
+            curl -sSL -o maps/uk-base.pmtiles "https://github.com/$OV_REPO/releases/download/$OV_REL/$OV_FILE"
           fi
-          echo "5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a  maps/uk-base.pmtiles" | sha256sum -c
+          echo "$(jq -r .overview_map.sha256 data-versions.json)  maps/uk-base.pmtiles" | sha256sum -c
           S=build/engine/dm_map_snapshot
           # Bristol Temple Meads to Clifton, 600 m in, heading-up 3D, night and day.
           $S --map maps/uk-base.pmtiles --at 51.4491,-2.5813 --core core/uk.dmcore --to 51.4545,-2.6205 --drive 600 --zoom 15.5 --pitch 55 --theme night --out pictures/bristol-night.png

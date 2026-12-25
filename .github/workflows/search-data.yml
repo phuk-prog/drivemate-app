@@ -22,20 +22,21 @@ jobs:
         uses: actions/cache@v4
         with:
           path: core
-          key: routing-core-5-20261202T105716Z-7d3fb1d7c0d7
+          key: routing-core-${{ hashFiles('data-versions.json') }}
       - run: python3 tools/routing/fetch_core.py core
       - name: UK overview map, cached
         uses: actions/cache@v4
         with:
           path: maps/uk-base.pmtiles
-          key: map-uk-base-file-5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a
+          key: map-uk-base-file-${{ hashFiles('data-versions.json') }}
       - name: Inputs
         run: |
           mkdir -p maps input
           if [ ! -f maps/uk-base.pmtiles ]; then
-            curl -sSL -o maps/uk-base.pmtiles https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-20261204/uk-base.pmtiles
+            OV_REPO=$(jq -r .overview_map.repo data-versions.json); OV_REL=$(jq -r .overview_map.release data-versions.json); OV_FILE=$(jq -r .overview_map.file data-versions.json)
+            curl -sSL -o maps/uk-base.pmtiles "https://github.com/$OV_REPO/releases/download/$OV_REL/$OV_FILE"
           fi
-          echo "5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a  maps/uk-base.pmtiles" | sha256sum -c
+          echo "$(jq -r .overview_map.sha256 data-versions.json)  maps/uk-base.pmtiles" | sha256sum -c
           # Detailed region maps (for named places: shops, stations, attractions), SHA-256 checked.
           python3 - <<'EOF'
           import hashlib, json, urllib.request
