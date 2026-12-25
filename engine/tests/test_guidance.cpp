@@ -665,6 +665,28 @@ TEST(guidance_turn_at_the_lights) {
 }
 
 // St James' Boulevard, Newcastle: the road goes straight on under its own name and the route curves off it.
+TEST(guidance_the_way_across_to_a_turn_is_not_a_turn) {
+  // Buxton Road into The Silk Road, Macclesfield, as mapped: 13 m between the stop line and the corner. It was said as
+  // "turn right onto the A537, then turn right onto the A523".
+  FakeTags t;
+  t.way(1, {{"highway", "trunk"}, {"ref", "A537"}, {"oneway", "yes"}});
+  t.way(2, {{"highway", "trunk"}, {"name", "Buxton Road"}, {"ref", "A537"}, {"oneway", "yes"}});
+  t.way(3, {{"highway", "trunk"}, {"name", "The Silk Road"}, {"ref", "A523"}, {"oneway", "yes"}});
+  t.way(4, {{"highway", "tertiary"}, {"name", "Waters Green"}});
+  auto r = route({{53.260200, -2.120700}, {53.260312, -2.121649}, {53.260344, -2.121872}, {53.260320, -2.122049}, {53.260501, -2.122165}, {53.260858, -2.122296}, {53.262000, -2.122600}},
+                 {1, 1, 2, 3, 3, 3});
+  r.exits[2] = {{3, 157.0}, {2, 73.0}};
+  r.choices[2] = 3;
+  r.exits[3] = {{4, 256.0}};
+  r.choices[3] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK_EQ(g.steps.size(), static_cast<size_t>(3));  // depart, one turn, arrive
+  if (g.steps.size() == 3) {
+    CHECK(g.steps[1].type == dm::Maneuver::Right);
+    CHECK_EQ(g.steps[1].ref, std::string("A523"));
+  }
+}
+
 TEST(guidance_a_road_that_goes_on_without_us_is_said) {
   FakeTags t;
   t.way(1, {{"highway", "primary"}, {"name", "St James' Boulevard"}});
