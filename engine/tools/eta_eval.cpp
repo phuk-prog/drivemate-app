@@ -2,7 +2,9 @@
 // over the UK test routes and compares it with the Department for Transport's
 // measured averages (Great Britain, year to March 2026).
 //
-//   dm_eta_eval uk.dmcore uk.dmcore.ways journeys.tsv
+//   dm_eta_eval uk.dmcore uk.dmcore.ways journeys.tsv [OUT.tsv]
+//
+// OUT.tsv: id, metres, seconds on clear roads, seconds on a Tuesday at 11:00 (for tools/compare.py).
 
 #include <cmath>
 #include <cstdio>
@@ -19,6 +21,8 @@ int main(int argc, char** argv) {
   const auto core = dm::RoutingCore::open(argv[1]);
   const auto ways = dm::WayTagsFile::open(argv[2]);
   std::ifstream in(argv[3]);
+  std::ofstream out;
+  if (argc > 4) out.open(argv[4]);
   double metres[3] = {0, 0, 0}, seconds[3] = {0, 0, 0}, lights[3] = {0, 0, 0};
   std::string line;
   while (std::getline(in, line)) {
@@ -30,6 +34,9 @@ int main(int argc, char** argv) {
       const auto r = core->routes(a, b, {}).front();
       const auto g = dm::buildGuidance(r, *ways, b);
       const auto t = dm::driveTiming(r, g);
+      if (out.is_open())
+        out << f[0] << '\t' << r.metres << '\t' << dm::driveTiming(r, g, {dm::kQuietRoads, 1.0}).back() << '\t'
+            << dm::driveTiming(r, g, {dm::typicalBusyness(1, 11.0), 1.0}).back() << '\n';
       for (size_t i = 0; i < g.pieces.size(); ++i) {
         const auto& p = g.pieces[i];
         const dm::Tags* tags = ways->way(r.ways[i]);
