@@ -230,7 +230,7 @@ private fun Chip(g: Glyph, label: String, modifier: Modifier, onClick: () -> Uni
     }
 }
 
-/** A tappable place: icon, name, and where it is. */
+/** A tappable place: icon, name, and where it is. Three lines each, so large text still shows the whole of a long name. */
 @Composable
 fun PlaceRow(g: Glyph, name: String, area: String, right: String = "", onClick: () -> Unit) {
     val c = LocalDmColors.current
@@ -240,8 +240,8 @@ fun PlaceRow(g: Glyph, name: String, area: String, right: String = "", onClick: 
     ) {
         GlyphIcon(g, c.textMuted, 22.dp)
         Column(Modifier.weight(1f)) {
-            Text(name, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (area.isNotEmpty()) Text(area, color = c.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            if (area.isNotEmpty()) Text(area, color = c.textMuted, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         if (right.isNotEmpty()) Text(right, color = c.textMuted, fontSize = 14.sp)
     }

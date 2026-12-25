@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -25,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -35,6 +38,13 @@ import com.drivemate.app.ui.theme.LocalDmColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+/** A house number typed first ("12", "12a", "12-14"), then the street. */
+private val HOUSE = Regex("""^\s*(\d+[a-zA-Z]?(?:[-/]\d+[a-zA-Z]?)?)(?:\s*,\s*|\s+)(\S.*)$""")
+
+/** True when [name] is number [number] itself: "12 High Street", never "120 High Street" or "12a High Street". */
+internal fun isHouse(name: String, number: String): Boolean =
+    HOUSE.matchEntire(name)?.groupValues?.get(1).equals(number, ignoreCase = true)
 
 /**
  * Typed search, offline: places, streets, postcodes. Results update as you
@@ -51,27 +61,41 @@ fun SearchScreen(
 ) {
     val c = LocalDmColors.current
     var text by remember { mutableStateOf("") }
+    // The last answer stays up until the next one is ready, so the list never blinks empty between key presses.
     var results by remember { mutableStateOf<List<Search.Result>>(emptyList()) }
+    // False until there is an answer to show: "nothing found" is only said once a search has been made.
+    var answered by remember { mutableStateOf(false) }
     var onlineResults by remember { mutableStateOf<List<com.drivemate.app.online.OnlinePlace>>(emptyList()) }
-    val street = remember(text) {
-        Regex("""^\s*\d+[a-zA-Z]?(?:[-/]\d+[a-zA-Z]?)?\s+(.+)$""").matchEntire(text)?.groupValues?.get(1)
-    }
+    val house = remember(text) { HOUSE.matchEntire(text) }
+    val number = house?.groupValues?.get(1)
+    val street = house?.groupValues?.get(2)
     val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val list = rememberLazyListState()
     LaunchedEffect(Unit) { focus.requestFocus() }
+    // Each key press cancels the search before it, so an old answer can never land on top of a newer one.
     LaunchedEffect(text) {
-        onlineResults = emptyList()
-        results = emptyList()
+        if (text.trim().length < 2) {
+            answered = false
+            results = emptyList()
+            onlineResults = emptyList()
+            return@LaunchedEffect
+        }
         delay(120) // wait for a pause in typing
-        results = if (text.trim().length < 2) emptyList() else withContext(Dispatchers.Default) {
+        val found = withContext(Dispatchers.Default) {
             val exact = search(text)
             if (street.isNullOrBlank()) exact else (exact + search(street).filter { it.kind != Search.Kind.Address }).distinctBy { Triple(it.name, it.lat, it.lon) }
         }
-        // Online too (with a key), after a longer pause so each keystroke is not a request.
+        results = found
         onlineResults = emptyList()
+        answered = true
+        list.scrollToItem(0) // the best answer is at the top, wherever the last list was left
+        // Online too (with a key), after a longer pause so each keystroke is not a request.
         if (online != null && text.trim().length >= 3) {
             delay(450)
-            val found = withContext(Dispatchers.IO) { online(text) }
-            onlineResults = found.filter { o -> results.none { near(it.lat, it.lon, o.lat, o.lon) < 150 && it.name.equals(o.name, true) } }
+            // Whatever goes wrong online, the offline answers stay.
+            val more = withContext(Dispatchers.IO) { runCatching { online(text) }.getOrDefault(emptyList()) }
+            onlineResults = more.filter { o -> found.none { near(it.lat, it.lon, o.lat, o.lon) < 150 && it.name.equals(o.name, true) } }
         }
     }
     Column(Modifier.fillMaxSize().background(c.ground).safeDrawingPadding()) {
@@ -81,6 +105,11 @@ fun SearchScreen(
                 value = text, onValueChange = { text = it }, singleLine = true,
                 placeholder = { Text(title) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                // Results are up already: Search puts the keyboard away to show them, which matters most sideways.
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                trailingIcon = if (text.isEmpty()) null else {
+                    { RoundButton(Glyph.Close, "Clear", 48.dp) { text = ""; focus.requestFocus(); keyboard?.show() } }
+                },
                 modifier = Modifier.weight(1f).focusRequester(focus),
                 shape = RoundedCornerShape(28.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -90,23 +119,32 @@ fun SearchScreen(
                 ),
             )
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list) {
             if (text.trim().length < 2) {
                 items(recents) { p -> PlaceRow(Glyph.Clock, p.name, p.area) { onPick(p) } }
             } else {
-                if (street != null) {
-                    val number = text.trim().substringBefore(" ")
-                    val saved = recents.filter { it.name.startsWith(text.trim(), ignoreCase = true) }
-                    items(saved) { p -> PlaceRow(Glyph.Clock, p.name, p.area) { onPick(p) } }
-                    items(onlineResults.filter { it.name.startsWith("$number ", ignoreCase = true) }) { p ->
-                        PlaceRow(Glyph.Pin, p.name, p.area) { onPick(SavedPlace(p.name, p.area, p.lat, p.lon)) }
-                    }
-                    item {
-                        Text("Check the house number before choosing. Street matches lead to the street only.",
-                            color = c.textMuted, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+                // With a house number: the house itself first (used before, then offline, then online), then the rest.
+                val saved = if (number == null) emptyList() else recents.filter { it.name.startsWith(text.trim(), ignoreCase = true) }
+                val houses = if (number == null) emptyList() else results.filter { r ->
+                    r.kind == Search.Kind.Address && isHouse(r.name, number) && saved.none { it.samePlace(SavedPlace(r.name, r.area, r.lat, r.lon)) }
+                }
+                val onlineHouses = if (number == null || houses.isNotEmpty()) emptyList() else onlineResults.filter { isHouse(it.name, number) }
+                items(saved) { p -> PlaceRow(Glyph.Clock, p.name, p.area) { onPick(p) } }
+                items(houses) { r ->
+                    PlaceRow(Glyph.Pin, r.name, r.area, if (r.distanceM >= 0) distanceText(r.distanceM) else "") {
+                        onPick(SavedPlace(r.name, r.area, r.lat, r.lon))
                     }
                 }
-                if (results.isEmpty() && onlineResults.isEmpty() && street == null) {
+                items(onlineHouses) { p ->
+                    PlaceRow(Glyph.Pin, p.name, p.area) { onPick(SavedPlace(p.name, p.area, p.lat, p.lon)) }
+                }
+                if (number != null && saved.isEmpty() && houses.isEmpty() && onlineHouses.isEmpty() && results.any { it.kind == Search.Kind.Street }) {
+                    item {
+                        Text("Number $number not found, only the street. Check the house number, or choose the street to go there.",
+                            color = c.textMuted, fontSize = 15.sp, modifier = Modifier.padding(16.dp))
+                    }
+                }
+                if (answered && results.isEmpty() && onlineResults.isEmpty() && saved.isEmpty()) {
                     item {
                         Text(
                             "Nothing found offline. Try a postcode, a street and town (\"high street bath\"), or a town.",
@@ -114,10 +152,13 @@ fun SearchScreen(
                         )
                     }
                 }
-                items(results) { r ->
+                val rest = if (number == null) results else results.filterNot { r ->
+                    r.kind == Search.Kind.Address && isHouse(r.name, number)
+                }
+                items(rest) { r ->
                     val area = when (r.kind) {
                         Search.Kind.Postcode -> "Postcode"
-                        Search.Kind.Street -> if (street != null) "Street only · ${r.area}" else r.area
+                        Search.Kind.Street -> if (number != null) listOf("Street only", r.area).filter { it.isNotEmpty() }.joinToString(" · ") else r.area
                         else -> r.area
                     }
                     PlaceRow(
@@ -125,7 +166,7 @@ fun SearchScreen(
                         r.name, area, if (r.distanceM >= 0) distanceText(r.distanceM) else "",
                     ) { onPick(SavedPlace(r.name, r.area, r.lat, r.lon)) }
                 }
-                val other = onlineResults.filterNot { street != null && it.name.startsWith(text.trim().substringBefore(" ") + " ", true) }
+                val other = onlineResults - onlineHouses.toSet()
                 if (other.isNotEmpty()) {
                     item {
                         Text(
