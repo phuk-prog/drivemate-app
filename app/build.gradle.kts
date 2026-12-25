@@ -3,8 +3,8 @@ import java.security.MessageDigest
 
 // Every published release pin lives in data-versions.json (see that file).
 @Suppress("UNCHECKED_CAST")
-val dataVersions = groovy.json.JsonSlurper().parse(rootProject.file("data-versions.json")) as Map<String, Map<String, String>>
-fun pin(section: String, key: String): String = dataVersions.getValue(section).getValue(key)
+val dataVersions = groovy.json.JsonSlurper().parse(rootProject.file("data-versions.json")) as Map<String, Map<String, Any>>
+fun pin(section: String, key: String): String = dataVersions.getValue(section).getValue(key).toString()
 
 plugins {
     alias(libs.plugins.android.application)
@@ -72,6 +72,9 @@ android {
     defaultConfig {
         buildConfigField("String", "CORE_RELEASE", "\"${pin("routing_core", "release")}\"")
         buildConfigField("String", "CORE_MANIFEST_SHA256", "\"${pin("routing_core", "manifest_sha256")}\"")
+        buildConfigField("long", "CORE_DOWNLOAD_BYTES", "${pin("routing_core", "download_bytes")}L")
+        buildConfigField("long", "SEARCH_GZ_BYTES", "${pin("search", "gz_bytes")}L")
+        buildConfigField("long", "SEARCH_RAW_BYTES", "${pin("search", "raw_bytes")}L")
         buildConfigField("String", "SEARCH_RELEASE", "\"${pin("search", "release")}\"")
         buildConfigField("String", "SEARCH_GZ_SHA256", "\"${pin("search", "gz_sha256")}\"")
         buildConfigField("String", "SEARCH_RAW_SHA256", "\"${pin("search", "raw_sha256")}\"")

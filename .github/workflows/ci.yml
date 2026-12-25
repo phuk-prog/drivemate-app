@@ -37,6 +37,8 @@ jobs:
         with:
           path: core
           key: routing-core-${{ hashFiles('data-versions.json') }}
+      - name: data-versions.json matches what the releases publish
+        run: python3 tools/update_data.py check
       - run: python3 tools/routing/fetch_core.py core
       - run: |
           cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release

@@ -41,7 +41,7 @@ class CoreDownloader(private val context: Context, private val source: ((String)
     companion object {
         const val RELEASE = BuildConfig.CORE_RELEASE // from data-versions.json
         const val MANIFEST_SHA256 = BuildConfig.CORE_MANIFEST_SHA256
-        const val DOWNLOAD_BYTES = 859_632_789L // what the manifest lists, for the button before it is fetched
+        const val DOWNLOAD_BYTES = BuildConfig.CORE_DOWNLOAD_BYTES // what the manifest lists, for the button before it is fetched
         private const val BASE = "https://github.com/phuk-prog/Drivemate-map/releases/download/$RELEASE/"
         const val MARKER = "installed.txt"
         val VERSION = Regex("[A-Za-z0-9-]+")
