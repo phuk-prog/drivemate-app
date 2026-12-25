@@ -17,3 +17,11 @@ cmake -S engine -B build/engine -G Ninja && cmake --build build/engine && ctest 
 ```
 
 See `docs/ARCHITECTURE.md` for the plan.
+
+## Keeping it up to date
+| To | Do |
+|---|---|
+| Change anything | Branch, pull request, merge when CI passes. Every pull request makes a test APK |
+| Update maps and routes on phones | Nothing: Drivemate-map builds them about weekly |
+| Update the data the app starts with | `python3 tools/update_data.py routing_core RELEASE` (or `overview_map`, `search`) |
+| Compare with other services | `python3 tools/routing/fetch_core.py core`, then `python3 tools/compare.py core` |

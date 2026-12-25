@@ -1,0 +1,60 @@
+name: Compare with other services
+
+# Run by hand: Actions > Compare with other services > Run workflow. Needs the repository secret TOMTOM_KEY.
+# This repository is public, so its logs are too. The report goes in a draft release, which only people who can change
+# the repository see. Nothing from TomTom is printed here. Never add a pull_request trigger: it would hand out the key.
+on:
+  workflow_dispatch:
+    inputs:
+      each:
+        description: 'TomTom journeys of each of 4 lengths (one request each)'
+        type: number
+        default: 25
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compare
+
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write   # the draft release
+    steps:
+      - name: Is the key there?
+        env:
+          TOMTOM_KEY: ${{ secrets.TOMTOM_KEY }}
+        run: |
+          [ -n "$TOMTOM_KEY" ] || { echo "::error::No TOMTOM_KEY yet. Add it in Settings > Secrets and variables > Actions > New repository secret"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev
+      - name: UK routing core, cached
+        uses: actions/cache@v4
+        with:
+          path: core
+          key: routing-core-${{ hashFiles('data-versions.json') }}
+      - run: python3 tools/routing/fetch_core.py core
+      - name: Compare
+        env:
+          TOMTOM_KEY: ${{ secrets.TOMTOM_KEY }}
+          EACH: ${{ inputs.each }}
+        run: |
+          python3 tools/compare.py core --each "$EACH" > /dev/null
+          if grep -q '^\*\*TomTom\*\*: skipped' build/compare/report.md; then
+            echo "::warning::TomTom's journey times were skipped. The report says why"
+          fi
+      - name: Put the report where only we can see it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Comparison report (private draft, do not publish)
+        run: |
+          old=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft and .name == env.TITLE) | .id')
+          for id in $old; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+          gh release create comparison-report --repo "$GITHUB_REPOSITORY" --draft --latest=false --title "$TITLE" --notes-file build/compare/report.md > /dev/null
+          echo "Done. The report is at the top of the Releases page, as a draft." >> "$GITHUB_STEP_SUMMARY"
