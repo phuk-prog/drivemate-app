@@ -246,12 +246,18 @@ struct Ctx {
     }
     return true;
   }
+  // Lanes that only say which are for buses have no arrows to read.
+  static std::string painted(const std::string& v) {
+    std::string left = v;
+    for (size_t at; (at = left.find("bus")) != std::string::npos;) left.erase(at, 3);
+    return left.find_first_not_of('|') == std::string::npos ? "" : v;
+  }
   // The arrows of piece k as they face a driver on the route, for a car.
   std::string lanesOn(size_t k) const {
     const Tags& t = *piece[k];
-    if (!isOneway(t)) return roadside ? roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1]) : "";
+    if (!isOneway(t)) return roadside ? painted(roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1])) : "";
     const std::string* cars = roadside ? roadside->oneWayLanes(r.ways[k]) : nullptr;
-    return cars ? *cars : t.get("turn:lanes");
+    return cars ? painted(*cars) : t.get("turn:lanes");
   }
   Painted paintedUpTo(size_t i) const {
     for (size_t k = i; k-- > 0;) {
@@ -262,6 +268,7 @@ struct Ctx {
         if (roadside && isOneway(t))
           if (const std::string* cars = roadside->oneWayLanes(r.ways[k])) v = *cars;
         if (v.empty() && roadside) v = roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1]);
+        v = painted(v);
         if (!v.empty()) return {v, k + 1};
       }
       if (k == 0 || d[i] - d[k] > 100.0 || (choicesAt(k) > 1 && !sameJunction(k, i))) break;
@@ -269,6 +276,17 @@ struct Ctx {
     return {};
   }
   std::string lanesUpTo(size_t i) const { return paintedUpTo(i).lanes; }
+  // Which of the `count` lanes of piece k are for buses ("bus||": the first of three).
+  std::vector<bool> busLanes(size_t k, int count) const {
+    std::vector<bool> out;
+    if (const std::string* v = roadside ? roadside->oneWayLanes(r.ways[k]) : nullptr; v && !v->empty())
+      for (size_t at = 0; at != std::string::npos; at = v->find('|', at)) {
+        if (!out.empty()) ++at;
+        out.push_back(v->compare(at, 3, "bus") == 0);
+      }
+    if (static_cast<int>(out.size()) != count) out.assign(static_cast<size_t>(count), false);
+    return out;
+  }
   // The lanes for leaving junction i `turn` degrees from the way in, against the other roads that leave there.
   LaneHint lanesOut(size_t i, double turn) const {
     const Painted p = paintedUpTo(i);
@@ -637,7 +655,14 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       const std::string outer = paint.empty() ? "" : exitLeft ? paint.substr(0, paint.find('|')) : paint.substr(paint.rfind('|') + 1);
       if (std::count(paint.begin(), paint.end(), '|') + 1 == now && outer.find("through") != std::string::npos) return;
       // No paint on the map, but the number of lanes is: four before the exit and three after it.
+      const std::vector<bool> bus = c.busLanes(i - 1, now);
       for (int k = 0; k < now; ++k) {
+        if (bus[static_cast<size_t>(k)]) {
+          lanes.arrows.push_back("bus");
+          lanes.use.push_back(false);
+          lanes.follow.push_back("");
+          continue;
+        }
         const bool ours = exitLeft ? k >= now - after : k < after;
         lanes.arrows.push_back(ours ? "through" : exitLeft ? "slight_left" : "slight_right");
         lanes.use.push_back(ours);
@@ -1176,6 +1201,8 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       if (isFast(c.wayTags(e.way))) after = lanesOn(c.wayTags(e.way));
     if (after < 1 || after >= now || !c.lanesUpTo(i).empty()) continue;
     const bool left = s.type == Maneuver::ExitLeft;
+    const std::vector<bool> bus = c.busLanes(i - 1, now);
+    if (std::find(bus.begin(), bus.end(), true) != bus.end()) continue;  // which lanes leave cannot be told by counting
     for (int k = 0; k < now; ++k) {
       const bool ours = left ? k < now - after : k >= after;
       s.lanes.arrows.push_back(!ours ? "through" : left ? "slight_left" : "slight_right");

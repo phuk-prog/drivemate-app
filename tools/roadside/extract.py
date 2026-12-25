@@ -14,7 +14,7 @@ import osmium
 
 def mph(v):
     m = re.fullmatch(r"\s*(\d+)\s*mph\s*", v or "")
-    return int(m.group(1)) if m else 0
+    return int(m.group(1)) if m and int(m.group(1)) <= 70 else 0   # "96 mph" is a slip for 96 km/h
 
 
 def main(src, out):

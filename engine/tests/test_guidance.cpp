@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <map>
 
@@ -826,6 +827,30 @@ TEST(guidance_staying_on_a_motorway_past_a_lane_that_leaves) {
   m6(2, "4", "");
   m6(3, "4", "");
   CHECK(drive(1200).passes.empty());
+}
+
+// A48 in Cardiff: three lanes, the left one for buses and leaving, and no arrows on the map. Counting the lanes had
+// told cars to use the bus lane for the exit.
+TEST(guidance_a_bus_lane_with_no_arrows_is_never_one_to_use) {
+  FakeTags t;
+  t.way(1, {{"highway", "trunk"}, {"ref", "A48"}, {"oneway", "yes"}, {"lanes", "3"}, {"maxspeed", "50 mph"}});
+  t.way(2, {{"highway", "trunk"}, {"ref", "A48"}, {"oneway", "yes"}, {"lanes", "2"}, {"maxspeed", "50 mph"}});
+  t.way(3, {{"highway", "trunk_link"}, {"oneway", "yes"}, {"lanes", "1"}});
+  auto off = route({at(180, 2000), kC, at(345, 500)}, {1, 3});
+  off.exits[1] = {{2, 0.0}};
+  off.choices[1] = 2;
+  auto on = route({at(180, 2000), kC, at(0, 2000)}, {1, 2});
+  on.exits[1] = {{3, 345.0}};
+  on.choices[1] = 2;
+  const auto anyBusLane = [](const dm::Guidance& g) {
+    const auto bad = [](const dm::LaneHint& l) { return !l.use.empty() && l.use[0]; };
+    return std::any_of(g.steps.begin(), g.steps.end(), [&](const auto& s) { return bad(s.lanes); }) ||
+           std::any_of(g.passes.begin(), g.passes.end(), [&](const auto& p) { return bad(p.lanes); });
+  };
+  CHECK(anyBusLane(dm::buildGuidance(off, t, off.points.back())));  // what the lane count alone says
+  const auto side = dm::Roadside::parse("O\t1\tbus||\n");
+  CHECK(!anyBusLane(dm::buildGuidance(off, t, off.points.back(), nullptr, &side)));
+  CHECK(!anyBusLane(dm::buildGuidance(on, t, on.points.back(), nullptr, &side)));
 }
 
 // A bus lane is there to be counted, never to be used; a road where only it differs has nothing to choose.
