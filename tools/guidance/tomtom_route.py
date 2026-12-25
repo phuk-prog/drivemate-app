@@ -185,10 +185,21 @@ def junctions(j, route, c, places):
                 c["corner: they say nothing"] += 1
             else:
                 best = min(near, key=lambda t: abs(t[0] - s["at"]))[1]
-                same = best == kind
-                c["side same" if same else "side differs"] += 1
-                if not same:
-                    places["Side of a turn differs"].append(where)
+                # Two junctions close together: the one that fits is meant, if there is one.
+                if any(t[1] == kind for t in near):
+                    best = kind
+                if best == ROUND:
+                    c["they say roundabout"] += 1
+                    places["TomTom has a roundabout where we have a turn"].append(where)
+                    continue
+                before, after = ours.place(s["at"] - 15), ours.place(leave + 15)
+                course = lambda a, b: math.degrees(math.atan2((b[1] - a[1]) * math.cos(math.radians(a[0])), b[0] - a[0]))
+                bend = (course(ours.place(leave + 3), after) - course(before, ours.place(s["at"] - 3)) + 180) % 360 - 180
+                c["side same" if best == kind else "side differs"] += 1
+                if best != kind:
+                    road = "the road bears our way" if abs(bend) > 20 and (bend > 0) == (kind == RIGHT) else "the road does not settle it"
+                    c[road] += 1
+                    places["Side of a turn differs"].append(f"{where} ({road})")
     for m, kind, _, maneuver in told:
         if kind not in (LEFT, RIGHT) or not maneuver.startswith(("TURN", "SHARP")) or not 80 < m < end - 80 or not together(m):
             continue
@@ -355,6 +366,8 @@ def main():
     lim = c["limit same"] + c["limit ours higher"] + c["limit ours lower"]
     print("| At the same junction on the same road | Result |\n|---|---|")
     print(f"| Turn the same side | {share(c, 'side same', 'side differs')} |")
+    print(f"| Where the side differs, the road itself bears our way | {c['the road bears our way']} of {c['side differs']} |")
+    print(f"| TomTom has a roundabout where we have a turn | {c['they say roundabout']} |")
     print(f"| Roundabout exit the same | {share(c, 'exit same', 'exit differs')} |")
     print(f"| We announce a corner, TomTom does not | {c['corner: they say nothing']} of {c['corners']} |")
     print(f"| TomTom announces a corner, we do not | {c['corner: we say nothing']} of {c['their corners']} |")
@@ -366,7 +379,7 @@ def main():
     print("\nPlaces to look at:")
     for k, v in places.items():
         print(f"\n{k} ({len(v)})\n")
-        for x in v[:20]:
+        for x in v[:60]:
             print(f"- {x}")
 
 
