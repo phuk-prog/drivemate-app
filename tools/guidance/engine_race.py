@@ -84,8 +84,10 @@ class GraphHopper:
         out, at = [], 0
         for f in fixes:
             b = closest(path, f[1:3], at)
-            out.append(b and b[2])
-            at = max(0, b[1] - 1) if b else at
+            if b is None or b[0] * 111195 > 40:   # lost the thread: look along all that is left, then all of it
+                b = min((x for x in (b, closest(path, f[1:3], at, len(path)), closest(path, f[1:3], 0, len(path))) if x), key=lambda x: x[0])
+            out.append(b[2])
+            at = max(0, b[1] - 1)
         return out
 
 

@@ -10,6 +10,7 @@ Needs TomTom's approval to compare, and TOMTOM_KEY. Prints Markdown.
 """
 import bisect
 import collections
+import gzip
 import json
 import math
 import os
@@ -312,13 +313,23 @@ def wrong_turns(js):
     return out
 
 
+def chosen_journeys(each):
+    """The last ones of each length: the first have been looked at more."""
+    rows = [l.split("\t") for l in open(ROOT / "tools/routing/reference/journeys.tsv") if l[0] != "#"]
+    return [r for b, n in (("short", each * 2), ("medium", each), ("long", each // 2)) for r in [r for r in rows if r[1] == b][-n:]]
+
+
 def main():
     core, tools, work = map(Path, sys.argv[1:4])
     each = int(sys.argv[sys.argv.index("--each") + 1]) if "--each" in sys.argv else 25
     work.mkdir(parents=True, exist_ok=True)
-    rows = [l.split("\t") for l in open(ROOT / "tools/routing/reference/journeys.tsv") if l[0] != "#"]
-    # The last ones of each length: the first have been looked at more.
-    chosen = [r for b, n in (("short", each * 2), ("medium", each), ("long", each // 2)) for r in [r for r in rows if r[1] == b][-n:]]
+    chosen = chosen_journeys(each)
+    others = collections.defaultdict(dict)
+    if (kept := ROOT / "tools/guidance/reference/other-routes.jsonl.gz").exists():
+        for l in gzip.open(kept, "rt"):
+            r = json.loads(l)
+            others[r["id"]][r["engine"]] = r
+    race = []
     (work / "tt.tsv").write_text("".join("\t".join(r) for r in chosen))
     js = dump(core, tools, work / "tt.tsv", work / "tt.jsonl")
     c, places = collections.Counter(), collections.defaultdict(list)
@@ -342,6 +353,13 @@ def main():
             if held["s"] > 1.1 * best["s"] and held["s"] > best["s"] + 60:
                 places["TomTom knows a way over 10% quicker"].append(j["id"])
         junctions(j, held, c, places)
+        if others.get(j["id"]):
+            row = {"drivemate": held["s"] / best["s"] if worst[0] < 60 else None}
+            for name, r in others[j["id"]].items():
+                q = [tuple(p) for p in r["points"]]
+                h = ask(q[0], q[-1], q)
+                row[name] = h["s"] / best["s"] if h and abs(h["m"] - r["m"]) < 0.02 * r["m"] + 150 else None
+            race.append(row)
     wrong = wrong_turns(js)
     (work / "tw.tsv").write_text("".join("\t".join(map(str, w)) + "\n" for w in wrong))
     ends = {w[0]: w for w in wrong}
@@ -372,6 +390,13 @@ def main():
     print(quicker("After a wrong turn, carrying on forwards", again))
     print(f"\nAfter {c['they turn round']} other wrong turns TomTom's way needs the driver to turn round in the road at once, which we do not ask for; "
           f"at {c['turning round saves two minutes']} of them that saves over two minutes.")
+    # Only journeys where TomTom's map could follow every engine's way.
+    fair = [r for r in race if all(r.values())]
+    if fair:
+        print(f"\n| Route choice, all timed by TomTom's clock ({len(fair)} journeys) | Middle, over TomTom's best | Average | Worst 5% | Within 3% |\n|---|---|---|---|---|")
+        for name in sorted(fair[0], key=lambda n: statistics.mean(r[n] for r in fair)):
+            v = [r[name] for r in fair]
+            print(f"| {name} | {100 * statistics.median(v) - 100:+.1f}% | {100 * statistics.mean(v) - 100:+.1f}% | {100 * pct(v, .95) - 100:+.0f}% | {100 * sum(x < 1.03 for x in v) / len(v):.0f}% |")
     print(f"\nTomTom's map drove our whole route on {c['journeys'] - c['would not follow']} of {c['journeys']} journeys; "
           f"{100 * sum(off_road) / max(1, miles * 1609.344):.2f}% of the distance was not on its roads.\n")
     lim = c["limit same"] + c["limit ours higher"] + c["limit ours lower"]
