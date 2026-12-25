@@ -18,7 +18,13 @@ def cars_only(tags, side):
     """turn:lanes for a car: `side` is "", ":forward" or ":backward"."""
     paint = tags.get("turn:lanes" + side)
     if not paint:
-        return None
+        # No arrows. The lanes still count if one of them is for buses: the app must not say to use that one.
+        bans = next((tags.get(f"{k}:lanes{side}") for k in ("motorcar", "motor_vehicle", "vehicle", "access", "bus", "psv") if tags.get(f"{k}:lanes{side}")), "")
+        if "|" not in bans:
+            return None
+        paint = "|" * bans.count("|")
+        found = cars_only({**tags, "turn:lanes" + side: paint}, side)
+        return found if "bus" in found.split("|") else None
     lanes = paint.split("|")
 
     def who(key):
@@ -43,7 +49,8 @@ def cars_only(tags, side):
 
 def main(src, out):
     two = one = 0
-    f = osmium.FileProcessor(src, osmium.osm.WAY).with_filter(osmium.filter.KeyFilter("turn:lanes", "turn:lanes:forward", "turn:lanes:backward"))
+    f = osmium.FileProcessor(src, osmium.osm.WAY).with_filter(osmium.filter.KeyFilter(
+        "turn:lanes", "turn:lanes:forward", "turn:lanes:backward", *(f"{k}:lanes" for k in ("motorcar", "motor_vehicle", "vehicle", "access", "bus", "psv"))))
     with open(out, "w") as o:
         o.write("# Turn lanes, (c) OpenStreetMap contributors, ODbL 1.0. Built by tools/roadside/lanes.py.\n")
         for w in f:
@@ -51,13 +58,13 @@ def main(src, out):
                 continue
             if w.tags.get("oneway") in ("yes", "1") or (w.tags["highway"] in ("motorway", "motorway_link") and w.tags.get("oneway") != "no") \
                     or w.tags.get("junction") in ("roundabout", "circular"):
-                side = "" if w.tags.get("turn:lanes") else ":forward"
-                paint = cars_only(w.tags, side)
+                side = "" if w.tags.get("turn:lanes") or not w.tags.get("turn:lanes:forward") else ":forward"
+                paint = cars_only(dict(w.tags), side)
                 if paint is not None and paint != w.tags.get("turn:lanes" + side):
                     o.write(f"O\t{w.id}\t{paint or '-'}\n")
                     one += 1
                 continue
-            clean = [(cars_only(w.tags, s) or "-").replace("\t", " ") for s in (":forward", ":backward")]
+            clean = [(cars_only(dict(w.tags), s) or "-").replace("\t", " ") for s in (":forward", ":backward")]
             if "turn:lanes:forward" not in w.tags and "turn:lanes:backward" not in w.tags:
                 continue
             o.write(f"L\t{w.id}\t{w.nodes[0].ref}\t{w.nodes[-1].ref}\t{clean[0]}\t{clean[1]}\n")
