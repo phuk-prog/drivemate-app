@@ -1,6 +1,6 @@
 #pragma once
 // Offline route planning on DriveMate's UK routing core (uk.dmcore, built by
-// drivemate-improvements/tools/routing_core/build_core.cpp).
+// Drivemate-map/tools/routing_core/build_core.cpp).
 //
 // The core is a contraction hierarchy over road segments. A search visits a
 // few thousand states whatever the distance. A state is one direction of one
