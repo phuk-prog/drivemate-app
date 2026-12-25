@@ -122,6 +122,124 @@ TEST(search_index_round_trip_and_ranking) {
   unlink(path);
 }
 
+// People type the town on their letters; a street's own line has only the nearest suburb and town.
+TEST(search_thing_and_town) {
+  const std::string dot = " \xC2\xB7 ";
+  std::vector<EntryIn> e = {
+      {"Bristol", "", Kind::City, 169, {51.4538, -2.5973}},
+      {"Bath", "", Kind::City, 148, {51.3814, -2.3597}},
+      {"Kingswood", "", Kind::Town, 138, {51.4600, -2.5050}},
+      {"Newport", "", Kind::City, 153, {51.5860, -2.9939}},
+      {"Newport", "", Kind::Town, 110, {50.7004, -1.2952}},
+      {"Newport", "Berkeley", Kind::Hamlet, 50, {51.6771, -2.4366}},
+      {"Street", "Glastonbury", Kind::Village, 122, {51.1267, -2.7397}},
+      {"Kent", "Fordingbridge", Kind::Hamlet, 50, {50.8930, -1.8037}},
+      {"Ashford", "", Kind::Town, 143, {51.1486, 0.8723}},
+      {"Ashford", "", Kind::Town, 110, {51.4330, -0.4620}},
+      {"Bexhill-on-Sea", "", Kind::Town, 139, {50.8419, 0.4709}},
+      {"Teewell Avenue", "Staple Hill, Kingswood", Kind::Street, 45, {51.4795, -2.5038}},
+      {"Bristol Road", "Whitchurch", Kind::Street, 80, {51.4100, -2.5600}},
+      {"Bristol Road", "Hardwicke, Gloucester", Kind::Street, 80, {51.8300, -2.2800}},
+      {"London Road", "Walcot, Bath", Kind::Street, 120, {51.3930, -2.3500}},
+      {"Bath Road", "Hounslow", Kind::Street, 120, {51.4700, -0.4000}},
+      {"London", "", Kind::City, 208, {51.5075, -0.1278}},
+      {"Church Road", "Redfield, Kingswood", Kind::Street, 80, {51.4600, -2.5600}},
+      {"Church Road", "Caerleon", Kind::Street, 40, {51.6100, -2.9600}},
+      {"Church Road", "Carisbrooke", Kind::Street, 40, {50.6900, -1.3100}},
+      {"High Street", "Clifton, Bristol", Kind::Street, 40, {51.4600, -2.6100}},
+      {"High Street", "Glastonbury", Kind::Street, 80, {51.1280, -2.7370}},
+      {"High Street", "Willesborough", Kind::Street, 80, {51.1440, 0.9000}},
+      {"Odeon", "Cinema" + dot + "Emersons Green", Kind::Poi, 140, {51.4900, -2.4900}},
+      {"The Feathers", "Pub" + dot + "Weston", Kind::Poi, 110, {51.3900, -2.3800}},
+      {"Fox & Hounds", "Pub" + dot + "Weston", Kind::Poi, 110, {51.3910, -2.3810}},
+      {"Saxon Rise", "Sidley", Kind::Street, 40, {50.8560, 0.4700}},
+      {"The Street", "Draycott", Kind::Street, 80, {51.3600, -2.3300}},
+      {"St Mary", "Church" + dot + "Weston", Kind::Poi, 90, {51.3800, -2.3600}},
+  };
+  char path[] = "/tmp/dm_town_XXXXXX";
+  const int fd = mkstemp(path);
+  CHECK(fd >= 0);
+  close(fd);
+  writeIndex(path, e, {{"BS16QF", {51.4497, -2.5806}}});
+  auto ix = SearchIndex::open(path);
+  const dm::LatLon bristol{51.4545, -2.5879}, leeds{53.8, -1.55};
+  const auto first = [&](const char* q, dm::LatLon at, const char* name, const char* context) {
+    const auto r = ix->search(q, at);
+    const bool ok = !r.empty() && r[0].name == name && r[0].context.find(context) != std::string::npos;
+    if (!ok) std::printf("  '%s' gave %s (%s)\n", q, r.empty() ? "nothing" : r[0].name.c_str(), r.empty() ? "" : r[0].context.c_str());
+    CHECK(ok);
+  };
+  // The postal town, in every order people type it, and only half typed.
+  for (const char* q : {"teewell avenue bristol", "teewell ave, bristol", "bristol, teewell avenue", "teewell avenue near bristol", "teewell avenue brist", "teewell avenue staple hill bristol"})
+    first(q, leeds, "Teewell Avenue", "Kingswood");
+  first("odeon bristol", bristol, "Odeon", "Cinema");
+  first("feathers bath", bristol, "The Feathers", "Pub");
+  first("fox and hounds bath", bristol, "Fox & Hounds", "Pub");
+  first("the street bath", bristol, "The Street", "Draycott");
+  // Short and long names of a town.
+  first("saxon rise bexhill", leeds, "Saxon Rise", "Sidley");
+  first("saxon rise bexhill-on-sea", leeds, "Saxon Rise", "Sidley");
+  // Two places of one name: the bigger, unless the car is at the other or the county is typed.
+  first("church road newport", leeds, "Church Road", "Caerleon");
+  first("church road newport", {50.70, -1.30}, "Church Road", "Carisbrooke");
+  first("church road newport isle of wight", leeds, "Church Road", "Carisbrooke");
+  auto r = ix->search("ashford kent", dm::LatLon{51.45, -0.45});
+  CHECK(!r.empty() && r[0].kind == Kind::Town && r[0].pos.lon > 0.8);
+  first("high street ashford kent", bristol, "High Street", "Willesborough");
+  // Streets called after a town are not taken apart, and a village called Street is not every street.
+  first("bristol road", bristol, "Bristol Road", "Whitchurch");
+  first("bristol road", {51.83, -2.28}, "Bristol Road", "Hardwicke");
+  first("london road bath", bristol, "London Road", "Walcot");
+  first("bath road", {51.5, -0.3}, "Bath Road", "Hounslow");
+  first("high street", bristol, "High Street", "Clifton");
+  first("high street street", bristol, "High Street", "Glastonbury");
+  // The nearest first when no town is typed.
+  first("church road", bristol, "Church Road", "Redfield");
+  // One slip in the street or the town.
+  first("teewlel avenue bristol", bristol, "Teewell Avenue", "Kingswood");
+  first("teewell avenue brsitol", bristol, "Teewell Avenue", "Kingswood");
+  // Nowhere near the town typed: not offered.
+  CHECK(ix->search("teewell avenue london", bristol).empty());
+  first("bs1 6qf", leeds, "BS1 6QF", "Bristol");
+  unlink(path);
+}
+
+TEST(search_place_with_a_slip_comes_early) {
+  std::vector<EntryIn> e = {
+      {"Preston", "", Kind::City, 151, {53.7593, -2.6993}},       {"Perton", "Wolverhampton", Kind::Suburb, 90, {52.5957, -2.2034}},
+      {"Thorley", "Bishop's Stortford", Kind::Village, 90, {51.8497, 0.1424}}, {"Bangor", "", Kind::City, 142, {54.6626, -5.6679}},
+      {"Bagnor", "Newbury", Kind::Hamlet, 50, {51.4200, -1.3500}}, {"London", "", Kind::City, 208, {51.5075, -0.1278}},
+      {"Lound", "Retford", Kind::Village, 60, {53.3600, -0.9500}},
+  };
+  // Things near the car that begin like the words with the slip.
+  for (int i = 0; i < 6; ++i) {
+    const dm::LatLon at{53.75 + i * 0.01, -2.70};
+    e.push_back({"Thorlyn Street", "Preston", Kind::Street, 80, at});
+    e.push_back({"Londis", "Convenience \xC2\xB7 Preston", Kind::Poi, 80, at});
+  }
+  char path[] = "/tmp/dm_slip_XXXXXX";
+  const int fd = mkstemp(path);
+  CHECK(fd >= 0);
+  close(fd);
+  writeIndex(path, e, {});
+  auto ix = SearchIndex::open(path);
+  const dm::LatLon preston{53.76, -2.70};
+  auto r = ix->search("preton", preston);
+  CHECK(!r.empty() && r[0].name == "Preston");
+  r = ix->search("thorly", preston);
+  CHECK(!r.empty() && r[0].name == "Thorley");
+  // A name that is right stays first, with the big town it may be a slip for next.
+  r = ix->search("bagnor", dm::LatLon{54.60, -5.70});
+  CHECK(r.size() >= 2u && r[0].name == "Bagnor" && r[1].name == "Bangor");
+  // Half typed, it is the city, not a village one slip away.
+  r = ix->search("lond", preston);
+  CHECK(r.size() >= 2u && r[0].name == "London" && r[1].name == "Londis");
+  // Still what is near when it is typed right.
+  r = ix->search("londis", preston);
+  CHECK(!r.empty() && r[0].name == "Londis");
+  unlink(path);
+}
+
 TEST(search_nearby_by_kind) {
   std::vector<EntryIn> e = {
       {"Shell", "Petrol station \xC2\xB7 Bedminster, Bristol", Kind::Poi, 150, {51.440, -2.600}},

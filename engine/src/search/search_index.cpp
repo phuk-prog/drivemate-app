@@ -511,7 +511,7 @@ void SearchIndex::placesMeant(std::span<const std::string> typed, bool typing, s
     w.sizeKm = std::max(1.5, std::sqrt(std::pow(10.0, rw.importance / 30.0)) / 105.0);
     w.reachKm = kind == Kind::City ? std::max(30.0, w.sizeKm * 1.5) : kind == Kind::Town ? 22 : kind == Kind::Hamlet ? 5 : 8;
     // The bigger of two with one name is likelier meant.
-    w.cost = cost + 22 + kindWeight(kind) * 4 - rw.importance / 16.0;
+    w.cost = cost + 21 + kindWeight(kind) * 4 - rw.importance / 16.0;
     out.push_back(w);
   };
   const size_t before = out.size();
@@ -542,7 +542,11 @@ void SearchIndex::placesMeant(std::span<const std::string> typed, bool typing, s
     }
     return m;
   }();
-  if (const auto r = regions.find(key); r != regions.end()) out.push_back({{r->second->lat, r->second->lon}, {}, r->second->km, r->second->km * 1.1, 14, true});
+  if (const auto r = regions.find(key); r != regions.end()) {
+    // The county, not the hamlet of Kent in Hampshire. But Durham is a city too.
+    if (std::none_of(out.begin() + static_cast<std::ptrdiff_t>(before), out.end(), [](const Where& w) { return w.reachKm > 20; })) out.resize(before);
+    out.push_back({{r->second->lat, r->second->lon}, {}, r->second->km, r->second->km * 1.1, 14, true});
+  }
   if (typing && out.size() == before && typed.back().size() >= 3) {
     std::sort(begun.begin(), begun.end(), [this](uint32_t a, uint32_t b) { return row(entryBase_, a).importance > row(entryBase_, b).importance; });
     if (begun.size() > 6) begun.resize(6);
@@ -553,11 +557,11 @@ void SearchIndex::placesMeant(std::span<const std::string> typed, bool typing, s
 // What is called `thing` in or near any of these places.
 void SearchIndex::searchIn(std::vector<std::string> thing, bool typing, const std::vector<Where>& where, double cost, std::optional<LatLon> near, std::vector<Result>& out,
                            uint32_t* budget) const {
-  // Kept when there is nothing else to go by ("the street").
-  const size_t telling = dropSmallWords(thing, thing.size());
-  const bool small = std::all_of(thing.begin(), thing.begin() + static_cast<std::ptrdiff_t>(telling), [](const std::string& w) { return isRoadWord(w); });
-  if (!small) thing.resize(telling);
-  else if (telling == thing.size()) return;  // only "road"
+  // The small words are kept when there is nothing else to go by ("the street"); "road" alone is nothing at all.
+  const auto weak = [](const std::string& w) { return isRoadWord(w) || isSmallWord(w); };
+  const bool small = std::all_of(thing.begin(), thing.end(), weak);
+  if (small && std::none_of(thing.begin(), thing.end(), [](const std::string& w) { return isSmallWord(w); })) return;
+  if (!small) thing.resize(dropSmallWords(thing, thing.size()));
   std::vector<std::vector<std::string>> q;
   for (size_t i = 0; i < thing.size(); ++i) q.push_back(typing && i + 1 == thing.size() ? typingAlternatives(thing[i]) : std::vector<std::string>{thing[i]});
   std::vector<Found> found;
@@ -580,7 +584,9 @@ void SearchIndex::searchIn(std::vector<std::string> thing, bool typing, const st
           if (std::fabs(pos.lat - w.pos.lat) * 111.0 > w.reachKm) continue;
           const double km = distanceM(pos, w.pos) / 1000.0;
           if (km > w.reachKm) continue;
-          double c = w.cost + (w.region ? 0.0 : 3 * std::log2(1 + km / w.sizeKm));
+          double c = w.cost;
+          // Out of the town it soon stops being "in" it, even when it is nearer to the car.
+          if (!w.region) c += 3 * std::log2(1 + km / w.sizeKm) + std::max(0.0, km - 2 * w.sizeKm - 3);
           // Its own line names the place.
           if (!w.name.empty() && std::string_view(str(rw.context)).find(w.name) != std::string_view::npos) c -= 3;
           best = std::min(best, c);
@@ -602,7 +608,7 @@ void SearchIndex::searchIn(std::vector<std::string> thing, bool typing, const st
           n += m;
           if (covers(q, Words(have.data(), n), &lastExact, typing)) tier = text.data() == what.data() ? 2 : 3;
         }
-        if (tier < 0) continue;
+        if (tier < 0 || (small && tier > 1)) continue;  // "the street" is not a church of St Thomas the Martyr
         static constexpr double kTierCost[] = {0, 4, 8, 12};
         double score = best + cost + kTierCost[tier] + (lastExact ? 0 : 12);
         // "ashford kent" is the town before the roads called after it.
@@ -834,7 +840,17 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
   const auto asked = words(trimmed);
   if (pc.empty() && trimmed.size() >= 4 && !asked.empty() && asked.size() <= 4 && !inPlace) {
     std::vector<Result> exact, meant;
-    for (const SearchIndex* ix : indexes) ix->placesCalled(joined(asked), near, 0, exact);
+    // The biggest town or city that starts like this: it is likely being typed ("lond").
+    const SearchIndex::PlaceName* begun = nullptr;
+    const SearchIndex* begunIn = nullptr;
+    int size = -1;
+    for (const SearchIndex* ix : indexes) {
+      ix->placesCalled(joined(asked), near, 0, exact);
+      for (const auto& p : ix->placesStarting(joined(asked))) {
+        const Row rw = row(ix->entryBase_, p.entry);
+        if (rw.kind <= static_cast<uint8_t>(Kind::Town) && rw.importance > size) begun = &p, begunIn = ix, size = rw.importance;
+      }
+    }
     const bool street = std::any_of(out.begin(), out.end(), [&](const Result& r) { return r.kind > Kind::Locality && words(r.name) == asked; });
     if (!exact.empty() || !street)
       for (const SearchIndex* ix : indexes) ix->placesMeantBySlip(asked, near, meant);
@@ -847,13 +863,20 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
       at = most = 1;
     } else if (!asIs) {
       most = 3;  // nothing has these letters, so a place comes before a shop or street
-    } else if (std::vector<std::vector<std::string>> q; !out.empty()) {
+    } else {
+      std::vector<std::vector<std::string>> q;
       for (const auto& w : asked) q.push_back({w});
-      const auto have = words(out[0].name + " " + out[0].context);
       bool e;
-      if (covers(q, have, &e, false)) at = 3;  // whole words, so hardly a slip
-      // Otherwise it only begins like that: after the towns that do, which may be half typed.
-      else while (at < 2 && at < out.size() && out[at].kind <= Kind::Village && nameTier(q, words(out[at].name), &e) == 0) ++at;
+      // Whole words, so hardly a slip.
+      const bool wholly = covers(q, words(out[0].name + " " + out[0].context), &e, false);
+      if (wholly || begun) at = 3;
+      if (!wholly && begun) {
+        Result r = begunIn->result(begun->entry, 0, out[0].score, near);
+        if (r.kind == Kind::City) {
+          std::erase_if(out, [&](const Result& o) { return o.kind == r.kind && o.name == r.name && distanceM(o.pos, r.pos) < 300; });
+          out.insert(out.begin(), std::move(r));
+        }
+      }
     }
     if (meant.size() > most) meant.resize(most);
     out.insert(out.begin() + static_cast<std::ptrdiff_t>(std::min(at, out.size())), meant.begin(), meant.end());
