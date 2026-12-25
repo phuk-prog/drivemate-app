@@ -351,6 +351,13 @@ def main():
         if not best or not held or metres(P[0], w[2:4]) > 40 or metres(best["line"].p[0], w[2:4]) > 40:
             c["wrong turn left out"] += 1
             continue
+        a, b = best["line"].place(5), best["line"].place(35)
+        course = math.degrees(math.atan2((b[1] - a[1]) * math.cos(math.radians(a[0])), b[0] - a[0]))
+        if abs((course - w[6] + 180) % 360 - 180) > 110 or any(t[1] == "MAKE_UTURN" and metres(t[0], w[2:4]) < 300 for t in best["told"]):
+            c["they turn round"] += 1
+            if held["s"] > best["s"] + 120:
+                c["turning round saves two minutes"] += 1
+            continue
         # From where each starts; TomTom's clock for both.
         if apart(j, held)[1][0] < 60:
             again.append((held["s"] + 10) / (best["s"] + 10))
@@ -360,7 +367,9 @@ def main():
     print(f"{c['journeys']} journeys, {miles:,.0f} miles. TomTom gave no answer on {c['no answer']}.\n")
     print("| Is our way a good one, by TomTom's own clock? | Tested | Middle | Worst 5% | Within 3% of TomTom's best |\n|---|---|---|---|---|")
     print(quicker("New journeys", times))
-    print(quicker("After a wrong turn", again))
+    print(quicker("After a wrong turn, carrying on forwards", again))
+    print(f"\nAfter {c['they turn round']} other wrong turns TomTom turns round in the road at once, which we never tell a driver to do; "
+          f"at {c['turning round saves two minutes']} of them that saves over two minutes.")
     print(f"\nTomTom's map drove our whole route on {c['journeys'] - c['would not follow']} of {c['journeys']} journeys; "
           f"{100 * sum(off_road) / max(1, miles * 1609.344):.2f}% of the distance was not on its roads.\n")
     lim = c["limit same"] + c["limit ours higher"] + c["limit ours lower"]
