@@ -34,7 +34,7 @@ after that, and the figures here are from after. The arrow figure for "before" l
 | A big turn for a little bend | Every "keep" was drawn at 40 degrees and every "turn" at 90 | Drawn at the road's angle, within what the words say |
 | A hairpin for an ordinary turn | Two turns made into one had their angles added, though they share the metres between them | Measured from the way in to the way out |
 | Lanes missing | One lane without an arrow hid them all; a central gap or two arrows for one turn did too | A lane with no arrow goes ahead. Arrows are matched to the roads that leave, in order from the left |
-| Lanes late | From 300 yards in town | From 30 s away (440 to 660 yards), 1,100 yards at 50 mph and over, a mile on motorways |
+| Lanes late | From 300 yards in town | From 30 s away (440 to 660 yards), 1,100 yards at 50 mph and over, a mile on motorways. From 25 Dec 2026 as Waze: 1,100 yards on both, 550 yards elsewhere |
 | Which lane is best | All that would do looked alike, and every arrow in a shared lane was lit | The ones that suit the next turn too are on a bright tile; only the arrow to follow is lit |
 | Main road turns a corner, nothing said | Same road number on both sides | "Turn left to stay on the A57" |
 | Roundabout exit one too low | Ways into retail parks and services were not counted | Counted |
@@ -47,7 +47,7 @@ after that, and the figures here are from after. The arrow figure for "before" l
   the card's place for that junction with "Straight on", and the next real turn waits on the line below. It is said only when the
   left lane itself leaves ("In 200 yards, use the right two lanes to stay on the A34").
 - **Staying on a motorway past a lane that leaves** (four lanes, the left one goes to the exit, three go on). Never a "keep right"
-  arrow: the road does not turn. The lanes come up a mile before with "Stay on the M6", and the voice says once "In half a mile, use
+  arrow: the road does not turn. The lanes come up 1,100 yards before with "Stay on the M6", and the voice says once "In half a mile, use
   the right three lanes to stay on the M6". Android Auto shows the same.
   - Where the map has no painted arrows but has the number of lanes (4, then 3 after the exit), the lanes come from that, staying on
     or leaving. Where the arrows and the number differ, the arrows count.
@@ -111,3 +111,26 @@ few metres in the map. All fixed; both sets pass every mark.
 - HERE's kit for app makers gives both: the lanes for the next turn, and the lanes where the car is.
 - Google's newest version, in one car model, uses its camera to see the car's own lane (press). A phone app cannot.
 - None says publicly what it does in the last few hundred yards where a lane opens. This was read, not driven.
+
+## Marked against photos of the road, 25 December 2026
+
+Everything above compares DriveMate with the map, or with engines that use the same map. This compares it with the road.
+`tools/guidance/reference/road-key.tsv` holds 117 junctions, read by eye from KartaView street photos before looking at the
+app's answer. `tools/guidance/road_key.py` marks a guidance dump against it, and CI runs it.
+
+| | Right | Wrong lanes | Missing | Shown, not needed |
+|---|---|---|---|---|
+| Build 211 | 103 (88.0%) | 8 | 6 | 0 |
+| Now, without lanes taken from these photos | 105 (89.7%) | 7 | 5 | 0 |
+| Now | 108 (92.3%) | 7 | 2 | 0 |
+
+- 170 junctions were looked at; 53 were left out: road works, or the lanes could not be seen.
+- As first read, 81% matched. Each miss was then looked at larger, and nine readings were wrong or against the rules (listed
+  in the file). Matches were not looked at again, so the score may be a little kind.
+- One fault was the app's: arrows on the map for fewer lanes than the road has (M6 junction 21A) hid the lanes. Now the
+  number of lanes counts. It changed 7 places on 1,165 journeys. It was found on the first 73; the 44 read afterwards did not gain.
+- The nine left come from the map: a lane too few or too many (M74, M60 twice, M27, A1(M), M1), arrows that differ (M25), or
+  none (A5, A92).
+- Three junctions were put right from their own photos (`uk-lanes-checked.tsv`), so they no longer test anything.
+- Lanes painted with a road number ("A5 E", Weeford Island) cannot be written as arrows. Trying it lit the wrong lane, so it was
+  taken out.

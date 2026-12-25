@@ -805,3 +805,38 @@ TEST(guidance_staying_on_a_motorway_past_a_lane_that_leaves) {
   m6(3, "4", "");
   CHECK(drive(1200).passes.empty());
 }
+
+// A bus lane is there to be counted, never to be used; a road where only it differs has nothing to choose.
+TEST(guidance_bus_lane_is_never_one_to_use) {
+  const auto left = dm::lanesTo("bus|left;through|through", -90.0, {0.0});
+  CHECK(left.use == std::vector<bool>({false, true, false}));
+  CHECK_EQ(dm::laneAdvice(left), std::string("Use the middle lane"));
+  CHECK(dm::lanesTo("bus|right|right", 90.0, {0.0}).use.empty());
+  const auto side = dm::Roadside::parse("O\t1\tbus|through|through\nO\t2\tbus|through|right\nO\t3\t-\n");
+  CHECK(side.oneWayLanes(1) && *side.oneWayLanes(1) == "bus|through|through");
+  CHECK(side.oneWayLanes(3) && side.oneWayLanes(3)->empty());
+  CHECK(side.oneWayLanes(4) == nullptr);
+  FakeTags t;
+  for (int64_t id : {1, 2, 3}) t.way(id, {{"highway", "primary"}, {"ref", "A6"}, {"oneway", "yes"}, {"turn:lanes", id == 1 ? "through|through|through" : "through|through|right"}});
+  t.way(9, {{"highway", "secondary"}, {"name", "Side Road"}});
+  auto r = route({at(180, 900), at(180, 400), kC, at(0, 500)}, {1, 2, 3});
+  r.exits[1] = {{9, 90.0}};
+  r.exits[2] = {{9, 90.0}};
+  r.choices[1] = r.choices[2] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back(), nullptr, &side);
+  // At the first side road every car lane goes on; at the second the right one does not, and the left one we are in does.
+  CHECK_EQ(g.passes.size(), static_cast<size_t>(1));
+  if (!g.passes.empty()) {
+    CHECK(g.passes[0].lanes.use == std::vector<bool>({false, true, false}));
+    CHECK(!g.passes[0].say);
+  }
+}
+
+// As Waze: 1 km on motorways and fast roads, 500 m elsewhere.
+TEST(guidance_lanes_show_from_as_far_as_waze) {
+  dm::RoadPiece m;
+  m.refStyle = dm::RefStyle::Motorway;
+  CHECK_NEAR(dm::laneRangeM(m, 70), 1000, 0.1);
+  CHECK_NEAR(dm::laneRangeM(dm::RoadPiece{}, 60), 1000, 0.1);
+  CHECK_NEAR(dm::laneRangeM(dm::RoadPiece{}, 30), 500, 0.1);
+}

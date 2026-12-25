@@ -227,6 +227,13 @@ fun LaneStrip(lanes: com.drivemate.app.engine.Navigation.Lanes, modifier: Modifi
 
 @Composable
 internal fun LaneArrow(arrows: String, use: Boolean, best: Boolean, follow: String, size: Dp) {
+    if (arrows == "bus") {
+        // A bus lane: there, so the lanes can be counted, and never one to use.
+        Box(Modifier.size(size, size * 1.1f), contentAlignment = Alignment.Center) {
+            Text("BUS", color = Color(0xFF8A9BB5), fontSize = (size.value * 0.28f).sp, fontWeight = FontWeight.Bold)
+        }
+        return
+    }
     Canvas(Modifier.size(size, size * 1.1f)) {
         if (best) drawRoundRect(Color(0xFF1F6FEB), cornerRadius = androidx.compose.ui.geometry.CornerRadius(this.size.width * 0.18f))
         inset(this.size.width * 0.05f, this.size.height * 0.06f) {

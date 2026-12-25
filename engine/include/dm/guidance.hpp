@@ -197,7 +197,7 @@ void followArrows(LaneHint& lanes, double turnDeg);
 std::string withLanes(const std::string& instruction, const std::string& advice);
 
 // How far ahead of a junction its lanes matter: early enough to change lane in traffic, near enough to be about this junction.
-double laneRangeM(const RoadPiece& road, int speedLimitMph, double speedMps);
+double laneRangeM(const RoadPiece& road, int speedLimitMph);
 
 // "1st", "2nd", "3rd", "4th", ...
 std::string ordinal(int n);

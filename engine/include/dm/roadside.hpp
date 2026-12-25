@@ -41,6 +41,13 @@ class Roadside {
   // to `node` along the two-way road `way`; "" when not known.
   const std::string& lanesTowards(int64_t way, int64_t node) const;
 
+  // The same for a one-way road with a bus or cycle lane: the arrows as they are for a car, a bus lane as "bus". Null when
+  // the road details have it right.
+  const std::string* oneWayLanes(int64_t way) const {
+    const auto it = oneWay_.find(way);
+    return it == oneWay_.end() ? nullptr : &it->second;
+  }
+
   size_t laneRoadCount() const { return lanes_.size(); }
   size_t cameraCount() const { return cameras_.size(); }
   size_t zoneCount() const { return zones_.size(); }
@@ -51,6 +58,7 @@ class Roadside {
     std::string forward, backward;
   };
   std::unordered_map<int64_t, Lanes> lanes_;
+  std::unordered_map<int64_t, std::string> oneWay_;
   std::vector<Camera> cameras_;
   std::vector<Zone> zones_;
   std::unordered_map<int64_t, std::vector<int>> cells_;  // cameras by 0.01 degree square

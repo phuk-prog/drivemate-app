@@ -156,10 +156,12 @@ Score drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon t
       const auto count = [&](double m) {
         const size_t k = static_cast<size_t>(std::lower_bound(at.begin(), at.end(), m) - at.begin());
         if (k < 1 || k >= at.size()) return 0;
-        // Arrows painted lane by lane are surer than the bare number, where the map has both.
+        // Arrows painted lane by lane are surer than the bare number, unless they are for fewer lanes: then one was missed
+        // (so in photos of the M6 at junction 21A and the A1(M) at Bramham).
         const dm::Tags& t = *w.tags.way(r.ways[k - 1]);
         const std::string& paint = t.get("turn:lanes");
-        return paint.empty() ? std::atoi(t.get("lanes").c_str()) : static_cast<int>(std::count(paint.begin(), paint.end(), '|')) + 1;
+        const int number = std::atoi(t.get("lanes").c_str());
+        return paint.empty() ? number : std::max(number, static_cast<int>(std::count(paint.begin(), paint.end(), '|')) + 1);
       };
       const int road = count(along);
       if (road > 0 && road == count(along - 40) && road == count(along + 40)) {

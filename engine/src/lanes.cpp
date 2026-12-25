@@ -46,9 +46,12 @@ LaneHint lanesTo(const std::string& v, double ours, std::vector<double> others) 
   if (v.find('|') == std::string::npos) return h;  // one lane is no choice
   h.arrows = split(v, '|');
   bool painted = false;
+  size_t cars = 0;
   std::vector<std::string> kinds;  // each arrow there is, left to right
   for (std::string& lane : h.arrows) {
     if (lane.empty()) lane = "none";
+    if (lane == "bus") continue;  // not for a car, whatever is painted in it
+    ++cars;
     painted |= lane != "none";
     for (const std::string& a : split(lane, ';'))
       if (!std::isnan(pointsTo(a)) && std::find(kinds.begin(), kinds.end(), plain(a)) == kinds.end()) kinds.push_back(plain(a));
@@ -118,7 +121,7 @@ LaneHint lanesTo(const std::string& v, double ours, std::vector<double> others) 
     used += !way.empty();
   }
   // Nothing to choose, or nothing known.
-  if (used == 0 || used == h.arrows.size()) return LaneHint{};
+  if (used == 0 || used == cars) return LaneHint{};
   return h;
 }
 
@@ -126,22 +129,23 @@ LaneHint lanesFor(const std::string& v, int dir) {
   // The arrows for a side, whatever roads there are.
   const std::vector<std::string> lanes = v.empty() ? std::vector<std::string>{} : split(v, '|');
   LaneHint h;
-  size_t used = 0;
+  size_t used = 0, cars = 0;
   bool painted = false;
   for (const std::string& lane : lanes) {
+    cars += lane != "bus";
     std::string way;
     for (const std::string& a : split(lane, ';')) {
       const double p = pointsTo(a);
       if (std::isnan(p)) continue;
       if (dir < 0 ? p < 0.0 : dir > 0 ? p > 0.0 && a != "reverse" : p == 0.0) way = a.empty() ? "none" : a;
     }
-    painted |= !lane.empty() && lane != "none";
+    painted |= !lane.empty() && lane != "none" && lane != "bus";
     h.arrows.push_back(lane.empty() ? "none" : lane);
     h.follow.push_back(way);
     h.use.push_back(!way.empty());
     used += !way.empty();
   }
-  if (!painted || used == 0 || used == lanes.size()) return LaneHint{};
+  if (!painted || used == 0 || used == cars) return LaneHint{};
   return h;
 }
 
@@ -177,10 +181,9 @@ std::string withLanes(const std::string& text, const std::string& advice) {
   return place.empty() ? joined : place + lower(joined);
 }
 
-double laneRangeM(const RoadPiece& road, int mph, double speed) {
-  if (road.refStyle == RefStyle::Motorway) return 1609.344;
-  if (mph >= 50) return 1000.0;
-  return std::clamp(speed * 30.0, 400.0, 600.0);
+double laneRangeM(const RoadPiece& road, int mph) {
+  // As Waze does: 1 km on motorways and fast roads, 500 m elsewhere.
+  return road.refStyle == RefStyle::Motorway || mph >= 50 ? 1000.0 : 500.0;
 }
 
 void preferLane(LaneHint& h, int side, int lanes) {

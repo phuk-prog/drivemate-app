@@ -47,6 +47,13 @@ Roadside Roadside::parse(const std::string& text) {
                                                              forward == "-" ? "" : forward, backward == "-" ? "" : backward};
       continue;
     }
+    if (line[0] == 'O') {
+      if (const size_t tab = line.find('\t', 2); tab != std::string::npos) {
+        const std::string lanes = line.substr(tab + 1);
+        r.oneWay_[std::strtoll(line.c_str() + 2, nullptr, 10)] = lanes == "-" ? "" : lanes;
+      }
+      continue;
+    }
     std::vector<double> v;
     const char* p = line.c_str() + 2;
     for (char* end = nullptr;; p = end) {

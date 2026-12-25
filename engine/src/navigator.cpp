@@ -510,7 +510,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
   }
 
   // A junction on the way to that step where some lanes leave the road. Not once the step's own lanes matter more.
-  s.laneRangeM = laneRangeM(s.road, s.speedLimitMph, est.speedMps);
+  s.laneRangeM = laneRangeM(s.road, s.speedLimitMph);
   // Lanes that are up stay up (slowing down shortens the range), and a card is not shown for a moment only to
   // be replaced by them.
   if (newStep) lanesUp_ = false;
@@ -528,7 +528,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
     if (along < guidance_.passes[k].fromM) break;
     // Someone has to move over: as early as for a turn.
     const double share = guidance_.passes[k].say && s.road.motorway ? 1.0 : 0.5;
-    if ((to <= share * laneRangeM(s.road, s.speedLimitMph, est.speedMps) * (newStep ? 1.3 : 1.0) || passNow_ == k) && (s.stepIndex < 0 || to < s.toStepM) && !stepNear) s.passIndex = k, s.toPassM = to;
+    if ((to <= share * laneRangeM(s.road, s.speedLimitMph) * (newStep ? 1.3 : 1.0) || passNow_ == k) && (s.stepIndex < 0 || to < s.toStepM) && !stepNear) s.passIndex = k, s.toPassM = to;
     break;
   }
   passNow_ = s.passIndex;
