@@ -140,7 +140,7 @@ app's answer. `tools/guidance/road_key.py` marks a guidance dump against it, and
 | Source | Lanes | Use |
 |---|---|---|
 | Street photos (`road_key.py`) | What is painted | The answer key. Runs in CI |
-| TomTom (`tomtom_lanes.py`) | Its own map, with the lane to follow | Best other map to mark. Needs a key that gives lanes. Its terms (11.6.10) ban comparing with competitors without written approval; the owner says he has it (25 Dec 2026). Only the marks are kept |
+| TomTom (Settings > Compare lanes, or `tomtom_lanes.py`) | Its own map, with the lane to follow | Best other map to mark. Needs a key that gives lanes. Its terms (11.6.10) ban comparing with competitors without written approval; the owner says he has it (25 Dec 2026). Only the marks are kept |
 | National Highways (`national_highways.py`) | Number of lanes, England's motorways and main A roads, updated daily, open licence | Places to look at |
 | HERE | Its web routing gives no lanes; only the paid Navigate kit does. Its terms ban using it to improve a competing product | Not used |
 | Valhalla, OSRM, GraphHopper | The same OpenStreetMap as ours | Tests our rules, not the map |

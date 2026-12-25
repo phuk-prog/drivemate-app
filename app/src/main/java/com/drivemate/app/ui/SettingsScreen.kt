@@ -57,6 +57,8 @@ fun SettingsScreen(
     testHere: suspend (String) -> String,
     /** What the TomTom key has been asked for this month, or "". */
     keyUse: String = "",
+    /** Marks TomTom's lanes and DriveMate's at real junctions, saying how far it has got; null leaves it out. */
+    compareLanes: (suspend ((String) -> Unit) -> String)? = null,
     onBack: () -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -139,6 +141,7 @@ fun SettingsScreen(
                 )
                 KeyRow("TomTom key", v.tomtomKey, { k -> onChange { it.copy(tomtomKey = k) } }, testTomTom)
                 if (v.tomtomKey.isNotBlank() && keyUse.isNotBlank()) Text("Used this month on this phone: $keyUse.", color = c.textMuted, fontSize = 14.sp)
+                if (v.tomtomKey.isNotBlank() && compareLanes != null) CompareLanes(compareLanes)
                 KeyRow("HERE key (search only)", v.hereKey, { k -> onChange { it.copy(hereKey = k) } }, testHere)
             }
             offlineCard()
@@ -223,6 +226,41 @@ private fun SavedLine(label: String, value: String?, onClear: () -> Unit) {
             Text(value ?: "Not set (set it from Home)", color = c.textMuted, fontSize = 14.sp)
         }
         if (value != null) TextButton(onClick = onClear) { Text("Clear", color = c.route) }
+    }
+}
+
+/** TomTom's lanes against DriveMate's at real junctions; the result can be sent on. */
+@Composable
+private fun CompareLanes(run: suspend ((String) -> Unit) -> String) {
+    val c = LocalDmColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var said by remember { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Compare lanes", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text("Marks TomTom's lanes and DriveMate's at 117 real junctions. Takes about a minute: stay on this screen.", color = c.textMuted, fontSize = 14.sp)
+        said?.let { Text(it, color = c.text, fontSize = 14.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                said = "Starting…"
+                scope.launch {
+                    said = try {
+                        run { said = it }
+                    } catch (e: java.io.IOException) {
+                        "Stopped: " + (e.message ?: "no answer, check the signal")
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text("Compare", color = c.route) }
+            val done = said
+            if (!busy && done != null) TextButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, done)
+                context.startActivity(Intent.createChooser(send, "Send the result"))
+            }) { Text("Send the result", color = c.route) }
+        }
     }
 }
 

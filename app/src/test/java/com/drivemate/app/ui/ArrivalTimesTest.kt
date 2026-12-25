@@ -48,4 +48,19 @@ class ArrivalTimesTest {
         rule.onNodeWithText("Start learning again").performScrollTo().performClick()
         assertTrue(v.driveRatios.isEmpty())
     }
+
+    @Test fun lanes_can_be_compared_with_the_key_and_the_result_sent() {
+        val held = androidx.compose.runtime.mutableStateOf(Settings.Values())
+        rule.setContent {
+            DriveMateTheme {
+                SettingsScreen(v = held.value, onChange = { held.value = it(held.value) }, offlineCard = {}, mapsCard = {}, gpsCard = {}, testTomTom = { "" }, testHere = { "" },
+                    compareLanes = { say -> say("1 of 117"); "117 real junctions" }, onBack = {})
+            }
+        }
+        rule.onNodeWithText("Compare").assertDoesNotExist()
+        held.value = held.value.copy(tomtomKey = "test-only")
+        rule.onNodeWithText("Compare").performScrollTo().performClick()
+        rule.onNodeWithText("117 real junctions").performScrollTo()
+        rule.onNodeWithText("Send the result").performScrollTo()
+    }
 }

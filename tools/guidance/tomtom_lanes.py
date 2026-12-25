@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""TomTom's lanes marked against the road key, beside DriveMate's marks (tools/guidance/reference/road-key-roads.tsv).
+"""TomTom's lanes marked against the road key, beside DriveMate's marks (app/src/main/assets/roadside/lane-compare.tsv).
 
 Needs TomTom's approval to compare, and a key that gives lanes. The key is never in this file or its output: in a cloud
 session it is a network secret for api.tomtom.com (header TomTom-Api-Key), elsewhere the TOMTOM_KEY variable.
-Only marks are printed; TomTom's lanes are not kept and must not go into our map. Same rules as road_key.py.
+Only marks are printed; TomTom's lanes are not kept and must not go into our map. Same rules as online/LaneCompare.kt.
 
   python3 tools/guidance/tomtom_lanes.py [--first N]
 """
@@ -55,7 +55,7 @@ def mark(row, pts, lanes):
     return 'right' if any(fits(s[2], total, use) for s in near+before) else 'wrong lanes'
 
 def main():
-    rows = [l.rstrip('\n').split('\t') for l in open('tools/guidance/reference/road-key-roads.tsv') if l[0] != '#']
+    rows = [l.rstrip('\n').split('\t') for l in open('app/src/main/assets/roadside/lane-compare.tsv') if l[0] != '#']
     if '--first' in sys.argv: rows = rows[:int(sys.argv[sys.argv.index('--first')+1])]
     got, seen, failed = [], 0, 0
     for r in rows:

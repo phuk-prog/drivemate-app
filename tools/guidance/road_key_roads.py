@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The road key with the road to each junction, for tomtom_lanes.py.
+"""The road key with the road to each junction, for tomtom_lanes.py and Settings > Compare lanes.
 
-  python3 tools/guidance/road_key_roads.py GUIDANCE.jsonl > tools/guidance/reference/road-key-roads.tsv
+  python3 tools/guidance/road_key_roads.py GUIDANCE.jsonl > app/src/main/assets/roadside/lane-compare.tsv
 
 Each line: n, road, kind (stay or turn), total lanes, our lanes, need, DriveMate's mark, junction lat, lon, then the
 road from 900 m before to 500 m after it as lat,lon;lat,lon... Rebuild when road_key.py gives different marks.

@@ -72,6 +72,17 @@ class Online(
     fun incidents(south: Double, west: Double, north: Double, east: Double): List<OnlineIncident>? =
         runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Incidents) { t.incidents(south, west, north, east) } } }.getOrNull()
 
+    /** Marks TomTom's lanes and ours at real junctions. [say]: how far it has got. */
+    suspend fun compareLanes(junctions: String, say: (String) -> Unit): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val t = tomtom() ?: throw java.io.IOException("no TomTom key")
+        val c = LaneCompare(junctions)
+        use.forgetRefusals(KeyUse.Service.Facts)
+        c.run({ path ->
+            kotlinx.coroutines.delay(250) // a few a second is all a free key allows
+            use.ask(KeyUse.Service.Facts) { t.roadFacts(path, listOf("lanes")) }
+        }) { k -> say("$k of ${c.junctions.size}") }
+    }
+
     /** What a key turned out not to give, and when to try again: a refusal can also mean the free requests are used up. */
     private val lacks = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun lacking(what: String) = (lacks[what] ?: 0L) > System.currentTimeMillis()
