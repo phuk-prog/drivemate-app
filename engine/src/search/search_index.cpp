@@ -524,6 +524,15 @@ void SearchIndex::placesMeant(std::span<const std::string> typed, bool typing, s
     out.push_back(w);
   };
   const size_t before = out.size();
+  // "burton on trent" for Burton upon Trent, and the other way round.
+  for (size_t n = 1; n + 1 < typed.size(); ++n)
+    if (typed[n] == "on" || typed[n] == "upon") {
+      std::vector<std::string> other(typed.begin(), typed.end());
+      other[n] = typed[n] == "on" ? "upon" : "on";
+      const std::string want = joined(other);
+      for (const PlaceName& p : placesStarting(want))
+        if (placeText_[p.text + want.size()] == '\0') add(p.entry, 0);
+    }
   std::vector<uint32_t> begun;
   if (typed.size() > 1 || key.size() > 1)
     for (const PlaceName& p : placesStarting(key)) {
@@ -568,7 +577,9 @@ void SearchIndex::searchIn(std::vector<std::string> thing, bool typing, const st
                            uint32_t* budget) const {
   // The small words are kept when there is nothing else to go by ("the street"); "road" alone is nothing at all.
   const auto weak = [](const std::string& w) { return isRoadWord(w) || isSmallWord(w); };
-  const bool small = std::all_of(thing.begin(), thing.end(), weak);
+  // But "grove road" and "park avenue" are names, though every word of them is a kind of road.
+  const bool roads = thing.size() > 1 && std::all_of(thing.begin(), thing.end(), [](const std::string& w) { return isRoadWord(w); });
+  const bool small = !roads && std::all_of(thing.begin(), thing.end(), weak);
   if (small && std::none_of(thing.begin(), thing.end(), [](const std::string& w) { return isSmallWord(w); })) return;
   if (!small) thing.resize(dropSmallWords(thing, thing.size()));
   std::vector<std::vector<std::string>> q;
@@ -578,7 +589,7 @@ void SearchIndex::searchIn(std::vector<std::string> thing, bool typing, const st
   std::vector<std::string> have, more;
   uint32_t spent = 0;
   for (size_t i = 0; i < q.size(); ++i) {
-    if (isRoadWord(thing[i])) continue;
+    if (isRoadWord(thing[i]) && !(roads && i == 0)) continue;
     for (const auto& a : q[i]) {
       const auto r = typing && i + 1 == q.size() ? wordRange(a) : wholeWordRange(a);
       for (uint32_t k = r.first; k < r.second; ++k) {

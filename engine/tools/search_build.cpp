@@ -287,6 +287,13 @@ int main(int argc, char** argv) {
       entries.push_back({p.name, big ? "" : areaOf(grid, p.pos, &p), p.kind, placeImportance(p), p.pos});
     }
     std::fprintf(stderr, "places: %zu\n", placeList.size());
+    // Where each street is that is in already, by its words.
+    std::unordered_map<std::string, std::vector<LatLon>> have;
+    const auto wordsOf = [](const std::string& name) {
+      std::string k;
+      for (const auto& w : dm::search::words(name)) k += w + ' ';
+      return k;
+    };
 
     if (!core.empty() && !ways.empty()) {
       auto rc = dm::RoutingCore::open(core);
@@ -339,6 +346,8 @@ int main(int argc, char** argv) {
             if (dm::distanceM(m, centre) < dm::distanceM(best, centre)) best = m;
           const auto imp = static_cast<uint8_t>(std::min(255, 40 * c.rank + std::min(c.n, 40)));
           entries.push_back({name, areaOf(grid, best), Kind::Street, imp, best});
+          auto& at = have[wordsOf(name)];
+          at.insert(at.end(), c.members.begin(), c.members.end());
           ++streets;
         }
       }
@@ -384,6 +393,18 @@ int main(int argc, char** argv) {
       size_t n = 0;
       for (const auto& h : houses) n += h.houses.size();
       std::fprintf(stderr, "house numbers: %zu in %zu streets\n", n, houses.size());
+      // Streets that people live or shop on and no car may drive down (a parade, a private close): found all the same,
+      // and the route goes to the nearest road.
+      size_t walked = 0;
+      for (const auto& h : houses) {
+        if (h.houses.empty() || h.name.empty()) continue;
+        const LatLon at = h.houses[h.houses.size() / 2].pos;
+        const auto known = have.find(wordsOf(h.name));
+        if (known != have.end() && std::any_of(known->second.begin(), known->second.end(), [&](LatLon p) { return dm::distanceM(p, at) < 1000; })) continue;
+        entries.push_back({h.name, h.context, Kind::Street, 1, at});
+        ++walked;
+      }
+      std::fprintf(stderr, "streets known only by their addresses: %zu\n", walked);
     }
     dm::search::writeIndex(out, std::move(entries), std::move(pcs), std::move(houses));
     std::fprintf(stderr, "wrote %s in %.0f s\n", out.c_str(),
