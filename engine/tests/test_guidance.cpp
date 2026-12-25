@@ -68,7 +68,7 @@ TEST(guidance_roundabout_counts_public_roads_clockwise) {
   CHECK(s != nullptr);
   if (!s) return;
   CHECK_EQ(s->roundaboutExit, 2);
-  CHECK_EQ(s->text, std::string("At the roundabout, take the 2nd exit onto the B4000"));
+  CHECK_EQ(s->text, std::string("At the roundabout, take the 2nd exit onto East Road, the B4000"));
   CHECK_EQ(s->roundaboutExitsAtM.size(), static_cast<size_t>(1));
   // The arms as drawn on the card: in at the bottom, West Street on the left, out on the right.
   CHECK_EQ(s->ringArmsDeg.size(), static_cast<size_t>(2));
@@ -439,7 +439,7 @@ TEST(guidance_the_slip_before_a_turn_is_part_of_the_turn) {
   const dm::Step* s = find(g, dm::Maneuver::Right);
   CHECK(s != nullptr);
   if (!s) return;
-  CHECK_EQ(s->text, std::string("Turn right onto the A560"));
+  CHECK_EQ(s->text, std::string("Turn right onto Stockport Road, the A560"));
   CHECK(std::fabs(s->atM - 300) < 2);        // from where the slip starts...
   CHECK(std::fabs(s->leaveAtM - 318) < 2);   // ...until the turn is made
 }

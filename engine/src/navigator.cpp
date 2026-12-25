@@ -17,6 +17,14 @@ std::string lowerFirst(std::string s) {
   return s;
 }
 
+// "turn right onto Hibel Road, the A537" said after another instruction: the name will do, the number comes in its turn.
+std::string withoutNumber(const std::string& s) {
+  const size_t p = s.rfind(", the ");
+  if (p == std::string::npos || p + 7 >= s.size() || (s[p + 6] != 'A' && s[p + 6] != 'B') ||
+      !std::isdigit(static_cast<unsigned char>(s[p + 7])) || s.find(' ', p + 6) != std::string::npos || s.find(" onto ") > p) return s;
+  return s.substr(0, p);
+}
+
 bool fastRoad(const RoadPiece& r) { return r.motorway || r.speedLimitMph >= 60; }
 
 }  // namespace
@@ -219,7 +227,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
       // Said once; nothing to add.
     } else if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
       // Two in a row: "then at the next roundabout".
-      std::string next = lowerFirst(n.text);
+      std::string next = lowerFirst(withoutNumber(n.text));
       if (n.type == Maneuver::Roundabout && s.type == Maneuver::Roundabout && next.rfind("at the roundabout", 0) == 0) next = "at the next roundabout" + next.substr(17);
       text += ", then " + next;
       // A short turn immediately followed by another on the same side can
@@ -229,7 +237,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
         const Step& next = guidance_.steps[k + 2];
         // Name the road too: "then turn right onto the A302", not a vague "then right again".
         if (next.type == n.type && next.atM - n.atM <= 30.0 && text.size() <= 90)
-          text += ", then " + lowerFirst(next.text);
+          text += ", then " + lowerFirst(withoutNumber(next.text));
       }
     } else if (gap < std::max(120.0, speed * 10.0) && n.type == Maneuver::Arrive) {
       text += ", then your destination is ahead";
@@ -780,9 +788,9 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
       if (text == lastSpoken_) return;
       const size_t then = lastSpoken_.rfind(", then ");
       if (then != std::string::npos) {
-        const std::string tail = lastSpoken_.substr(then + 7);
-        if (tail.size() == text.size() &&
-            std::equal(tail.begin(), tail.end(), text.begin(),
+        const std::string tail = lastSpoken_.substr(then + 7), now = withoutNumber(text);
+        if (tail.size() == now.size() &&
+            std::equal(tail.begin(), tail.end(), now.begin(),
                        [](char a, char b) { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); }))
           return;
       }

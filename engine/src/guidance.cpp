@@ -83,6 +83,14 @@ std::string ontoName(const Tags& t) {
   return name;
 }
 
+// A road being turned onto, as its signs have it: "Hibel Road, the A537". The number alone says little where several roads
+// one after another carry it. Motorways go by number, and so does a road whose name is a sentence.
+std::string signedName(const Tags& t) {
+  const std::string shortly = ontoName(t), name = nameOf(t);
+  if (shortly.empty() || name.empty() || shortly == name || isMotorway(t) || name.find(refOf(t)) != std::string::npos || name.size() > 28) return shortly;
+  return name + ", " + shortly;
+}
+
 std::string displayRoad(const Tags& t) {
   const std::string name = nameOf(t);
   return name.empty() ? refOf(t) : name;
@@ -400,7 +408,7 @@ void fillRoad(Step& s, const Tags& out) {
 }
 
 std::string onto(const Tags& out) {
-  const std::string n = ontoName(out);
+  const std::string n = signedName(out);
   return n.empty() ? "" : " onto " + n;
 }
 
@@ -1142,7 +1150,11 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       std::string onto;
       for (const char* word : {" onto ", " to stay on "})
         if (const size_t p = b.text.find(word); p != std::string::npos) onto = b.text.substr(p + std::string(word).size());
-      if (!onto.empty()) onto = (onto == ontoName(*c.piece[static_cast<size_t>(a.point) - 1]) ? " to stay on " : " onto ") + onto;
+      if (!onto.empty()) {
+        const Tags& from = *c.piece[static_cast<size_t>(a.point) - 1];
+        const std::string was = ontoName(from);
+        onto = onto == was || onto == signedName(from) ? " to stay on " + was : " onto " + onto;
+      }
       if (a.lanes.arrows.empty()) a.lanes = b.lanes;
       a.text = a.type == Maneuver::UTurn ? "Make a U-turn" + onto
                : t < 50 ? std::string("Bear ") + (left ? "left" : "right") + onto
