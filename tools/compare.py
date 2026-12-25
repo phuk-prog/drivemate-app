@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""compare.py CORE_FOLDER [times] [lanes] [roads] [--each N]: DriveMate against other services, in one report.
+"""compare.py CORE_FOLDER [times] [junctions] [lanes] [roads] [--each N]: DriveMate against other services, in one report.
 
   times  journey times and distances, against OSRM, GraphHopper and Valhalla (stored answers, no key) and TomTom
+  junctions  TomTom on its own map: every turn, exit, lane and limit on the same road, and new routes after a wrong turn
   lanes  lanes at real junctions read from street photos: DriveMate, and TomTom beside it
   roads  lane counts on motorways and main A roads, against National Highways' open data (England)
 
-All three unless named. --each N: journeys of each length to ask an online service about (25; one request each).
+All unless named. --each N: journeys of each length to ask an online service about (25; one request each).
 CORE_FOLDER comes from tools/routing/fetch_core.py. Reads the whole UK, so allow about 5 GB of disk.
 
 A key is never in this repo or in the report. TomTom's is a network secret for api.tomtom.com (header TomTom-Api-Key) in a
@@ -140,6 +141,11 @@ def times(core, each):
     return out
 
 
+def junctions(core, each):
+    code, text = run(sys.executable, "tools/guidance/tomtom_route.py", core, BUILD, OUT, "--each", each)
+    return [text.strip()] if not code else ["## TomTom on its own map", "", "Skipped: " + text.strip().splitlines()[-1]]
+
+
 def lanes(core, dump):
     out = ["## Lanes at real junctions", "", "Marked against street photos, not against each other.", "", "```"]
     must(BUILD / "dm_guidance_dump", core / "uk.dmcore", core / "uk.dmcore.ways", ROOT / "tools/guidance/reference/road-key-journeys.tsv", SIDE, dump)
@@ -163,8 +169,8 @@ def main(args):
         at = args.index("--each")
         each = int(args[at + 1])
         del args[at:at + 2]
-    parts = args[1:] or ["times", "lanes", "roads"]
-    if not args or not set(parts) <= {"times", "lanes", "roads"}:
+    parts = args[1:] or ["times", "junctions", "lanes", "roads"]
+    if not args or not set(parts) <= {"times", "junctions", "lanes", "roads"}:
         raise SystemExit(__doc__)
     core = Path(args[0]).resolve()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -173,7 +179,7 @@ def main(args):
     report = [f"# DriveMate compared, {datetime.date.today():%d %b %Y}", ""]
     for part in parts:
         print(f"{part}...", file=sys.stderr)
-        report += (times(core, each) if part == "times" else {"lanes": lanes, "roads": roads}[part](core, OUT / f"{part}.jsonl")) + [""]
+        report += ({"times": times, "junctions": junctions}[part](core, each) if part in ("times", "junctions") else {"lanes": lanes, "roads": roads}[part](core, OUT / f"{part}.jsonl")) + [""]
     report += ["## Which services may be used", "", "| Service | Use it? | Why |", "|---|---|---|", *(f"| {a} | {b} | {c} |" for a, b, c in SERVICES)]
     text = "\n".join(report) + "\n"
     (OUT / "report.md").write_text(text)

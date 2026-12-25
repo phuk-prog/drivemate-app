@@ -41,33 +41,34 @@ def fits(on, total, use):
     return on == want and m < n and total in ('?', str(n))
 
 def mark(row, pts, lanes):
-    _, _, kind, total, use, need, _, la, lo, _ = row
+    """right, wrong lanes, or None where TomTom has no lanes to choose from there."""
+    _, _, kind, total, use, _, _, la, lo, _ = row
     at = [0.0]
     for a, b in zip(pts, pts[1:]): at.append(at[-1] + metres(a, b))
     here = at[min(range(len(pts)), key=lambda i: metres(pts[i], (float(la), float(lo))))]
-    gap = lambda s: max(at[s[0]]-here, here-at[s[1]], 0)
-    # Lanes with nothing to choose, or none to follow, are not shown to a driver.
-    shown = [s for s in lanes if any(s[2]) and not all(s[2])]
-    near = sorted((s for s in shown if gap(s) < (250 if kind == 'stay' else 40)), key=gap)
-    if not near: return 'missing' if need == 'yes' else 'right'
-    if need == 'no': return 'shown, not needed'
-    if use == '?': return 'right'
-    before = [s for s in shown if at[s[0]] < here and at[s[1]] >= here-120]
-    return 'right' if any(fits(s[2], total, use) for s in near+before) else 'wrong lanes'
+    # Lanes with nothing to choose, or none to follow, are no advice. Its lanes may stop well before the junction.
+    after = 250 if kind == 'stay' else 40
+    near = [s for s in lanes if any(s[2]) and not all(s[2]) and at[s[0]] <= here + after and at[s[1]] >= here - 250]
+    if not near: return None
+    return 'right' if any(fits(s[2], total, use) for s in near) else 'wrong lanes'
 
 def main():
     rows = [l.rstrip('\n').split('\t') for l in open('app/src/main/assets/roadside/lane-compare.tsv') if l[0] != '#']
+    # Only where the photo says which lanes, and a driver has to know. What TomTom's app would show elsewhere, its data does not say.
+    rows = [r for r in rows if r[4] != '?' and r[5] != 'no']
     if '--first' in sys.argv: rows = rows[:int(sys.argv[sys.argv.index('--first')+1])]
-    got, seen, failed = [], 0, 0
+    got, failed = [], 0
     for r in rows:
         a = ask([tuple(map(float, p.split(','))) for p in r[9].split(';')]); time.sleep(.25)
-        if a is None: failed += 1; continue
-        seen += bool(a[1]); got.append((r, mark(r, *a)))
-    print(f'{len(got)} junctions, {failed} with no answer, lanes of some kind near {seen}')
-    if not seen: sys.exit('This key gives no lanes')
-    for name, m in (('DriveMate', [r[6] for r, _ in got]), ('TomTom', [m for _, m in got])):
-        c = collections.Counter(m); print(f'{name:10}', ', '.join(f'{c[k]} {k}' for k in ('right', 'wrong lanes', 'missing', 'shown, not needed')))
-    for r, m in got:
-        if m != r[6]: print(f'  {r[0]:>4} {r[1]:8} {r[2]:5} DriveMate {r[6]:18} TomTom {m}')
+        if a is None: failed += 1
+        else: got.append((r, mark(r, *a)))
+    both = [(r, m) for r, m in got if m]
+    print(f'{len(got)} junctions where the photo settles the lanes, {failed} with no answer from TomTom')
+    if not both: sys.exit('This key gives no lanes')
+    ours = sum(r[6] == 'right' for r, _ in both); theirs = sum(m == 'right' for _, m in both)
+    print(f'TomTom has lanes at {len(both)} of them. On those same junctions: DriveMate right {ours}, TomTom right {theirs}')
+    print(f'DriveMate right on all {len(got)}: {sum(r[6] == "right" for r, _ in got)}')
+    print('Not a fair race: DriveMate was improved on these junctions, and TomTom was not.')
+    print('TomTom right and we are not: ' + (', '.join(f'{r[0]} {r[1]}' for r, m in both if m == 'right' and r[6] != 'right') or 'none'))
 
 if __name__ == '__main__': main()

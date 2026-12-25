@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       each:
-        description: 'TomTom journeys of each of 4 lengths (one request each)'
+        description: 'TomTom journeys of each length (about 9 requests for each one)'
         type: number
         default: 25
 
@@ -19,9 +19,8 @@ concurrency:
 
 jobs:
   compare:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       contents: write   # the draft release
     steps:
