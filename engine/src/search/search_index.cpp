@@ -258,7 +258,8 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
           std::vector<std::string> both = nameWords;
           const auto w = words(what);
           both.insert(both.end(), w.begin(), w.end());
-          if (covers(q, both, &lastExact)) tier = 2;
+          // Just that, and no more: as good as its name (the station, not "Paddington Station Car Park").
+          if (covers(q, both, &lastExact)) tier = both == qw ? 0 : 2;
         }
         if (tier < 0) {
           // The rest may name the area ("high st bath").

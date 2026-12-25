@@ -4,7 +4,7 @@
 Reads the raw OpenStreetMap file and writes what the offline search is built from (engine/tools/search_build.cpp):
 
   PLACES.tsv     named places to go: name, what it is, importance (0-255), lat, lon
-  ADDRESSES.tsv  what has a house number or a postcode: number, street, town, postcode, lat, lon (as on the map)
+  ADDRESSES.tsv  what has a house number, or a postcode of Northern Ireland or the islands: number, street, town, postcode, lat, lon (as on the map)
 
 The detailed map tiles were read before, but they leave out what the map does not draw: petrol stations, car parks,
 parks and most attractions were not in them at all.
@@ -191,6 +191,8 @@ def main():
                 for name in names(t, kind[0]):
                     places.append((name, kind[0], kind[1], lat, lon, size))
             number, postcode = t.get("addr:housenumber", ""), t.get("addr:postcode", "")
+            if not number and not postcode.upper().startswith(("BT", "IM", "JE", "GY")):
+                postcode = ""   # Great Britain's come from OS Code-Point Open
             # A line of houses with only its ends numbered says nothing about where the others are.
             if (number or postcode) and "addr:interpolation" not in t:
                 town = t.get("addr:city") or t.get("addr:town") or t.get("addr:village") or ""
