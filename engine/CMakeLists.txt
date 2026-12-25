@@ -142,6 +142,8 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   add_executable(dm_guidance_dump tools/guidance_dump.cpp)
   target_link_libraries(dm_guidance_dump PRIVATE dm_engine)
   # Average speeds against the Department for Transport's.
+  add_executable(dm_plan_dump tools/plan_dump.cpp)
+  target_link_libraries(dm_plan_dump PRIVATE dm_engine)
   add_executable(dm_eta_eval tools/eta_eval.cpp)
   target_link_libraries(dm_eta_eval PRIVATE dm_engine)
   add_executable(dm_data_delta tools/data_delta.cpp)
