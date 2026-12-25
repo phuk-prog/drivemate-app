@@ -794,12 +794,14 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     }
     return false;
   };
-  if ((said & kAct) && !(said & kNow) && k == lastSpokenStep_ && shortTurn(st.type) && !est.coasting && !fast && s.speedLimitMph <= 40 &&
+  // Another turn straight after: two short calls on top of each other would be muddled.
+  const bool alone = static_cast<size_t>(k) + 1 >= steps.size() || steps[k + 1].type == Maneuver::Arrive || steps[k + 1].atM - st.atM > 80.0;
+  if (alone && (said & kAct) && !(said & kNow) && k == lastSpokenStep_ && shortTurn(st.type) && !est.coasting && !fast && s.speedLimitMph <= 40 &&
       est.speedMps > 2.0 && d >= 12.0 && d <= cfg_.remindM + v * 0.7 && !wayOffBefore()) {
     said |= kNow;
-    if (est.t - lastPromptT_ >= 1.0 + static_cast<double>(lastSpoken_.size()) / 14.0) {
+    if (est.t - lastPromptT_ >= std::max(4.0, 1.0 + static_cast<double>(lastSpoken_.size()) / 14.0)) {
       s.say.push_back(shortTurn(st.type));
-      lastPromptT_ = est.t + 1.6 - cfg_.minPromptGapS;  // two words: the next one may follow after 1.6 s
+      lastPromptT_ = est.t;
     }
     return;
   }

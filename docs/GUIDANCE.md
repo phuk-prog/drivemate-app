@@ -26,7 +26,7 @@
 - **Navigator** (`engine/src/navigator.cpp`): GPS filter → route matcher → next instruction and distance → voice prompts:
   - **Fast roads:** at about 1 mile, half a mile, then about 7 s before the junction (9 s for a slip road).
   - **Elsewhere:** about 25 s ahead ("In 300 yards, …"), then about 7 s before.
-  - **In town, at a turn:** once more about 25 yards before, in two words ("Turn left"), unless another street comes first.
+  - **In town, at a turn:** once more about 25 yards before, in two words ("Turn left"), unless another street comes first, another turn follows within 90 yards, or the call was under 4 seconds ago.
   - **Close together:** instructions are chained ("…, then turn right").
   - **Never** after the junction.
   - **Rerouting** is instant, offline and quiet. If the car never joins a new route (a car park or a track the map doesn't route), it waits 8 s, then 16 s, then 30 s, instead of planning every second.
