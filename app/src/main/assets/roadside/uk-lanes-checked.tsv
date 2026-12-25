@@ -12,3 +12,5 @@ O	1551097561	slight_left|none|none|none
 O	28967877	left|through;right
 # Cumberland Street to the A537/B5087 roundabout, Macclesfield: left lane "A537", left only; the right lane is for the rest. OpenStreetMap still says one lane (Oct 2024). KartaView photo 2631078372, 28 Jun 2026.
 O	25282482	left|through;right
+# A92 in Aberdeen, before the lights: a third lane opens on the right for turning right; the arrows of the other two cannot be seen. KartaView photos 2634419199, 2634419194 and 2634419187, 24 Jul 2026.
+O	1539571883	none|none|right
