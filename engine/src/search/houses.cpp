@@ -132,7 +132,7 @@ std::vector<HouseNumber> houseNumbers(std::string_view text) {
     if (i + 1 == s.size() && letter(s[i]) && a.letter) b = {a.number, upper(s[i])};  // "35A-C"
     else if (!readNumber(s, i, &b) || i != s.size()) return;
     if (a.number == b.number) {
-      if (b.letter <= a.letter || b.letter - a.letter > 12) return;
+      if (b.letter <= a.letter || b.letter - (a.letter ? a.letter : 'A' - 1) > 12) return;
       out.push_back(a);
       for (char c = a.letter ? static_cast<char>(a.letter + 1) : 'A'; c < b.letter; ++c) out.push_back({a.number, c, true});
       out.push_back(b);

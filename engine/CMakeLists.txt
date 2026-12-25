@@ -97,6 +97,7 @@ if(DM_BUILD_TESTS)
     tests/test_traffic.cpp
     tests/test_provider.cpp
     tests/test_search.cpp
+    tests/test_houses.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)
   add_test(NAME dm_engine_tests COMMAND dm_engine_tests)
