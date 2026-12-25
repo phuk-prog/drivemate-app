@@ -102,6 +102,7 @@ int main(int argc, char** argv) {
     std::vector<std::string> maps;
     std::string out = "map.png", theme = "night", core, ways, roadside;
     double mph = 25, density = 0;
+    dm::map::FollowConfig followCfg;  // --tilt and --junction-tilt: the driver's view at other tilts than the app's
     dm::map::Camera cam;
     cam.width = 1080;
     cam.height = 2160;
@@ -125,6 +126,8 @@ int main(int argc, char** argv) {
       else if (a == "--ways") ways = next();
       else if (a == "--roadside") roadside = next();
       else if (a == "--mph") mph = std::atof(next());
+      else if (a == "--tilt") followCfg.pitchDeg = std::atof(next());
+      else if (a == "--junction-tilt") followCfg.junctionPitchDeg = std::atof(next());
       else if (a == "--density") density = std::atof(next());
       else if (a == "--to") parsePair(next(), &toLat, &toLon);
       else if (a == "--drive") drive = std::atof(next());
@@ -229,10 +232,10 @@ int main(int argc, char** argv) {
         }();
         const dm::Step* turn = nullptr;
         for (const auto& s : g.steps) {
-          std::printf("step %5.0f m  exit %d  lanes %zu  %s\n", s.atM, s.roundaboutExit, s.lanes.arrows.size(), s.text.c_str());
+          std::printf("step %5.0f m  exit %d  lanes %zu  round %.0f m  %s\n", s.atM, s.roundaboutExit, s.lanes.arrows.size(), std::max(0.0, s.leaveAtM - s.atM), s.text.c_str());
           if (!turn && s.atM > drive && s.type != dm::Maneuver::Arrive && s.type != dm::Maneuver::Continue) turn = &s;
         }
-        dm::map::FollowCamera follow;
+        dm::map::FollowCamera follow(followCfg);
         follow.setRoute(pts);
         dm::map::FollowInput in;
         in.pos = {cam.lat, cam.lon};
@@ -242,7 +245,9 @@ int main(int argc, char** argv) {
         in.speedMps = mph * 0.44704;
         if (turn) {
           in.nextTurnAtM = turn->atM;
-          if (turn->leaveAtM > turn->atM) in.nextTurnEndM = turn->leaveAtM;
+          const bool slip = turn->type == dm::Maneuver::ExitLeft || turn->type == dm::Maneuver::ExitRight;  // as DriveMateApp.kt tells the map
+          if (!slip && turn->leaveAtM > turn->atM) in.nextTurnEndM = turn->leaveAtM;
+          in.closeUp = slip;
         }
         dm::map::FollowPose pose;
         for (int k = 0; k < 200; ++k) {  // let the easing settle, standing still in time
