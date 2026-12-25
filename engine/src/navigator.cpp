@@ -799,7 +799,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     said |= kNow;
     if (est.t - lastPromptT_ >= 1.0 + static_cast<double>(lastSpoken_.size()) / 14.0) {
       s.say.push_back(shortTurn(st.type));
-      lastPromptT_ = est.t - 1.5;  // two words: the next one need not wait as long
+      lastPromptT_ = est.t + 1.6 - cfg_.minPromptGapS;  // two words: the next one may follow after 1.6 s
     }
     return;
   }
