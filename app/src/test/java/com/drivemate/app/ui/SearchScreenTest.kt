@@ -308,7 +308,10 @@ class SearchScreenTest {
             waitFor("Nothing found")
             allTextWhole("nothing found, $t, text x$f")
         }
+        assertEquals("", cut.joinToString("\n"))
     }
+
+    private val cut = mutableListOf<String>()
 
     private fun allTextWhole(label: String) {
         rule.waitForIdle()
@@ -322,8 +325,13 @@ class SearchScreenTest {
             for (n in nodes) {
                 val out = mutableListOf<TextLayoutResult>()
                 n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(out)
-                for (r in out) assertFalse("$label: \"${r.layoutInput.text}\" is cut off",
-                    r.hasVisualOverflow || (0 until r.lineCount).any(r::isLineEllipsized))
+                // Not hasVisualOverflow: it also counts empty room beside a short line. This looks at the words themselves.
+                for (r in out) {
+                    val widest = (0 until r.lineCount).maxOfOrNull { r.getLineRight(it) - r.getLineLeft(it) } ?: 0f
+                    if (r.multiParagraph.didExceedMaxLines || (0 until r.lineCount).any(r::isLineEllipsized) ||
+                        widest > r.size.width + 1f || r.multiParagraph.height > r.size.height + 1f)
+                        cut += "$label: \"${r.layoutInput.text}\" is cut off (${r.lineCount} lines, $widest x ${r.multiParagraph.height} in ${r.size})"
+                }
             }
         }
     }

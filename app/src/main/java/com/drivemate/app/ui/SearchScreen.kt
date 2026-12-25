@@ -89,7 +89,7 @@ fun SearchScreen(
         results = found
         onlineResults = emptyList()
         answered = true
-        list.scrollToItem(0) // the best answer is at the top, wherever the last list was left
+        list.requestScrollToItem(0) // the best answer is at the top, wherever the last list was left
         // Online too (with a key), after a longer pause so each keystroke is not a request.
         if (online != null && text.trim().length >= 3) {
             delay(450)
