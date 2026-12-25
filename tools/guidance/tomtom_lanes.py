@@ -20,8 +20,9 @@ def ask(path):
         if metres(keep[-1], p) >= 150: keep.append(p)
     keep.append(path[-1])
     head = {'Content-Type': 'application/json'}
-    if os.environ.get('TOMTOM_KEY'): head['TomTom-Api-Key'] = os.environ['TOMTOM_KEY']
     url = f'{BASE}/routing/1/calculateRoute/{path[0][0]},{path[0][1]}:{path[-1][0]},{path[-1][1]}/json?traffic=false&sectionType=lanes&instructionsType=text&language=en-GB&routeRepresentation=polyline&travelMode=car'
+    key = os.environ.get('TOMTOM_KEY', '').strip()  # in the address, as the app sends it; so never print the address
+    if key: url += f'&key={key}'
     body = json.dumps({'supportingPoints': [{'latitude': a, 'longitude': b} for a, b in keep]}).encode()
     for t in range(4):
         try:
