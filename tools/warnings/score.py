@@ -13,6 +13,7 @@ limit-late, limit-plus, no-lights, no-bumps, no-zones, lost-average.
 import collections
 import json
 import math
+import pathlib
 import pickle
 import re
 import sys
@@ -112,16 +113,18 @@ def main():
     for line in open(camroads):
         i, w, d, b, *_ = line.split("\t")
         roads[int(i)].append((float(d), int(w), float(b)))
-    used = {w for t in trips for w in t.ways} | {w for v in roads.values() for _, w, _ in v}
-    ways = {}
-    for o in osmium.FileProcessor(pbf, osmium.osm.WAY).with_filter(IdFilter(used)):
-        ways[o.id] = (dict(o.tags), [n.ref for n in o.nodes])
-
-    # The bearing in CAMROADS is as DriveMate's core stores the road, which need not be the way it is driven: take the raw map's.
-    points = {}
     near_cam = {w for v in roads.values() for _, w, _ in v}
-    for n in osmium.FileProcessor(pbf, osmium.osm.NODE).with_filter(IdFilter({n for w in near_cam if w in ways for n in ways[w][1]})):
-        points[n.id] = (n.location.lat, n.location.lon)
+    kept = pathlib.Path(dump + ".raw")  # the raw roads these trips use: read once, for as long as the dump is the same
+    if kept.exists() and kept.stat().st_mtime > pathlib.Path(dump).stat().st_mtime:
+        ways, points = pickle.load(open(kept, "rb"))
+    else:
+        ways, points = {}, {}
+        for o in osmium.FileProcessor(pbf, osmium.osm.WAY).with_filter(IdFilter({w for t in trips for w in t.ways} | near_cam)):
+            ways[o.id] = (dict(o.tags), [n.ref for n in o.nodes])
+        for n in osmium.FileProcessor(pbf, osmium.osm.NODE).with_filter(IdFilter({n for w in near_cam if w in ways for n in ways[w][1]})):
+            points[n.id] = (n.location.lat, n.location.lon)
+        pickle.dump((ways, points), open(kept, "wb"))
+    # The bearing in CAMROADS is as DriveMate's core stores the road, which need not be the way it is driven: take the raw map's.
     for i, v in roads.items():
         p = nodes[i][:2] if i in nodes else F["at"][i]
         for k, (d, w, b) in enumerate(v):
