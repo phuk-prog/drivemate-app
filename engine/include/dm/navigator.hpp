@@ -80,6 +80,7 @@ struct NavigatorConfig {
   double parkedWithinM = 130.0; // ...is having parked there
   double besideM = 45.0;        // this far to one side with no other road there is the GPS, not the car
   double minPromptGapS = 3.0;   // between an early prompt and the one before it
+  double remindM = 23.0;        // in town, a turn is said once more this far before it (25 yards)
 };
 
 class Navigator {

@@ -10,7 +10,7 @@
 namespace dm {
 namespace {
 
-constexpr int kFar = 1, kHalf = 2, kPrepare = 4, kAct = 8, kLanes = 16;
+constexpr int kFar = 1, kHalf = 2, kPrepare = 4, kAct = 8, kLanes = 16, kNow = 32;
 
 std::string lowerFirst(std::string s) {
   if (!s.empty()) s[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(s[0])));
@@ -23,6 +23,19 @@ std::string withoutNumber(const std::string& s) {
   if (p == std::string::npos || p + 7 >= s.size() || (s[p + 6] != 'A' && s[p + 6] != 'B') ||
       !std::isdigit(static_cast<unsigned char>(s[p + 7])) || s.find(' ', p + 6) != std::string::npos || s.find(" onto ") > p) return s;
   return s.substr(0, p);
+}
+
+// A turn in two words, for the last few yards.
+const char* shortTurn(Maneuver m) {
+  switch (m) {
+    case Maneuver::Left: return "Turn left";
+    case Maneuver::Right: return "Turn right";
+    case Maneuver::SlightLeft: return "Bear left";
+    case Maneuver::SlightRight: return "Bear right";
+    case Maneuver::SharpLeft: return "Sharp left";
+    case Maneuver::SharpRight: return "Sharp right";
+    default: return nullptr;
+  }
 }
 
 bool fastRoad(const RoadPiece& r) { return r.motorway || r.speedLimitMph >= 60; }
@@ -772,6 +785,26 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
                                 ? laneAdvice(k != s.stepIndex || st.stages.empty() ? st.lanes : st.stages[static_cast<size_t>(s.laneStage)].lanes) : "";
   const bool gapOk = est.t - lastPromptT_ >= cfg_.minPromptGapS;
   const bool unsure = st.type != Maneuver::Arrive && est.coasting && matcher_->blindS() > cfg_.blindSayS;
+  // In town, once more at the corner itself, where one street follows another: "Turn left". Only when the call before it
+  // has been said to its end, and that was for this turn.
+  const auto wayOffBefore = [&] {  // another street first: "turn left" would mean that one
+    for (const auto& [i, exits] : route_.exits) {
+      const double m = i >= 0 && i < static_cast<int>(guidance_.pointAtM.size()) ? guidance_.pointAtM[static_cast<size_t>(i)] : -1.0;
+      if (!exits.empty() && m > s.match.alongM && m < st.atM - 3.0) return true;
+    }
+    return false;
+  };
+  // Another turn straight after: two short calls on top of each other would be muddled.
+  const bool alone = static_cast<size_t>(k) + 1 >= steps.size() || steps[k + 1].type == Maneuver::Arrive || steps[k + 1].atM - st.atM > 80.0;
+  if (alone && (said & kAct) && !(said & kNow) && k == lastSpokenStep_ && shortTurn(st.type) && !est.coasting && !fast && s.speedLimitMph <= 40 &&
+      est.speedMps > 2.0 && d >= 12.0 && d <= cfg_.remindM + v * 0.7 && !wayOffBefore()) {
+    said |= kNow;
+    if (est.t - lastPromptT_ >= std::max(4.0, 1.0 + static_cast<double>(lastSpoken_.size()) / 14.0)) {
+      s.say.push_back(shortTurn(st.type));
+      lastPromptT_ = est.t;
+    }
+    return;
+  }
   auto speak = [&](int level, std::string text) {
     // No GPS for a while: where the car is, is a guess. Say what comes next, not that it is here.
     if (unsure) text = "No GPS signal. Next, " + lowerFirst(spoken(k, true, std::max(est.speedMps, 5.0)));
