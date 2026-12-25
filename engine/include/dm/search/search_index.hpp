@@ -3,7 +3,8 @@
 // shops and other points of interest and house addresses).
 //
 // File "DMSRCH01" (little endian), memory-mapped:
-//   header: magic, uint32 entries, words, string bytes, postcodes, 4 spare
+//   header: magic, uint32 entries, words, string bytes, postcodes, bytes of
+//              house numbers (0 = none, as in older files), 3 spare
 //   entries:   20 bytes each: int32 lat e6, int32 lon e6, uint32 name, uint32
 //              context (offsets into strings), uint8 kind, uint8 importance, 2 spare
 //   words:     8 bytes each: uint32 word (string offset), uint32 entry; sorted by
@@ -11,6 +12,7 @@
 //   strings:   UTF-8, each ended by a zero byte
 //   postcodes: 16 bytes each: 8 characters (compact capitals, padded with
 //              spaces), int32 lat e6, int32 lon e6; sorted
+//   houses:    house numbers by street, see houses.hpp
 // Sections start on 8-byte boundaries.
 
 #include <cstdint>
@@ -40,6 +42,12 @@ struct Result {
   double score = 0;       // lower is better
 };
 
+class Houses;
+class SearchIndex;
+struct HouseQuery;
+struct HouseStreetIn;
+std::vector<Result> searchHouses(const std::vector<const SearchIndex*>&, const HouseQuery&, std::optional<LatLon>, bool*);
+
 class SearchIndex {
  public:
   static std::unique_ptr<SearchIndex> open(const std::string& path);  // throws std::runtime_error
@@ -60,11 +68,14 @@ class SearchIndex {
 
   uint32_t entryCount() const { return entries_; }
   uint32_t postcodeCount() const { return postcodes_; }
+  uint32_t houseCount() const;  // 0 for a file without house numbers
 
  private:
   friend std::vector<Result> searchAll(const std::vector<const SearchIndex*>&, std::string_view, std::optional<LatLon>,
                                        size_t);
-  SearchIndex() = default;
+  friend std::vector<Result> searchHouses(const std::vector<const SearchIndex*>&, const HouseQuery&, std::optional<LatLon>,
+                                          bool*);
+  SearchIndex();
   const char* str(uint32_t off) const;
   // Word index range for words starting with `prefix`.
   std::pair<uint32_t, uint32_t> wordRange(std::string_view prefix) const;
@@ -76,6 +87,8 @@ class SearchIndex {
   // `known`: also when the word exists ("Bary" begins some name, but Barry was meant).
   std::vector<std::string> corrected(std::string_view query, bool knownToo = false) const;
   void searchPostcodes(std::string_view compact, std::optional<LatLon> near, std::vector<Result>& out) const;
+  // For a whole postcode that is not known: its sector or district, named as the area it is.
+  void searchPostcodeArea(std::string_view compact, std::optional<LatLon> near, std::vector<Result>& out) const;
 
   int fd_ = -1;
   void* map_ = nullptr;
@@ -84,6 +97,7 @@ class SearchIndex {
   const uint8_t* wordBase_ = nullptr;
   const char* strings_ = nullptr;
   const uint8_t* postcodeBase_ = nullptr;
+  std::unique_ptr<Houses> houses_;  // null when the file has none
   uint32_t entries_ = 0, words_ = 0, stringBytes_ = 0, postcodes_ = 0;
   // Towns and villages (entry numbers), gathered the first time a postcode needs one.
   mutable std::once_flag placesOnce_;
@@ -106,5 +120,8 @@ struct PostcodeIn {
   LatLon pos;
 };
 void writeIndex(const std::string& path, std::vector<EntryIn> entries, std::vector<PostcodeIn> postcodes);
+// With house numbers (houses.hpp).
+void writeIndex(const std::string& path, std::vector<EntryIn> entries, std::vector<PostcodeIn> postcodes,
+                std::vector<HouseStreetIn> houses);
 
 }  // namespace dm::search

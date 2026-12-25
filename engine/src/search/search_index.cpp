@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "dm/search/houses.hpp"
 #include "dm/search/text.hpp"
 
 namespace dm::search {
@@ -166,8 +167,14 @@ std::unique_ptr<SearchIndex> SearchIndex::open(const std::string& path) {
   s->strings_ = reinterpret_cast<const char*>(take(s->stringBytes_));
   s->postcodeBase_ = take(size_t(s->postcodes_) * kPostcode);
   if (s->stringBytes_ && s->strings_[s->stringBytes_ - 1] != '\0') throw std::runtime_error("Search file is damaged");
+  if (const auto houseBytes = load<uint32_t>(b + 24))
+    s->houses_ = std::make_unique<Houses>(take(houseBytes), houseBytes, s->strings_, s->stringBytes_, PostcodeTable(s->postcodeBase_, s->postcodes_));
   return s;
 }
+
+SearchIndex::SearchIndex() = default;
+
+uint32_t SearchIndex::houseCount() const { return houses_ ? houses_->count() : 0; }
 
 SearchIndex::~SearchIndex() {
   if (map_) munmap(map_, size_);
@@ -416,6 +423,20 @@ void SearchIndex::searchPostcodes(std::string_view compact, std::optional<LatLon
   }
 }
 
+void SearchIndex::searchPostcodeArea(std::string_view compact, std::optional<LatLon> near, std::vector<Result>& out) const {
+  const auto a = PostcodeTable(postcodeBase_, postcodes_).area(compact);
+  if (!a) return;
+  Result r;
+  r.name = a->name + " area";
+  const std::string town = nearestPlace(a->pos);
+  r.context = formatPostcode(compact) + " is not on the map" + (town.empty() ? "" : " \xC2\xB7 " + town);
+  r.kind = Kind::Locality;  // not a postcode: the app would call it one
+  r.pos = a->pos;
+  r.tier = 3;
+  scoreResult(r, near, 0);
+  out.push_back(std::move(r));
+}
+
 std::string SearchIndex::nearestPlace(LatLon at) const {
   std::call_once(placesOnce_, [this] {
     for (uint32_t i = 0; i < entries_; ++i) {
@@ -489,12 +510,21 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
   while (!trimmed.empty() && trimmed.back() == ' ') trimmed.pop_back();
   if (trimmed.size() < 2) return out;
   const std::string pc = postcodeQuery(trimmed);
+  // "12 High Street Bath": the house, before anything else that has these words. Nothing else when it is that house.
+  std::vector<Result> houses;
+  bool sure = false;
+  if (pc.empty())
+    if (const auto q = houseQuery(trimmed)) houses = searchHouses(indexes, *q, near, &sure);
   for (const SearchIndex* ix : indexes) {
+    if (sure) break;
     if (!pc.empty()) ix->searchPostcodes(pc, near, out);
     // A postcode-looking query that is a whole postcode needs nothing else.
     if (pc.empty() || !isFullPostcode(pc)) ix->searchNames(trimmed, near, out);
   }
-  if (out.empty()) {
+  if (out.empty() && isFullPostcode(pc))
+    for (const SearchIndex* ix : indexes)
+      if (out.empty()) ix->searchPostcodeArea(pc, near, out);
+  if (out.empty() && houses.empty()) {
     // Likeliest first, and only so much reading: this runs as each letter is typed.
     uint32_t budget = 20'000;
     for (const SearchIndex* ix : indexes)
@@ -512,7 +542,7 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
   const bool exact = !meant.empty();
   meant.clear();
   const auto called = [&](const Result& r, const std::vector<std::string>& w) { return words(r.name) == w; };
-  if (pc.empty() && trimmed.size() >= 4 && !asked.empty() && asked.size() <= 4 && !exact && std::none_of(out.begin(), out.end(), [&](const Result& r) { return called(r, asked); })) {
+  if (pc.empty() && houses.empty() && trimmed.size() >= 4 && !asked.empty() && asked.size() <= 4 && !exact && std::none_of(out.begin(), out.end(), [&](const Result& r) { return called(r, asked); })) {
     for (const SearchIndex* ix : indexes)
       for (const std::string& q : ix->corrected(trimmed, true)) ix->placesCalled(q, near, meant);
     std::sort(meant.begin(), meant.end(), [](const Result& a, const Result& b) { return a.score < b.score; });
@@ -520,6 +550,9 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
   }
   std::sort(out.begin(), out.end(), [](const Result& a, const Result& b) { return a.score < b.score; });
   if (!meant.empty()) out.insert(out.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(3, out.size())), meant.begin(), meant.end());
+  // A place called just what was typed ("5 Guys") may still be better.
+  const auto after = std::stable_partition(out.begin(), out.end(), [&](const Result& r) { return !houses.empty() && r.score < houses.front().score && called(r, asked); });
+  out.insert(after, houses.begin(), houses.end());
   // The same thing from two files (a street in the UK file and its region's).
   std::vector<Result> uniq;
   for (auto& r : out) {
@@ -536,6 +569,11 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
 }
 
 void writeIndex(const std::string& path, std::vector<EntryIn> entries, std::vector<PostcodeIn> postcodes) {
+  writeIndex(path, std::move(entries), std::move(postcodes), {});
+}
+
+void writeIndex(const std::string& path, std::vector<EntryIn> entries, std::vector<PostcodeIn> postcodes,
+                std::vector<HouseStreetIn> houses) {
   // Strings, shared.
   std::string blob;
   std::unordered_map<std::string, uint32_t> offsets;
@@ -577,6 +615,7 @@ void writeIndex(const std::string& path, std::vector<EntryIn> entries, std::vect
   postcodes.erase(std::unique(postcodes.begin(), postcodes.end(),
                               [](const PostcodeIn& a, const PostcodeIn& b) { return a.compact == b.compact; }),
                   postcodes.end());
+  const std::string houseSection = houses.empty() ? "" : packHouses(std::move(houses), intern, postcodes);
 
   std::ofstream f(path, std::ios::binary | std::ios::trunc);
   if (!f) throw std::runtime_error("Cannot write " + path);
@@ -590,7 +629,8 @@ void writeIndex(const std::string& path, std::vector<EntryIn> entries, std::vect
     put(zeros, align8(at) - at);
   };
   const uint32_t counts[8] = {static_cast<uint32_t>(entries.size()), static_cast<uint32_t>(wordRows.size()),
-                              static_cast<uint32_t>(blob.size()), static_cast<uint32_t>(postcodes.size()), 0, 0, 0, 0};
+                              static_cast<uint32_t>(blob.size()), static_cast<uint32_t>(postcodes.size()),
+                              static_cast<uint32_t>(houseSection.size()), 0, 0, 0};
   put(kMagic, 8);
   put(counts, sizeof counts);
   pad();
@@ -613,6 +653,8 @@ void writeIndex(const std::string& path, std::vector<EntryIn> entries, std::vect
     put(&lat, 4);
     put(&lon, 4);
   }
+  pad();
+  put(houseSection.data(), houseSection.size());
   if (!f) throw std::runtime_error("Could not finish writing " + path);
 }
 

@@ -40,6 +40,7 @@ add_library(dm_engine STATIC
   src/map/junctions.cpp
   src/search/text.cpp
   src/search/search_index.cpp
+  src/search/houses.cpp
 )
 target_include_directories(dm_engine PUBLIC include)
 # Map files are gzip-compressed: the system zlib (part of Android and every
