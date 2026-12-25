@@ -174,10 +174,12 @@ class Check:
             # The road's name or number: any the map gives it in the first 60 m, or its sign.
             if kind not in ("continue", "join", "arrive"):
                 known, signs, q = [], [], end
-                while q < len(j.ways) and (q == end or j.at[q] < j.at[end] + 60):
+                while q < len(j.ways) and (q == end or j.at[q] < j.at[end] + (500 if s["type"] in (9, 10) else 60)):
                     t = m.ways.get(j.ways[q], ({}, []))[0]
                     if not known and not ring(t):
                         known = names(t)
+                    elif known and s["type"] in (9, 10) and j.at[q] < j.at[end] + 400:  # a slip road: the road it comes out on is as good
+                        signs += names(t)
                     signs += [x.strip() for k in ("destination", "destination:ref", "destination:ref:to", "destination:street") for x in re.split("[;,]", t.get(k, "")) if x.strip()]
                     q += 1
                 # A slip road carries the number of the road it leaves: that says nothing.
@@ -190,6 +192,10 @@ class Check:
                 if known or signs:
                     n["named"] += 1
                     low = text.lower()
+                    # A few yards of the road that the very next card names ("Turn right, then turn left onto Raynesway").
+                    after = steps[steps.index(s) + 1] if steps.index(s) + 1 < len(steps) else None
+                    if not s["road"] and after and after["at"] - s["at"] < 40:
+                        low += " " + after["text"].lower()
                     if not any(re.search(r"(?<![a-z0-9])" + re.escape(re.sub(r" *\((?!m\)).*?\)", "", x.lower())) + r"(?![0-9])", low) for x in known + signs if x):
                         self.note("road name", j, i, f"{text}: the map has {known[:2]} {signs[:2]}")
             # Lanes: those lit must be painted for the way taken; nothing shown that is not on the road.
@@ -198,7 +204,9 @@ class Check:
         for a, b in zip(steps, steps[1:]):
             n["pairs"] += 1
             gap = b["at"] - max(a["at"], a["leave"])
-            if gap < 30:
+            # Two sharp turns some way apart are two turns: right and then left, or into two streets, one after the other.
+            sharp = min(abs(a["turn"]), abs(b["turn"])) >= 45 and gap >= 15
+            if gap < 30 and not (sharp and (a["turn"] * b["turn"] < 0 or a["road"] and b["road"] and a["road"] != b["road"])):
                 self.note("one junction twice", j, b["point"], f"{a['text']} / {b['text']} ({gap:.0f} m)")
         for i in range(1, len(N) - 1):
             at = j.at[i]
@@ -278,7 +286,8 @@ class Check:
         if shown:
             arrows = [a for x, on in zip(shown, lit) if on for a in x.split(";")]
             strict = [x for x, on in zip(shown, lit) if on and not any(fits(a) for a in x.split(";"))]
-            if strict:
+            # (No arrow for it in any lane of the paint: the lanes that go on lead there.)
+            if strict and any(fits(a) for x in row for a in x.split(";")):
                 self.note("lit lane", j, i, f"{s['text']} (road {real:.0f}): {s['lanes']}, lit without an arrow for it: {strict}")
             raw = painted and [x or "none" for x in painted[0]]
             if raw is None:

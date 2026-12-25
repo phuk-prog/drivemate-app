@@ -155,6 +155,14 @@ FollowPose FollowCamera::frame(double t) {
   double zoomCap = 18.8 - 0.5 * farFrac;
   if (boost > 0 && pose_.turnLengthM > 100.0)
     zoomCap = std::min(zoomCap, std::max(16.6, 18.8 - std::log2(pose_.turnLengthM / 100.0)));
+  // The road bends before the turn, which would be past the side of the screen: further out, until it is on it.
+  if (boost > 0 && byRoad && pose_.toTurnM > 0) {
+    const LatLon turn = routeAt(in_.nextTurnAtM, nullptr);
+    const double off = wrap180(bearingDeg(pose_.pos, turn) - pose_.bearingDeg) * 0.017453292519943295, far = distanceM(pose_.pos, turn);
+    // Half the view is some 165 points wide at the car, and wider further up the tilted map.
+    const double mpp = (std::fabs(std::sin(off)) * far - 0.06 * std::max(0.0, std::cos(off) * far)) / 165.0;
+    if (mpp > 0) zoomCap = std::min(zoomCap, std::max(16.4, std::log2(78271.5 * std::cos(pose_.pos.lat * 0.017453292519943295) / mpp)));
+  }
   const double zt = std::isnan(zoomOverride_) ? std::min(zoomForSpeed(in_.speedMps) + boost, zoomCap) : zoomOverride_;
   pose_.zoom += (zt - pose_.zoom) * ease(dt, std::isnan(zoomOverride_) ? (boost > 0 ? cfg_.turnTimeS : cfg_.zoomTimeS) : 0.05);
   // Tilt up at the junction (towards junctionPitchDeg) so the turn and the car are both visible.

@@ -55,6 +55,7 @@ class HundredDrivesTest {
             var pts = d.routePoints()
             var i = 1
             var done = false
+            var added = false
             while (i < pts.size / 2 && !done) {
                 val dy = (pts[2 * i] - pts[2 * i - 2]) * 111_195.0
                 val dx = (pts[2 * i + 1] - pts[2 * i - 1]) * 111_195.0 * Math.cos(Math.toRadians(pts[2 * i]))
@@ -69,7 +70,7 @@ class HundredDrivesTest {
                     d.onEstimate(e, System.currentTimeMillis())
                     at += 8.0
                 }
-                if (tried % 7 == 0 && i == pts.size / 6 && d.addStop(lat(), lon()) == null) { ++stops; pts = d.routePoints(); i = 0 }
+                if (tried % 7 == 0 && !added && i == pts.size / 6 && d.addStop(lat(), lon()) == null) { added = true; ++stops; pts = d.routePoints(); i = 0 }
                 if (giveUp && i > pts.size / 4) done = true
                 ++i
             }

@@ -168,7 +168,7 @@ struct SectionAverage {
 };
 
 // Only the first transition within 200 m, never across an unknown section.
-int lowerLimitAhead(const Guidance& g, size_t piece, double alongM, double& distanceM);
+int lowerLimitAhead(const Guidance& g, size_t piece, double alongM, double& distanceM, double reachM = 200.0);
 
 // Motorway junction numbers, when the routing core's road details lack them
 // (the map packs have them as labels). Returns "" when none is near.

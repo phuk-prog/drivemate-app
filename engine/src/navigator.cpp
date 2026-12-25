@@ -743,12 +743,16 @@ void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
   // Voice only the drops from 40 mph or more (fast to slow). Urban steps (30 to 20) stay on the screen.
   if (s.lowerLimitMph <= 0 || s.speedLimitMph < 40 || s.lowerLimitInM < 10.0 || s.lowerLimitInM > 200.0) return;
   // A junction close before the change gets its own prompt first.
-  if (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive &&
-      s.toStepM < s.lowerLimitInM + 50.0)
+  // (Where the change comes first, and there is time to say both, it does not wait: it would be too late to slow gently.)
+  const double v = std::max(est.speedMps, 5.0), callM = std::clamp(v * 7.0, 40.0, fastRoad(s.road) || v > 22.0 ? 350.0 : 150.0);
+  if (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive && s.toStepM < s.lowerLimitInM + 50.0 &&
+      (s.toStepM < s.lowerLimitInM || s.toStepM - callM < v * 4.0))
     return;
   const double changeAt = alongM + s.lowerLimitInM;
   if (std::fabs(changeAt - limitWarnedAtM_) < 1.0) return;  // this change is already announced
-  if (est.t - lastPromptT_ < cfg_.minPromptGapS) return;
+  // Not on top of a long line that is still being spoken.
+  const double talking = lastSpokenT_ == lastPromptT_ ? 0.5 + static_cast<double>(lastSpoken_.size()) / 14.0 : 0.0;
+  if (est.t - lastPromptT_ < std::max(cfg_.minPromptGapS, talking)) return;
   limitWarnedAtM_ = changeAt;
   s.say.push_back("Speed limit " + std::to_string(s.lowerLimitMph) + " miles per hour ahead");
   lastPromptT_ = est.t;
@@ -887,18 +891,22 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   }
 
   // Where a slip road leaves a fast road there is a lane to move into first.
-  const bool slip = fast && (st.type == Maneuver::ExitLeft || st.type == Maneuver::ExitRight || st.type == Maneuver::KeepLeft || st.type == Maneuver::KeepRight);
-  const double act = std::clamp(v * (slip ? 9.0 : 7.0), 40.0, fast ? 350.0 : 150.0);
+  const bool slip = fast && (st.type == Maneuver::ExitLeft || st.type == Maneuver::ExitRight || st.type == Maneuver::KeepLeft || st.type == Maneuver::KeepRight || st.type == Maneuver::Join);
+  // A long line starts sooner: its last word is out two seconds before the turn.
+  const double sayS = 3.0 + static_cast<double>(spoken(k, true, v).size()) / 14.0;
+  const double act = std::clamp(std::max(v * (slip ? 9.0 : 7.0), std::max(v, 7.0) * sayS), 40.0, fast ? 350.0 : 150.0);
   // A junction prompt waits for the gap after the last prompt, unless the junction is
   // so close that waiting would leave too little time to say it.
   const bool urgent = d <= v * 2.0 && est.t - lastPromptT_ >= 1.5;
   if (!(said & kAct) && d <= act && (gapOk || urgent)) {  // avoid a late lane change on a very short approach
     std::string action = spoken(k, true, v);
-    // A lower limit just after this junction is said with it (once), not in a separate prompt.
-    if (s.lowerLimitMph > 0 && s.speedLimitMph >= 40 && s.lowerLimitInM >= 10.0 && s.lowerLimitInM <= 200.0 &&
-        std::fabs(s.match.alongM + s.lowerLimitInM - limitWarnedAtM_) >= 1.0) {
-      action += ". Speed limit " + std::to_string(s.lowerLimitMph) + " miles per hour ahead";
-      limitWarnedAtM_ = s.match.alongM + s.lowerLimitInM;
+    // A lower limit near this junction is said with it (once), not in a separate prompt on top of it: so look a little
+    // further than for one alone, as this line takes some seconds to say.
+    double lowerInM = 0.0;
+    const int lower = s.speedLimitMph >= 40 ? lowerLimitAhead(guidance_, static_cast<size_t>(pieceAt(s.match.alongM)), s.match.alongM, lowerInM, 200.0 + v * 5.0) : 0;
+    if (lower > 0 && lowerInM >= 10.0 && std::fabs(s.match.alongM + lowerInM - limitWarnedAtM_) >= 1.0) {
+      action += ". Speed limit " + std::to_string(lower) + " miles per hour ahead";
+      limitWarnedAtM_ = s.match.alongM + lowerInM;
     }
     if (!lanes.empty() && !(said & kLanes) && d >= v * 5.0 && action == spoken(k, false, v))
       speak(kAct, withLanes(action, lanes));
@@ -920,7 +928,9 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     return;
   }
   const double prepare = std::clamp(v * 25.0, 150.0, 500.0);
-  if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && gapOk) {
+  // Only with time to say it all before the call at the turn itself is due.
+  const double prepareS = 1.8 + static_cast<double>(spoken(k, false, v).size() + 12 + (lanes.empty() ? 0 : 24)) / 14.0;
+  if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && d - act >= std::max(v, 7.0) * prepareS && gapOk) {
     said |= lanes.empty() ? 0 : kLanes;
     speak(kPrepare, "In " + ukSpokenDistance(d) + ", " + lowerFirst(withLanes(spoken(k, false, v), lanes)));
   }

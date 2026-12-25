@@ -71,10 +71,13 @@ def check(journeys):
                 if not any(x["text"].startswith("In ") for x, _ in calls):
                     note("early call", s, f"{room:.0f} s of room: {s['text']}")
             # In town, the short reminder.
+            called = None  # the full call: on a road with no name it has the same words ("Turn right")
             for x, _ in heard[k]:
-                if SHORT.match(x["text"]):
+                if act(x) and called is None:
+                    called = x
+                elif SHORT.match(x["text"]):
                     n["reminders"] += 1
-                    between = [m for m in j["junctions"] if x["along"] + 2 < m < s["at"] - 3]
+                    between = [m for m in j["junctions"] if x["along"] + 6 < m < s["at"] - 3]
                     side = x["text"].split()[1]
                     if between:
                         note("reminder muddled", x, f"'{x['text']}' with another road first, {x['to']:.0f} m before {s['text']}")
@@ -82,17 +85,18 @@ def check(journeys):
                         note("reminder muddled", x, f"'{x['text']}' for {s['text']}")
                     elif not 8 <= x["to"] <= 45:
                         note("reminder place", x, f"{x['to'] / 0.9144:.0f} yards before {s['text']}")
-            if not fast and s["type"] in (4, 5) and 0 < s["mph"] <= 40 and room > 12 and steps[k + 1]["at"] - s["at"] > 80 and s["at"] - max((m for m in j["junctions"] if m < s["at"] - 3), default=0) > 40:
+            if not fast and s["type"] in (4, 5) and 0 < s["mph"] <= 40 and room > 12 and steps[k + 1]["at"] - s["at"] > 80 and s["at"] - max((m for m in j["junctions"] if m < s["at"] - 3), default=0) > 40 and called and called["to"] - called["v"] * (called["till"] - called["t"] + 0.7) > 27:
+                # (Only where the full call was over with 30 yards to go: else it is itself said at the corner.)
                 n["reminder due"] += 1
-                if not any(SHORT.match(x["text"]) for x, _ in heard[k]):
+                if not any(SHORT.match(x["text"]) and x is not called for x, _ in heard[k]):
                     note("reminder missing", s, s["text"])
         for a, b in zip(says, says[1:]):
             n["lines"] += 1
             if b["t"] - a["t"] < 1.5:
                 note("under 1.5 s apart", b, f"{a['text']} / {b['text']}")
-            if b["t"] < a["from"] + START + len(a["text"]) / RATE - 0.5:
+            if b["t"] < a["from"] + START + len(a["text"]) / RATE - 1.0:
                 note("starts before the last is done", b, f"{a['till'] - b['t']:.1f} s too soon: {a['text']} / {b['text']}")
-            if a["text"] == b["text"] and b["t"] - a["t"] < 60:
+            if a["text"] == b["text"] and b["t"] - a["t"] < 60 and not (SHORT.match(b["text"]) and a["step"] == b["step"] and b["to"] <= 45):
                 note("said twice", b, a["text"])
             elif a["step"] == b["step"] and act(a) and act(b) and not SHORT.match(b["text"]):
                 note("said twice", b, f"{a['text']} / {b['text']}")

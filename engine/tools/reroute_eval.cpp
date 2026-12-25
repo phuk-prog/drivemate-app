@@ -79,6 +79,7 @@ void mistake(const sim::World& w, const sim::Trip& trip, const dm::Route& route,
   const Path* path = &main;
   Path fresh;
   double along = std::max(0.0, leaveM - 500), v = main.mps(along);
+  int onAgain = 0;
   double tLeft = -1, followed = -1, tTurn = -1, pending = -1;
   bool counted = false;
   double againstAt = -1;
@@ -148,6 +149,13 @@ void mistake(const sim::World& w, const sim::Trip& trip, const dm::Route& route,
     if (wentOff && farT < 0) {
       double a = 0, o = 0;
       if (!sim::placeOn(main, line, std::nan(""), &a, &o, leaveM - 200, leaveM + 1500) || o > 25) farT = t;
+    }
+    // His own way led him back onto the route (a service road beside it): the mistake begins where he leaves it for good.
+    if (wentOff && firstRoute) {
+      double a = 0, o = 0;
+      const bool on = v > 2.0 && sim::placeOn(main, line, heading, &a, &o, leaveM - 200, leaveM + 1500) && o < 8;
+      onAgain = on ? onAgain + 1 : v > 2.0 ? 0 : onAgain;
+      if (onAgain >= 10) tLeft = t, farT = -1;
     }
     if (s.rerouted && firstRoute && wentOff) {
       std::snprintf(where, sizeof where, "%s-%u %.5f,%.5f ", trip.id.c_str(), seed, line.lat, line.lon);
