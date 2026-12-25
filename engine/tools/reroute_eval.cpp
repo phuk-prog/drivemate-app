@@ -26,7 +26,7 @@ using sim::Path;
 
 struct Totals {
   int mistakes = 0, unseen = 0, routes = 0, wrongPlace = 0, backwards = 0, tooSoon = 0, told = 0, unsaid = 0, slower = 0, chased = 0, unsettled = 0, back = 0, turnRound = 0;
-  std::vector<double> notice, lead, lostS, planMs;
+  std::vector<double> fromFar, notice, lead, lostS, planMs;
 };
 
 std::ofstream routesOut, nodesOut;
@@ -84,6 +84,7 @@ void mistake(const sim::World& w, const sim::Trip& trip, const dm::Route& route,
   double againstAt = -1;
   std::string againstSays;
   bool roundNoted = false;
+  double farT = -1;  // when the car was really 25 m from the route
   bool wentOff = false, saidSome = false, firstRoute = true;
   int routes = 0;
   double ex = 0, ey = 0, best = -1;
@@ -143,6 +144,15 @@ void mistake(const sim::World& w, const sim::Trip& trip, const dm::Route& route,
         againstAt = -1;
         note(againstSays);
       }
+    }
+    if (wentOff && farT < 0) {
+      double a = 0, o = 0;
+      if (!sim::placeOn(main, line, std::nan(""), &a, &o, leaveM - 200, leaveM + 1500) || o > 25) farT = t;
+    }
+    if (s.rerouted && firstRoute && wentOff) {
+      std::snprintf(where, sizeof where, "%s-%u %.5f,%.5f ", trip.id.c_str(), seed, line.lat, line.lon);
+      note("SEEN after " + std::to_string(t - tLeft).substr(0, 4) + " s, " + (farT < 0 ? "never 25 m away" : std::to_string(t - farT).substr(0, 4) + " s after it was 25 m away") + ", v=" + std::to_string(static_cast<int>(v)));
+      T.fromFar.push_back(farT < 0 ? 0 : t - farT);
     }
     if (s.rerouted) {
       T.planMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count());
@@ -285,6 +295,7 @@ int main(int argc, char** argv) {
     for (const auto& x : log) out << x << "\n";
   std::printf("%d wrong turns (%d led back by themselves), %d new routes\n", T.mistakes, T.back, T.routes);
   std::printf("noticed after: median %.0f s, 95%% within %.0f s, 99%% within %.0f s; not at all: %d\n", pct(T.notice, 0.5), pct(T.notice, 0.95), pct(T.notice, 0.99), T.unseen);
+  std::printf("  from when it was 25 m off the route: median %.0f s, 95%% within %.0f s, 99%% within %.0f s\n", pct(T.fromFar, 0.5), pct(T.fromFar, 0.95), pct(T.fromFar, 0.99));
   std::printf("starts somewhere else: %d; sets off against the car: %d without a word, %d saying to turn round; slower than it need be: %d\n", T.wrongPlace, T.backwards, T.told, T.slower);
   std::printf("time to its first turn: median %.0f s, 5%% under %.0f s; too soon to take: %d; not said: %d; begins with turning round: %d\n", pct(T.lead, 0.5), pct(T.lead, 0.05), T.tooSoon,
               T.unsaid, T.turnRound);
