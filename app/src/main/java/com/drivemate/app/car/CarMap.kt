@@ -43,6 +43,8 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
     /** Speed and limit for the corner of the car map (set from the screen). */
     @Volatile var speedMph = -1
     @Volatile var limitMph = 0
+    /** As on the phone, which allows 1 mph over. */
+    @Volatile var overLimit = false
 
     init {
         app.feed.add(engine)
@@ -221,7 +223,7 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
                     c.drawText("$limitMph", x + r - tw / 2, y1 - r + r * 0.33f, text)
                     x += 2 * r + 8 * density
                 }
-                val over = limitMph > 0 && speedMph > limitMph
+                val over = limitMph > 0 && overLimit
                 box.color = if (over) 0xFFD32F2F.toInt() else if (night) 0xE6152238.toInt() else 0xF2FFFFFF.toInt()
                 c.drawRoundRect(x, y1 - 2 * r, x + 2.4f * r, y1, 12 * density, 12 * density, box)
                 text.color = if (over || night) Color.WHITE else 0xFF1E2837.toInt()

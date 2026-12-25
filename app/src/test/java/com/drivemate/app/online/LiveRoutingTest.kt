@@ -1,13 +1,17 @@
 package com.drivemate.app.online
 
+import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.GpsFilter
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.engine.Planner
 import com.drivemate.app.engine.RoutingCore
 import com.drivemate.app.engine.WayDetails
 import com.drivemate.app.routing.CoreDownloader
+import com.drivemate.app.routing.DriveController
 import com.drivemate.app.routing.RoutingController
 import com.drivemate.app.ui.ScreenTestApp
+import com.drivemate.app.ui.score
+import com.drivemate.app.voice.Voice
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
@@ -87,12 +91,90 @@ class LiveRoutingTest {
         plan(c, w).use { assertTrue(TrafficLayer.newRoadM(usual.points, it.options.first().points) > 100) }
     }
 
-    @Test fun a_faster_way_is_offered_only_when_it_is_worth_it() {
+    private fun installed(): android.app.Application {
         val app = RuntimeEnvironment.getApplication()
         val dir = File(app.filesDir, "routing/map-2026-12-14").apply { mkdirs() }
         for (n in listOf("uk.dmcore", "uk.dmcore.ways")) file(n).copyTo(File(dir, n), overwrite = true)
         File(dir, CoreDownloader.MARKER).writeText("x")
         File(app.filesDir, "routing/current.txt").writeText("map-2026-12-14")
+        return app
+    }
+
+    /** From the preview to a drive with its first positions. */
+    private fun drive(r: RoutingController, app: android.app.Application): Pair<DriveController, GpsFilter.Estimate> {
+        r.showPreview(SavedPlace("Work", "", to[0], to[1]), from[0], from[1], null, 0)
+        val until = System.currentTimeMillis() + 20_000
+        while (r.preview.value?.planning != false && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertNotNull("a route", r.preview.value?.plan)
+        Thread.sleep(500) // the questions online have their answer, or none
+        assertNull(r.startDrive(Voice(app), 0) { _, _ -> })
+        val d = r.drive.value!!
+        val pts = d.routePoints()
+        val heading = Math.toDegrees(Math.atan2((pts[3] - pts[1]) * Math.cos(Math.toRadians(pts[0])), pts[2] - pts[0]))
+        val e = GpsFilter.Estimate(pts[0], pts[1], 5.0, (heading + 360) % 360, 5.0, false, 1.0)
+        d.onEstimate(e, 0)
+        d.onEstimate(e.copy(tSeconds = 2.0), 1000)
+        return d to e
+    }
+
+    @Test fun round_a_closed_road_only_on_a_yes() = score("Live traffic: closed road ahead, a way round is taken only on a yes") {
+        val app = installed()
+        val r = RoutingController(app, CoroutineScope(Dispatchers.Unconfined), Online({ "" }, { "" }))
+        try {
+            val (d, e) = drive(r, app)
+            val was = d.routePoints()
+            val shut = OnlineIncident(middle(was), 8, 0.0)
+            r.goRound(listOf(shut))
+            d.useLive()
+            val f = r.fasterWay(e, to, null, 0, was, null, closedAhead = true, nowMs = 1000)
+            assertTrue("offered", f != null && f.closed)
+            d.offer(f!!, 2000)
+            d.onEstimate(e.copy(tSeconds = 3.0), 2000)
+            assertNotNull("asked", d.ui.value.faster)
+            assertTrue("not changed without a yes", was.contentEquals(d.routePoints()))
+            d.onEstimate(e.copy(tSeconds = 60.0), 60_000)
+            assertNull("the question goes", d.ui.value.faster)
+            assertTrue("no answer is a no", was.contentEquals(d.routePoints()))
+            d.offer(f, 61_000)
+            d.stay()
+            assertTrue("Stay stays", was.contentEquals(d.routePoints()))
+            d.offer(f, 62_000)
+            d.takeFaster()
+            assertFalse("Take it takes it", was.contentEquals(d.routePoints()))
+            assertEquals("round the closed road", 0, TrafficLayer.layIncidents(d.routePoints(), listOf(shut)).size)
+        } finally {
+            r.close()
+        }
+    }
+
+    @Test fun no_key_a_refused_key_and_no_signal() {
+        val app = installed()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x -> x.requestBody.readBytes(); x.sendResponseHeaders(403, -1); x.close() }
+        server.start()
+        val nobody = java.net.ServerSocket(0).use { it.localPort }
+        try {
+            for ((what, key, port, says) in listOf(listOf("no key", "", "$nobody", ""), listOf("a refused key", "test-only", "${server.address.port}", "The key was not accepted"),
+                listOf("no signal", "test-only", "$nobody", "No answer: check the signal"))) score("Live traffic: $what: said, and routes and directions work on") {
+                val tomtom = TomTom("test-only", "http://127.0.0.1:$port")
+                if (says.isNotEmpty()) assertEquals(says, runCatching { tomtom.test() }.exceptionOrNull()?.message)
+                val r = RoutingController(app, CoroutineScope(Dispatchers.Unconfined), Online({ key }, { "" }, { tomtom }))
+                try {
+                    val ui = drive(r, app).first.ui.value
+                    // Null is what the screen shows as "Traffic unavailable".
+                    assertNull(ui.trafficDelayS)
+                    assertTrue("on the route", ui.state!!.onRoute && ui.steps.size > 1 && ui.state!!.remainingS > 0)
+                } finally {
+                    r.close()
+                }
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test fun a_faster_way_is_offered_only_when_it_is_worth_it() {
+        val app = installed()
         var otherWayS = 500
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { x ->

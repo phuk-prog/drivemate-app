@@ -113,12 +113,15 @@ class CoreDownloader(private val context: Context, private val source: ((String)
         }
         try {
             fetchWhole(newest() ?: pinned())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            _state.value = State.NotInstalled
+            throw e
         } catch (e: IOException) {
             _state.value = State.Failed(e.message ?: "Download failed")
         }
     }
 
-    private fun pinned(): Edition {
+    private suspend fun pinned(): Edition {
         val manifest = fetch(BASE + "routing-core.json")
         if (sha256(manifest) != MANIFEST_SHA256) throw IOException("Routing manifest does not match this app")
         return Edition(RELEASE, BASE, parse(JSONObject(String(manifest)).getJSONArray("files")), MANIFEST_SHA256)
@@ -128,14 +131,16 @@ class CoreDownloader(private val context: Context, private val source: ((String)
     suspend fun fetchWhole(edition: Edition) {
         val folder = folderFor(edition)
         val items = edition.items
+        // An update: the map in use stays in use, and ready, until the new one is.
+        val quiet = installed()
         val total = items.sumOf { it.parts.sumOf { p -> p.bytes } }
         val needed = items.sumOf { it.bytes } + items.maxOf { it.parts.maxOf { p -> p.bytes } }
         if (folder.usableSpace < needed - items.sumOf { File(folder, it.name + ".partial").length() }) {
             throw IOException("Not enough space: ${needed / 1_000_000} MB needed")
         }
         var done = 0L
-        for (item in items) done = fetchItem(edition, item, done, total)
-        _state.value = State.Checking
+        for (item in items) done = fetchItem(edition, item, done, total, quiet)
+        if (!quiet) _state.value = State.Checking
         for (item in items) finish(edition, item)
         use(edition)
     }
@@ -216,7 +221,7 @@ class CoreDownloader(private val context: Context, private val source: ((String)
             ).also { if (it.name.contains('/') || it.name.startsWith(".")) throw IOException("Unexpected routing file") }
         }
 
-    private fun fetch(url: String): ByteArray {
+    private suspend fun fetch(url: String): ByteArray {
         source?.let { return it(url).use { i -> i.readBytes() } }
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 30_000
@@ -225,7 +230,17 @@ class CoreDownloader(private val context: Context, private val source: ((String)
         c.setRequestProperty("User-Agent", "DriveMate-Android/0.1")
         try {
             if (c.responseCode != 200) throw IOException("Download failed (${c.responseCode})")
-            return c.inputStream.use { it.readBytes() }
+            val out = java.io.ByteArrayOutputStream()
+            c.inputStream.use { input ->
+                val buf = ByteArray(1 shl 16)
+                while (true) {
+                    coroutineContext.ensureActive() // Stop works in the middle of a part
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                }
+            }
+            return out.toByteArray()
         } finally {
             c.disconnect()
         }

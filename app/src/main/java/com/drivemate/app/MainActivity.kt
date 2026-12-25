@@ -214,6 +214,7 @@ class MainActivity : ComponentActivity() {
                         coreState, searchState, routing.core.onWifi(), routing::download,
                         sizeBytes = routing.core.sizeBytes() + routing.searchData.sizeBytes(),
                         onDelete = { routing.deleteOffline() },
+                        onStop = routing::stopDownload,
                     )
                 }
                 val d = drive
@@ -327,7 +328,13 @@ class MainActivity : ComponentActivity() {
                         onGo = ::preview,
                         onSettings = { screen = Screen.Settings },
                         onNearby = { k ->
-                            gpsState.estimate?.let { e ->
+                            val e = gpsState.estimate
+                            if (e == null) {
+                                // As for a place tapped too early: say why, instead of nothing.
+                                routing.closePreview()
+                                startError = "Waiting for your position"
+                                screen = Screen.Preview
+                            } else {
                                 nearbyAt = NearbyAt(k, e.lat, e.lon, "Near you")
                                 screen = Screen.Nearby
                             }

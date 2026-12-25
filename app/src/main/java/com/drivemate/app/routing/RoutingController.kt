@@ -115,10 +115,17 @@ class RoutingController(
 
     fun download(allowMobileData: Boolean) {
         if (job?.isActive == true) return
+        val last = job
         job = scope.launch {
+            last?.join() // one that was stopped may still be letting go of its files
             core.download(allowMobileData, newestRouting)
             if (core.installed() && (allowMobileData || core.onWifi())) searchData.download()
         }
+    }
+
+    /** Stops the download. What has come is kept, and the next one carries on from there. */
+    fun stopDownload() {
+        job?.cancel()
     }
 
     fun ready() = core.installed() && searchData.installed()

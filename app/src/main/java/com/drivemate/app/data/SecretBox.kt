@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object SecretBox {
     private const val ALIAS = "drivemate_secrets"
-    private const val PREFIX = "enc1:"
+    internal const val PREFIX = "enc1:"
 
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -32,13 +32,13 @@ object SecretBox {
         return gen.generateKey()
     }
 
-    fun seal(plain: String): String {
-        if (plain.isEmpty()) return ""
+    /** Blank when the phone's key store fails: the key then lasts until the app closes, and is never stored in the clear. */
+    fun seal(plain: String): String = if (plain.isEmpty()) "" else runCatching {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, key())
         val ct = c.doFinal(plain.toByteArray(Charsets.UTF_8))
-        return PREFIX + Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(ct, Base64.NO_WRAP)
-    }
+        PREFIX + Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(ct, Base64.NO_WRAP)
+    }.getOrDefault("")
 
     /** Stored text back to the key. Text saved before this change (no prefix) is returned as it is. */
     fun open(stored: String): String {

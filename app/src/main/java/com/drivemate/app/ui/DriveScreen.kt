@@ -162,7 +162,7 @@ internal fun DriveLayout(
             follow = { overview = false; follow() },
             onTrip = { stopSearch = false; ending = false; tripSheet = true },
             onSearch = { stopSearch = true; ending = false; tripSheet = true },
-            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onFaster = onFaster,
+            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
         if (tripSheet) TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop)
         LaunchedEffect(overview, s?.stepIndex, s?.offRoute, s?.rerouted) {
@@ -198,6 +198,7 @@ private fun DriveCards(
     onTrip: () -> Unit,
     onSearch: () -> Unit,
     onEnd: () -> Unit,
+    onDone: () -> Unit,
     onFaster: (Boolean) -> Unit,
     report: (String, Rect?) -> Unit,
 ) {
@@ -220,6 +221,11 @@ private fun DriveCards(
                     colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
                 ) { Text("Parking near here", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             }
+            // There already: nothing to ask, as the cross does.
+            if (s?.arrived == true) Button(
+                onClick = onDone, modifier = Modifier.heightIn(min = 52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+            ) { Text("Done", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
     val tools: @Composable () -> Unit = {

@@ -133,7 +133,7 @@ class DriveLayoutTest {
     @Test fun location_off_comes_before_no_signal() { show(approach.copy(gpsOff = true, gpsLost = true)); assertFalse(words().any { it.startsWith("No GPS signal") }) }
     @Test fun trouble_ahead_night() { show(crash, night = true, shot = "traffic-n"); check("trouble at night") }
     @Test fun trouble_ahead_small_phone() { show(crash, 360, 640); check("trouble 360x640"); rule.onNodeWithContentDescription("Trouble ahead").assertIsDisplayed() }
-    @Test fun trouble_ahead_landscape() { show(crash, 800, 360); check("trouble 800x360") }
+    @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun trouble_ahead_landscape() { show(crash, 800, 360); check("trouble 800x360") }
     @Test fun road_closed() {
         show(approach.copy(state = state.copy(trouble = "Road closed", troubleInM = 700.0, roadClosed = true)), shot = "traffic-d", out = "closed")
         rule.onNodeWithText("Road closed").assertIsDisplayed()
@@ -334,6 +334,11 @@ class DriveLayoutTest {
         assertEquals(0, ended)
         rule.onNodeWithText("End drive").performClick()
         assertEquals(1, ended)
+    }
+
+    @Test fun no_live_traffic_is_said() {
+        show(approach)
+        rule.onNodeWithText("Traffic unavailable").assertIsDisplayed()
     }
 
     @Test fun compass_and_mute_work() {

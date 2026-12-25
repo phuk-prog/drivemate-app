@@ -66,7 +66,7 @@ class EveryCardTest(private val name: String) {
     private var driving = true
 
     @Test fun offline_data() {
-        show { OfflineDataCard(core, search, onWifi = false, onDownload = { did += "download $it" }, sizeBytes = 2_300_000_000, onDelete = { did += "delete"; !driving }) }
+        show { OfflineDataCard(core, search, onWifi = false, onDownload = { did += "download $it" }, sizeBytes = 2_300_000_000, onStop = { did += "stop" }, onDelete = { did += "delete"; !driving }) }
         val mb = (CoreDownloader.DOWNLOAD_BYTES + SearchData.GZ_BYTES) / 1_000_000
         score("$name: Offline data: Download now, on mobile data") { press("Download now ($mb MB)"); assertEquals(listOf("download true"), did); did.clear() }
         fits("offline data")
@@ -74,9 +74,10 @@ class EveryCardTest(private val name: String) {
             core = CoreDownloader.State.Failed("No answer"); rule.waitForIdle()
             rule.onNodeWithText("No answer").assertIsDisplayed(); press("Download now ($mb MB)"); assertEquals(listOf("download true"), did); did.clear()
         }
-        score("$name: Offline data: a download can be stopped", known = "no Stop button: only the detailed maps have one") {
-            core = CoreDownloader.State.Downloading(1, 2); rule.waitForIdle()
-            assertTrue("no Stop while the 860 MB come", rule.onAllNodesWithText("Stop").fetchSemanticsNodes().isNotEmpty())
+        score("$name: Offline data: a download can be stopped, the routing part and the search part") {
+            core = CoreDownloader.State.Downloading(1, 2); rule.waitForIdle(); press("Stop")
+            core = CoreDownloader.State.Ready(File("x")); search = SearchData.State.Downloading(1, 2); rule.waitForIdle(); press("Stop")
+            assertEquals(listOf("stop", "stop"), did); did.clear()
         }
         score("$name: Offline data: Delete takes two taps, and not during a drive") {
             core = CoreDownloader.State.Ready(File("x")); search = SearchData.State.Ready(File("x")); rule.waitForIdle()
@@ -97,11 +98,12 @@ class EveryCardTest(private val name: String) {
         maps = MapPacks.Ui(packs, mapOf("a" to Status.NotOnPhone, "b" to Status.WaitingForWifi, "c" to Status.Downloading(50, 100), "d" to Status.Checking, "e" to Status.OnPhone, "f" to Status.Failed("The download was damaged; try again")))
         rule.waitForIdle()
         score("$name: Detailed maps: Download, Use mobile data, Stop, Stop, Delete, Download again") {
-            press("Download", 0); press("Use mobile data"); press("Stop", 0); press("Stop", 1); press("Delete"); press("Download", 1)
+            press("Download", 0); press("Use mobile data"); press("Stop", 0); press("Stop", 1); press("Delete"); press("Tap again"); press("Download", 1)
             assertEquals(listOf("get a true", "get b true", "drop c", "drop d", "drop e", "get f true"), did); did.clear()
         }
-        score("$name: Detailed maps: Delete asks first, as the offline data does", known = "one tap throws away a map of up to 420 MB") {
+        score("$name: Detailed maps: Delete asks first, as the offline data does") {
             press("Delete"); assertTrue("gone at one tap", did.isEmpty())
+            rule.onNodeWithText("Tap again to delete this map").assertIsDisplayed()
         }
         fits("detailed maps")
     }

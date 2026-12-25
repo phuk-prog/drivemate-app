@@ -144,9 +144,7 @@ class EveryDriveButtonTest(private val name: String) {
             rule.onNodeWithText("Planned 10 min · Took 11 min").assertIsDisplayed()
         }
         score("$name: Arrival: Parking near here") { rule.onNodeWithText("Parking near here").performClick(); assertEquals(1, parked) }
-        score("$name: Arrival: one tap to finish", known = "there is no Done: only the cross, and it asks \"End this drive now?\"") {
-            assertTrue("no Done button", rule.onAllNodesWithText("Done").fetchSemanticsNodes().isNotEmpty())
-        }
+        score("$name: Arrival: one tap to finish") { rule.onNodeWithText("Done").performClick(); assertEquals(1, ended) }
         looks("arrival")
     }
 

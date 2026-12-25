@@ -194,6 +194,8 @@ fun OfflineDataCard(
     onDownload: (Boolean) -> Unit,
     sizeBytes: Long = 0L,
     onDelete: () -> Boolean = { false },
+    /** Stops the download; what has come so far is kept. */
+    onStop: () -> Unit = {},
 ) {
     val c = LocalDmColors.current
     // Deleting takes two taps: the first arms it, the second removes the data.
@@ -228,6 +230,10 @@ fun OfflineDataCard(
                 Text(if (onWifi) "Download" else "Download now ($total MB)")
             }
         }
+        if (core is CoreDownloader.State.Downloading || search is SearchData.State.Downloading) Button(
+            onClick = onStop, modifier = Modifier.heightIn(min = 48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+        ) { Text("Stop") }
         if (ready) {
             Text("Takes ${sizeBytes / 1_000_000} MB on this phone.", color = c.textMuted, fontSize = 14.sp)
             Button(
