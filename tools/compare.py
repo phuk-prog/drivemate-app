@@ -4,6 +4,7 @@
   times  journey times and distances, against OSRM, GraphHopper and Valhalla (stored answers, no key) and TomTom
   junctions  TomTom on its own map: every turn, exit, lane and limit on the same road, and new routes after a wrong turn
   lanes  lanes at real junctions read from street photos: DriveMate, and TomTom beside it
+  short  TomTom's every instruction on one short drive (only when named)
   roads  lane counts on motorways and main A roads, against National Highways' open data (England)
 
 All unless named. --each N: journeys of each length to ask an online service about (25; one request each).
@@ -146,6 +147,12 @@ def junctions(core, each):
     return [text.strip()] if not code else ["## TomTom on its own map", "", "Skipped: " + text.strip().splitlines()[-1]]
 
 
+def short(core, dump):
+    must(BUILD / "dm_guidance_dump", core / "uk.dmcore", core / "uk.dmcore.ways", ROOT / "tools/guidance/reference/short-drive.tsv", SIDE, dump)
+    code, text = run(sys.executable, "tools/guidance/tomtom_short.py", dump)
+    return ["## TomTom on one short drive", "", "```json", text.strip()[-110000:] if not code else "Failed: " + text.strip().splitlines()[-1], "```"]
+
+
 def lanes(core, dump):
     out = ["## Lanes at real junctions", "", "Marked against street photos, not against each other.", "", "```"]
     must(BUILD / "dm_guidance_dump", core / "uk.dmcore", core / "uk.dmcore.ways", ROOT / "tools/guidance/reference/road-key-journeys.tsv", SIDE, dump)
@@ -170,7 +177,7 @@ def main(args):
         each = int(args[at + 1])
         del args[at:at + 2]
     parts = args[1:] or ["times", "junctions", "lanes", "roads"]
-    if not args or not set(parts) <= {"times", "junctions", "lanes", "roads"}:
+    if not args or not set(parts) <= {"times", "junctions", "lanes", "roads", "short"}:
         raise SystemExit(__doc__)
     core = Path(args[0]).resolve()
     OUT.mkdir(parents=True, exist_ok=True)
@@ -179,7 +186,7 @@ def main(args):
     report = [f"# DriveMate compared, {datetime.date.today():%d %b %Y}", ""]
     for part in parts:
         print(f"{part}...", file=sys.stderr)
-        report += ({"times": times, "junctions": junctions}[part](core, each) if part in ("times", "junctions") else {"lanes": lanes, "roads": roads}[part](core, OUT / f"{part}.jsonl")) + [""]
+        report += ({"times": times, "junctions": junctions}[part](core, each) if part in ("times", "junctions") else {"lanes": lanes, "roads": roads, "short": short}[part](core, OUT / f"{part}.jsonl")) + [""]
     report += ["## Which services may be used", "", "| Service | Use it? | Why |", "|---|---|---|", *(f"| {a} | {b} | {c} |" for a, b, c in SERVICES)]
     text = "\n".join(report) + "\n"
     (OUT / "report.md").write_text(text)
