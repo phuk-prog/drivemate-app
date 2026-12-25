@@ -8,3 +8,7 @@ O	508548794	slight_left|none|none|none
 O	456936494	through|through;right|right
 # M6 at junction 14, Stafford: left lane leaves (thick line), three stay. KartaView photos 2574844713 and 2574844617, 7 Jun 2025.
 O	1551097561	slight_left|none|none|none
+# Hibel Road to the Churchill Way roundabout, Macclesfield: left lane left only (arrow), so the right lane is for the rest. KartaView photo 2631077637, 28 Jun 2026.
+O	28967877	left|through;right
+# Cumberland Street to the A537/B5087 roundabout, Macclesfield: left lane "A537", left only; the right lane is for the rest. OpenStreetMap still says one lane (Oct 2024). KartaView photo 2631078372, 28 Jun 2026.
+O	25282482	left|through;right
