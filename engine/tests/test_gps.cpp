@@ -107,6 +107,32 @@ TEST(matcher_follows_route_and_flags_turn_off) {
   CHECK(!res.onRoute);
 }
 
+// Conwy Tunnel: joined just before it, still speeding up at the entrance. The average of the last while said 14 m/s for a
+// car doing 23, and left it 400 m behind. On a road where people crawl, the average is the better guess.
+TEST(matcher_carries_a_car_that_just_sped_up_at_its_new_speed) {
+  const dm::LatLon a{53.29, -3.84};
+  const auto inTunnel = [&](double usualMps) {
+    const dm::RouteLine line({a, dm::destination(a, 90, 4000)});
+    dm::RouteMatcher m(line);
+    m.setTiming({0, 4000}, {0, 4000 / usualMps});
+    double along = 0, v = 5, t = 0;
+    for (; t < 12; ++t) {
+      dm::GpsEstimate e;
+      e.valid = true, e.t = t, e.pos = dm::destination(a, 90, along), e.speedMps = v, e.headingDeg = 90, e.accuracyM = 5;
+      m.update(e);
+      along += v, v = std::min(23.0, v + 2.5);
+    }
+    dm::GpsEstimate dark;
+    dark.valid = dark.coasting = true, dark.speedMps = v;
+    dm::RouteMatch r;
+    const double from = m.last().alongM;
+    for (int k = 0; k < 20; ++k) dark.t = t + k, r = m.update(dark);
+    return (r.alongM - from) / 20;
+  };
+  CHECK(inTunnel(25) > 20.5);
+  CHECK(inTunnel(8) < 19);
+}
+
 TEST(matcher_coasts_along_route_in_tunnel) {
   // Route bends 90 degrees in the middle of a tunnel.
   const LatLon corner = east(kStart, 600.0);

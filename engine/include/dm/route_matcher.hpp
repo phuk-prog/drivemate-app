@@ -107,6 +107,7 @@ class RouteMatcher {
   double holdM_ = 1e18;
   double blindSince_ = 0.0, blindFromM_ = 0.0, blindRate_ = 1.0;
   int regained_ = 0;        // fixes since the GPS came back
+  double nowSpeed_ = 0.0;  // the same over 2 s
   double avgSpeed_ = 0.0;  // smoothed over ~8 s, used to coast through tunnels
 };
 
