@@ -151,6 +151,15 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "ndk;30.0.16248370" "cmake;4.1.2" > /dev/null
       - name: Build test APK
         run: ./gradlew -PdmVersionCode=${{ github.run_number }} assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - name: The test APK installs over the last one (same app, same signature, a newer version)
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          # Changing this fingerprint means everyone must delete the app, and its downloads, before the next update.
+          "$tools/apksigner" verify --print-certs "$apk" | tee cert.txt
+          grep -q 'SHA-256 digest: 8107b2e7ea2aabad90abf9fff49587f517fbe5b3df3e783a6696a86dec372e3d' cert.txt || { echo "::error::Signed with a different key"; exit 1; }
+          "$tools/aapt2" dump badging "$apk" > badging.txt
+          grep "^package: name='com.drivemate.app' versionCode='${{ github.run_number }}'" badging.txt || { echo "::error::Wrong app id or version"; head -1 badging.txt; exit 1; }
       - name: Engine and host JNI for the JVM screen tests
         run: |
           cmake -S engine -B build/engine -G Ninja
