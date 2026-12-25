@@ -4,7 +4,7 @@
 - **Reads the phone's GPS chip directly** (Android `LocationManager` GPS provider, 1 Hz), not Google's fused location. `app/.../location/GpsSource.kt`
 - **Filters each fix** with DriveMate's own Kalman filter (position and velocity, in metres). It uses the phone's Doppler speed and bearing, rejects jumps it can't believe (more than 5 sigma), and resets if the receiver keeps insisting. `engine/src/gps_filter.cpp`
 - **Keeps going with no signal.** Between fixes the filter predicts, and says it is coasting and how unsure it is.
-- **Places the car on the route.** `engine/src/route_matcher.cpp` snaps the estimate to the planned route, weighing distance, direction and expected progress. In tunnels it follows the route's curves at the average speed of the last ~8 s.
+- **Places the car on the route.** `engine/src/route_matcher.cpp` snaps the estimate to the planned route, weighing distance, direction and expected progress. In tunnels it follows the route's curves at the average speed of the last ~8 s, or that of the last 2 s where that is nearer to what is usual on the road ahead (a car that joined just before the tunnel is still speeding up). `gps_check --tunnels` drives the UK's real tunnels of 300 m or more: 75 m out at worst (95%) after 30 s at a steady speed, was 277. A car that slows or stops in there cannot be seen: 200 to 300 m out is usual then.
 - **Trouble on the way** (false fixes, tall buildings, queues in tunnels, turning back): see JOURNEY_TESTS.md.
 - **Off route, without false alarms.** There are three ways to be judged off route:
   - Turned off: more than 20 m away (more if accuracy is poor) and heading more than 35° off the route, for 2 fixes.

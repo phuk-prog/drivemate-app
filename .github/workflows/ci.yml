@@ -42,7 +42,7 @@ jobs:
       - run: python3 tools/routing/fetch_core.py core
       - run: |
           cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_eta_eval dm_map_snapshot dm_search_eval dm_journey_eval dm_guidance_dump dm_screen_eval dm_track_eval dm_reroute_eval dm_steady_eval
+          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_eta_eval dm_map_snapshot dm_search_eval dm_journey_eval dm_guidance_dump dm_screen_eval dm_track_eval dm_reroute_eval dm_steady_eval dm_gps_check
       - name: 1,000 journeys, same routes as the previous app
         run: |
           build/engine/dm_route_eval core/uk.dmcore route tools/routing/reference/journeys.tsv routes.tsv
@@ -69,6 +69,8 @@ jobs:
         run: build/engine/dm_screen_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv
       - name: The same drives with 16 kinds of GPS - the arrow against the car, and the guidance the same each time
         run: build/engine/dm_track_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --max-km 40
+      - name: The right road, the speed, and the real UK tunnels (30 drives; make it longer with --drives)
+        run: build/engine/dm_gps_check core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --drives 30 --max-km 40 --tunnels tools/guidance/reference/tunnels.tsv
       - name: Wrong turns (about 780) - is the new route a good one
         run: build/engine/dm_reroute_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --max-km 40
       - name: Routes hold still when the start or the end moves a few metres (300 journeys)

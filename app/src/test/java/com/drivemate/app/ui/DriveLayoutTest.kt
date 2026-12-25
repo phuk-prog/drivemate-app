@@ -126,6 +126,11 @@ class DriveLayoutTest {
     private val crash = approach.copy(state = state.copy(trouble = "Queue: breakdown", troubleInM = 1500.0, troubleDelayS = 700.0), trafficDelayS = 700.0)
 
     @Test fun trouble_ahead_day() { show(crash, shot = "traffic-d"); check("trouble"); rule.onNodeWithText("Queue: breakdown").assertIsDisplayed() }
+    @Test fun location_turned_off() { show(approach.copy(gpsOff = true)); check("location off"); rule.onNodeWithText("Location is off: turn it on to keep your place").assertIsDisplayed() }
+    @Test fun location_not_allowed() { show(approach.copy(gpsDenied = true), 360, 640, night = true); check("not allowed"); rule.onNodeWithText("Location permission is off: allow it in Settings").assertIsDisplayed() }
+    @Test fun signal_lost() { show(approach.copy(gpsLost = true), 360, 640); check("signal lost"); rule.onNodeWithText("No GPS signal: estimating your position").assertIsDisplayed() }
+    // One message, the one to act on: no signal is what location switched off looks like as well.
+    @Test fun location_off_comes_before_no_signal() { show(approach.copy(gpsOff = true, gpsLost = true)); assertFalse(words().any { it.startsWith("No GPS signal") }) }
     @Test fun trouble_ahead_night() { show(crash, night = true, shot = "traffic-n"); check("trouble at night") }
     @Test fun trouble_ahead_small_phone() { show(crash, 360, 640); check("trouble 360x640"); rule.onNodeWithContentDescription("Trouble ahead").assertIsDisplayed() }
     @Test fun trouble_ahead_landscape() { show(crash, 800, 360); check("trouble 800x360") }

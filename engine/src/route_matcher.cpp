@@ -77,6 +77,14 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
     if (!last_.coasting) {
       blindSince_ = last_.t;
       blindFromM_ = last_.alongM;
+      // Often a car joins just before a tunnel and is still speeding up, or has just slowed for its limit: the average
+      // of the last while is then not its speed. Of that and the speed of the last moments, the one nearer to what is
+      // usual on the road ahead. (At a red light the average is, on a clear road the latest.)
+      if (!timeM_.empty()) {
+        const double to = std::min(route_.lengthM(), last_.alongM + 300.0);
+        const double next = (to - last_.alongM) / std::max(0.1, timeAt(to) - timeAt(last_.alongM));
+        if (std::fabs(nowSpeed_ - next) < std::fabs(avgSpeed_ - next)) avgSpeed_ = nowSpeed_;
+      }
       // How this car was going against the usual speed for the road, over the last stretch and the next.
       const double a = std::max(0.0, last_.alongM - 100.0), b = std::min(route_.lengthM(), last_.alongM + 100.0);
       const double usual = timeM_.empty() ? 0.0 : (b - a) / std::max(0.1, timeAt(b) - timeAt(a));
@@ -104,6 +112,7 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
   // Smoothed speed (time constant 8 s) for coasting: one fix's speed can be off.
   const double w = started_ ? std::min(1.0, dt / 8.0) : 1.0;
   avgSpeed_ += w * (est.speedMps - avgSpeed_);
+  nowSpeed_ += (started_ ? std::min(1.0, dt / 2.0) : 1.0) * (est.speedMps - nowSpeed_);
 
   Candidate c;
   if (last_.coasting) regained_ = 1;
