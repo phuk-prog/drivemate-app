@@ -1,6 +1,6 @@
 #pragma once
 // Road details beside the routing core (uk.dmcore.ways, written by
-// drivemate-improvements/tools/routing_core/export.py): names, numbers,
+// Drivemate-map/tools/routing_core/export.py): names, numbers,
 // lanes, speed limits per way, and the signals, crossings, cameras and
 // mini-roundabouts per node.
 //

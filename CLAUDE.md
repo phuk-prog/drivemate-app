@@ -5,7 +5,7 @@
 - Never push to `main`. Create a branch, push it, open a pull request, and merge it once CI passes.
 - No release signing keys or other secrets in GitHub. `app/debug.keystore` is a public test-only key, so every test APK installs over the previous one.
 - Online services (TomTom, HERE, Google, Mapbox, parking, EV charging) stay optional. With no keys, the app must still plan routes, give directions and search offline.
-- Decisions and design: the Project doc `claude/drivemate-rebuild-brief.md` and the screen concepts linked there. Units are yards and miles.
+- Decisions and design: the Project docs `claude/drivemate-driving-screen-plan.md` (screen) and `claude/drivemate-targets.md` (targets). Units are yards and miles.
 
 ## Layout
 - `engine/`: C++20 engine, no third-party code. `cmake -S engine -B build/engine -G Ninja && cmake --build build/engine && ctest --test-dir build/engine`.
@@ -13,4 +13,4 @@
 - `tools/ci/`: CI helper scripts.
 
 ## Data
-- Map and routing data come from `phuk-prog/Drivemate-map`, plus the routing core (format 4) built in `phuk-prog/drivemate-improvements/tools/routing_core`. Reuse those formats; do not invent new ones without a reason.
+- Map and routing data come from `phuk-prog/Drivemate-map`, plus the routing core (format 4) built in `tools/routing_core` there. Reuse those formats; do not invent new ones without a reason.
