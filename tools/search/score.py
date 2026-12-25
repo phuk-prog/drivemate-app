@@ -6,6 +6,7 @@ streets, house numbers, towns, shops and stations, each with where it really is.
 distance away. --each makes it shorter or longer.
 """
 import collections
+import gzip
 import json
 import math
 import random
@@ -87,7 +88,7 @@ def questions(truth, each, seed):
 def main():
     opt = {a: sys.argv[i + 1] for i, a in enumerate(sys.argv) if a.startswith("--")}
     tool, index, truth = sys.argv[1:4]
-    q = questions(json.load(open(truth)), int(opt.get("--each", 60)), int(opt.get("--seed", 1)))
+    q = questions(json.load(gzip.open(truth) if truth.endswith(".gz") else open(truth)), int(opt.get("--each", 60)), int(opt.get("--seed", 1)))
     text = "".join(f"{i}\t{x[1]}\t{x[2][0]:.6f}\t{x[2][1]:.6f}\n" for i, x in enumerate(q))
     got, ms = collections.defaultdict(list), []
     if "--answers" in opt:   # another service's, in the same form
