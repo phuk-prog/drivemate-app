@@ -117,10 +117,9 @@ void drive(const sim::World& w, const sim::Trip& trip, const Phone& ph, Dark dar
     if (t < 15) continue;
     sc.seconds += 1;
     // (15 m is as near as an ordinary phone gets, and some streets are drawn in pieces of a few metres.)
-    // On the right road: the road the arrow stands on is the one the car is on, or was or will be within 25 m.
+    // On the right road: the one the car is on, or one it was or will be on within 25 m.
     const auto wayAt = [&](double m) { return route.ways[std::min(path.piece(std::clamp(m, 0.0, path.length())), route.ways.size() - 1)]; };
-    const int64_t shown = wayAt(s.match.alongM);
-    if (shown != wayAt(along) && shown != wayAt(along - 25) && shown != wayAt(along + 25)) sc.wrongRoad += 1;
+    if (std::fabs(s.match.alongM - along) > 25 && wayAt(s.match.alongM) != wayAt(along)) sc.wrongRoad += 1;
     sc.speed.push_back(std::fabs(e.speedMps - v) * 2.236936);
     if (v < 0.05) {
       if (stoodAt < 0) stoodAt = t, stoodHeading = e.headingDeg, turned = 0;
