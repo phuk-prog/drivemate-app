@@ -14,7 +14,7 @@ import urllib.request
 
 URL = "https://github.com/phuk-prog/Drivemate-map/releases/download/"
 LISTS = (("roads and routes", "routing-latest/routing.json"), ("map pictures", "map-packs-latest/map-packs.json"))
-OLDEST = 10   # days; a build is due after six
+OLDEST = 6    # days; one is made every Monday, Wednesday and Friday
 
 
 def fetch(url):
@@ -47,7 +47,7 @@ def look(today, fetch=fetch, size=size):
             why.append(f"The list of {what} cannot be read: {e}")
             continue
         if (today - day).days > OLDEST:
-            why.append(f"The newest {what} are from {day}, {(today - day).days} days ago. The weekly map job may have stopped.")
+            why.append(f"The newest {what} are from {day}, {(today - day).days} days ago. The map job may have stopped.")
         for url, want in files(listing):
             try:
                 got = size(url)

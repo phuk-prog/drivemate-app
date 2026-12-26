@@ -39,7 +39,7 @@ fun MapUpdatesCard(ui: MapUpdates.Ui, mapDate: String, onCheck: () -> Unit, onWh
             ui.doing.isNotEmpty() -> ui.doing + (ui.fraction?.let { " · ${(it * 100).toInt()}%" } ?: "…")
             ui.askBytes > 0 -> "A newer map is ready. This one is a full download of ${size(ui.askBytes)}. After it, updates are small."
             ui.problem != null -> ui.problem
-            daysOld(ui.newest) > STALE_DAYS -> "The newest map there is dates from ${day(ui.newest)}. The weekly updates seem to have stopped; your map still works."
+            daysOld(ui.newest) > STALE_DAYS -> "The newest map there is dates from ${day(ui.newest)}. The updates seem to have stopped; your map still works."
             mapDate.isNotEmpty() -> "Your roads are from ${day(mapDate)}." +
                 if (ui.fetchedBytes > 0) " Updated with ${size(ui.fetchedBytes)}." else if (ui.checkedMs > 0) " Up to date." else ""
             else -> "Small updates come by themselves on Wi-Fi while the app is open, never during a drive."
