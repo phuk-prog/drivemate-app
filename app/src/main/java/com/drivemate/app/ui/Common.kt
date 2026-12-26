@@ -81,7 +81,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron, Sun, Moon, SunMoon, Screen, Car }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron, Sun, Moon, SunMoon, Screen, Car, Film }
 
 /** A moon in a box of side [w]. */
 private fun crescent(w: Float) = androidx.compose.ui.graphics.Path().apply {
@@ -156,6 +156,11 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                 drawPath(body, color, style = Stroke(width = st.width, join = androidx.compose.ui.graphics.StrokeJoin.Round))
                 drawLine(color, Offset(w * 0.12f, w * 0.5f), Offset(w * 0.88f, w * 0.5f), st.width)
                 for (x in listOf(0.28f, 0.72f)) { drawCircle(color, w * 0.055f, Offset(w * x, w * 0.63f)); drawLine(color, Offset(w * x, w * 0.8f), Offset(w * x, w * 0.88f), st.width * 1.6f, StrokeCap.Round) }
+            }
+            Glyph.Film -> {
+                // A film camera: its body, and the lens on the right.
+                drawRoundRect(color, Offset(w * 0.08f, w * 0.26f), androidx.compose.ui.geometry.Size(w * 0.54f, w * 0.48f), androidx.compose.ui.geometry.CornerRadius(w * 0.09f), style = st)
+                drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(w * 0.7f, w * 0.46f); lineTo(w * 0.92f, w * 0.3f); lineTo(w * 0.92f, w * 0.7f); lineTo(w * 0.7f, w * 0.54f); close() }, color)
             }
             Glyph.Plus -> {
                 drawLine(color, Offset(w * 0.5f, w * 0.18f), Offset(w * 0.5f, w * 0.82f), st.width * 1.3f, StrokeCap.Round)

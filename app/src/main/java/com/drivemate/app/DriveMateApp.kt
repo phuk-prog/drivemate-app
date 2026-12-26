@@ -49,6 +49,8 @@ class DriveMateApp : Application() {
         private set
     lateinit var music: com.drivemate.app.voice.Music
         private set
+    lateinit var dashcam: com.drivemate.app.dashcam.Dashcam
+        private set
     lateinit var trips: TripKeeper
         private set
     lateinit var mistakes: com.drivemate.app.data.MapMistakes
@@ -81,6 +83,9 @@ class DriveMateApp : Application() {
             onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } }, onArrived = { d -> scope.launch(Dispatchers.IO) { arrivals.add(d) } })
         voice = Voice(this, carSound = { settings.values.value.sound(it) }, pauseSpeech = { settings.values.value.pausePodcasts }, inCalls = { settings.values.value.inCalls })
         music = com.drivemate.app.voice.Music(this)
+        dashcam = com.drivemate.app.dashcam.Dashcam(this, scope,
+            choice = { settings.values.value.let { com.drivemate.app.dashcam.Dashcam.Choice(it.dashcam, it.dashcamGb, it.dashcamSound) } },
+            driving = { routing.drive.value.let { it != null && it.ui.value.state?.arrived != true } }, onScreen = { onScreen.value })
         trips = TripKeeper(this)
         sunlight = com.drivemate.app.ui.theme.Sunlight(this)
         control = com.drivemate.app.voice.VoiceControl(this, scope)
@@ -173,6 +178,7 @@ class DriveMateApp : Application() {
         scope.launch {
             routing.drive.collect { d ->
                 gps.feelMotion(d != null)
+                dashcam.drive(d != null)
                 if (d != null && settings.values.value.recordDrives) driveLog.start() else driveLog.stop()
                 trafficJob?.cancel()
                 keepJob?.cancel()

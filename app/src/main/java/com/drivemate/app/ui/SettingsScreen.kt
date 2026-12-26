@@ -94,6 +94,7 @@ fun SettingsScreen(
     onReplay: () -> Unit = {},
     /** How right the arrival times were, in words. */
     arrivals: List<String> = emptyList(),
+    dashcamCard: @Composable () -> Unit = {},
     /** Open on the page of rare settings: it was left from there. */
     startAdvanced: Boolean = false,
     onBack: () -> Unit,
@@ -163,6 +164,7 @@ fun SettingsScreen(
             for (line in arrivals) Text(line, color = c.text, fontSize = 14.sp)
             if (n > 0) TextButton(onClick = { onChange { it.copy(driveRatios = emptyList()) } }) { Text("Start learning again", color = c.route) }
         }
+        dashcamCard()
         gpsCard()
         Section("Drive logs (for testing)") {
             // Map speed while the map is on screen (bundle 4, item 18). Target: no frame over 33 ms (30 fps or better).
@@ -278,7 +280,7 @@ fun SettingsScreen(
             Badge(Glyph.Cog, Color(0xFF475569))
             Column(Modifier.weight(1f)) {
                 Text("Advanced", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Maps and offline data, traffic keys, weather, GPS check, drive logs", color = c.textMuted, fontSize = 14.sp)
+                Text("Maps and offline data, traffic keys, weather, dashcam, GPS check, drive logs", color = c.textMuted, fontSize = 14.sp)
             }
             GlyphIcon(Glyph.Chevron, c.textMuted, 20.dp)
         }
