@@ -153,6 +153,7 @@ class MapUpdatesTest {
 
     @Test fun roads_open_only_at_times_come_in_a_file_of_their_own() {
         val text = "V\t1\t20800\n".toByteArray()
+        core = CoreDownloader(app, withExtra(text))
         runBlocking { updates(withExtra(text)).run(whole = false) }
         assertEquals("2026-12-22", core.mapDate)
         assertEquals("V\t1\t20800\n", File(core.folder, "uk-timed.tsv").readText())
@@ -165,6 +166,7 @@ class MapUpdatesTest {
     }
 
     @Test fun without_that_file_the_map_is_as_it_was() {
+        core = CoreDownloader(app, withExtra(ByteArray(10), broken = true))
         val u = updates(withExtra(ByteArray(10), broken = true))
         runBlocking { u.run(whole = false) }
         assertNull(u.ui.value.problem)
