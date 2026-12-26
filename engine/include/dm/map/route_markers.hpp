@@ -46,4 +46,13 @@ std::vector<ScreenMarker> placeMarkers(const Camera& cam, const std::vector<Rout
 // The space a marker covers on screen, for keeping road names off it.
 std::array<float, 4> markerBox(const ScreenMarker& m);
 
+// Arrow heads on the route: `count` of them from `fromM` on, every `stepM` metres measured from the route's start, so that the same ones
+// come back frame after frame. `cumM`: how far along each point is. Those on a sharp corner are left out: they would point into the wall.
+struct Chevron {
+  double alongM;
+  LatLon at;
+  double bearingDeg;
+};
+std::vector<Chevron> chevronsAhead(const std::vector<LatLon>& route, const std::vector<double>& cumM, double fromM, int count, double stepM);
+
 }  // namespace dm::map

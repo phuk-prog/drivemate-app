@@ -89,4 +89,27 @@ std::vector<ScreenMarker> placeMarkers(const Camera& cam, const std::vector<Rout
   return out;
 }
 
+std::vector<Chevron> chevronsAhead(const std::vector<LatLon>& route, const std::vector<double>& cumM, double fromM, int count, double stepM) {
+  std::vector<Chevron> out;
+  if (route.size() < 2 || cumM.size() != route.size() || stepM <= 0) return out;
+  const auto place = [&](double m) {
+    size_t i = static_cast<size_t>(std::upper_bound(cumM.begin(), cumM.end(), m) - cumM.begin());
+    i = std::clamp<size_t>(i, 1, route.size() - 1);
+    const double f = std::clamp((m - cumM[i - 1]) / std::max(cumM[i] - cumM[i - 1], 1e-9), 0.0, 1.0);
+    return LatLon{route[i - 1].lat + (route[i].lat - route[i - 1].lat) * f, route[i - 1].lon + (route[i].lon - route[i - 1].lon) * f};
+  };
+  const double arm = std::min(4.0, stepM / 2);
+  const auto first = static_cast<long>(std::ceil(std::max(fromM, 0.0) / stepM));
+  for (long k = std::max(first, 1L); k < first + count; ++k) {
+    const double m = static_cast<double>(k) * stepM;
+    if (m + arm > cumM.back()) break;
+    if (m < arm) continue;
+    const LatLon at = place(m), back = place(m - arm), on = place(m + arm);
+    const double in = bearingDeg(back, at), away = bearingDeg(at, on);
+    if (std::fabs(std::remainder(away - in, 360.0)) > 40.0) continue;
+    out.push_back({m, at, bearingDeg(back, on)});
+  }
+  return out;
+}
+
 }  // namespace dm::map
