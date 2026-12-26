@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,12 +43,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import com.drivemate.app.engine.Search
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
@@ -56,8 +59,14 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.engine.Engine
@@ -140,20 +149,36 @@ internal fun DriveLayout(
     var tripSheet by remember { mutableStateOf(false) }
     var stopSearch by remember { mutableStateOf(false) }
     var ending by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(c.ground)) {
+    // These words are big already. The phone's text size makes them up to a third bigger; beyond that the cards would cover the car.
+    val density = LocalDensity.current
+    val readable = remember(density) { Density(density.density, minOf(density.fontScale, 1.3f)) }
+    Box(Modifier.fillMaxSize().background(c.ground)) { CompositionLocalProvider(LocalDensity provides readable) {
         map(keep)
         // The clock and battery stay readable, whatever the map shows behind them.
         Box(Modifier.fillMaxWidth().background(Color(0xE609192F)).statusBarsPadding())
         // A19: the road the car is on, under the car.
         if (s != null && !s.arrived && !s.offRoute && s.roadName.isNotBlank()) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                // Only where there is room between the car and the cards at the bottom.
-                if (maxHeight >= 560.dp) Box(
-                    Modifier.align(Alignment.TopCenter).offset(y = maxHeight * (CAR_AT + 0.032f)).widthIn(max = 220.dp)
+                // Only where there is room between the car and the cards at the bottom: beside the speed, never over it or a warning.
+                val style = LocalTextStyle.current.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+                val text = rememberTextMeasurer().measure(s.roadName, style, maxLines = 1, softWrap = false).size
+                val at = with(LocalDensity.current) {
+                    val w = minOf(text.width + 26.dp.toPx(), 220.dp.toPx())
+                    val h = text.height + 8.dp.toPx()
+                    val y = maxHeight.toPx() * (CAR_AT + 0.032f)
+                    val gap = 6.dp.toPx()
+                    val dial = boxes["speed"]?.takeIf { it.top < y + h && it.bottom > y }
+                    val x = maxOf((maxWidth.toPx() - w) / 2, (dial?.right ?: 0f) + gap)
+                    val me = Rect(x, y, x + w, y + h)
+                    me.takeIf { maxHeight >= 560.dp && me.right < maxWidth.toPx() - gap && listOf("warning", "arrival").none { k -> boxes[k]?.overlaps(me) == true } }
+                }
+                if (at == null) DisposableEffect(Unit) { boxes.remove("road"); onDispose {} }
+                else Box(
+                    Modifier.offset { IntOffset(at.left.roundToInt(), at.top.roundToInt()) }.widthIn(max = 220.dp)
                         .reportBox("road") { k, r -> boxes[k] = r }
                         .background(c.surface, RoundedCornerShape(50)).border(1.5.dp, c.surfaceLine, RoundedCornerShape(50))
                         .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) { Text(s.roadName, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text(s.roadName, color = c.text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
         DriveCards(
@@ -164,7 +189,9 @@ internal fun DriveLayout(
             onSearch = { stopSearch = true; ending = false; tripSheet = true },
             onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
-        if (tripSheet) TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop)
+        if (tripSheet) CompositionLocalProvider(LocalDensity provides density) {
+            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop)
+        }
         LaunchedEffect(overview, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview) {
                 if (s?.offRoute != true && s?.rerouted != true) {
@@ -175,7 +202,25 @@ internal fun DriveLayout(
                 follow()
             }
         }
-    }
+    } }
+}
+
+/** How much smaller, if at all, [parts] in one line must be to fit [width] with [gaps] between them: every word stays whole. */
+@Composable
+private fun shrinkToFit(width: Dp, gaps: Dp, parts: List<Pair<String, TextStyle>>): Float {
+    val measurer = rememberTextMeasurer()
+    val base = LocalTextStyle.current
+    val room = with(LocalDensity.current) { (width - gaps).toPx() }
+    var k = 1f
+    while (k > 0.6f && parts.sumOf { (t, s) -> measurer.measure(t, base.merge(s).let { it.copy(fontSize = it.fontSize * k) }, maxLines = 1, softWrap = false).size.width + 1 } > room) k -= 0.05f
+    return k
+}
+
+/** One line that gets smaller rather than lose its end. */
+@Composable
+private fun OneLine(text: String, color: Color, size: Int, line: Int, weight: FontWeight) = BoxWithConstraints {
+    val k = shrinkToFit(maxWidth, 0.dp, listOf(text to TextStyle(fontSize = size.sp, fontWeight = weight)))
+    Text(text, color = color, fontSize = size.sp * k, lineHeight = line.sp, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 private fun Modifier.reportBox(key: String, report: (String, Rect) -> Unit) =
@@ -247,9 +292,12 @@ private fun DriveCards(
         if (maxWidth > maxHeight) {
             // A phone on its side, or a wide screen: what to do on the left, the map to its right.
             val left = minOf(maxWidth * 0.44f, 420.dp)
+            // A phone on its side has no height for a message between the turn and the trip: it goes under the map buttons.
+            val low = maxHeight < 440.dp
+            if (low) messages(Modifier.align(Alignment.TopEnd).padding(top = 62.dp).width(minOf(maxWidth - left - 10.dp, 420.dp)))
             Column(Modifier.width(left).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 panel()
-                messages(Modifier.fillMaxWidth())
+                if (!low) messages(Modifier.fillMaxWidth())
                 Spacer(Modifier.weight(1f))
                 bar()
             }
@@ -355,7 +403,8 @@ private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Naviga
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         LaneStrip(lanes, Modifier.fillMaxWidth())
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // What does not fit beside the distance goes under it, whole.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
             val ring = step.type == Navigation.Maneuver.Roundabout
             if (pass == null) when {
                 ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, c.onBrand, 52.dp)
@@ -370,7 +419,7 @@ private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Naviga
                 val label = listOf(if (step.junction.isBlank()) "" else "J${step.junction}", road).filter { it.isNotBlank() }.joinToString(" · ")
                     .ifBlank { if (step.ref.isBlank()) step.towards else "" }
                 if (label.isNotBlank()) Text(label, color = Color(0xFF9CCBFF), fontSize = 20.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -432,12 +481,12 @@ private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigatio
                     else -> road.ifBlank { step.towards }
                 }
                 val detail = if (step.ref.isBlank() && label.isBlank() && action.isBlank()) step.text else label
-                if (step.ref.isNotBlank() || detail.isNotBlank()) Row(
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                if (step.ref.isNotBlank() || detail.isNotBlank()) FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     RoadChip(step.ref, step.refStyle, 17)
                     if (detail.isNotBlank()) Text(detail, color = Color(0xFF9CCBFF), fontSize = 21.sp, lineHeight = 25.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -571,10 +620,10 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
         }
         val ink = if (w.urgent) Color(0xFF0B1B33) else c.text
         if (w.trouble.isEmpty()) {
-            Text(w.text, color = ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            OneLine(w.text, ink, 20, 24, FontWeight.Bold)
         } else Column {
-            Text(w.trouble, color = ink, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(w.text, color = ink, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            OneLine(w.trouble, ink, 18, 21, FontWeight.Bold)
+            OneLine(w.text, ink, 16, 19, FontWeight.SemiBold)
         }
     }
 }
@@ -638,12 +687,16 @@ private fun TripBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BarButton(Glyph.Search, "Add a stop", onSearch)
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val left = if (mins < 60) "$mins min" else "${mins / 60} h ${"%02d".format(mins % 60)}"
+            val far = turnDistanceText(s?.remainingM ?: 0.0)
+            val small = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            val k = shrinkToFit(this@BoxWithConstraints.maxWidth, 26.dp, listOf(left to TextStyle(fontSize = 23.sp, fontWeight = FontWeight.Bold), arrivalText(secs) to small, far to small))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (mins < 60) "$mins min" else "${mins / 60} h ${"%02d".format(mins % 60)}",
-                    color = c.text, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.alignByBaseline())
-                Text(arrivalText(secs), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
-                Text(turnDistanceText(s?.remainingM ?: 0.0), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
+                Text(left,
+                    color = c.text, fontSize = 23.sp * k, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.alignByBaseline())
+                Text(arrivalText(secs), color = c.text, fontSize = 18.sp * k, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
+                Text(far, color = c.text, fontSize = 18.sp * k, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
             }
             // No traffic key: say so, rather than a made-up delay (rule B4).
             val delay = ui.trafficDelayS
@@ -652,7 +705,7 @@ private fun TripBar(
             } else if (delay >= 60) {
                 Text("Traffic +${(delay / 60).roundToInt()} min", color = if (delay >= 300) c.trafficSlow else c.textMuted, fontSize = 12.sp)
             }
-        }
+        } }
         BarButton(Glyph.Close, "End drive", onEnd)
     }
 }
@@ -781,7 +834,7 @@ private fun JunctionFork(step: Navigation.Step, color: Color) {
 private fun StatusLine(text: String, color: Color) {
     val c = LocalDmColors.current
     Text(
-        text, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        text, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 4, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }

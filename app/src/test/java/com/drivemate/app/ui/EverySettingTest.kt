@@ -53,6 +53,9 @@ class EverySettingTest(private val name: String) {
     private val app get() = RuntimeEnvironment.getApplication()
 
     @Before fun files() {
+        // It remembers the first test's folders, and every test has its own.
+        val seen = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.get(null) as MutableMap<*, *>
+        synchronized(seen) { seen.clear() }
         File(app.filesDir, TraceRecorder.DIR).mkdirs()
         File(app.filesDir, "${TraceRecorder.DIR}/${"drive"}-20261225-120000.csv").writeText("t,lat\n")
         CrashLog.file(app).apply { parentFile!!.mkdirs() }.writeText("x".repeat(3000))

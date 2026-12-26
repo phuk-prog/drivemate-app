@@ -61,7 +61,8 @@ fun ComposeContentTestRule.cutTexts(scrolls: Boolean = false): List<String> {
         val seen = n.boundsInRoot
         when {
             (0 until t.lineCount).any(t::isLineEllipsized) -> out += "\"${n.words()}\" ends in dots"
-            t.hasVisualOverflow -> out += "\"${n.words()}\" is cut by its box"
+            // Not hasVisualOverflow: the layout asked for here is as wide as the text was allowed to be, not as wide as it is, and always says yes.
+            (0 until t.lineCount).any { t.getLineRight(it) - t.getLineLeft(it) > n.size.width + 2f } || t.didOverflowHeight || t.getLineBottom(t.lineCount - 1) > n.size.height + 2f -> out += "\"${n.words()}\" is cut by its box"
             !scrolls && (seen.width < n.size.width - 1.5f || seen.height < n.size.height - 1.5f) ->
                 out += "\"${n.words()}\" is partly off the screen (${seen.width.toInt()} of ${n.size.width} wide, ${seen.height.toInt()} of ${n.size.height} high)"
         }

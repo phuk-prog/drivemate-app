@@ -26,7 +26,7 @@ class KeptTest {
 
     @Test fun after_a_restart() = score("Settings: every one kept after a restart") {
         val all = Settings.Values(ThemeChoice.Night, voice = false, recordDrives = true, setupDone = true, addresses = listOf(place), sectionFrom = place, sectionTo = place,
-            avoidMotorways = true, avoidTolls = true, avoidFerries = true, home = place, work = place.copy(name = "Work"), recents = listOf(place, place.copy(name = "B")), driveRatios = listOf(1.1, 0.9))
+            avoidMotorways = true, avoidTolls = true, avoidFerries = true, home = place, work = place.copy(name = "Work"), recents = listOf(place, place.copy(name = "B", lat = 51.3)), driveRatios = listOf(1.1, 0.9))
         Settings(app).update { all }
         assertEquals(all, Settings(app).values.value)
     }

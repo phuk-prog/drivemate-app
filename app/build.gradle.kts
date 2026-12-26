@@ -143,7 +143,8 @@ dependencies {
     // The whole app pressed on the emulator, and its car screens beside it.
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
-    androidTestImplementation("androidx.car.app:app-testing:${libs.versions.carApp.get()}")
+    // It brings Robolectric along, which on a real phone takes over the waiting for the screen and fails.
+    androidTestImplementation("androidx.car.app:app-testing:${libs.versions.carApp.get()}") { exclude(group = "org.robolectric") }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
