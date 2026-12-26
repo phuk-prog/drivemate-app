@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.routing.DriveController
+import com.drivemate.app.ui.theme.Brand
 import kotlinx.coroutines.delay
 
 /**
@@ -49,6 +50,7 @@ fun HudScreen(ui: DriveController.Ui, mirrored: Boolean, onMirror: (Boolean) -> 
     var buttons by remember { mutableStateOf(true) }
     var bright by remember { mutableStateOf(true) }
     BackHandler(onBack = onClose)
+    LightBarIcons()
     LaunchedEffect(buttons) { if (buttons) { delay(5_000); buttons = false } }
     val window = (LocalContext.current as? Activity)?.window
     DisposableEffect(window, bright) {
@@ -70,9 +72,9 @@ fun HudScreen(ui: DriveController.Ui, mirrored: Boolean, onMirror: (Boolean) -> 
             }
             val turn: @Composable () -> Unit = {
                 if (s != null && step != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ManeuverIcon(step.type, step.turnDeg, Color(0xFF7CF5A5), 150.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
-                    Text(turnDistanceText(s.toStepM), color = Color(0xFF7CF5A5), fontSize = 58.sp, lineHeight = 62.sp, fontWeight = FontWeight.Bold)
-                } else Text(when { s?.arrived == true -> "Arrived"; s?.offRoute == true -> "New route…"; s?.turnRound == true -> "Turn round"; else -> "" }, color = Color(0xFF7CF5A5), fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                    ManeuverIcon(step.type, step.turnDeg, Brand.CyanGlow, 150.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+                    Text(turnDistanceText(s.toStepM), color = Brand.CyanGlow, fontSize = 58.sp, lineHeight = 62.sp, fontWeight = FontWeight.Bold)
+                } else Text(when { s?.arrived == true -> "Arrived"; s?.offRoute == true -> "New route…"; s?.turnRound == true -> "Turn round"; else -> "" }, color = Brand.CyanGlow, fontSize = 44.sp, fontWeight = FontWeight.Bold)
             }
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) { speed(); turn() }
             else Column(Modifier.fillMaxSize().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) { turn(); speed() }
@@ -90,5 +92,5 @@ private fun Navigation.State.steps(ui: DriveController.Ui): Navigation.Step? =
 
 @Composable
 private fun Key(label: String, modifier: Modifier, onClick: () -> Unit) = Box(
-    modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C2A3F)).clickable(onClick = onClick), contentAlignment = Alignment.Center,
+    modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(Brand.Sapphire).clickable(onClick = onClick), contentAlignment = Alignment.Center,
 ) { Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }

@@ -153,6 +153,11 @@ class EveryDriveButtonTest(private val name: String) {
         score("$name: $what: every button whole, 48 dp, none over another") { rule.badButtons().let { assertTrue(it.joinToString("; "), it.isEmpty()) } }
         val d = rule.density.density
         println("BOX\t$name\t$what\t" + boxes.toList().chunked(4).joinToString(" ") { b -> b.joinToString(",", "{", "}") { "%.0f".format(it / d) } })
+        score("$name: $what: no message or offer under a button") {
+            val said = listOf("Faster way", "Take it", "Stay", "Location is off: turn it on to keep your place", "No GPS signal: estimating your position", "Parking near here", "Done")
+                .flatMap { rule.onAllNodesWithText(it).fetchSemanticsNodes() }.map { it.boundsInRoot }
+            for (k in listOf("Compass", "Mute", "Overview")) for (b in rule.onAllNodesWithContentDescription(k).fetchSemanticsNodes()) assertTrue("$k is over a message", said.none { it.overlaps(b.boundsInRoot) })
+        }
         score("$name: $what: the car is not under a card") {
             val x = look.w / 2f; val y = look.h * 0.72f
             val over = boxes.toList().chunked(4).map { b -> b.map { it / d } }.filter { it[0] < x + 15 && it[2] > x - 15 && it[1] < y + 15 && it[3] > y - 15 }
