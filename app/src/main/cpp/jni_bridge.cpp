@@ -593,6 +593,16 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRo
   return out;
 }
 
+// The whole drive on one line (dm::routeRail) from the last update: the car's place, then kind, place, start, end, minutes and count of each mark.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRail(JNIEnv* env, jobject, jlong h, jdouble gap) {
+  const dm::Rail r = holder(h)->nav.rail(holder(h)->last.match.alongM, gap);
+  std::vector<double> v = {r.car};
+  for (const dm::RailMark& m : r.marks) v.insert(v.end(), {static_cast<double>(m.kind), m.at, m.fromAt, m.toAt, static_cast<double>(m.minutes), static_cast<double>(m.count)});
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
+  return out;
+}
+
 // The lanes to draw on the road before its junctions, as text for the map (dm::map::writeDecks).
 JNIEXPORT jbyteArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRouteLanes(JNIEnv* env, jobject, jlong h) {
   const std::string s = dm::map::writeDecks(holder(h)->nav.guidance().decks);

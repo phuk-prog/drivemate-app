@@ -267,6 +267,17 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** Cameras, lights, bumps and the destination on the route: map marker kind and metres along it, in pairs. */
     fun routeMarkers(): DoubleArray = nativeRouteMarkers(handle)
 
+    /** Something still to come on the drive: speed cameras, or (with live traffic) a queue and the minutes it costs. Places are 0, the start, to 1, the destination. */
+    data class RailMark(val camera: Boolean, /** Where its picture goes, clear of the others. */ val at: Double, /** Where it really is, and ends. */ val from: Double, val to: Double, val minutes: Int, val count: Int)
+
+    /** The whole drive on one line, the car at [car]. */
+    data class Rail(val car: Double, val marks: List<RailMark>)
+
+    /** From the last [update]. [gap]: how far apart two pictures must be, as a share of the line. */
+    fun rail(gap: Double): Rail = nativeRail(handle, gap).let { v ->
+        Rail(v[0], (1 until v.size step 6).map { i -> RailMark(v[i] == 1.0, v[i + 1], v[i + 2], v[i + 3], v[i + 4].toInt(), v[i + 5].toInt()) })
+    }
+
     /** The lanes to draw on the road before its junctions, for [com.drivemate.app.map.MapFeed.setRoute]. */
     fun routeLanes(): ByteArray = nativeRouteLanes(handle)
 
@@ -382,6 +393,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeSetDelays(handle: Long, theirs: DoubleArray, starts: IntArray, ends: IntArray, delays: DoubleArray, total: Double, along: Double)
     private external fun nativeRouteMarkers(handle: Long): DoubleArray
     private external fun nativeRouteLanes(handle: Long): ByteArray
+    private external fun nativeRail(handle: Long, gap: Double): DoubleArray
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)

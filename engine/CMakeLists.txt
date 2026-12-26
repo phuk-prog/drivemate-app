@@ -26,6 +26,7 @@ add_library(dm_engine STATIC
   src/roadside.cpp
   src/trip_time.cpp
   src/navigator.cpp
+  src/route_rail.cpp
   src/route_summary.cpp
   src/traffic.cpp
   src/provider.cpp
@@ -98,6 +99,7 @@ if(DM_BUILD_TESTS)
     tests/test_routing.cpp
     tests/test_guidance.cpp
     tests/test_roadside.cpp
+    tests/test_route_rail.cpp
     tests/test_data_delta.cpp
     tests/test_map.cpp
     tests/test_traffic.cpp
