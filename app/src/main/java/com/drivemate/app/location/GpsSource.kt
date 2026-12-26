@@ -43,6 +43,8 @@ class GpsSource(context: Context) {
         val permitted: Boolean = true,
         /** About where the phone is, before the first fix. */
         val rough: Rough? = null,
+        /** What the phone hears of the satellites' signals and what is made of it. Null: not known yet. */
+        val signals: SignalSource.Signals? = null,
     ) {
         /** The best that is known: the satellites', else the rough one. For planning and looking around, never for guidance. */
         val here: GpsFilter.Estimate? get() = estimate ?: rough?.place
@@ -65,6 +67,21 @@ class GpsSource(context: Context) {
 
     /** Whether to feel how the car moves, for where there is no GPS. Only during a drive: it uses a little power. */
     fun feelMotion(on: Boolean) = if (on) motion.start() else motion.stop()
+
+    private val raw = SignalSource(appContext, lm)
+
+    /** Whether to look at the satellites' raw signals, on phones where that adds something. Only during a drive: it uses power. */
+    fun watchSignals(on: Boolean) {
+        raw.driving = on
+        filter?.let { raw.settle(it, now()) }
+        showSignals()
+    }
+
+    private fun showSignals() {
+        if (filter == null) return
+        val s = raw.signals()
+        if (s != _state.value.signals) _state.value = _state.value.copy(signals = s)
+    }
     private var providersRegistered = false
 
     // Location switched on or off while the app runs.
@@ -149,6 +166,7 @@ class GpsSource(context: Context) {
 
     private val gnss = object : GnssStatus.Callback() {
         override fun onSatelliteStatusChanged(status: GnssStatus) {
+            raw.status(status)
             var used = 0
             for (i in 0 until status.satelliteCount) if (status.usedInFix(i)) used++
             _state.value = _state.value.copy(satellitesUsed = used, satellitesSeen = status.satelliteCount)
@@ -166,6 +184,8 @@ class GpsSource(context: Context) {
                 _state.value = _state.value.copy(estimate = f.predict(t), secondsSinceFix = t - last)
             }
             refreshStatus()
+            raw.settle(f, t)
+            showSignals()
             main.postDelayed(this, 1000)
         }
     }
@@ -193,9 +213,12 @@ class GpsSource(context: Context) {
         _state.value = State(running = true, providerOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER))
         refreshStatus()
         startRough()
+        raw.start()
+        showSignals()
     }
 
     fun stop() {
+        raw.stop()
         motion.stop()
         stopRough()
         main.removeCallbacks(tick)

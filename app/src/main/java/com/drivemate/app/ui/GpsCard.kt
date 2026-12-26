@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.location.GpsSource
+import com.drivemate.app.location.SignalSource
 import com.drivemate.app.ui.theme.LocalDmColors
 import kotlin.math.roundToInt
 
@@ -26,6 +27,18 @@ private const val MPH_PER_MPS = 2.236936
 private fun compass(deg: Double): String {
     val names = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
     return names[(((deg % 360) + 360) % 360 / 45.0).roundToInt() % 8]
+}
+
+/** What the phone's satellite signals offer, and what is made of them. */
+internal fun signalWords(s: SignalSource.Signals): String = if (!s.twoBands) "One band (L1) · GPS used as usual" else "Two bands (L1, L5) · " + when (s.raw) {
+    SignalSource.Raw.NotOffered -> "no raw signals on this phone"
+    SignalSource.Raw.Refused -> "the phone refused raw signals"
+    SignalSource.Raw.NoHelp -> "raw signals add nothing here"
+    SignalSource.Raw.NotDriving -> "reflections checked while driving"
+    SignalSource.Raw.Resting -> "reflection check off to save power"
+    SignalSource.Raw.Waiting -> "waiting for raw signals"
+    SignalSource.Raw.On, SignalSource.Raw.Full ->
+        (if (s.doubt) "reflections likely, fixes count for less" else "checking for reflections") + if (s.raw == SignalSource.Raw.Full) " (full tracking)" else ""
 }
 
 /** Live check of DriveMate's own GPS: raw phone fix vs the engine's filtered estimate. */
@@ -54,6 +67,7 @@ fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit)
             Text("Finding satellites… (${state.satellitesUsed} of ${state.satellitesSeen} in use)", color = c.text, fontSize = 16.sp)
             Text("Go outside or near a window for the first fix.", color = c.textMuted, fontSize = 14.sp)
             state.rough?.let { Text(if (it.old) "Until then: where you last were" else "Until then: from Wi-Fi and masts, within ${it.place.accuracyM.roundToInt()} m", color = c.textMuted, fontSize = 14.sp) }
+            state.signals?.let { Text(signalWords(it), color = c.textMuted, fontSize = 13.sp) }
             return@Column
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -70,5 +84,6 @@ fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit)
             "${state.satellitesUsed} of ${state.satellitesSeen} satellites · %.5f, %.5f".format(e.lat, e.lon),
             color = c.textMuted, fontSize = 13.sp,
         )
+        state.signals?.let { Text(signalWords(it), color = c.textMuted, fontSize = 13.sp) }
     }
 }
