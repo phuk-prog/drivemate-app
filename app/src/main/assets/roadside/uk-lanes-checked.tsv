@@ -14,3 +14,11 @@ O	28967877	left|through;right
 O	25282482	left|through;right
 # A92 in Aberdeen, before the lights: a third lane opens on the right for turning right; the arrows of the other two cannot be seen. KartaView photos 2634419199, 2634419194 and 2634419187, 24 Jul 2026.
 O	1539571883	none|none|right
+# Lane counts that OpenStreetMap has wrong: N, way, its last node, lanes on the map, lanes on the road, for its last metres (0: all of it). Used only while
+# the map still says the old number and has no arrows. Both from two open sources that agree: a street photo, and National Highways' Network Model
+# (contains public sector information licensed under the Open Government Licence v3.0, read 25 Dec 2026).
+# M27 to the M275: four lanes in the last 350 m, two leave and two go on. OpenStreetMap: three (since 2011). KartaView photos 1822767641 and 1822767609, 13 Oct 2023.
+N	29078882	325486	3	4	350
+# A1(M) north: three lanes, one leaves and two go on. OpenStreetMap: four and three (since 2014). KartaView photos 1688779033 and 1688778985, 22 Jan 2023.
+N	280766465	403015	4	3	0
+N	280766445	403012	3	2	0
