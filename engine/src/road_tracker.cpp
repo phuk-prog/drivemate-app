@@ -144,7 +144,7 @@ RoadTracker::Verdict RoadTracker::update(const GpsEstimate& raw, double alongM) 
   v.bearingDeg = off->at.bearingDeg;
   if (std::getenv("DM_DBG") && v.odds > 3) { std::printf("t %.0f odds %.1f off %.1f fit %.1f |", raw.t, v.odds, off->apartM, off->fit); for (auto& g : guesses_) std::printf(" %d%s d%.0f s%.1f b%.0f,%.0f h%.0f;", g.state, g.off?"*":"", g.at.distanceM, g.score, g.e, g.n, g.at.bearingDeg); std::printf(" hdg %.0f\n", raw.headingDeg); }
   sure_ = v.odds > kSure && off->apartM > kApartM && off->fit < 4.0 ? sure_ + 1 : 0;
-  v.left = sure_ >= 2 && dt <= 3.0;  // fixes far apart miss the bends between them: then the matcher's own rules decide
+  v.left = sure_ >= (raw.accuracyM > 10.0 ? 5 : 2) && dt <= 3.0;  // fixes far apart miss the bends between them: then the matcher's own rules decide
   return v;
 }
 

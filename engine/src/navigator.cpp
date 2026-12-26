@@ -482,14 +482,17 @@ NavState Navigator::update(const GpsEstimate& raw) {
   const RoadTracker::Verdict which = tracker_.update(raw, m.alongM);
   // A car leaves a road by steering off it, and that shows in its direction, which walls and trees hardly disturb.
   bool wentThere = std::fabs(steeredM_) >= 0.85 * std::min(which.apartM, 60.0);
-  if (which.left && !wentThere) {
+  // Nothing to go by: the receiver gives no direction of its own (what is worked out from its places lags in a corner), or it is known to
+  // have slid off already.
+  const bool blunt = std::isnan(raw.courseDeg) || std::hypot(biasE_, biasN_) >= 8.0 || est.t - firstT_ < 30.0;
+  if (which.left && !wentThere && raw.speedMps >= 4.0) {
     // Or goes a way that the route goes nowhere near here (its own corner may be met a little early or late).
     const double course = std::isnan(raw.courseDeg) ? raw.headingDeg : raw.courseDeg;
     wentThere = true;
     for (double x = -60.0; x <= 60.0 && wentThere; x += 10.0)
       wentThere = bearingDiffDeg(course, line_->bearingAt(std::clamp(m.alongM + x, 0.0, line_->lengthM()))) > 30.0;
   }
-  if (which.left && wentThere && m.onRoute && !m.coasting && joined_) {
+  if (which.left && wentThere && !blunt && m.onRoute && !m.coasting && joined_) {
     m.onRoute = false;
     m.leftRoute = true;
   }
