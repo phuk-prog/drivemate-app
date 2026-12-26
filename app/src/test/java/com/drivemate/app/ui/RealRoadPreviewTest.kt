@@ -61,7 +61,7 @@ class RealRoadPreviewTest {
             DriveMateTheme {
                 Box(Modifier.size(w.dp, h.dp)) {
                     PreviewScreen(
-                        map = { Box(it) },
+                        map = { m, _ -> Box(m) },
                         preview = RoutingController.Preview(to = to, plan = planner, selected = 0, planning = false),
                         startError = null,
                         onSelect = onSelect,

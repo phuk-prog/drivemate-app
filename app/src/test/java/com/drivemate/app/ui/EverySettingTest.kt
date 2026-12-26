@@ -91,13 +91,15 @@ class EverySettingTest(private val name: String) {
         for ((label, set) in listOf<Pair<String, (Settings.Values, Boolean) -> Settings.Values>>(
             "Spoken directions" to { x, on -> x.copy(voice = on) }, "Avoid motorways" to { x, on -> x.copy(avoidMotorways = on) }, "Avoid tolls" to { x, on -> x.copy(avoidTolls = on) },
             "Avoid ferries" to { x, on -> x.copy(avoidFerries = on) }, "Record drives on this phone" to { x, on -> x.copy(recordDrives = on) },
-            "Pause podcasts while speaking" to { x, on -> x.copy(pausePodcasts = on) }, "Music buttons while driving" to { x, on -> x.copy(musicStrip = on) }))
+            "Pause podcasts while speaking" to { x, on -> x.copy(pausePodcasts = on) }, "Music buttons while driving" to { x, on -> x.copy(musicStrip = on) },
+            "True black at night" to { x, on -> x.copy(blackNight = on) }, "Stronger colours in bright sun" to { x, on -> x.copy(sunTheme = on) }, "Say very sharp bends" to { x, on -> x.copy(sayBends = on) }))
             score("$name: Settings: $label") {
                 val was = v
                 val on = set(was, true) == was
                 press(label); assertEquals(set(was, !on), v)
                 press(label); assertEquals(was, v)
             }
+        score("$name: Settings: Phone is on my right") { press("Phone is on my right"); assertTrue(v.sound(null).phoneOnRight); press("Phone is on my right"); assertEquals(CarSound(), v.sound(null)) }
         score("$name: Settings: Sound: output, wait, calls") {
             val was = v
             press("Bluetooth, like a phone call"); assertEquals(900, v.sound(null).lead)

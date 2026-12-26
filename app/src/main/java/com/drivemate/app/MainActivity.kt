@@ -205,14 +205,16 @@ class MainActivity : ComponentActivity() {
                 if (from == null || Engine.distanceM(from.lat, from.lon, e.lat, e.lon) > 100.0) plan(p)
             }
 
+            // What the preview's cards leave free, top and bottom.
+            var room by remember { mutableStateOf(0.14f to 0.4f) }
             // The preview's routes on the map: the selected one blue, the others grey, all in view.
-            LaunchedEffect(preview?.plan, preview?.selected) {
+            LaunchedEffect(preview?.plan, preview?.selected, room) {
                 val p = preview ?: return@LaunchedEffect
                 val plan = p.plan ?: return@LaunchedEffect
                 val sel = plan.options.getOrNull(p.selected) ?: return@LaunchedEffect
                 feed.setRoute(sel.points)
                 feed.setAlternatives(plan.options.filter { it.index != p.selected }.map { it.points })
-                feed.showRoutes(plan.options.map { it.points }, topFrac = 0.14f, bottomFrac = 0.52f)
+                feed.showRoutes(plan.options.map { it.points }, topFrac = room.first, bottomFrac = room.second)
             }
             LaunchedEffect(preview?.plan, preview?.selected, preview?.traffic) {
                 val p = preview ?: return@LaunchedEffect
@@ -434,7 +436,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Preview -> {
                         val p = preview
                         PreviewScreen(
-                            map = { m -> mapView(m, 0.5f, FloatArray(0)) },
+                            map = { m, keep -> mapView(m, 0.5f, keep) }, onRoom = { top, bottom -> room = top to bottom },
                             preview = p ?: RoutingController.Preview(wanted ?: SavedPlace("Places near you", "", 0.0, 0.0), planning = false, error = startError),
                             fromWhere = roughWords(gpsState),
                             startError = startError,

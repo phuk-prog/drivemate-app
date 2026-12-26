@@ -675,6 +675,25 @@ TEST(follow_turns_the_short_way_round) {
   CHECK(p.bearingDeg < 15 || p.bearingDeg > 345);
 }
 
+// The route preview: both ends inside what the cards leave free, on a phone held upright and on one held sideways with its card on the left.
+TEST(map_shows_a_box_clear_of_the_cards) {
+  struct Room { int w, h; double top, bottom, left, right; };
+  for (const Room r : {Room{1080, 2400, 368, 735, 126, 126}, Room{2400, 1080, 120, 84, 1226, 126}}) {
+    for (const double span : {0.004, 0.08, 2.0}) {  // a village, a town, half the country
+      Camera cam;
+      cam.width = r.w;
+      cam.height = r.h;
+      dm::map::fitBox(cam, 54.0, -3.2, 54.0 + span / 3, -3.2 + span, r.top, r.bottom, r.left, r.right);
+      cam.update();
+      for (const auto& p : {dm::LatLon{54.0, -3.2}, dm::LatLon{54.0 + span / 3, -3.2 + span}}) {
+        double x, y;
+        CHECK(cam.project(Camera::mercX(p.lon) * cam.worldSize, Camera::mercY(p.lat) * cam.worldSize, &x, &y));
+        CHECK(x > r.left - 1 && x < r.w - r.right + 1 && y > r.top - 1 && y < r.h - r.bottom + 1);
+      }
+    }
+  }
+}
+
 TEST(map_pinch_preserves_the_ground_anchor) {
   Camera cam;
   cam.bearingDeg = 42;

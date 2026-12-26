@@ -44,7 +44,7 @@ fun MapUpdatesCard(ui: MapUpdates.Ui, mapDate: String, onCheck: () -> Unit, onWh
                 if (ui.fetchedBytes > 0) " Updated with ${size(ui.fetchedBytes)}." else if (ui.checkedMs > 0) " Up to date." else ""
             else -> "Small updates come by themselves on Wi-Fi while the app is open, never during a drive."
         }
-        Text(line, color = if (ui.problem != null && ui.doing.isEmpty()) c.trafficSlow else c.textMuted, fontSize = 14.sp)
+        Text(line, color = if (ui.problem != null && ui.doing.isEmpty()) c.caution else c.textMuted, fontSize = 14.sp)
         ui.fraction?.takeIf { ui.doing.isNotEmpty() }?.let {
             LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Map update progress" },
                 color = c.route, trackColor = c.surfaceLine)
@@ -53,7 +53,7 @@ fun MapUpdatesCard(ui: MapUpdates.Ui, mapDate: String, onCheck: () -> Unit, onWh
             val ask = ui.askBytes > 0
             Button(
                 onClick = if (ask) onWhole else onCheck, modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+                colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
             ) { Text(if (ask) "Download ${size(ui.askBytes)}" else "Check for updates") }
             if (previousDate.isNotEmpty()) TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Something wrong? Go back to the map of ${day(previousDate)}", color = c.route, fontSize = 15.sp)

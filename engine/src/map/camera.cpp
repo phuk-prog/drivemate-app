@@ -257,16 +257,17 @@ std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double far
 }
 
 void fitBox(Camera& cam, double south, double west, double north, double east, double topPx, double bottomPx,
-            double sidePx) {
+            double leftPx, double rightPx) {
   const double x0 = Camera::mercX(west), x1 = Camera::mercX(east);
   const double y0 = Camera::mercY(north), y1 = Camera::mercY(south);
-  const double availW = std::max(cam.width - 2 * sidePx, 50.0), availH = std::max(cam.height - topPx - bottomPx, 50.0);
+  const double availW = std::max(cam.width - leftPx - rightPx, 50.0), availH = std::max(cam.height - topPx - bottomPx, 50.0);
   const double spanX = std::max(x1 - x0, 1e-9) * 512, spanY = std::max(y1 - y0, 1e-9) * 512;
   cam.zoom = std::clamp(std::log2(std::min(availW / spanX, availH / spanY)), 2.0, 17.0);
   cam.lon = Camera::lonOf((x0 + x1) / 2);
   cam.lat = Camera::latOf((y0 + y1) / 2);
   cam.bearingDeg = 0;
   cam.pitchDeg = 0;
+  cam.centerX = (leftPx + (cam.width - rightPx)) / 2.0 / cam.width;
   cam.centerY = (topPx + (cam.height - bottomPx)) / 2.0 / cam.height;
 }
 

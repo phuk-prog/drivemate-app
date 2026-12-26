@@ -11,14 +11,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,7 +55,8 @@ fun reason(o: Planner.Option, all: List<Planner.Option>): String {
 /** The route preview: the routes on the map, one card each, and Go. */
 @Composable
 fun PreviewScreen(
-    map: @Composable (Modifier) -> Unit,
+    /** Gets the boxes the cards cover, so no map label hides under them. */
+    map: @Composable (Modifier, FloatArray) -> Unit,
     preview: RoutingController.Preview,
     startError: String?,
     onSelect: (Int) -> Unit,
@@ -50,12 +64,19 @@ fun PreviewScreen(
     onBack: () -> Unit,
     /** Said when the routes start from a rough position; empty when it is a good one. */
     fromWhere: String = "",
+    /** How much of the height the cards take at the top and at the bottom: the routes are shown between them. */
+    onRoom: (top: Float, bottom: Float) -> Unit = { _, _ -> },
 ) {
     val c = LocalDmColors.current
-    Box(Modifier.fillMaxSize().background(c.ground)) {
-        map(Modifier.fillMaxSize())
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    var top by remember { mutableStateOf(Rect.Zero) }
+    var sheet by remember { mutableStateOf(Rect.Zero) }
+    var height by remember { mutableStateOf(0) }
+    LaunchedEffect(top, sheet, height) { if (height > 0 && sheet.height > 0) onRoom(top.bottom / height, (height - sheet.top) / height) }
+    Box(Modifier.fillMaxSize().background(c.ground).onSizeChanged { height = it.height }) {
+        map(Modifier.fillMaxSize(), listOf(top, sheet).flatMap { listOf(it.left, it.top, it.right, it.bottom) }.toFloatArray())
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.onGloballyPositioned { top = it.boundsInRoot().copy(top = 0f) }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(start = 12.dp, top = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 RoundButton(Glyph.Back, "Back", onClick = onBack)
                 Column(Modifier.weight(1f).background(c.surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp)) {
                     Text(preview.to.name, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -63,25 +84,22 @@ fun PreviewScreen(
                 }
             }
             Box(Modifier.weight(1f))
-            Column(
-                Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(20.dp)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            DockedSheet(Modifier.fillMaxWidth().onGloballyPositioned { sheet = it.boundsInRoot() }) {
                 val plan = preview.plan
                 when {
                     preview.planning -> Text("Planning routes…", color = c.text, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
-                    plan == null -> Text(preview.error ?: "No route", color = c.danger, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
+                    plan == null -> Text(preview.error ?: "No route", color = c.alarm, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
                     else -> {
                         for (o in plan.options) RouteCard(o, plan.options, o.index == preview.selected, preview.traffic[o.index]?.delayS) { onSelect(o.index) }
                         plan.options.getOrNull(preview.selected)?.firstAction?.takeIf { it.isNotBlank() }?.let {
                             Text("At the start · $it", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
-                        for (w in preview.weather.orEmpty().take(3)) Text(w.text, color = c.trafficSlow, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        for (w in preview.weather.orEmpty().take(3)) Text(w.text, color = c.caution, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (fromWhere.isNotEmpty()) Text(fromWhere, color = c.textMuted, fontSize = 14.sp)
-                        startError?.let { Text(it, color = c.danger, fontSize = 14.sp) }
+                        startError?.let { Text(it, color = c.alarm, fontSize = 14.sp) }
                         Button(
                             onClick = onGo, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand), shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction), shape = RoundedCornerShape(16.dp),
                         ) { Text("Go", fontSize = 22.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
@@ -115,10 +133,10 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, selected: Bo
             }
             val notes = listOfNotNull("Road closed on this way".takeIf { o.closed }, reason(o, all).takeIf { !o.closed }, traffic, "Toll".takeIf { o.toll && o.charges.isEmpty() }, "Ferry".takeIf { o.ferry })
             val over = o.limits.filter { !it.endsThere }
-            for (l in over.take(2)) Text(l.text + " on this way", color = c.danger, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            for (l in over.take(2)) Text(l.text + " on this way", color = c.alarm, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             if (over.isEmpty()) o.limits.firstOrNull()?.let { Text(it.text, color = c.textMuted, fontSize = 14.sp) }
-            for (x in o.charges) Text(x.text, color = if (x.banned) c.danger else c.trafficSlow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(notes.joinToString(" · "), color = if (o.closed) c.danger else if (o.index == 0) c.ok else c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            for (x in o.charges) Text(x.text, color = if (x.banned) c.alarm else c.caution, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(notes.joinToString(" · "), color = if (o.closed) c.alarm else if (o.index == 0) c.ok else c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         Column(horizontalAlignment = Alignment.End) {
             Text("Arrive", color = c.textMuted, fontSize = 13.sp)
