@@ -91,10 +91,10 @@ internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
         "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
     add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge", "Home and Work" to "places address recent saved")
-    add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
+    add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
         "Free traffic news: London" to "tfl crash closure", "Saved addresses" to "house number pin", "Average speed" to "section camera", "Arrival times" to "eta learn pace")
     add(SettingsPart.Voice, false, "Spoken directions" to "voice mute all brief speech guidance quiet talk", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
-    add(SettingsPart.Voice, true, "Say very sharp bends" to "hairpin corner curve", "Weather on the way" to "ice snow wind rain fog forecast", "During a phone call" to "call vibrate silent")
+    add(SettingsPart.Voice, true, "Say very sharp bends" to "hairpin corner curve", "Weather on the way" to "ice snow wind rain fog forecast", "Remind me to take a break" to "rest tired sleepy pause two hours", "During a phone call" to "call vibrate silent")
     add(SettingsPart.Car, false, "Navigation voice output" to "speaker bluetooth android auto handset hands-free sound audio car directions test hear", "Music" to "podcast pause spotify buttons quieter duck")
     add(SettingsPart.Car, true, "Wait before speaking" to "delay cut off first word lead", "When it is not connected" to "fallback disconnect", "Where you park" to "parking car find remember bluetooth", "Ask when this car connects" to "start open automatically bluetooth", "Dashcam" to "video camera record film")
     add(SettingsPart.System, false, "Maps on this phone" to "download offline update region storage space delete", "Privacy" to "data online offline delete export consent private")
@@ -232,8 +232,8 @@ fun SettingsScreen(
                     }
                     Advanced(advanced, { advanced = !advanced }) {
                         Section("Which way is picked first") {
-                            Choice(listOf(false to "The quickest", true to "The shortest of the ways found"), v.preferShortest) { x -> onChange { it.copy(preferShortest = x) } }
-                            Text("The others are always there to pick. New routes on the way are the quickest.", color = c.textMuted, fontSize = 13.sp)
+                            Choice(com.drivemate.app.data.RouteGoal.entries.map { it to it.label }, v.goal) { x -> onChange { it.copy(goal = x) } }
+                            Text("The shortest and the thriftiest are looked for road by road, among ways that take no more than two fifths longer, and ten minutes. The fuel is worked out from speed, bends, hills and the kind of vehicle: an estimate to choose by, not litres. For a very long trip it can be too much to look at: then you get the quickest, and it says so.", color = c.textMuted, fontSize = 13.sp)
                         }
                         EvSection(v.ev) { x -> onChange { it.copy(ev = x) } }
                         Section("Live traffic keys") {
@@ -308,6 +308,10 @@ fun SettingsScreen(
                         Section("Say very sharp bends", untitled = true) {
                             Toggle("Say very sharp bends", v.sayBends) { on -> onChange { it.copy(sayBends = on) } }
                             Text("Not with Brief. They are always on the screen.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        Section("Remind me to take a break", untitled = true) {
+                            Toggle("Remind me to take a break", v.breakReminder) { on -> onChange { it.copy(breakReminder = on) } }
+                            Text("After two hours of driving, as the Highway Code says: stop for 15 minutes. A stop of 15 minutes starts the time again.", color = c.textMuted, fontSize = 13.sp)
                         }
                         Section("During a phone call") {
                             Choice(listOf(InCalls.Silent to "Show only", InCalls.Vibrate to "Show and vibrate", InCalls.Speak to "Speak as usual"), v.inCalls) { x -> onChange { it.copy(inCalls = x) } }
@@ -727,6 +731,8 @@ private fun EvSection(e: com.drivemate.app.data.EvRange, onChange: (com.drivemat
         val now = System.currentTimeMillis()
         Size("In the battery now", "${e.chargePct}%" + if (e.old(now)) ", from a while ago" else "", { onChange(e.copy(chargePct = maxOf(0, e.chargePct - 5), chargeAtMs = now)) }) { onChange(e.copy(chargePct = minOf(100, e.chargePct + 5), chargeAtMs = now)) }
         Size("Always keep", "${e.reservePct}%", { onChange(e.copy(reservePct = maxOf(5, e.reservePct - 5))) }) { onChange(e.copy(reservePct = minOf(50, e.reservePct + 5))) }
+        Size("The battery holds", "${e.batteryKwh} kWh", { onChange(e.copy(batteryKwh = maxOf(10, e.batteryKwh - 5))) }) { onChange(e.copy(batteryKwh = minOf(200, e.batteryKwh + 5))) }
+        Size("Charges at up to", "${e.mostKw} kW", { onChange(e.copy(mostKw = maxOf(20, e.mostKw - 10))) }) { onChange(e.copy(mostKw = minOf(350, e.mostKw + 10))) }
         Text("Plug", color = c.text, fontSize = 16.sp)
         Choice(com.drivemate.app.data.EvRange.Plug.entries.map { it to it.label }, e.plug) { onChange(e.copy(plug = it)) }
     }

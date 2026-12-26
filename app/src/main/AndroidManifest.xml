@@ -24,6 +24,9 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- Which car has just connected, for the notification that asks to open DriveMate: only after the driver turns it on for that car. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Tells one person of a trip by text message: only after the driver asks for it on that trip and picks who. -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Android Auto: a navigation app that draws its own map. -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
@@ -40,11 +43,18 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:screenOrientation="fullUser"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- A hazard another driver sent as a message, or the name of a place to look for. -->
+            <intent-filter android:label="DriveMate">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
 

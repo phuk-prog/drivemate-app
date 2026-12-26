@@ -15,6 +15,8 @@ data class EvRange(
     /** Never to be used up. */
     val reservePct: Int = 15,
     val plug: Plug = Plug.Any,
+    /** What the battery holds, and what the car takes at a fast charger at the most: for how long a stop is. */
+    val batteryKwh: Int = 60, val mostKw: Int = 100,
 ) {
     enum class Plug(val label: String, /** As a charger's own list of plugs has it, in any of these words. */ val words: List<String>) {
         Any("Any", emptyList()), Ccs("CCS", listOf("ccs", "combo", "type 2 ccs")), Type2("Type 2", listOf("type 2", "type2", "mennekes")), Chademo("CHAdeMO", listOf("chademo"));
@@ -34,12 +36,12 @@ data class EvRange(
     /** The charge is a guess by now. */
     fun old(nowMs: Long): Boolean = nowMs - chargeAtMs > 3 * 3_600_000L
 
-    fun toJson(): JSONObject = JSONObject().put("full", fullMiles).put("charge", chargePct).put("at", chargeAtMs).put("reserve", reservePct).put("plug", plug.name)
+    fun toJson(): JSONObject = JSONObject().put("full", fullMiles).put("charge", chargePct).put("at", chargeAtMs).put("reserve", reservePct).put("plug", plug.name).put("kwh", batteryKwh).put("kw", mostKw)
 
     companion object {
         const val CARE = 0.12
 
         fun fromJson(o: JSONObject) = EvRange(o.optInt("full").coerceIn(0, 600), o.optInt("charge", 100).coerceIn(0, 100), o.optLong("at"), o.optInt("reserve", 15).coerceIn(5, 50),
-            runCatching { Plug.valueOf(o.getString("plug")) }.getOrDefault(Plug.Any))
+            runCatching { Plug.valueOf(o.getString("plug")) }.getOrDefault(Plug.Any), o.optInt("kwh", 60).coerceIn(10, 200), o.optInt("kw", 100).coerceIn(20, 350))
     }
 }

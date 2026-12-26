@@ -30,6 +30,8 @@ class DriveController(
     /** What the driver wants to keep off (the engine's flags), for a drive carried on later. */
     val avoid: Int = 0,
     stops: List<SavedPlace> = emptyList(),
+    /** The place as it was asked for: the drive may go to a door of it. Null: not known. */
+    val asked: SavedPlace? = null,
 ) {
     data class Ui(
         /** Stops still to be made, the next first. */
@@ -65,6 +67,8 @@ class DriveController(
         /** Where the driver was going (for parking near it on arrival). */
         val toLat: Double = 0.0,
         val toLon: Double = 0.0,
+        /** Something to know for a little while, in words, and until when. */
+        val notice: String? = null, val noticeUntil: Long = 0,
     ) {
         /** Too unsure of the place to say which lane: none is shown until it is known again. */
         val unsure: Boolean get() = gpsLost || track == GpsFilter.Track.Recovering || track == GpsFilter.Track.Held
@@ -148,6 +152,12 @@ class DriveController(
     fun correctLimit(mph: Int): Navigation.Difference? = navigation.correctLimit(mph)
 
     fun tell(text: String) = voice.say(text)
+
+    /** Said once, and on the screen for [forMs]. */
+    fun notice(text: String, nowMs: Long, forMs: Long = 20_000) {
+        voice.say(text)
+        _ui.value = _ui.value.copy(notice = text, noticeUntil = nowMs + forMs)
+    }
 
     fun stay() {
         _ui.value = _ui.value.copy(faster = null)
@@ -291,7 +301,7 @@ class DriveController(
             gpsLost = e.coasting, track = e.track,
             trafficDelayS = s.liveDelayS, rail = if (s.onRoute && !s.arrived) navigation.rail(RAIL_GAP) else null,
             faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
-            toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText, weather = prev.weather.filter { it.alongM > s.alongM || s.rerouted },
+            toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText, notice = prev.notice?.takeIf { nowMs < prev.noticeUntil }, noticeUntil = prev.noticeUntil, weather = prev.weather.filter { it.alongM > s.alongM || s.rerouted },
         )
     }
 

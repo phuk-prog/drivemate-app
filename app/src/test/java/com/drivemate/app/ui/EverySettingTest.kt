@@ -68,7 +68,7 @@ class EverySettingTest(private val name: String) {
 
     /** Back to the first page, and on to [part]; its rare ones unfolded or not. */
     private fun open(part: SettingsPart, rare: Boolean = false) {
-        if (rule.onAllNodesWithText(SettingsPart.entries.first { it != part }.title).fetchSemanticsNodes().isEmpty()) { rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle() }
+        if (rule.onAllNodesWithText("Find a setting").fetchSemanticsNodes().isEmpty()) { rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle() }
         press(part.title)
         if (rare) press("Advanced")
     }

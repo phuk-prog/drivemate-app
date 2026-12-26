@@ -25,6 +25,7 @@ class MapFeed {
         maps += m
         m.loadFiles(files)
         m.setHeights(heights)
+        m.setTerrain(terrain)
         m.setCalm(calm)
         m.setRoute(route)
         m.setMarkers(if (route == null) DoubleArray(0) else markers)
@@ -71,6 +72,16 @@ class MapFeed {
         if (file == heights) return
         heights = file
         maps.forEach { it.setHeights(file) }
+    }
+
+    private var terrain: File? = null
+
+    /** Heights of the ground, once their file is on the phone. */
+    @Synchronized
+    fun setTerrain(file: File?) {
+        if (file == terrain) return
+        terrain = file
+        maps.forEach { it.setTerrain(file) }
     }
 
     private var calm = false

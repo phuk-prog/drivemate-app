@@ -309,6 +309,7 @@ private fun DriveCards(
         Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (mic?.listening == true) StatusLine("Listening…", c.text)
             if (ui.state?.arrived != true && (ui.speedMph < 45 || ui.state?.stepIndex == 0) && (ui.state?.toStepM ?: 1e9) > 300.0) ui.weather.firstOrNull()?.let { StatusLine(it.text, c.caution) }
+            ui.notice?.let { StatusLine(it, c.caution) }
             if (ui.limitText != null && ui.state?.arrived != true) StatusLine("${ui.limitText} on this route", c.alarm)
             when {
                 ui.gpsOff -> StatusLine("Location is off: turn it on to keep your place", c.caution)
@@ -397,7 +398,7 @@ private fun DriveCards(
             }
             // Side by side where a message goes under them: the line then has their height too, but no room beside an offer or a message.
             val keys = if (mic == null) 2 else 3
-            val said = low && (ui.faster != null || ui.gpsOff || ui.gpsDenied || ui.gpsLost || ui.limitText != null || ui.weather.isNotEmpty() || nowMs < ui.newRouteUntil || mic?.listening == true || dashcam?.line != null)
+            val said = low && (ui.faster != null || ui.gpsOff || ui.gpsDenied || ui.gpsLost || ui.limitText != null || ui.notice != null || ui.weather.isNotEmpty() || nowMs < ui.newRouteUntil || mic?.listening == true || dashcam?.line != null)
             // On its side the compass has a message under it: the film button goes in the row, or by the speed where the row is full.
             val inTheRow = maxWidth - left - (if (phoneOnRight) leftIn else rightIn) - 20.dp >= 62.dp * (keys + 2)
             val large = LocalDensity.current.fontScale
@@ -1083,6 +1084,14 @@ private fun TripSheet(
                     onClick = { trip.onShare.invoke(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Send my arrival time", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (trip.textsTo != null) Button(
+                    onClick = { trip.onStopTexts(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Stop texting ${trip.textsTo}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                else if (trip.onTexts != null && !moving) Button(
+                    onClick = { trip.onTexts.invoke(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Keep somebody told by text", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 if (onBlock != null) Button(
                     onClick = { blocking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
@@ -1122,7 +1131,11 @@ private fun TripSheet(
 }
 
 /** What else can be done about the trip. [onShare]: sends the arrival time, with no place in it. Null: not offered now. */
-class Trip(val onTheWay: OnTheWay? = null, val onShare: (() -> Unit)? = null)
+class Trip(
+    val onTheWay: OnTheWay? = null, val onShare: (() -> Unit)? = null,
+    /** Keeps somebody told by text messages: who is told now, picking somebody, and no more of it. */
+    val textsTo: String? = null, val onTexts: (() -> Unit)? = null, val onStopTexts: () -> Unit = {},
+)
 
 class Mic(val listening: Boolean, val tap: () -> Unit)
 
@@ -1130,7 +1143,7 @@ class Mic(val listening: Boolean, val tap: () -> Unit)
 class Dashcam(val filming: Boolean, val line: String?, val keep: () -> Unit)
 
 /** What the driver can say about the road the car is on. Each gives back what was done, in words. */
-class Report(val limit: (Int) -> String = { "" }, val undoLimit: () -> String = { "" }, val mark: (String) -> String = { "" })
+class Report(val limit: (Int) -> String = { "" }, val undoLimit: () -> String = { "" }, val mark: (String) -> String = { "" }, /** Sends what was marked last to somebody the driver picks. */ val send: (() -> Unit)? = null)
 
 /** One tap marks the place. The limit can be put right when standing still: it takes a look at the sign and a choice. */
 @Composable
@@ -1143,7 +1156,12 @@ private fun ReportPage(report: Report, moving: Boolean) {
         colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
     key("Mark this place") { said = report.mark("Marked on a drive"); undo = false }
-    key("Pothole") { said = report.mark("Pothole"); undo = false }
+    var marked by remember { mutableStateOf(false) }
+    for (kind in listOf("Pothole", "Flood", "Something on the road")) key(kind) { said = report.mark(kind); undo = false; marked = said.startsWith("Marked") }
+    if (marked && report.send != null) {
+        if (moving) Text("Stopped, you can send it to somebody from here.", color = c.textMuted, fontSize = 14.sp)
+        else key("Send it to somebody") { report.send.invoke() }
+    }
     if (moving) Text("Stopped, you can put the speed limit right here.", color = c.textMuted, fontSize = 14.sp)
     else {
         Text("The speed limit here is", color = c.text, fontSize = 16.sp)

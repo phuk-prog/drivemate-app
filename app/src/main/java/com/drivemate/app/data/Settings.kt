@@ -34,6 +34,15 @@ data class CarPin(val car: String, val place: SavedPlace, val atMs: Long, val ac
     fun toJson(): JSONObject = JSONObject().put("place", place.toJson()).put("at", atMs).put("acc", accuracyM)
 }
 
+/** Going to [place], the car was left at [lat], [lon]: worth offering the next time. */
+data class StoppedAt(val place: SavedPlace, val lat: Double, val lon: Double) {
+    fun toJson(): JSONObject = JSONObject().put("place", place.toJson()).put("lat", lat).put("lon", lon)
+
+    companion object {
+        fun fromJson(o: JSONObject) = StoppedAt(SavedPlace.fromJson(o.getJSONObject("place")), o.getDouble("lat"), o.getDouble("lon")).also { require(it.lat in -90.0..90.0 && it.lon in -180.0..180.0) }
+    }
+}
+
 /** The driver's settings and places, kept on the phone only. */
 class Settings(context: Context) {
     data class Values(
@@ -55,8 +64,12 @@ class Settings(context: Context) {
         val parkOnDisconnect: Boolean = false,
         /** Cars that ask, when they connect, whether to open DriveMate; by their Bluetooth names. */
         val askWhenConnected: Set<String> = emptySet(),
-        /** Of the ways found, the shortest is picked first instead of the quickest. */
-        val preferShortest: Boolean = false,
+        /** What the way that comes first is chosen for. */
+        val goal: RouteGoal = RouteGoal.Quickest,
+        /** Say so after two hours without a break. */
+        val breakReminder: Boolean = true,
+        /** Where the car was left the last time at places driven to. */
+        val stoppedAt: List<StoppedAt> = emptyList(),
         val ev: EvRange = EvRange(),
         /** Where each car was left, by its Bluetooth name; "" when there was none. */
         val carsLeft: Map<String, CarPin> = emptyMap(),
@@ -110,9 +123,10 @@ class Settings(context: Context) {
 
         fun sound(car: String?): CarSound = cars[car.orEmpty()] ?: CarSound()
 
-        /** Avoid flags for the engine: 1 motorways, 2 tolls, 4 ferries. */
         val pace: Double get() = if (driveRatios.isEmpty()) 1.0 else com.drivemate.app.engine.Engine.learnedPace(driveRatios)
-        val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0)
+        /** For the engine: 1 motorways, 2 tolls, 4 ferries, and what the way is chosen for ([RouteGoal.bit]). */
+        val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0) or goal.bit or
+            (if (goal == RouteGoal.LeastFuel && vehicle.kind == VehicleKind.Electric) ELECTRIC_BIT else 0)
     }
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -140,7 +154,9 @@ class Settings(context: Context) {
             offlineOnly = prefs.getBoolean("offlineOnly", false), onlineTraffic = prefs.getBoolean("onlineTraffic", true),
             onlineSearch = prefs.getBoolean("onlineSearch", true), onlineChargers = prefs.getBoolean("onlineChargers", true),
             rememberCar = prefs.getBoolean("rememberCar", true), parkOnDisconnect = prefs.getBoolean("parkOnDisconnect", false), askWhenConnected = prefs.getStringSet("askWhenConnected", null).orEmpty().toSet(),
-            preferShortest = prefs.getBoolean("preferShortest", false),
+            goal = prefs.getString("goal", null)?.let { runCatching { RouteGoal.valueOf(it) }.getOrNull() } ?: if (prefs.getBoolean("preferShortest", false)) RouteGoal.Shortest else RouteGoal.Quickest,
+            breakReminder = prefs.getBoolean("breakReminder", true),
+            stoppedAt = runCatching { JSONArray(prefs.getString("stoppedAt", null) ?: "[]") }.getOrNull()?.let { a -> (0 until a.length()).mapNotNull { i -> runCatching { StoppedAt.fromJson(a.getJSONObject(i)) }.getOrNull() } }.orEmpty(),
             ev = prefs.getString("ev", null)?.let { runCatching { EvRange.fromJson(JSONObject(it)) }.getOrNull() } ?: EvRange(),
             carsLeft = pins(),
             avoidMotorways = prefs.getBoolean("avoidMotorways", false),
@@ -192,7 +208,8 @@ class Settings(context: Context) {
             .putBoolean("recordDrives", v.recordDrives)
             .putBoolean("brief", v.brief).putBoolean("kilometres", v.kilometres).putBoolean("calmMap", v.calmMap)
             .putBoolean("offlineOnly", v.offlineOnly).putBoolean("onlineTraffic", v.onlineTraffic).putBoolean("onlineSearch", v.onlineSearch).putBoolean("onlineChargers", v.onlineChargers)
-            .putBoolean("rememberCar", v.rememberCar).putBoolean("parkOnDisconnect", v.parkOnDisconnect).putStringSet("askWhenConnected", v.askWhenConnected).putBoolean("preferShortest", v.preferShortest)
+            .putBoolean("rememberCar", v.rememberCar).putBoolean("parkOnDisconnect", v.parkOnDisconnect).putStringSet("askWhenConnected", v.askWhenConnected).putString("goal", v.goal.name).putBoolean("breakReminder", v.breakReminder)
+            .putString("stoppedAt", JSONArray(v.stoppedAt.map { it.toJson() }).toString())
             .putString("ev", v.ev.toJson().toString())
             .putString("carsLeft", JSONObject().also { o -> v.carsLeft.forEach { (k, p) -> o.put(k, p.toJson()) } }.toString())
             .putBoolean("setupDone", v.setupDone)
@@ -220,6 +237,9 @@ class Settings(context: Context) {
             .putString("highwaysKey", sealed("highwaysKey", v.highwaysKey, was.highwaysKey))
             .apply()
     }
+
+    /** The car was left at [lat], [lon] for [place]. */
+    fun stoppedAt(place: SavedPlace, lat: Double, lon: Double) = update { v -> v.copy(stoppedAt = (listOf(StoppedAt(place, lat, lon)) + v.stoppedAt.filterNot { it.place.samePlace(place) }).take(60)) }
 
     /** Puts [p] first in the recent destinations (at most 12, no repeats). */
     fun addRecent(p: SavedPlace) = update { v ->

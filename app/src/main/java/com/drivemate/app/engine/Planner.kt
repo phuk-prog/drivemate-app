@@ -66,6 +66,8 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         /** What it costs in zones and at tolls, and the limits on it that this vehicle is over. */
         val charges: List<com.drivemate.app.data.RouteCharge> = emptyList(),
         val limits: List<com.drivemate.app.data.RouteLimit> = emptyList(),
+        /** What it was chosen for, when that was not the time. */
+        val goal: com.drivemate.app.data.RouteGoal = com.drivemate.app.data.RouteGoal.Quickest,
     ) {
         /** The journey time: with the live delay when there is one, else with the usual delay for the time of day. */
         fun secondsWith(liveDelayS: Double?): Double = if (liveDelayS == null) seconds else quietSeconds + liveDelayS
@@ -77,7 +79,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
     val options: List<Option> = (0 until nativeCount(handle)).map { i ->
         val v = nativeInfo(handle, i)
         Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i), v[5], v[6] != 0.0,
-            RoadRules.charges(rules(i)), RoadRules.limits(rules(i)))
+            RoadRules.charges(rules(i)), RoadRules.limits(rules(i)), com.drivemate.app.data.RouteGoal.entries[v[7].toInt()])
     }
 
     /** Every step of one of the routes, for reading before setting off; empty once this is closed. */
@@ -94,7 +96,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
     }
 
     companion object {
-        /** Avoid flags: 1 motorways, 2 tolls, 4 ferries. Throws IOException when there is no route. */
+        /** Avoid flags: 1 motorways, 2 tolls, 4 ferries; and what it is to be chosen for ([com.drivemate.app.data.RouteGoal.bit]). Throws IOException when there is no route. */
         @Throws(IOException::class)
         fun plan(
             core: RoutingCore, ways: WayDetails, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double,
@@ -105,6 +107,14 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
             nativePlan(core.nativeHandle, ways.nativeHandle, fromLat, fromLon, toLat, toLon, headingDeg, avoid,
                 conditions.busyness, conditions.pace, stops, RoadRules.minute(java.time.LocalDateTime.now()), conditions.minute), toLat, toLon,
         )
+
+        /** The heights of the ground, for what a climb costs. Kept until there is a newer one. */
+        fun terrain(file: java.io.File) {
+            Engine.version // loads the native library
+            if (file.exists()) nativeTerrain(file.path)
+        }
+
+        @JvmStatic private external fun nativeTerrain(path: String): Boolean
 
         /** [order]: the stops' places in the quickest order; driving time in the order given and in that one. */
         class Order(val order: List<Int>, val wasS: Double, val nowS: Double)

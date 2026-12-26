@@ -105,6 +105,12 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetHeights(JNI
   env->ReleaseStringUTFChars(path, p);
 }
 
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTerrain(JNIEnv* env, jclass, jlong h, jstring path) {
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  holder(h)->view.setTerrain(p);
+  env->ReleaseStringUTFChars(path, p);
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetBuildings(JNIEnv*, jclass, jlong h, jboolean on) { holder(h)->buildings = on == JNI_TRUE; }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTarget(JNIEnv*, jclass, jlong h, jdouble lat, jdouble lon) {

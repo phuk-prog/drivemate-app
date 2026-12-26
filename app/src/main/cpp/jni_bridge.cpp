@@ -17,6 +17,10 @@
 
 #include <cmath>
 
+#include "dm/charging.hpp"
+#include "dm/doors.hpp"
+#include "dm/energy.hpp"
+#include "dm/terrain.hpp"
 #include "dm/geo.hpp"
 #include "dm/gps_filter.hpp"
 #include "dm/map/junctions.hpp"
@@ -739,20 +743,118 @@ struct PlanHolder {
 };
 PlanHolder* plan(jlong h) { return reinterpret_cast<PlanHolder*>(h); }
 
+std::shared_ptr<const dm::Terrain> ground;  // under liveMutex
+std::shared_ptr<const std::vector<dm::Charger>> chargers;
+std::shared_ptr<const dm::Doors> doors;
+
+constexpr auto kept = [](const auto& what) {
+  std::lock_guard<std::mutex> l(liveMutex);
+  return what;
+};
+
+std::string bytesOf(JNIEnv* env, jbyteArray text) {
+  std::string s(static_cast<size_t>(env->GetArrayLength(text)), '\0');
+  env->GetByteArrayRegion(text, 0, static_cast<jsize>(s.size()), reinterpret_cast<jbyte*>(s.data()));
+  return s;
+}
+
+// 1 motorways, 2 tolls, 4 ferries, 8 unpaved; 16 the shortest, 32 the least fuel, 64 it is electric.
 dm::RouteOptions avoidOptions(int avoid) {
   dm::RouteOptions o;
   o.avoidMotorways = (avoid & 1) != 0;
   o.avoidTolls = (avoid & 2) != 0;
   o.avoidFerries = (avoid & 4) != 0;
   o.avoidUnpaved = (avoid & 8) != 0;
+  if (avoid & 16) o.goal = dm::RouteGoal::Shortest;
+  if (avoid & 32) {
+    o.goal = dm::RouteGoal::LeastFuel;
+    o.energy = std::make_shared<const dm::EnergyModel>(dm::EnergyModel::of(vehicle(), (avoid & 64) != 0));
+    o.terrain = kept(ground);
+  }
   return o;
 }
 }  // namespace
 
+JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_Planner_nativeTerrain(JNIEnv* env, jclass, jstring path) {
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  const auto t = dm::Terrain::open(p);
+  env->ReleaseStringUTFChars(path, p);
+  std::lock_guard<std::mutex> l(liveMutex);
+  if (t) ground = t;
+  return t != nullptr;
+}
+
+JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Charging_nativeLoad(JNIEnv* env, jclass, jbyteArray text) {
+  auto list = std::make_shared<const std::vector<dm::Charger>>(dm::parseChargers(bytesOf(env, text)));
+  std::lock_guard<std::mutex> l(liveMutex);
+  chargers = list;
+  return static_cast<jint>(list->size());
+}
+
+// "state endShare driveS chargeS", then for each stop its place, name, network, kW, cars at once, day last seen, arrive, leave, minutes
+// and the place and name of another one near it (nothing when there is none). Tab separated.
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Charging_nativePlan(JNIEnv* env, jclass, jlong coreH, jdoubleArray at, jint avoid, jdoubleArray battery) {
+  const auto list = kept(chargers);
+  jdouble p[5], b[6];
+  env->GetDoubleArrayRegion(at, 0, 5, p);
+  env->GetDoubleArrayRegion(battery, 0, 6, b);
+  dm::BatteryOf of;
+  of.fullM = b[0], of.nowShare = b[1], of.reserveShare = b[2], of.plug = static_cast<int>(b[3]), of.kwh = b[4], of.mostKw = b[5];
+  dm::RouteOptions o = avoidOptions(avoid & 15);
+  o.headingDeg = p[4];
+  o.live = live();
+  try {
+    const auto t = kept(ground);
+    static const std::vector<dm::Charger> none;
+    const auto& all = list ? *list : none;
+    const dm::ChargePlan plan = dm::planCharging(*core(coreH), {p[0], p[1]}, {p[2], p[3]}, o, all, of, t.get());
+    const auto num = [](double v) { return std::to_string(v); };
+    std::vector<std::string> out{num(static_cast<int>(plan.state)) + "\t" + num(plan.endShare) + "\t" + num(plan.driveS) + "\t" + num(plan.chargeS)};
+    for (const auto& s : plan.stops) {
+      const dm::Charger& c = all[static_cast<size_t>(s.charger)];
+      double kw = 0;
+      for (int k = 0; k < 3; ++k)
+        if (of.plug < 0 || of.plug == k) kw = std::max(kw, c.kw[k]);
+      std::string line = num(c.pos.lat) + "\t" + num(c.pos.lon) + "\t" + c.name + "\t" + c.network + "\t" + num(kw) + "\t" + std::to_string(c.cars) + "\t" + c.seen + "\t" + num(s.arriveShare) + "\t" +
+                         num(s.leaveShare) + "\t" + num(s.minutes);
+      if (s.spare >= 0) {
+        const dm::Charger& x = all[static_cast<size_t>(s.spare)];
+        line += "\t" + num(x.pos.lat) + "\t" + num(x.pos.lon) + "\t" + (x.name.empty() ? x.network : x.name);
+      }
+      out.push_back(line);
+    }
+    return strings(env, out);
+  } catch (const std::exception& e) {
+    throwIo(env, e.what());
+    return nullptr;
+  }
+}
+
+JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Doors_nativeLoad(JNIEnv* env, jclass, jbyteArray text) {
+  const auto d = dm::Doors::parse(bytesOf(env, text));
+  std::lock_guard<std::mutex> l(liveMutex);
+  doors = d;
+  return static_cast<jint>(d->size());
+}
+
+// lat, lon, kind (the letter's number) for each way in, the best first.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Doors_nativeOf(JNIEnv* env, jclass, jstring name, jdouble lat, jdouble lon) {
+  const auto d = kept(doors);
+  std::vector<double> v;
+  if (d) {
+    const char* n = env->GetStringUTFChars(name, nullptr);
+    for (const dm::Door& x : d->of(n, {lat, lon})) v.insert(v.end(), {x.pos.lat, x.pos.lon, static_cast<double>(x.kind)});
+    env->ReleaseStringUTFChars(name, n);
+  }
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
+  return out;
+}
+
 // The quickest order for stops (lat, lon, ...): their places in it, then the driving time as given and as found.
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeBestOrder(JNIEnv* env, jclass, jlong coreH, jdouble fromLat, jdouble fromLon,
                                                                                    jdoubleArray stops, jdouble toLat, jdouble toLon, jint avoid) {
-  const dm::StopOrder o = dm::bestOrder(*core(coreH), {fromLat, fromLon}, pointsOf(env, stops), {toLat, toLon}, avoidOptions(avoid));
+  const dm::StopOrder o = dm::bestOrder(*core(coreH), {fromLat, fromLon}, pointsOf(env, stops), {toLat, toLon}, avoidOptions(avoid & 15));
   std::vector<double> v(o.order.begin(), o.order.end());
   v.insert(v.end(), {o.wasS, o.nowS});
   jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
@@ -773,6 +875,7 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
   dm::RouteOptions o = avoidOptions(avoid);
   o.headingDeg = heading;
   o.wanted = 3;
+  const dm::RouteGoal goal = o.goal;
   o.live = live();
   o.departUtcS = static_cast<int64_t>(std::time(nullptr));
   try {
@@ -806,9 +909,10 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
     for (const auto& x : all)
       if (r)
         for (const auto& l : r->passed(x.second, v, minute)) over[x.second.points.data()] += l.endsThere ? 0 : 1;
+    // The shortest or the thriftiest, when that was asked for, stays first unless it is shut or too low.
     auto time = [&](const auto& x) {
       const auto o = over.find(x.second.points.data());
-      return x.first.seconds + x.second.liveDelayS + (x.second.closed ? 1e6 : 0.0) + (o == over.end() ? 0.0 : 1e5 * o->second);
+      return (goal != dm::RouteGoal::Quickest && x.second.goal == goal ? 0.0 : x.first.seconds) + x.second.liveDelayS + (x.second.closed ? 1e6 : 0.0) + (o == over.end() ? 0.0 : 1e5 * o->second);
     };
     std::stable_sort(all.begin(), all.end(), [&](const auto& a, const auto& b) { return time(a) < time(b); });
     p->routes.clear();
@@ -896,13 +1000,14 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Planner_nativeCount(JNIEnv*
   return static_cast<jint>(plan(h)->routes.size());
 }
 
-// metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads
+// metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads, closed (0/1), what it was chosen for
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeInfo(JNIEnv* env, jclass, jlong h, jint i) {
   const auto& s = plan(h)->summaries.at(static_cast<size_t>(i));
   const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0, s.quietSeconds,
-                       plan(h)->routes.at(static_cast<size_t>(i)).closed ? 1.0 : 0.0};
-  jdoubleArray out = env->NewDoubleArray(7);
-  env->SetDoubleArrayRegion(out, 0, 7, v);
+                       plan(h)->routes.at(static_cast<size_t>(i)).closed ? 1.0 : 0.0,
+                       static_cast<double>(plan(h)->routes.at(static_cast<size_t>(i)).goal)};
+  jdoubleArray out = env->NewDoubleArray(8);
+  env->SetDoubleArrayRegion(out, 0, 8, v);
   return out;
 }
 

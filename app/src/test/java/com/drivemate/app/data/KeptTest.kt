@@ -67,6 +67,7 @@ class KeptTest {
         val fine = setOf("api.tomtom.com", "github.com", "discover.search.hereapi.com", "browse.search.hereapi.com", "autosuggest.search.hereapi.com", "www.openstreetmap.org",
             "api.tfl.gov.uk", // London's news: only when the driver turns it on
             "api.data.nationalhighways.co.uk", // only with the driver's own key
+            "www.topografix.com", // the name of the GPX format, in the file itself: nothing is asked of it
             "api.open-meteo.com") // the weather on the way: only when the driver turns it on
         assertFalse("off until then", Settings.Values().weather)
         assertTrue("${hosts - fine}", (hosts - fine).isEmpty())

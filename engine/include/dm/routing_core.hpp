@@ -69,6 +69,13 @@ struct LiveRoads {
   bool empty() const { return extraMs.empty() && ruleMs.empty(); }
 };
 
+struct EnergyModel;
+class Terrain;
+
+// What the way is chosen for. The hierarchy in the map knows only times: the other two are searched road by road, among the ways that do
+// not take unreasonably longer than the quickest.
+enum class RouteGoal { Quickest, Shortest, LeastFuel };
+
 struct RouteOptions {
   bool avoidMotorways = false;
   bool avoidTolls = false;
@@ -80,6 +87,10 @@ struct RouteOptions {
   // road is only used when there is no other way.
   std::shared_ptr<const LiveRoads> live;
   int liveEffort = 1'500'000;       // roads to look at for a way round before settling for the usual one
+  RouteGoal goal = RouteGoal::Quickest;
+  // For the least fuel: the vehicle, and how high the ground is (null: as if it were flat).
+  std::shared_ptr<const EnergyModel> energy;
+  std::shared_ptr<const Terrain> terrain;
   // When the trip sets off (UTC seconds). 0: not known, and then a road that is shut at times counts as shut.
   int64_t departUtcS = 0;
 };
@@ -109,6 +120,7 @@ struct Route {
   double endShortM = 0.0;
   double liveDelayS = 0.0;   // from RouteOptions::live, not in `seconds`
   bool closed = false;       // it uses a road that is closed now
+  RouteGoal goal = RouteGoal::Quickest;  // what it was chosen for
   std::vector<TimedStretch> timed;  // where it goes over roads that are open only at times
 };
 

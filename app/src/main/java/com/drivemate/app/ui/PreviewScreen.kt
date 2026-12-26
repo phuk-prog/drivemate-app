@@ -67,6 +67,8 @@ import kotlinx.coroutines.launch
 /** Why you might pick this route, in a few words. */
 fun reason(o: Planner.Option, all: List<Planner.Option>): String {
     val best = all.first()
+    if (o.goal == com.drivemate.app.data.RouteGoal.Shortest) return "The shortest"
+    if (o.goal == com.drivemate.app.data.RouteGoal.LeastFuel) return "Least fuel, an estimate"
     if (o.index == 0) return "Suggested"
     val shortest = all.minBy { it.metres }
     if (o == shortest && best.metres - o.metres > 1600) return "Shortest, ${distanceText(best.metres - o.metres)} less"
@@ -74,6 +76,12 @@ fun reason(o: Planner.Option, all: List<Planner.Option>): String {
     if (o.motorwayM - best.motorwayM > 3000) return "More motorway"
     return "Another way"
 }
+
+/** What routes are chosen for, and how to change it. */
+class GoalChoice(val now: com.drivemate.app.data.RouteGoal, val pick: (com.drivemate.app.data.RouteGoal) -> Unit)
+
+/** Where to charge. [plan]: works it out, null when it cannot; [use]: puts its stops on the way; [used]: the plan whose stops are on it now. */
+class ChargeWays(val plan: suspend () -> com.drivemate.app.engine.Charging.Plan?, val use: (com.drivemate.app.engine.Charging.Plan) -> Unit, val used: com.drivemate.app.engine.Charging.Plan? = null)
 
 /** Something routes can keep off, and whether they do now. */
 class RouteChoice(val label: String, val on: Boolean, val toggle: () -> Unit)
@@ -135,6 +143,11 @@ fun PreviewScreen(
     leaveBy: (suspend (java.time.LocalTime) -> String)? = null,
     /** An electric car's range, as its driver gave it; null for any other vehicle. */
     range: com.drivemate.app.data.EvRange? = null,
+    goal: GoalChoice? = null,
+    /** Another of the ways in at the place. */
+    onWayIn: (Int) -> Unit = {},
+    /** For an electric car that has to charge on the way. */
+    charging: ChargeWays? = null,
 ) {
     val c = LocalDmColors.current
     var top by remember { mutableStateOf(Rect.Zero) }
@@ -144,7 +157,8 @@ fun PreviewScreen(
     var options by rememberSaveable { mutableStateOf(false) }
     var along by rememberSaveable { mutableStateOf(false) }
     val picked = preview.plan?.options?.getOrNull(preview.selected)
-    val reach = if (picked == null || range == null) null else rangeWords(range, picked.metres, System.currentTimeMillis())
+    val charged = charging?.used
+    val reach = if (picked == null || range == null || charged != null) null else rangeWords(range, picked.metres, System.currentTimeMillis())
     val wide = size.width > size.height
     val plan = preview.plan
     // Pulled up it covers most of the map: the routes stay where they were.
@@ -191,11 +205,19 @@ fun PreviewScreen(
                         if (fromWhere.isNotEmpty()) Text(fromWhere, color = c.textMuted, fontSize = 14.sp)
                         reach?.let { Text(it.text, color = if (it.short) c.caution else c.textMuted, fontSize = 15.sp, fontWeight = if (it.short) FontWeight.SemiBold else FontWeight.Normal) }
                         if (!preview.rulesReady) Text("The limits for your vehicle cannot be looked up now, so this way does not allow for them. Go by the signs.", color = c.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        if (goal != null && goal.now != com.drivemate.app.data.RouteGoal.Quickest && plan.options.none { it.goal == goal.now })
+                            Text(if (goal.now == com.drivemate.app.data.RouteGoal.Shortest) "No shorter way that is worth it was found. This is the quickest." else "No way that takes less fuel was found. This is the quickest.", color = c.textMuted, fontSize = 14.sp)
                         startError?.let { Text(it, color = c.alarm, fontSize = 14.sp) }
                     }
                 }
+                if (charging != null && plan != null && (charged != null || (reach?.short == true && preview.stops.isEmpty()))) ChargeStops(charging, plan)
+                if (preview.waysIn.size > 1) WaysIn(preview, onWayIn)
                 if (preview.stops.isNotEmpty()) Stops(preview.stops, preview.planning, onStops, onBestOrder)
                 if (options) {
+                    if (goal != null) Column {
+                        Text("Choose the way by", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Choice(com.drivemate.app.data.RouteGoal.entries.map { it to it.label }, goal.now, onPick = goal.pick)
+                    }
                     for (x in choices) ChoiceRow(x)
                     if (plan != null && leaveBy != null) LeaveBy(leaveBy, preview)
                     if (onParkingThere != null) TextLine(Glyph.Parking, "Parking near ${preview.to.name}", onParkingThere)
@@ -395,6 +417,53 @@ private fun TextLine(g: Glyph, text: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         GlyphIcon(g, c.route, 22.dp)
         Text(text, color = c.route, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Which door to go to, where the map knows more than the middle of the place. */
+@Composable
+private fun WaysIn(preview: RoutingController.Preview, onPick: (Int) -> Unit) {
+    val c = LocalDmColors.current
+    var open by remember(preview.to) { mutableStateOf(false) }
+    val now = preview.waysIn.getOrNull(preview.wayIn) ?: return
+    // Of several of one kind each gets a number.
+    fun name(i: Int): String {
+        val w = preview.waysIn[i]
+        val same = preview.waysIn.indices.filter { preview.waysIn[it].kind == w.kind }
+        return w.kind.label + if (same.size > 1) " ${same.indexOf(i) + 1}" else ""
+    }
+    TextLine(Glyph.Pin, "To: ${name(preview.wayIn).replaceFirstChar { it.lowercase() }}" + if (open) "" else ". Change") { open = !open }
+    if (open) {
+        Choice(preview.waysIn.indices.map { it to name(it) }, preview.wayIn, enabled = { !preview.planning }) { open = false; if (it != preview.wayIn) onPick(it) }
+        Text("From OpenStreetMap" + (if (now.kind == RoutingController.WayIn.Kind.LastTime || preview.waysIn.any { it.kind == RoutingController.WayIn.Kind.LastTime }) " and your own last visit" else "") + ". Go by the signs there.", color = c.textMuted, fontSize = 13.sp)
+    }
+}
+
+/** Where to charge, for how long, and what is left each time. All of it an estimate, and said so. */
+@Composable
+private fun ChargeStops(w: ChargeWays, planner: Planner) {
+    val c = LocalDmColors.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var found by remember(planner) { mutableStateOf(w.used) }
+    var working by remember(planner) { mutableStateOf(false) }
+    var none by remember(planner) { mutableStateOf(false) }
+    val p = found
+    if (p == null) {
+        TextLine(Glyph.Charging, if (working) "Working out where to charge…" else "Plan the charging stops") { if (!working) { working = true; scope.launch { found = w.plan(); none = found == null; working = false } } }
+        if (none) Text("It could not be worked out from here.", color = c.textMuted, fontSize = 15.sp)
+        return
+    }
+    if (p.state == com.drivemate.app.engine.Charging.State.NoWay) return Text("No plan found that keeps your reserve, with chargers whose plug and power the map knows. Look for one yourself before you set off.", color = c.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    if (p.state == com.drivemate.app.engine.Charging.State.NotNeeded) return Text("With hills and speed counted you may just make it, with about ${p.endPct}% left. An estimate.", color = c.text, fontSize = 15.sp)
+    Column(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp)).border(1.5.dp, Brand.Amber, RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (s in p.stops) Column {
+            Text("${s.place.name} \u00B7 ${s.minutes} min", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("${s.kw} kW. Arrive with about ${s.arrivePct}%, charge to ${s.leavePct}%" + (if (s.cars > 1) ". Room for ${s.cars}" else "") + (if (s.seen.isBlank()) "" else ". Last checked for the map ${s.seen}"), color = c.textMuted, fontSize = 14.sp)
+            Text(s.spare?.let { "If it does not work: ${it.name}, close by" } ?: "No other one close by that the map knows of", color = if (s.spare == null) c.caution else c.textMuted, fontSize = 14.sp)
+        }
+        Text("About ${(p.chargeS / 60).roundToInt()} min for charging, on top of the driving time. About ${p.endPct}% left at the end.", color = c.text, fontSize = 15.sp)
+        Text("An estimate from your figures. The map does not know whether a charger works or is free: check before you count on it.", color = c.textMuted, fontSize = 13.sp)
+        if (w.used == null) TextLine(Glyph.Plus, if (p.stops.size == 1) "Add this stop" else "Add these ${p.stops.size} stops") { w.use(p) }
     }
 }
 

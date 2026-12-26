@@ -59,6 +59,12 @@ class DriveMateApp : Application() {
         private set
     lateinit var updates: MapUpdates
         private set
+    /** Keeps somebody told of the trip by text message, when the driver asked for that. */
+    lateinit var texts: com.drivemate.app.routing.TripTexts
+        private set
+    /** What others have sent of the roads. */
+    lateinit var friends: com.drivemate.app.routing.SharedHazards
+        private set
     lateinit var mapPacks: MapPacks
     val feed = MapFeed()
     lateinit var phoneMap: MapEngine
@@ -92,13 +98,15 @@ class DriveMateApp : Application() {
             choice = { settings.values.value.let { com.drivemate.app.dashcam.Dashcam.Choice(it.dashcam, it.dashcamGb, it.dashcamSound) } },
             driving = { routing.drive.value.let { it != null && it.ui.value.state?.arrived != true } }, onScreen = { onScreen.value })
         trips = TripKeeper(this)
+        texts = com.drivemate.app.routing.TripTexts(this)
+        friends = com.drivemate.app.routing.SharedHazards(this)
         sunlight = com.drivemate.app.ui.theme.Sunlight(this)
         control = com.drivemate.app.voice.VoiceControl(this, scope)
         blocks = com.drivemate.app.routing.RoadBlocks(this)
         routing.blocked = blocks::incidents
         routing.wantsWeather = { settings.values.value.let { it.weather && !it.offlineOnly } }
         routing.avoidNow = { settings.values.value.avoid }
-        routing.preferShortest = { settings.values.value.preferShortest }
+        routing.lastStop = { p -> settings.values.value.stoppedAt.firstOrNull { it.place.samePlace(p) } }
         // Android Auto comes and goes: directions on "Car speakers" follow it.
         runCatching { androidx.car.app.connection.CarConnection(this).type.observeForever { carScreen.value = it == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_PROJECTION } }
         scope.launch {
@@ -129,8 +137,10 @@ class DriveMateApp : Application() {
             routing.reopen()
             loadRoadside()
             feed.setHeights(heights())
+            feed.setTerrain(terrain())
         }, trust = com.drivemate.app.update.ListTrust(this))
         feed.setHeights(heights())
+        feed.setTerrain(terrain())
         routing.newestRouting = updates::newestRouting
         scope.launch(Dispatchers.IO) {
             com.drivemate.app.engine.Engine.version // loads the native library
@@ -209,6 +219,7 @@ class DriveMateApp : Application() {
             }
         }
         scope.launch { roadTrafficLoop() }
+        scope.launch { careLoop() }
         // While driving: keep going with the screen off (foreground service), and live traffic.
         scope.launch {
             routing.drive.collect { d ->
@@ -220,6 +231,7 @@ class DriveMateApp : Application() {
                 keepJob?.cancel()
                 weatherJob?.cancel()
                 if (d == null) {
+                    texts.end(arrived = false)
                     music.stop()
                     if (_free.value == null) stopService(Intent(this@DriveMateApp, NavigationService::class.java))
                     return@collect
@@ -308,7 +320,62 @@ class DriveMateApp : Application() {
         val e = gps.state.value.estimate ?: return "Waiting for your position"
         val road = routing.drive.value?.ui?.value?.state?.roadName.orEmpty()
         mistakes.add(com.drivemate.app.data.MapMistakes.Mistake(kind, road, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 1.5 && !it.isNaN() }, System.currentTimeMillis(), routing.core.mapDate))
+        marked = SystemClock.elapsedRealtime()
         return "Marked. It is in Settings, under Offline Maps & System, when you are parked"
+    }
+
+    private var marked = 0L
+
+    /** What was marked last, as a message for another driver; null when that is too long ago. */
+    fun hazardWords(): String? {
+        val m = mistakes.all.value.lastOrNull()?.takeIf { marked > 0 && SystemClock.elapsedRealtime() - marked < 30 * 60_000 } ?: return null
+        return com.drivemate.app.routing.SharedHazards.text(com.drivemate.app.routing.SharedHazards.Hazard(com.drivemate.app.routing.SharedHazards.Kind.of(m.kind), m.road, m.lat, m.lon, m.headingDeg, m.timeMs))
+    }
+
+    /**
+     * Every few seconds while driving: what others have sent of the road ahead, a break when it is time for one, and the texts to whoever is
+     * kept told.
+     */
+    private suspend fun careLoop() {
+        val rest = com.drivemate.app.routing.BreakClock()
+        val said = HashSet<com.drivemate.app.routing.SharedHazards.Hazard>()
+        var laidFor: DoubleArray? = null
+        var laidOf: List<com.drivemate.app.routing.SharedHazards.Hazard>? = null
+        var laid = emptyList<Pair<Double, com.drivemate.app.routing.SharedHazards.Hazard>>()
+        while (true) {
+            delay(3_000)
+            val d = routing.drive.value
+            val now = System.currentTimeMillis()
+            val e = gps.state.value.estimate
+            val speed = e?.speedMps ?: 0.0
+            val due = rest.tick(SystemClock.elapsedRealtime(), speed) && settings.values.value.breakReminder
+            if (d == null && _free.value == null) { said.clear(); laidFor = null; continue }
+            fun tell(text: String) { if (d != null) d.notice(text, now) else voice.say(text) }
+            val within = maxOf(400.0, speed * 25)
+            val sent = friends.all.value
+            if (sent.isNotEmpty()) {
+                val met = if (d != null) {
+                    val pts = d.routePoints()
+                    if (laidOf !== sent || laidFor?.contentEquals(pts) != true) {
+                        laid = withContext(Dispatchers.Default) { com.drivemate.app.routing.SharedHazards.along(pts, friends.current()) }
+                        laidFor = pts
+                        laidOf = sent
+                    }
+                    laid.firstOrNull { it.first - d.alongM() in 0.0..within && it.second !in said }?.second
+                } else e?.takeIf { it.speedMps > 3 && !it.headingDeg.isNaN() }?.let { com.drivemate.app.routing.SharedHazards.ahead(it.lat, it.lon, it.headingDeg, within, friends.current() - said) }
+                if (met != null) { said += met; tell("Take care ahead. ${com.drivemate.app.routing.SharedHazards.words(met, now)}") }
+            }
+            val s = d?.ui?.value?.state
+            if (d != null && s != null) {
+                if (s.arrived) texts.end(arrived = true)
+                else if (s.onRoute) texts.arrival(now + ((s.remainingS + (d.ui.value.trafficDelayS ?: 0.0)) * 1000).toLong(), now)
+            }
+            if (due && s?.arrived != true && (s == null || s.remainingS > 10 * 60)) {
+                val place = if (d == null || e == null) null else routing.onTheWay(com.drivemate.app.online.NearbyKind.Food.offlineKinds, d.routePoints(), d.alongM(), doubleArrayOf(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN),
+                    doubleArrayOf(d.ui.value.toLat, d.ui.value.toLon), d.stops(), d.avoid, most = 1).firstOrNull { it.aheadM < 50_000 }
+                if (routing.drive.value === d) tell("You have driven for ${rest.driven}. Stop for 15 minutes when you can." + (place?.takeIf { it.place.name.isNotBlank() }?.let { " ${it.place.name} is ${com.drivemate.app.ui.distanceText(it.aheadM)} on." } ?: ""))
+            }
+        }
     }
 
     /** Puts the stops in the quickest order; what came of it, in words. */
@@ -331,6 +398,9 @@ class DriveMateApp : Application() {
 
     /** Heights of buildings, where the map has them: a file that comes by itself after the roads. */
     private fun heights() = java.io.File(routing.core.folder, "uk-heights.dmhigh").takeIf { it.exists() }
+
+    /** Heights of the ground, for the shade of hills and for what a climb costs: comes in the same way. */
+    private fun terrain() = File(routing.core.folder, "uk-terrain.dmhill").takeIf { it.exists() }
 
     /** Android Auto shows the app on a car's screen now. */
     val carScreen = kotlinx.coroutines.flow.MutableStateFlow(false)
@@ -430,6 +500,8 @@ class DriveMateApp : Application() {
         if (settings.values.value.rememberCar && e != null && u != null && e.sure && e.speedMps < 2 && com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, u.toLat, u.toLon) < 1_500) {
             val road = u.state?.roadName.orEmpty()
             val name = routing.drive.value?.destinationName.orEmpty()
+            // Not when it was right there, nor when it was a walk away: then it says little of the place.
+            routing.drive.value?.asked?.let { to -> if (com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, to.lat, to.lon) in 40.0..500.0) settings.stoppedAt(to, e.lat, e.lon) }
             val walk = SavedPlace(name, "", u.toLat, u.toLon).takeIf { com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, u.toLat, u.toLon) > 60 }
             leaveCar(voice.car.value.orEmpty(), SavedPlace(road.ifBlank { "Where you left it" }, "", e.lat, e.lon), e.accuracyM, walk)
         }
@@ -475,7 +547,12 @@ class DriveMateApp : Application() {
     }
 
     /** Cameras and lanes: the ones that came with the routing data, else the ones in the app. */
-    private fun loadRoadside() = Navigation.setRoadside(Navigation.roadsideText(assets, routing.core.folder))
+    private fun loadRoadside() {
+        Navigation.setRoadside(Navigation.roadsideText(assets, routing.core.folder))
+        com.drivemate.app.engine.Charging.load(assets, routing.core.folder)
+        com.drivemate.app.engine.Doors.load(assets, routing.core.folder)
+        terrain()?.let(com.drivemate.app.engine.Planner::terrain)
+    }
 
     fun reloadMaps() {
         scope.launch(Dispatchers.IO) {

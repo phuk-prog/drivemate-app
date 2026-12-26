@@ -1,6 +1,7 @@
 package com.drivemate.app.routing
 
 import android.content.Context
+import com.drivemate.app.data.AVOID_ONLY
 import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.engine.Planner
@@ -38,6 +39,11 @@ class RoutingController(
 ) {
     private fun conditions() = com.drivemate.app.engine.TripConditions.now(pace())
 
+    /** Where exactly to go at a place that is large, and what that is. */
+    data class WayIn(val kind: Kind, val lat: Double, val lon: Double) {
+        enum class Kind(val label: String) { Main("Main entrance"), Cars("Car park entrance"), Public("Another door"), LastTime("Where you stopped last time"), Middle("Middle of the place") }
+    }
+
     /** The route preview: up to three routes to [to], one [selected]. */
     data class Preview(
         val to: SavedPlace,
@@ -57,7 +63,27 @@ class RoutingController(
         val rulesReady: Boolean = true,
         /** Where it was planned from: latitude, longitude, heading (or NaN). */
         val from: DoubleArray = DoubleArray(0),
-    )
+        /** Where one can go in, the middle of it among them, and which it is now; none when nothing is known. */
+        val waysIn: List<WayIn> = emptyList(), val wayIn: Int = 0,
+    ) {
+        /** Where the routes really go. */
+        val aim: SavedPlace get() = waysIn.getOrNull(wayIn)?.let { to.copy(lat = it.lat, lon = it.lon) } ?: to
+    }
+
+    /** Where the driver left the car the last time there; null: not known. Set by the app. */
+    var lastStop: (SavedPlace) -> com.drivemate.app.data.StoppedAt? = { null }
+
+    /** Main door first, else a way in for cars, else the middle. The driver's own last time is offered and not taken: it may have been a street round the corner. */
+    private fun waysIn(to: SavedPlace): List<WayIn> {
+        val doors = runCatching { com.drivemate.app.engine.Doors.of(to.name, to.lat, to.lon) }.getOrDefault(emptyList()).map { d ->
+            WayIn(when (d.kind) { com.drivemate.app.engine.Doors.Kind.Main -> WayIn.Kind.Main; com.drivemate.app.engine.Doors.Kind.Cars -> WayIn.Kind.Cars; else -> WayIn.Kind.Public }, d.lat, d.lon)
+        }
+        val last = lastStop(to)?.let { WayIn(WayIn.Kind.LastTime, it.lat, it.lon) }
+        if (doors.isEmpty() && last == null) return emptyList()
+        // Any other door is no better than the middle to go to by itself.
+        val (good, other) = doors.partition { it.kind != WayIn.Kind.Public }
+        return good + WayIn(WayIn.Kind.Middle, to.lat, to.lon) + listOfNotNull(last) + other
+    }
 
     /** Crashes, closures and queues on the trip's roads. */
     val trouble = com.drivemate.app.online.LiveTrouble(android.os.SystemClock::elapsedRealtime) { b -> online.incidents(b.south, b.west, b.north, b.east) }
@@ -106,15 +132,18 @@ class RoutingController(
     /** The stops of the preview in the quickest order between where it starts and where it ends; null when they are in it already. */
     suspend fun bestOrder(p: Preview): List<SavedPlace>? = withContext(Dispatchers.Default) {
         if (p.stops.size < 2 || p.from.size < 2) return@withContext null
-        val o = runCatching { Planner.bestOrder(openRouting().first, p.from[0], p.from[1], p.stops.places(), p.to.lat, p.to.lon, avoidNow()) }.getOrNull() ?: return@withContext null
+        val o = runCatching { Planner.bestOrder(openRouting().first, p.from[0], p.from[1], p.stops.places(), p.aim.lat, p.aim.lon, avoidNow()) }.getOrNull() ?: return@withContext null
         if (o.wasS - o.nowS < 30) null else o.order.map { p.stops[it] }
     }
 
     /** What the driver wants to keep off. Set by the app. */
     var avoidNow: () -> Int = { 0 }
 
-    /** Of the ways found, the shortest is picked first. Set by the app. */
-    var preferShortest: () -> Boolean = { false }
+    /** Where to charge between the preview's ends, by the driver's own figures; null when it cannot be worked out. Seconds, for a long way. */
+    suspend fun chargePlan(p: Preview, ev: com.drivemate.app.data.EvRange): com.drivemate.app.engine.Charging.Plan? = withContext(Dispatchers.Default) {
+        if (p.from.size < 2) return@withContext null
+        runCatching { com.drivemate.app.engine.Charging.plan(openRouting().first, p.from[0], p.from[1], p.aim.lat, p.aim.lon, p.from.getOrElse(2) { Double.NaN }, avoidNow(), ev) }.getOrNull()
+    }
 
     /**
      * When to set off to be there at [arrive], by the usual traffic of that time. Worked out twice: how long it takes depends on when it
@@ -126,7 +155,7 @@ class RoutingController(
             val (c, w) = openRouting()
             var leave = arrive.minusSeconds((p.plan?.options?.getOrNull(p.selected)?.seconds ?: 3600.0).toLong())
             repeat(2) {
-                val s = Planner.plan(c, w, p.from[0], p.from[1], p.to.lat, p.to.lon, Double.NaN, avoidNow(), com.drivemate.app.engine.TripConditions.now(pace(), leave), p.stops.places()).use { it.options.first().seconds }
+                val s = Planner.plan(c, w, p.from[0], p.from[1], p.aim.lat, p.aim.lon, Double.NaN, avoidNow(), com.drivemate.app.engine.TripConditions.now(pace(), leave), p.stops.places()).use { it.options.first().seconds }
                 leave = arrive.minusSeconds(s.toLong())
             }
             leave.takeIf { it.isAfter(java.time.LocalDateTime.now()) }
@@ -147,7 +176,7 @@ class RoutingController(
         val (c, w) = runCatching { openRouting() }.getOrNull() ?: return@withContext emptyList()
         val now = conditions()
         val heading = from.getOrElse(2) { Double.NaN }
-        fun cost(via: DoubleArray) = runCatching { Planner.plan(c, w, from[0], from[1], to[0], to[1], heading, avoid, now, via).use { p -> p.options.first().let { Triple(it.seconds, it.metres, it.closed) } } }.getOrNull()
+        fun cost(via: DoubleArray) = runCatching { Planner.plan(c, w, from[0], from[1], to[0], to[1], heading, avoid and AVOID_ONLY, now, via).use { p -> p.options.first().let { Triple(it.seconds, it.metres, it.closed) } } }.getOrNull()
         val plain = cost(stops) ?: return@withContext emptyList()
         val out = mutableListOf<OnTheWay>()
         for ((p, at) in near) {
@@ -179,7 +208,7 @@ class RoutingController(
     /** Whether there is a way from here to [to] that does not use a closed road. Call off the main thread. */
     fun wayRound(e: com.drivemate.app.engine.GpsFilter.Estimate, to: DoubleArray, stops: DoubleArray, avoid: Int): Boolean = runCatching {
         val (c, w) = openRouting()
-        Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid, conditions(), stops).use { !it.options.first().closed }
+        Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid and AVOID_ONLY, conditions(), stops).use { !it.options.first().closed }
     }.getOrDefault(false)
 
     /**
@@ -293,7 +322,7 @@ class RoutingController(
         if (!core.installed()) return null
         return runCatching {
             val (c, w) = openRouting()
-            Planner.plan(c, w, lat, lon, to.lat, to.lon, Double.NaN, avoid, conditions()).use { p ->
+            Planner.plan(c, w, lat, lon, to.lat, to.lon, Double.NaN, avoid and AVOID_ONLY, conditions()).use { p ->
                 p.options.firstOrNull()?.let { com.drivemate.app.ui.TripTime(it.seconds, it.metres) }
             }
         }.getOrNull()
@@ -339,7 +368,7 @@ class RoutingController(
     }
 
     /** Plans up to three routes from the car to [to] for the preview. */
-    fun showPreview(to: SavedPlace, fromLat: Double, fromLon: Double, headingDeg: Double?, avoid: Int, stops: List<SavedPlace> = emptyList()) {
+    fun showPreview(to: SavedPlace, fromLat: Double, fromLon: Double, headingDeg: Double?, avoid: Int, stops: List<SavedPlace> = emptyList(), /** Which of [Preview.waysIn]; null: the best. */ wayIn: Int? = null) {
         planJob?.cancel()
         _preview.value?.plan?.close()
         val from = doubleArrayOf(fromLat, fromLon, headingDeg ?: Double.NaN)
@@ -347,17 +376,20 @@ class RoutingController(
         _preview.value = asked
         val via = stops.places()
         planJob = scope.launch {
+            val ways = withContext(Dispatchers.Default) { waysIn(to) }
+            val pick = (wayIn ?: 0).coerceIn(0, maxOf(0, ways.size - 1))
+            val aim = ways.getOrNull(pick) ?: WayIn(WayIn.Kind.Middle, to.lat, to.lon)
             val result = withContext(Dispatchers.Default) {
                 try {
                     val (c, w) = openRouting()
                     val rules = useRules(fromLat, fromLon) || !vehicle().kind.sized
-                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions(), via), planning = false, stops = stops, from = from, rulesReady = rules).also { core.works() }
+                    Preview(to, Planner.plan(c, w, fromLat, fromLon, aim.lat, aim.lon, headingDeg ?: Double.NaN, avoid, conditions(), via), planning = false, stops = stops, from = from, rulesReady = rules, waysIn = ways, wayIn = pick).also { core.works() }
                 } catch (e: IOException) {
-                    Preview(to, error = e.message ?: "No route", planning = false, stops = stops, from = from)
+                    Preview(to, error = e.message ?: "No route", planning = false, stops = stops, from = from, waysIn = ways, wayIn = pick)
                 }
             }
             // An answer to a question that is not asked any more (another place, other stops) is thrown away.
-            if (_preview.value === asked) _preview.value = result.copy(selected = result.plan?.let(::first) ?: 0) else {
+            if (_preview.value === asked) _preview.value = result else {
                 result.plan?.close()
                 return@launch
             }
@@ -376,12 +408,12 @@ class RoutingController(
             // The trouble on the way, then the routes again, round it.
             val live = withContext(Dispatchers.Default) {
                 if (learnTrouble(plan.options.first().points, whole = true).isNullOrEmpty()) null
-                else runCatching { val (c, w) = openRouting(); Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions(), via) }.getOrNull()
+                else runCatching { val (c, w) = openRouting(); Planner.plan(c, w, fromLat, fromLon, aim.lat, aim.lon, headingDeg ?: Double.NaN, avoid, conditions(), via) }.getOrNull()
             }
             if (live != null) {
                 val cur = _preview.value
                 if (cur?.plan !== plan || cur.picked) live.close() else {
-                    _preview.value = cur.copy(plan = live, selected = first(live))
+                    _preview.value = cur.copy(plan = live, selected = 0)
                     plan.close()
                     plan = live
                 }
@@ -393,17 +425,13 @@ class RoutingController(
                 if (cur.plan !== plan) return@launch
                 _preview.value = cur.copy(traffic = cur.traffic + (o.index to t))
             }
-            // The quickest with the traffic now, unless the driver has picked one or it is shut.
+            // The quickest with the traffic now, unless the driver has picked one, it is shut or it was not the quickest that was asked for.
             val cur = _preview.value ?: return@launch
-            if (cur.plan !== plan || cur.picked || cur.traffic.size < plan.options.size || preferShortest()) return@launch
+            if (cur.plan !== plan || cur.picked || cur.traffic.size < plan.options.size || plan.options.first().goal != com.drivemate.app.data.RouteGoal.Quickest) return@launch
             val open = plan.options.filter { !it.closed }.ifEmpty { plan.options }
             _preview.value = cur.copy(selected = open.minBy { it.secondsWith(cur.traffic[it.index]?.delayS) }.index)
         }
     }
-
-    /** Which way is picked until the driver picks one: the first, or the shortest that is open to this vehicle. */
-    private fun first(p: Planner): Int = if (!preferShortest()) 0 else
-        p.options.filter { o -> !o.closed && o.limits.none { !it.endsThere } }.minByOrNull { it.metres }?.index ?: 0
 
     fun select(index: Int) {
         _preview.value = _preview.value?.copy(selected = index, picked = true)
@@ -441,10 +469,10 @@ class RoutingController(
             }
             _drive.value?.close()
             val live = p.traffic[p.selected]
-            _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
+            _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.aim.lat, p.aim.lon,
                 plan.options[p.selected].secondsWith(live?.delayS), live, pace(),
                 // A drive with a stop in it says nothing about how good the time was.
-                if (p.stops.isEmpty()) onLearned else { _ -> }, if (p.stops.isEmpty()) onArrived else { _ -> }, avoid, p.stops)
+                if (p.stops.isEmpty()) onLearned else { _ -> }, if (p.stops.isEmpty()) onArrived else { _ -> }, avoid, p.stops, p.to)
             closePreview()
             null
         } catch (e: IOException) {
