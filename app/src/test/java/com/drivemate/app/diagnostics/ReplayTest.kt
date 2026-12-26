@@ -1,10 +1,13 @@
 package com.drivemate.app.diagnostics
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.drivemate.app.data.Settings
 import com.drivemate.app.engine.Navigation
@@ -94,6 +97,9 @@ class ReplayTest {
         rule.onNodeWithText("29 mph in a 30", substring = true).assertIsDisplayed()
         rule.onNodeWithText("GPS lost").performClick()
         there("no GPS")
+        System.getenv("DM_SHOTS")?.let { dir -> // a picture to look at
+            File(dir, "replay.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
         rule.onNodeWithText("Share").performClick()
         assertEquals(DriveLog.all(tmp.root).single(), shared)
         rule.onNodeWithText("Delete").performClick()

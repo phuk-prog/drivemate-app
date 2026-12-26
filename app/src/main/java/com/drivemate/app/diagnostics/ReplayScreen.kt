@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -97,7 +98,7 @@ private fun Replay(file: File, onShare: () -> Unit, onDelete: () -> Unit) {
     val now = m[at.roundToInt().coerceIn(0, m.size - 1)]
     // The drive from above: grey where the phone was, coloured where the app put the car.
     val box = remember(m) { doubleArrayOf(m.minOf { it.lat }, m.maxOf { it.lat }, m.minOf { it.lon }, m.maxOf { it.lon }) }
-    Canvas(Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 220.dp).background(c.surface, RoundedCornerShape(16.dp)).semantics { contentDescription = "The drive from above" }) {
+    Canvas(Modifier.fillMaxWidth().height(200.dp).background(c.surface, RoundedCornerShape(16.dp)).semantics { contentDescription = "The drive from above" }) {
         val wide = cos(Math.toRadians(box[0]))
         val k = minOf((size.width - 40) / maxOf((box[3] - box[2]) * wide, 1e-6), (size.height - 40) / maxOf(box[1] - box[0], 1e-6))
         fun p(lat: Double, lon: Double) = Offset(
