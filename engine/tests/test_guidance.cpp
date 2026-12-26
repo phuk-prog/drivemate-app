@@ -1057,3 +1057,25 @@ TEST(guidance_lanes_show_from_as_far_as_waze) {
   CHECK_NEAR(dm::laneRangeM(dm::RoadPiece{}, 60), 1000, 0.1);
   CHECK_NEAR(dm::laneRangeM(dm::RoadPiece{}, 30), 500, 0.1);
 }
+
+// Lanes are drawn on the road only where the map knows every one: one-way, counted, and with arrows for each.
+TEST(guidance_draws_lanes_only_where_all_are_known) {
+  const auto decks = [](const char* oneway, const char* lanes) {
+    FakeTags t;
+    t.way(1, {{"highway", "primary"}, {"name", "Bath Road"}, {"oneway", oneway}, {"lanes", lanes}, {"turn:lanes", "left|through|through;right"}});
+    t.way(2, {{"highway", "secondary"}, {"name", "Side Road"}});
+    auto r = route({at(180, 400), kC, at(270, 300)}, {1, 2});
+    r.exits[1] = {{1, 0.0}};
+    r.choices[1] = 2;
+    return dm::buildGuidance(r, t, r.points.back()).decks;
+  };
+  const auto d = decks("yes", "3");
+  CHECK_EQ(d.size(), static_cast<size_t>(1));
+  if (!d.empty()) {
+    CHECK(d[0].lanes.use == std::vector<bool>({true, false, false}));
+    CHECK_NEAR(d[0].toM, 400, 2);
+    CHECK_NEAR(d[0].fromM, 260, 2);
+  }
+  CHECK(decks("yes", "2").empty());  // two lanes, three arrows: one of them is wrong
+  CHECK(decks("no", "3").empty());
+}

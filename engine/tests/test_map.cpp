@@ -12,6 +12,7 @@
 
 #include "check.hpp"
 #include "dm/map/camera.hpp"
+#include "dm/map/lane_deck.hpp"
 #include "dm/map/follow.hpp"
 #include "dm/traffic.hpp"
 #include "dm/map/labels.hpp"
@@ -750,4 +751,50 @@ TEST(traffic_laid_onto_our_route) {
   CHECK_EQ(dm::trafficLevel(3, 40, false), 2);
   CHECK_EQ(dm::trafficLevel(0, 5, false), 2);
   CHECK_EQ(dm::trafficLevel(0, -1, true), 3);
+}
+
+// A deck lies on the road: as many lanes as arrows, the ones to use on their own side, and an arrow in each lane pointing its way.
+TEST(lane_deck_lies_on_the_road) {
+  using dm::map::DeckMesh;
+  const std::vector<dm::LatLon> north = {{52.0, -1.0}, {52.0005, -1.0}, {52.001, -1.0}};  // 111 m, due north
+  dm::LaneHint h;
+  h.arrows = {"left", "through", "through;right"};
+  h.use = {true, false, false};
+  h.follow = {"left", "", ""};
+  const DeckMesh m = dm::map::buildDeck(north, h);
+  const auto across = [&](DeckMesh::Part p) {
+    float lo = 1e9f, hi = -1e9f;
+    for (const uint32_t i : m.idx[p]) lo = std::min(lo, m.verts[i].nx), hi = std::max(hi, m.verts[i].nx);
+    return std::pair<double, double>{lo, hi};
+  };
+  CHECK_NEAR(across(DeckMesh::kRoad).first, -1.62, 0.01);
+  CHECK_NEAR(across(DeckMesh::kRoad).second, 1.62, 0.01);
+  CHECK_NEAR(across(DeckMesh::kUse).first, -1.5, 0.01);  // the left lane, and no other
+  CHECK_NEAR(across(DeckMesh::kUse).second, -0.5, 0.01);
+  // The lit arrow is in the left lane and reaches further left of its middle than right of it.
+  const auto lit = across(DeckMesh::kArrowsUse);
+  CHECK(lit.first >= -1.5 && lit.second <= -0.5 && -1.0 - lit.first > 0.3 && lit.second + 1.0 < 0.1);
+  CHECK_NEAR(across(DeckMesh::kArrows).second, 1.42, 0.01);  // "right", in the right lane
+  for (const auto& part : m.idx) for (const uint32_t i : part) CHECK(m.verts[i].y > -0.5f && m.verts[i].y < 112.0f);
+  // Nothing to draw: too short, one lane, or a count that does not agree.
+  CHECK(dm::map::buildDeck({{52.0, -1.0}, {52.0001, -1.0}}, h).verts.empty());
+  h.use = {true};
+  CHECK(dm::map::buildDeck(north, h).verts.empty());
+}
+
+TEST(lane_decks_survive_the_way_to_the_map) {
+  dm::LaneDeck d;
+  d.fromM = 120.5;
+  d.toM = 260;
+  d.lanes.arrows = {"left", "", "through;right"};
+  d.lanes.use = {false, true, true};
+  d.lanes.follow = {"", "", "through"};
+  const auto back = dm::map::readDecks(dm::map::writeDecks({d, d}));
+  CHECK_EQ(back.size(), static_cast<size_t>(2));
+  if (back.size() == 2) {
+    CHECK(back[1].lanes.arrows == d.lanes.arrows && back[1].lanes.use == d.lanes.use && back[1].lanes.follow == d.lanes.follow);
+    CHECK_NEAR(back[1].fromM, 120.5, 0.01);
+  }
+  CHECK(dm::map::readDecks("").empty());
+  CHECK(dm::map::readDecks("5\t9\tleft\nrubbish\n\t\t\n").empty());
 }

@@ -11,6 +11,7 @@
 #include "dm/geo.hpp"
 #include "dm/map/camera.hpp"
 #include "dm/map/labels.hpp"
+#include "dm/map/lane_deck.hpp"
 #include "dm/map/style.hpp"
 #include "dm/traffic.hpp"
 
@@ -47,6 +48,10 @@ class MapView {
   // The next turn drawn on the route as a white arrow (the route from a little
   // before the turn to a little after, the head at the end); empty: none.
   void setTurnArrow(const std::vector<LatLon>& points);
+  // The lanes painted on the road before the next junction, drawn close to and on top of the route; an empty mesh: none.
+  void setLaneDeck(const DeckMesh& deck);
+  // From this zoom the lanes are drawn (they fade in over the half zoom after it).
+  static constexpr double kDeckZoom = 16.3;
   // Live traffic: stretches of the route recoloured, orange (level 1) or dark
   // red (level 2). `startM`: where the stretch starts along the route.
   struct TrafficLine {

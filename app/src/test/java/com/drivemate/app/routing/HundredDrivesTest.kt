@@ -49,7 +49,7 @@ class HundredDrivesTest {
             val p = r.preview.value?.plan ?: continue
             if (p.options.first().metres < 300) continue
             r.select(tried % p.options.size)
-            if (r.startDrive(voice, 0) { _, _ -> } != null) continue
+            if (r.startDrive(voice, 0) { _, _, _ -> } != null) continue
             val d = r.drive.value!!
             val giveUp = tried % 10 == 0
             if (giveUp) ++given

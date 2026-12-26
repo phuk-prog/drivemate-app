@@ -87,7 +87,7 @@ class CarPreviewScreen(car: CarContext) : Screen(car) {
     private fun go() {
         val to = app.routing.preview.value?.to
         val prefs = app.settings.values.value
-        val error = app.routing.startDrive(app.voice, prefs.avoid, prefs.sectionFrom, prefs.sectionTo) { pts, marks -> app.feed.setRoute(pts, marks) }
+        val error = app.routing.startDrive(app.voice, prefs.avoid, prefs.sectionFrom, prefs.sectionTo) { pts, marks, lanes -> app.feed.setRoute(pts, marks, lanes) }
         if (error == null) {
             to?.let(app.settings::addRecent)
             screenManager.popToRoot()

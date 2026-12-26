@@ -316,7 +316,7 @@ class DriveMateApp : Application() {
             val moved = com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, t.lat, t.lon)
             if (left < 80 || moved > 60_000) return@launch trips.forget()
             val v = settings.values.value
-            val on = routing.resume(t, e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, voice, v.sectionFrom, v.sectionTo) { pts, marks -> feed.setRoute(pts, marks) }
+            val on = routing.resume(t, e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, voice, v.sectionFrom, v.sectionTo) { pts, marks, lanes -> feed.setRoute(pts, marks, lanes) }
             if (on) {
                 feed.setAlternatives(null)
                 feed.follow()

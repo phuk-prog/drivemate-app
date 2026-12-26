@@ -14,7 +14,7 @@ class DriveController(
     private val voice: Voice,
     val destinationName: String,
     /** Called with the route's points (lat, lon, ...) and what is on it, at the start and after every new route. */
-    private val onRoute: (points: DoubleArray, markers: DoubleArray) -> Unit = { _, _ -> },
+    private val onRoute: (points: DoubleArray, markers: DoubleArray, lanes: ByteArray) -> Unit = { _, _, _ -> },
     private val toLat: Double = 0.0,
     private val toLon: Double = 0.0,
     private val plannedSeconds: Double = 0.0,
@@ -87,7 +87,7 @@ class DriveController(
 
     /** A new route is on: to the map, and a word if it goes through a limit that this vehicle is over (there was no other way). */
     private fun newRoute() {
-        onRoute(navigation.routePoints(), navigation.routeMarkers())
+        onRoute(navigation.routePoints(), navigation.routeMarkers(), navigation.routeLanes())
         val over = navigation.limitsOver().firstOrNull()?.text
         limitText = over
         if (over != null && over != limitSaid) voice.say("Careful. $over on this route")

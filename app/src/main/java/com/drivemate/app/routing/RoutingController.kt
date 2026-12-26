@@ -330,7 +330,7 @@ class RoutingController(
     }
 
     /** Drives the selected route of the preview. Returns null, or why it could not start. */
-    fun startDrive(voice: Voice, avoid: Int, sectionFrom: SavedPlace? = null, sectionTo: SavedPlace? = null, onRoute: (DoubleArray, DoubleArray) -> Unit): String? {
+    fun startDrive(voice: Voice, avoid: Int, sectionFrom: SavedPlace? = null, sectionTo: SavedPlace? = null, onRoute: (DoubleArray, DoubleArray, ByteArray) -> Unit): String? {
         val p = _preview.value ?: return "No route"
         val plan = p.plan ?: return p.error ?: "Still planning"
         return try {
@@ -353,7 +353,7 @@ class RoutingController(
 
     /** Carries on with a drive that was cut off, from where the car is now. True when it is under way. */
     suspend fun resume(t: TripKeeper.Trip, lat: Double, lon: Double, headingDeg: Double, voice: Voice, sectionFrom: SavedPlace?, sectionTo: SavedPlace?,
-        onRoute: (DoubleArray, DoubleArray) -> Unit): Boolean {
+        onRoute: (DoubleArray, DoubleArray, ByteArray) -> Unit): Boolean {
         var kept = emptyList<SavedPlace>()
         val made = withContext(Dispatchers.Default) {
             runCatching {

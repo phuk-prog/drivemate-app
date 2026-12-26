@@ -22,6 +22,8 @@ struct MapHolder {
   std::vector<dm::map::ScreenLabel> labels;  // GL thread only
   std::vector<dm::map::ScreenMarker> marks;  // GL thread only
   std::vector<dm::map::RouteMarker> markers;  // on the route; under followMutex
+  std::vector<dm::LaneDeck> decks;            // lanes to draw on the road; under followMutex
+  double deckAt = -1;                         // GL thread only: where the one drawn ends (-1 none)
   std::string nextRoad;                       // named on the plate after the turn; under followMutex
   double lastProgress = -1;
   double arrowAt = -2;  // the turn the arrow is drawn for (-1 none)
@@ -102,10 +104,22 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetRoute(JNIEn
   m->view.setRoute(pts);
   m->view.setTurnArrow({});
   m->arrowAt = -1;
+  m->view.setLaneDeck({});
+  m->deckAt = -1;
   std::lock_guard<std::mutex> l(m->followMutex);
   m->follow.setRoute(pts);
   m->markers.clear();
+  m->decks.clear();
   m->nextRoad.clear();
+}
+
+// The lanes to draw on the road, as dm::map::writeDecks has them.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetLanes(JNIEnv* env, jclass, jlong h, jbyteArray utf8) {
+  std::string s(static_cast<size_t>(env->GetArrayLength(utf8)), '\0');
+  env->GetByteArrayRegion(utf8, 0, static_cast<jsize>(s.size()), reinterpret_cast<jbyte*>(s.data()));
+  MapHolder* m = holder(h);
+  std::lock_guard<std::mutex> l(m->followMutex);
+  m->decks = dm::map::readDecks(s);
 }
 
 // Cameras, lights, bumps and the destination on the route: kinds (MarkerKind)
@@ -320,15 +334,36 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     // way round a roundabout to its exit, and longer when zoomed out (fast roads)
     // so it stays easy to see.
     double turnAt = -1;
+    // Under it the lanes painted there, from 400 m before they begin until the car has left them behind.
+    double deckEnd = -1;
+    {
+      dm::map::DeckMesh deck;
+      std::unique_lock<std::mutex> l(m->followMutex);
+      for (const dm::LaneDeck& d : m->decks) {
+        if (d.toM + 8 < pose.alongM) continue;
+        if (d.fromM - pose.alongM > 400) break;
+        deckEnd = d.toM;
+        if (std::fabs(deckEnd - m->deckAt) > 0.5) deck = dm::map::buildDeck(m->follow.routeSlice(d.fromM, d.toM), d.lanes);
+        break;
+      }
+      l.unlock();
+      if (std::fabs(deckEnd - m->deckAt) > 0.5) {
+        m->view.setLaneDeck(deck);
+        m->deckAt = deckEnd;
+      }
+    }
     std::vector<dm::LatLon> arrow;
     {
       std::lock_guard<std::mutex> l(m->followMutex);
       if (pose.toTurnM >= -20 - pose.turnLengthM && pose.toTurnM < 1000) {
         turnAt = pose.alongM + pose.toTurnM;
         const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
-        const double key = std::round(scale * 4) + pose.turnLengthM * 1000;
+        // It begins where the painted lanes end: over them it would hide which to be in.
+        const bool lanes = deckEnd > 0 && cam.zoom > dm::map::MapView::kDeckZoom + 0.25 && deckEnd < turnAt + 5 && turnAt - deckEnd < 30 * scale;
+        const double from = lanes ? std::max(turnAt - 30 * scale, deckEnd - 3) : turnAt - 30 * scale;
+        const double key = std::round(scale * 4) + pose.turnLengthM * 1000 + (lanes ? 0.5 : 0);
         if (std::fabs(turnAt - m->arrowAt) > 1 || key != m->arrowKey) {
-          arrow = m->follow.routeSlice(turnAt - 30 * scale, turnAt + pose.turnLengthM + 22 * scale);
+          arrow = m->follow.routeSlice(from, turnAt + pose.turnLengthM + 22 * scale);
           m->arrowKey = key;
         }
       }

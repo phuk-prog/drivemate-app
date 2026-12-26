@@ -261,7 +261,7 @@ class WholeAppTest {
     private fun startDrive() {
         main { app.routing.showPreview(home, 53.517, -2.105, null, 0) }
         wait("a route") { app.routing.preview.value?.plan != null }
-        main { assertNull(app.routing.startDrive(app.voice, 0) { p, m -> app.feed.setRoute(p, m) }); app.feed.follow() }
+        main { assertNull(app.routing.startDrive(app.voice, 0) { p, m, l -> app.feed.setRoute(p, m, l) }); app.feed.follow() }
         rule.waitForIdle()
     }
 

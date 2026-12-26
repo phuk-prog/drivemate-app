@@ -113,6 +113,13 @@ struct RoadPiece {
   bool answered = false;  // the driver has said what the limit is here (provider.hpp)
 };
 
+// A stretch before a junction whose lanes are all known, to draw them on the road (map/lane_deck.hpp): one-way, with as many lanes as there
+// are arrows, and the same paint all along. Anywhere else a drawing would claim more than the map knows.
+struct LaneDeck {
+  double fromM = 0.0, toM = 0.0;
+  LaneHint lanes;
+};
+
 // A junction the route goes straight through, where some lanes do not: no instruction (there is nothing to do but
 // keep to the road), only the lanes on the screen. `say`: the lane people drive in leaves the road there.
 struct LanePass {
@@ -140,6 +147,7 @@ inline const LaneHint* lanesAt(const LaneHint& all, const std::vector<LaneStage>
 struct Guidance {
   std::vector<Step> steps;            // Depart first, Arrive last
   std::vector<LanePass> passes;       // in order
+  std::vector<LaneDeck> decks;         // in driving order
   std::vector<double> pointAtM;       // distance from the start at each route point
   std::vector<RoadPiece> pieces;      // one per piece (points - 1)
   std::vector<double> camerasAtM;     // speed cameras on the route
