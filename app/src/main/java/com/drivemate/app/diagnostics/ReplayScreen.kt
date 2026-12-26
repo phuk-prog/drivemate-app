@@ -143,6 +143,7 @@ internal fun facts(m: DriveLog.Moment): String = buildList {
     add(if (m.onRoute) "on the route" else "off the route")
     if (m.remainingS.isFinite()) add("${(m.remainingS / 60).roundToInt()} min left" + if (m.delayS >= 60) " and ${(m.delayS / 60).roundToInt()} of traffic" else "")
     if (m.fps > 0) add("${m.fps.toInt()} frames a second, slowest ${if (m.slowestMs.isNaN()) "?" else m.slowestMs.toInt().toString()} ms")
+    if (m.tidied > 0) add("memory tidied" + if (m.heldUpMs > 0) ", held up ${m.heldUpMs} ms" else "")
     if (m.heat > 0) add(listOf("", "phone warm", "phone hot", "phone too hot")[m.heat.coerceIn(1, 3)])
     if (m.battery >= 0) add("battery ${m.battery}%")
 }.joinToString(" · ")

@@ -37,6 +37,7 @@ import com.drivemate.app.engine.Engine
 import com.drivemate.app.data.CrashLog
 import com.drivemate.app.location.TraceRecorder
 import com.drivemate.app.map.FrameStats
+import com.drivemate.app.map.Tidying
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import com.drivemate.app.ui.theme.LocalDmColors
@@ -214,10 +215,15 @@ fun SettingsScreen(
                 // Map speed while the map is on screen (bundle 4, item 18). Target: no frame over 33 ms (30 fps or better).
                 var mapLine by remember { mutableStateOf("Map speed: shows here once the map has drawn.") }
                 LaunchedEffect(Unit) {
+                    val memory = ArrayDeque<Tidying.Count>() // the last minute
                     while (true) {
+                        memory.addLast(Tidying.count())
+                        if (memory.size > 61) memory.removeFirst()
                         val f = FrameStats.fps
                         mapLine = if (f <= 0.0) "Map speed: shows here once the map has drawn."
-                            else "Map: %.0f frames a second, slowest frame %.0f ms (last 5 s)".format(f, FrameStats.worstMs)
+                            else "Map: %.0f frames a second, slowest frame %.0f ms, a new position drawn within %.0f ms (last 5 s)".format(f, FrameStats.worstMs, FrameStats.answerMs)
+                        val tidy = Tidying.words(memory.first(), memory.last())
+                        if (tidy.isNotEmpty()) mapLine += "\n$tidy"
                         kotlinx.coroutines.delay(1000)
                     }
                 }

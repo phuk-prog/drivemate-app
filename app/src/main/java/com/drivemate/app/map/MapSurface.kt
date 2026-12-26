@@ -122,7 +122,7 @@ private class MapViews(context: Context, private val engine: MapEngine) {
     }
 }
 
-private class MapRenderer(
+internal class MapRenderer(
     private val engine: MapEngine,
     private val density: Float,
     private val overlay: LabelOverlay,
@@ -160,12 +160,47 @@ private class MapRenderer(
         if (keep.size != 4 + cards.size) keep = FloatArray(4 + cards.size)
         keep[0] = cx - r; keep[1] = cy - r; keep[2] = cx + r; keep[3] = cy + r
         cards.copyInto(keep, 4)
-        val l = engine.render(this, SystemClock.elapsedRealtimeNanos() / 1e9, width, height, density, centerY, keep) ?: return
-        overlay.post { overlay.show(l) }
+        val told = engine.newlyTold()
+        if (!engine.render(this, SystemClock.elapsedRealtimeNanos() / 1e9, width, height, density, centerY, keep, into = overlay.swap.toFill())) return
+        if (told != 0L) FrameStats.answered(System.nanoTime() - told)
+        overlay.swap.filled()
+        overlay.refresh()
     }
 }
 
-/** 4x multisampling (smooth road edges) with a stencil buffer; without multisampling if the phone has none. */
+/**
+ * Hands the labels from the thread that draws the map to the screen's. Three sets go round, so that neither thread
+ * ever writes what the other is reading, and neither waits for the other's drawing.
+ */
+internal class LabelSwap {
+    private val lock = Any()
+    private var filling = MapEngine.Labels()
+    private var ready = MapEngine.Labels()
+    private var drawing = MapEngine.Labels()
+    private var fresh = false
+
+    /** The drawing thread: the set to write in, its own until [filled]. */
+    fun toFill() = filling
+
+    fun filled() = synchronized(lock) {
+        val l = ready
+        ready = filling
+        filling = l
+        fresh = true
+    }
+
+    /** The screen's thread: the newest whole set, its own until it asks again. */
+    fun latest(): MapEngine.Labels = synchronized(lock) {
+        if (fresh) {
+            val l = drawing
+            drawing = ready
+            ready = l
+            fresh = false
+        }
+        drawing
+    }
+}
+
 /**
  * Frames per second and the slowest frame, over the last five seconds, for the Settings screen
  * (bundle 4, item 18: measure the map's frame rate on the phone).
@@ -173,6 +208,9 @@ private class MapRenderer(
 object FrameStats {
     @Volatile var fps: Double = 0.0
     @Volatile var worstMs: Double = 0.0
+    /** The longest from a new position given to the map to the picture that has it (as handed to the screen, not yet lit up). */
+    @Volatile var answerMs: Double = 0.0
+    private var answer = 0.0
     private var windowStart = 0L
     private var frames = 0
     private var worst = 0.0
@@ -190,13 +228,42 @@ object FrameStats {
         if (span >= 5.0) {
             fps = frames / span
             worstMs = worst
+            answerMs = answer
             frames = 0
             worst = 0.0
+            answer = 0.0
             windowStart = nowNs
         }
     }
+
+    @Synchronized
+    fun answered(ns: Long) {
+        answer = maxOf(answer, ns / 1e6)
+    }
 }
 
+/**
+ * How often Android tidied the app's memory (garbage collection), and how long that held the app up, by its own count.
+ * The target is under two pauses a minute while the map draws (KPI 22). Reading it makes a few short texts: ask once a second at most.
+ */
+object Tidying {
+    /** Since the app started. [heldUpMs]: a thread had to wait for it; the very short stops of a tidying that runs alongside are not in it. */
+    class Count(val atMs: Long, val runs: Long, val heldUpMs: Long, val madeBytes: Long)
+
+    fun count(atMs: Long = SystemClock.elapsedRealtime()) = Count(atMs, stat("gc-count"), stat("blocking-gc-time"), stat("bytes-allocated"))
+
+    private fun stat(name: String) = android.os.Debug.getRuntimeStat("art.gc.$name")?.toLongOrNull() ?: 0L
+
+    /** Between two counts: how often a minute, in words. */
+    fun words(was: Count, now: Count): String {
+        val min = (now.atMs - was.atMs) / 60_000.0
+        if (min <= 0) return ""
+        return "Memory tidied %.1f times a minute, held up %d ms, %.1f MB made a minute (last %.0f s)".format(
+            (now.runs - was.runs) / min, now.heldUpMs - was.heldUpMs, (now.madeBytes - was.madeBytes) / 1e6 / min, min * 60)
+    }
+}
+
+/** 4x multisampling (smooth road edges) with a stencil buffer; without multisampling if the phone has none. */
 private class MsaaConfigChooser : GLSurfaceView.EGLConfigChooser {
     override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
         for (samples in intArrayOf(4, 0)) {
@@ -215,35 +282,38 @@ private class MsaaConfigChooser : GLSurfaceView.EGLConfigChooser {
 }
 
 /** Draws the engine's labels: road names along the road, road numbers as UK sign chips, place names. */
-private class LabelOverlay(context: Context) : View(context) {
+internal class LabelOverlay(context: Context) : View(context) {
     var night = true
-    private var labels = MapEngine.Labels(FloatArray(0), emptyList())
+    val swap = LabelSwap()
+    private val asked = java.util.concurrent.atomic.AtomicBoolean()
+    private val redraw = Runnable { asked.set(false); invalidate() }
+    private val brush = RouteMarkers.Brush()
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT }
     private val bold = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT_BOLD }
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
 
-    fun show(l: MapEngine.Labels) {
-        labels = l
-        invalidate()
+    /** Any thread: there are newer labels in [swap]. Asked for once until the screen's thread gets to it. */
+    fun refresh() {
+        if (asked.compareAndSet(false, true)) post(redraw)
     }
 
-    override fun onDraw(canvas: Canvas) {
+    public override fun onDraw(canvas: Canvas) {
+        val labels = swap.latest()
         val d = labels.data
         val haloColor = if (night) 0xFF08111F.toInt() else Color.WHITE
-        for (i in labels.texts.indices) {
-            val kind = d[i * 6].toInt()
-            val x = d[i * 6 + 1]
-            val y = d[i * 6 + 2]
-            val angle = Math.toDegrees(d[i * 6 + 3].toDouble()).toFloat()
-            val size = d[i * 6 + 4]
-            val alpha = (d[i * 6 + 5] * 255).toInt().coerceIn(0, 255)
-            val s = labels.texts[i]
+        for (i in 0 until labels.count) {
+            val at = i * MapEngine.STRIDE
+            val kind = d[at].toInt()
+            val x = d[at + 1]
+            val y = d[at + 2]
+            val angle = Math.toDegrees(d[at + 3].toDouble()).toFloat()
+            val size = d[at + 4]
+            val alpha = (d[at + 5] * 255).toInt().coerceIn(0, 255)
+            val s = labels.text(i)
             if (kind >= RouteMarkers.CAMERA) {
-                RouteMarkers.draw(canvas, chip, kind, s, x, y, size, alpha, night)
-                chip.reset()
-                chip.isAntiAlias = true
+                RouteMarkers.draw(canvas, brush, kind, s, x, y, size, alpha, night)
                 continue
             }
             canvas.save()

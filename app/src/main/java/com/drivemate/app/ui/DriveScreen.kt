@@ -714,6 +714,7 @@ internal fun cameraDistanceText(metres: Double): String {
 @Composable
 private fun WarningPill(w: Warning, modifier: Modifier) {
     val c = LocalDmColors.current
+    val brush = remember { RouteMarkers.Brush() }
     val name = when {
         w.trouble.isNotEmpty() -> "Trouble ahead"
         w.limitMph > 0 -> "Lower limit"
@@ -731,7 +732,7 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
     ) {
         if (w.trouble.isNotEmpty()) TroubleSign(w.closed) else if (w.limitMph > 0) LimitSign(w.limitMph, 42) else if (w.bend != 0) BendSign(w.bend) else Canvas(Modifier.size(42.dp)) {
             drawIntoCanvas {
-                RouteMarkers.draw(it.nativeCanvas, android.graphics.Paint(), w.kind, "", size.width / 2, size.height / 2, size.width * 0.92f, 255, false)
+                RouteMarkers.draw(it.nativeCanvas, brush, w.kind, "", size.width / 2, size.height / 2, size.width * 0.92f, 255, false)
             }
         }
         val ink = if (w.urgent) Color(0xFF0B1B33) else c.text

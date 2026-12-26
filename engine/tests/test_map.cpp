@@ -15,6 +15,7 @@
 #include "dm/map/lane_deck.hpp"
 #include "dm/map/follow.hpp"
 #include "dm/traffic.hpp"
+#include "dm/map/label_frame.hpp"
 #include "dm/map/labels.hpp"
 #include "dm/map/route_markers.hpp"
 #include "dm/map/mvt.hpp"
@@ -491,6 +492,85 @@ TEST(route_markers_show_what_is_ahead) {
 }
 
 // The driving tilt is the one in the settings above, not a steeper one, after looking around on Home.
+// The lists kept from frame to frame give what fresh ones give, also after a frame with more or fewer in it.
+TEST(kept_lists_place_the_same) {
+  Camera c;
+  c.width = 1080;
+  c.height = 2160;
+  c.zoom = 15;
+  c.pitchDeg = 30;
+  const int n = 1 << 15;
+  const double tx = Camera::mercX(c.lon) * n, ty = Camera::mercY(c.lat) * n;
+  TileGeometry g;
+  for (int i = 0; i < 80; ++i)
+    g.labels.push_back({i % 9 ? TileLabel::Kind::Road : TileLabel::Kind::Place, "A road with rather a long name " + std::to_string(i % 23),
+                        static_cast<float>(tx - std::floor(tx)) + static_cast<float>(i % 10 - 5) * 0.3f,
+                        static_cast<float>(ty - std::floor(ty)) + static_cast<float>(i / 10 - 4) * 0.2f, 0, static_cast<float>(i % 7), 0, 2});
+  const std::vector<LabelInput> tiles{{&g, 15, static_cast<int>(tx), static_cast<int>(ty)}};
+  std::vector<RouteMarker> marks;
+  for (int i = 0; i < 12; ++i)
+    marks.push_back({i % 3 ? MarkerKind::Signal : MarkerKind::Camera, 100.0 * (i / 2), dm::destination({c.lat, c.lon}, 0, 60.0 * i), i % 5 ? "" : "Some plate"});
+  LabelPlacer placer;
+  MarkerWork work;
+  CoverWork cover;
+  LabelFrame frame;
+  size_t most = 0, least = 1000;
+  for (int k = 0; k < 40; ++k) {
+    c.zoom = 13.5 + (k * 7 % 40) * 0.1;
+    c.bearingDeg = k * 31;
+    c.update();
+    const auto fresh = placeLabels(c, tiles, LabelOptions{});
+    const auto& kept = placer.place(c, tiles, LabelOptions{});
+    CHECK_EQ(kept.size(), fresh.size());
+    for (size_t i = 0; i < std::min(kept.size(), fresh.size()); ++i) {
+      CHECK_EQ(kept[i].text, fresh[i].text);
+      CHECK(kept[i].kind == fresh[i].kind && kept[i].x == fresh[i].x && kept[i].y == fresh[i].y && kept[i].angle == fresh[i].angle &&
+            kept[i].size == fresh[i].size && kept[i].alpha == fresh[i].alpha);
+    }
+    most = std::max(most, fresh.size());
+    least = std::min(least, fresh.size());
+    MarkerOptions mo;
+    mo.carAlongM = k * 20;
+    const auto one = placeMarkers(c, marks, mo);
+    placeMarkers(c, marks, mo, work);
+    CHECK_EQ(work.out.size(), one.size());
+    for (size_t i = 0; i < std::min(one.size(), work.out.size()); ++i)
+      CHECK(work.out[i].kind == one[i].kind && work.out[i].text == one[i].text && work.out[i].x == one[i].x && work.out[i].alpha == one[i].alpha);
+    coverTiles(c, CoverOptions{}, [](int, int, int) { return 14; }, cover);
+    CHECK(cover.tiles == coverTiles(c, CoverOptions{}, [](int, int, int) { return 14; }));
+    frame.fill(kept, work.out);
+    CHECK_EQ(static_cast<size_t>(frame.count()), kept.size() + work.out.size());
+  }
+  CHECK(most > least + 3);
+}
+
+TEST(label_texts_go_over_by_number) {
+  auto label = [](const std::string& t) { return ScreenLabel{TileLabel::Kind::Road, t, 1, 2, 3, 4, 0.5f}; };
+  auto id = [](const LabelFrame& f, int i) { return static_cast<int>(f.data()[static_cast<size_t>(i * LabelFrame::kStride + 6)]); };
+  LabelFrame f;
+  f.fill({label("A1"), label("High Street"), label("A1")}, {{MarkerKind::Camera, "", 5, 6, 7, 1}, {MarkerKind::NextRoad, "High Street", 8, 9, 10, 1}});
+  CHECK_EQ(f.count(), 5);
+  CHECK_EQ(id(f, 0), id(f, 2));
+  CHECK_EQ(id(f, 1), id(f, 3));  // the markers follow, the most important last
+  CHECK_EQ(static_cast<int>(f.data()[3 * 7]), 14);
+  CHECK_EQ(static_cast<int>(f.data()[4 * 7]), 10);
+  CHECK_EQ(f.text(id(f, 1)), std::string("High Street"));
+  CHECK_EQ(f.text(id(f, 4)), std::string());
+  const int was = id(f, 1);
+  f.fill({label("High Street")}, {});
+  CHECK_EQ(id(f, 0), was);
+  // A long way on the old names are let go, and no number comes to mean another one.
+  int most = was;
+  for (int k = 0; k < 8000; ++k) {
+    f.fill({label("Road " + std::to_string(k))}, {});
+    CHECK(id(f, 0) > most);
+    most = id(f, 0);
+    CHECK_EQ(f.text(most), "Road " + std::to_string(k));
+  }
+  CHECK_EQ(f.text(was), std::string());
+  CHECK_EQ(f.text(-1), std::string());
+}
+
 TEST(driving_tilt_comes_back_after_browsing) {
   FollowCamera f;
   f.setBrowse(true);

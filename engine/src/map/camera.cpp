@@ -203,7 +203,7 @@ bool transformView(Camera& cam, double x, double y, double dx, double dy, double
   return true;
 }
 
-std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double farLimit) {
+void groundFootprint(const Camera& cam, double farLimit, CoverWork& work) {
   // Walk the screen edge (corners and points along the sides); where a ray
   // misses the ground or reaches past the limit, clip it to the limit.
   const double maxDist = cam.cameraDistance * farLimit;
@@ -215,7 +215,8 @@ std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double far
     dirX = std::sin(cam.bearingDeg * kPi / 180);
     dirY = -std::cos(cam.bearingDeg * kPi / 180);
   }
-  std::vector<std::array<double, 2>> pts;
+  std::vector<std::array<double, 2>>& pts = work.edge;
+  pts.clear();
   const int steps = 8;
   auto sample = [&](double sx, double sy) {
     double wx, wy;
@@ -240,7 +241,8 @@ std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double far
   for (int i = 0; i < steps; ++i) sample(0, h - h * i / steps);
   // Convex hull (monotone chain), so the separating-axis test holds.
   std::sort(pts.begin(), pts.end());
-  std::vector<std::array<double, 2>> hull;
+  std::vector<std::array<double, 2>>& hull = work.area;
+  hull.clear();
   auto cross = [](const std::array<double, 2>& o, const std::array<double, 2>& a, const std::array<double, 2>& b) {
     return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   };
@@ -253,7 +255,6 @@ std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double far
     }
     hull.pop_back();
   }
-  return hull;
 }
 
 void fitBox(Camera& cam, double south, double west, double north, double east, double topPx, double bottomPx,

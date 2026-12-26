@@ -93,6 +93,12 @@ std::vector<LatLon> FollowCamera::routeSlice(double fromM, double toM) const {
   return out;
 }
 
+bool FollowCamera::placeOn(double alongM, LatLon* at) const {
+  if (route_.size() < 2) return false;
+  *at = routeAt(std::min(alongM + 0.5, cum_.back()), nullptr);
+  return true;
+}
+
 void FollowCamera::update(const FollowInput& in) {
   in_ = in;
   fresh_ = true;
