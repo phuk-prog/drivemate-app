@@ -188,13 +188,13 @@ class WholeAppTest {
             rule.waitForIdle()
         }
         score("App: Home, then the routes, then Back") {
-            tap("Drive to Home"); wait("Go") { shows("Go") }
+            tap("Drive to Home"); wait("Go") { shows("GO") }
             rule.onNodeWithText("Work Yard").assertIsDisplayed()
             screenshot("preview")
             tap("Back"); wait("Home again") { has("Drive to Home") }
             assertNull(app.routing.preview.value)
         }
-        score("App: Go starts the drive") { tap("Drive to Home"); wait("Go") { shows("Go") }; rule.onNodeWithText("Go").performClick(); wait("the drive") { has("End drive") } }
+        score("App: Go starts the drive") { tap("Drive to Home"); wait("Go") { shows("GO") }; rule.onNodeWithText("GO").performClick(); wait("the drive") { has("End drive") } }
         val all = seconds(app.routing.drive.value!!.routePoints())
         assertTrue("a drive worth the name: ${all.size} s", all.size > 60)
         drive(all.take(20))

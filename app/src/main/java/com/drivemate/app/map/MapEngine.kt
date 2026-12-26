@@ -99,6 +99,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
     val moved: kotlinx.coroutines.flow.StateFlow<Boolean> = _moved
 
     /** Back to following the car. */
+    /** Where places (lat, lon, ...) are on the screen now: x, y, ... in pixels; null before the first picture. */
+    fun screenAt(latLon: DoubleArray): FloatArray? = nativeScreenAt(handle, latLon)
     fun pointAt(x: Float, y: Float) = nativePointAt(handle, x, y)
     fun gesture(x: Float, y: Float, dx: Float, dy: Float, scale: Float) {
         _moved.value = true
@@ -213,6 +215,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)
         @JvmStatic private external fun nativeShowBox(h: Long, s: Double, w: Double, n: Double, e: Double, top: Float, bottom: Float, left: Float)
         @JvmStatic private external fun nativePointAt(h: Long, x: Float, y: Float): DoubleArray?
+        @JvmStatic private external fun nativeScreenAt(h: Long, latLon: DoubleArray): FloatArray?
         @JvmStatic private external fun nativeGesture(h: Long, x: Float, y: Float, dx: Float, dy: Float, scale: Float)
         @JvmStatic private external fun nativeRecentre(h: Long)
         @JvmStatic private external fun nativeFollow(h: Long)

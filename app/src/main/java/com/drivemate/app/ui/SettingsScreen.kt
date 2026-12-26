@@ -277,8 +277,15 @@ private fun Toggle(label: String, on: Boolean, onToggle: (Boolean) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = onToggle, colors = SwitchDefaults.colors(checkedTrackColor = c.route, checkedThumbColor = c.onRoute, uncheckedTrackColor = c.ground, uncheckedThumbColor = c.textMuted, uncheckedBorderColor = c.textMuted))
+        DmSwitch(on, onToggle)
     }
+}
+
+/** The switch on every screen. [onToggle] null: the row it is in is what is pressed. */
+@Composable
+internal fun DmSwitch(on: Boolean, onToggle: ((Boolean) -> Unit)?) {
+    val c = LocalDmColors.current
+    Switch(checked = on, onCheckedChange = onToggle, colors = SwitchDefaults.colors(checkedTrackColor = c.route, checkedThumbColor = c.onRoute, uncheckedTrackColor = c.ground, uncheckedThumbColor = c.textMuted, uncheckedBorderColor = c.textMuted))
 }
 
 /** One of a few, each on its own line. */

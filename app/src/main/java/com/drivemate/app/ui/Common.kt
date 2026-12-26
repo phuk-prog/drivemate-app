@@ -81,7 +81,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron }
 
 @Composable
 fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
@@ -115,6 +115,16 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                     drawRoundRect(color, Offset(w * 0.41f, w * 0.08f), androidx.compose.ui.geometry.Size(w * 0.18f, w * 0.22f), androidx.compose.ui.geometry.CornerRadius(w * 0.04f))
                 }
                 drawCircle(color, radius = w * 0.24f, center = Offset(w / 2, w / 2), style = Stroke(width = w * 0.17f))
+            }
+            Glyph.Toll -> {
+                // A road going away, with a barrier across it.
+                drawLine(color, Offset(w * 0.2f, w * 0.88f), Offset(w * 0.38f, w * 0.14f), st.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.8f, w * 0.88f), Offset(w * 0.62f, w * 0.14f), st.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.1f, w * 0.52f), Offset(w * 0.9f, w * 0.52f), st.width * 1.4f, StrokeCap.Round)
+            }
+            Glyph.Chevron -> {
+                drawLine(color, Offset(w * 0.36f, w * 0.2f), Offset(w * 0.66f, w * 0.5f), st.width * 1.6f, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.66f, w * 0.5f), Offset(w * 0.36f, w * 0.8f), st.width * 1.6f, StrokeCap.Round)
             }
             Glyph.Plus -> {
                 drawLine(color, Offset(w * 0.5f, w * 0.18f), Offset(w * 0.5f, w * 0.82f), st.width * 1.3f, StrokeCap.Round)
