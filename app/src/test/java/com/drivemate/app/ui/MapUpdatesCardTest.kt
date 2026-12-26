@@ -69,7 +69,7 @@ class MapUpdatesCardTest {
 
     @Test fun old_maps_say_so() {
         rule.setContent { DriveMateTheme(ThemeChoice.Day) { MapUpdatesCard(MapUpdates.Ui(newest = "2026-01-02", checkedMs = 1), "2026-01-02", {}, {}) } }
-        rule.onNodeWithText("The newest map there is dates from 2 January 2026. The weekly updates seem to have stopped; your map still works.").assertIsDisplayed()
+        rule.onNodeWithText("The newest map there is dates from 2 January 2026. The updates seem to have stopped; your map still works.").assertIsDisplayed()
     }
 
     @Test fun states() {

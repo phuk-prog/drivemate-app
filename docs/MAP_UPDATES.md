@@ -1,6 +1,6 @@
 # Map updates
 
-The maps are rebuilt every week in Drivemate-map (`tools/updates/README.md` there). A phone fetches only what changed.
+The maps are rebuilt on Mondays, Wednesdays and Fridays in Drivemate-map (`tools/updates/README.md` there). A phone fetches only what changed.
 
 - **When:** while the app is open, on Wi-Fi, every six hours at most; or "Check for updates" in Settings. Never during a
   drive: a drive stops it, and it carries on afterwards with what it already has.
@@ -32,5 +32,5 @@ By hand: `dm_data_delta make OLD NEW OUT.delta`, `apply OLD IN.delta NEW`, `pack
   and raises an issue when they are over ten days old, missing or cut short. The map job has its own alarms.
 - **On the phone:** Settings says so when the newest map there is is over two weeks old.
 - **"Something wrong on the map?"** in Settings saves the place and what is wrong, on the phone only, when parked. "Send"
-  opens the share sheet. Check each against photos or on the spot, then correct it in OpenStreetMap: the next weekly
+  opens the share sheet. Check each against photos or on the spot, then correct it in OpenStreetMap: the next
   build brings it to every phone.
