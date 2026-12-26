@@ -74,16 +74,31 @@ trap 'kill $FIXES 2>/dev/null || true; adb logcat -d > logcat.txt 2>/dev/null ||
 tap "Settings" ui.xml
 sleep 2
 read -r W H < <(adb shell wm size | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
-# Rare settings, with the GPS check, are a page of their own at the end of the first.
+# Five parts, each a page of its own. (uiautomator writes & as &amp;.)
+see ui1.xml "Navigation &amp; Routing" 5
+tap "Navigation &amp; Routing" ui1.xml
 : > ui1.xml
 for k in $(seq 1 24); do
   adb shell uiautomator dump /sdcard/ui1.xml > /dev/null
-  adb shell cat /sdcard/ui1.xml > ui1one.xml; cat ui1one.xml >> ui1.xml
+  adb shell cat /sdcard/ui1.xml >> ui1.xml
+  grep -q "Avoid motorways" ui1.xml && break
+  adb shell input swipe $((W / 2)) $((H * 75 / 100)) $((W / 2)) $((H * 40 / 100)) 1000
+  sleep 1
+done
+grep -q "Avoid motorways" ui1.xml || { echo "Settings not shown"; grep -o 'text="[^"]\+"' ui1.xml | tail -30; exit 1; }
+adb shell input keyevent 4
+# The GPS check is a rare one, folded away under Advanced on the last part.
+see ui1one.xml "Offline Maps &amp; System" 5
+tap "Offline Maps &amp; System" ui1one.xml
+sleep 2
+for k in $(seq 1 24); do
+  adb shell uiautomator dump /sdcard/ui1.xml > /dev/null
+  adb shell cat /sdcard/ui1.xml > ui1one.xml
   grep -q 'text="Advanced"' ui1one.xml && break
   adb shell input swipe $((W / 2)) $((H * 75 / 100)) $((W / 2)) $((H * 40 / 100)) 1000
   sleep 1
 done
-grep -q "Avoid motorways" ui1.xml || { echo "Settings not shown"; exit 1; }
+grep -q 'text="Advanced"' ui1one.xml || { echo "No Advanced in Settings"; grep -o 'text="[^"]\+"' ui1one.xml | tail -30; exit 1; }
 tap "Advanced" ui1one.xml
 sleep 2
 : > ui2.xml

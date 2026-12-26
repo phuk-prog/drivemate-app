@@ -15,8 +15,8 @@ b=$(grep -o 'content-desc="Settings"[^>]*bounds="[^"]*"' phone.xml | head -1 | s
 [ -n "$b" ] || { echo "No Settings button"; grep -o 'text="[^"]*"' phone.xml; exit 1; }
 read -r x0 y0 x1 y1 <<< "$b"
 adb shell input tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2))
-for k in $(seq 1 10); do look; grep -q "Spoken directions" phone.xml && break; sleep 3; done
-grep -q "Spoken directions" phone.xml || { echo "Settings not shown"; grep -o 'text="[^"]*"' phone.xml; exit 1; }
+for k in $(seq 1 10); do look; grep -q "Navigation &amp; Routing" phone.xml && break; sleep 3; done
+grep -q "Navigation &amp; Routing" phone.xml || { echo "Settings not shown"; grep -o 'text="[^"]*"' phone.xml; exit 1; }
 adb shell cmd package query-services -a androidx.car.app.CarAppService | grep -q "DriveMateCarService" || { echo "Android Auto service not found"; exit 1; }
 adb logcat -d > phone-logcat.txt || true
 if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal|NoSuchMethodError|ClassNotFoundException.*drivemate" phone-logcat.txt; then echo "The small build crashed"; exit 1; fi
