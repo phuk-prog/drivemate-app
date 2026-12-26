@@ -48,6 +48,8 @@ fun PreviewScreen(
     onSelect: (Int) -> Unit,
     onGo: () -> Unit,
     onBack: () -> Unit,
+    /** Said when the routes start from a rough position; empty when it is a good one. */
+    fromWhere: String = "",
 ) {
     val c = LocalDmColors.current
     Box(Modifier.fillMaxSize().background(c.ground)) {
@@ -74,6 +76,7 @@ fun PreviewScreen(
                         plan.options.getOrNull(preview.selected)?.firstAction?.takeIf { it.isNotBlank() }?.let {
                             Text("At the start · $it", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
+                        if (fromWhere.isNotEmpty()) Text(fromWhere, color = c.textMuted, fontSize = 14.sp)
                         startError?.let { Text(it, color = c.danger, fontSize = 14.sp) }
                         Button(
                             onClick = onGo, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),

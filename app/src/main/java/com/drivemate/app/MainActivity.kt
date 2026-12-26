@@ -115,8 +115,8 @@ class MainActivity : ComponentActivity() {
             // Auto theme: Day map from sunrise to sunset where the car is (offline), checked every half minute.
             var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
             LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); nowMs = System.currentTimeMillis() } }
-            val sunLat = gpsState.estimate?.lat ?: 53.5
-            val sunLon = gpsState.estimate?.lon ?: -2.0
+            val sunLat = gpsState.here?.lat ?: 53.5
+            val sunLon = gpsState.here?.lon ?: -2.0
             val sun = remember(Math.round(sunLat * 4), Math.round(sunLon * 4), nowMs / 3_600_000) { Engine.sunTimes(sunLat, sunLon, nowMs) }
             val daylight = sun.isDay(nowMs)
             val sunny by app.sunlight.bright.collectAsState()
@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
                 var atLon = 0.0
                 var atMs = 0L
                 while (true) {
-                    val e = gps.state.value.estimate
+                    val e = gps.state.value.here
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (e != null && (atMs == 0L || now - atMs > 120_000 || Engine.distanceM(atLat, atLon, e.lat, e.lon) > 300.0)) {
                         atLat = e.lat
@@ -178,16 +178,31 @@ class MainActivity : ComponentActivity() {
                 screen = Screen.Home
             }
 
-            fun preview(p: SavedPlace) {
-                val e = gps.state.value.estimate
+            // The place asked for, and where it was planned from: planned when there is a position, and again when a better one is somewhere else.
+            var wanted by remember { mutableStateOf<SavedPlace?>(null) }
+            var plannedFrom by remember { mutableStateOf<com.drivemate.app.engine.GpsFilter.Estimate?>(null) }
+
+            fun plan(p: SavedPlace) {
+                val e = gps.state.value.here
+                plannedFrom = e
                 startError = null
-                screen = Screen.Preview
                 if (e == null) {
                     routing.closePreview()
-                    startError = "Waiting for your position"
-                    return
-                }
-                routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, v.avoid)
+                    startError = WAITING
+                } else routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, v.avoid)
+            }
+
+            fun preview(p: SavedPlace) {
+                wanted = p
+                screen = Screen.Preview
+                plan(p)
+            }
+            val firstFix = gpsState.estimate != null
+            LaunchedEffect(gpsState.rough, firstFix) {
+                val p = wanted?.takeIf { screen == Screen.Preview && routing.drive.value == null } ?: return@LaunchedEffect
+                val e = gps.state.value.here ?: return@LaunchedEffect
+                val from = plannedFrom
+                if (from == null || Engine.distanceM(from.lat, from.lon, e.lat, e.lon) > 100.0) plan(p)
             }
 
             // The preview's routes on the map: the selected one blue, the others grey, all in view.
@@ -351,7 +366,7 @@ class MainActivity : ComponentActivity() {
                         }, 0.48f, keep) },
                         home = v.home, work = v.work, recents = v.recents, times = times, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
-                        whereLine = roadHere,
+                        whereLine = roadHere, roughLine = roughWords(gpsState),
                         parked = v.parked?.takeIf { p -> gpsState.estimate?.let { com.drivemate.app.ui.near(it.lat, it.lon, p.lat, p.lon) in 60.0..5_000.0 } == true &&
                             System.currentTimeMillis() - v.parkedMs < 48 * 3_600_000L },
                         // Our own map has no footpaths yet: the phone's walking map shows the way.
@@ -368,11 +383,12 @@ class MainActivity : ComponentActivity() {
                         onGo = ::preview,
                         onSettings = { screen = Screen.Settings },
                         onNearby = { k ->
-                            val e = gpsState.estimate
+                            val e = gpsState.here
                             if (e == null) {
                                 // As for a place tapped too early: say why, instead of nothing.
                                 routing.closePreview()
-                                startError = "Waiting for your position"
+                                wanted = null
+                                startError = WAITING
                                 screen = Screen.Preview
                             } else {
                                 nearbyAt = NearbyAt(k, e.lat, e.lon, "Near you")
@@ -386,11 +402,11 @@ class MainActivity : ComponentActivity() {
                             title = when (mode) { Screen.SetHome -> "Search for your home"; Screen.SetWork -> "Search for work"; else -> "Where to?" },
                             recents = v.recents,
                             online = if (online.canSearch) { q ->
-                                val e = gps.state.value.estimate
+                                val e = gps.state.value.here
                                 online.search(q, e?.lat, e?.lon)
                             } else null,
                             search = { q ->
-                                val e = gps.state.value.estimate
+                                val e = gps.state.value.here
                                 routing.search(q, e?.lat, e?.lon, v.addresses)
                             },
                             onBack = { goHome() },
@@ -415,7 +431,8 @@ class MainActivity : ComponentActivity() {
                         val p = preview
                         PreviewScreen(
                             map = { m -> mapView(m, 0.5f, FloatArray(0)) },
-                            preview = p ?: RoutingController.Preview(SavedPlace("", "", 0.0, 0.0), planning = false, error = startError),
+                            preview = p ?: RoutingController.Preview(wanted ?: SavedPlace("Places near you", "", 0.0, 0.0), planning = false, error = startError),
+                            fromWhere = roughWords(gpsState),
                             startError = startError,
                             onSelect = routing::select,
                             onGo = {
@@ -499,4 +516,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+private const val WAITING = "Finding your position. Go near a window, or turn on Wi-Fi."
+
+/** What the position is worth while the satellites have not been found; empty when they have, or when nothing is known. */
+internal fun roughWords(s: com.drivemate.app.location.GpsSource.State): String = when {
+    s.estimate != null -> ""
+    s.rough == null -> ""
+    s.rough.old -> "From where you last were. Finding GPS…"
+    else -> "From about where you are. Finding GPS…"
 }

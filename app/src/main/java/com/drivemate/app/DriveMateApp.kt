@@ -114,6 +114,7 @@ class DriveMateApp : Application() {
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
         var gpsOffSaid = false
+        var shownRough: com.drivemate.app.engine.GpsFilter.Estimate? = null
         var gpsDeniedSaid = false
         scope.launch {
             gps.state.collect { st ->
@@ -124,7 +125,16 @@ class DriveMateApp : Application() {
                 if (d != null && !st.permitted && !gpsDeniedSaid) voice.say("Location permission is off. Allow it in Settings.")
                 gpsOffSaid = !st.providerOn && d != null
                 gpsDeniedSaid = !st.permitted && d != null
-                val e = st.estimate ?: return@collect
+                val e = st.estimate
+                if (e == null) {
+                    // Before the first fix the map shows about where the phone is, not the whole country.
+                    val about = st.rough?.place
+                    if (about != null && d == null && about !== shownRough) {
+                        shownRough = about
+                        feed.updateCar(SystemClock.elapsedRealtimeNanos() / 1e9, about.lat, about.lon, 0.0, 0.0, false, 0.0) // north up: which way the car points is not known
+                    }
+                    return@collect
+                }
                 if (d != null) {
                     d.onEstimate(e, System.currentTimeMillis())
                     val n = d.ui.value.state
@@ -393,7 +403,7 @@ class DriveMateApp : Application() {
     private suspend fun roadTrafficLoop() {
         val roads = com.drivemate.app.online.RoadTraffic(SystemClock::elapsedRealtime, online::roadTraffic) { online.use.stretch(com.drivemate.app.online.KeyUse.Service.Tiles) }
         while (true) {
-            val e = gps.state.value.estimate
+            val e = gps.state.value.here
             if (!online.canTraffic) {
                 roads.clear()
                 feed.setRoadTraffic(DoubleArray(0))
