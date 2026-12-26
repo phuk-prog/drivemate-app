@@ -78,3 +78,15 @@ TEST(roadside_average_zone_is_measured_one_way) {
   CHECK(!g.pieces[17].averageZone);
   CHECK(side.zonesOn(straight(true), g.pointAtM).empty());  // end first, start last: not this way
 }
+
+TEST(roadside_signs_over_the_lanes_and_checked_counts) {
+  const auto side = dm::Roadside::parse("D\t3995252\t4\t1 3\nD\t5\t3\t\nN\t1539571883\t11920717658\t3\t4\t350\n");
+  CHECK_EQ(side.signsPart(3995252, 4, 1), 1);
+  CHECK_EQ(side.signsPart(3995252, 4, 2), -1);
+  CHECK_EQ(side.signsPart(3995252, 5, 1), 0);  // told for another number of lanes
+  CHECK_EQ(side.signsPart(5, 3, 1), -1);
+  CHECK_EQ(side.signsPart(6, 3, 1), 0);
+  const auto* n = side.checkedCount(1539571883);
+  CHECK(n && n->lastNode == 11920717658 && n->was == 3 && n->lanes == 4 && n->lastM == 350.0);
+  CHECK(side.checkedCount(6) == nullptr);
+}
