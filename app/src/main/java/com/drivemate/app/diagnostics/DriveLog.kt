@@ -23,6 +23,7 @@ class DriveLog(private val dir: File, private val nowMs: () -> Long = System::cu
     /** What the phone itself is doing. [memory]: its tidying so far; the log has what was new in each second. */
     data class Phone(
         val fps: Double, val slowestMs: Double, val heat: Int, val battery: Int, val answerMs: Double = 0.0, val memory: Tidying.Count? = null,
+        /** What the map's camera is doing. */ val camera: String = "",
     )
 
     private var out: Writer? = null
@@ -73,7 +74,8 @@ class DriveLog(private val dir: File, private val nowMs: () -> Long = System::cu
         num("lat", lat, 6); num("lon", lon, 6); num("sla", s.snappedLat, 6); num("slo", s.snappedLon, 6); num("acc", accuracyM, 0)
         o.put("mph", ui.speedMph).put("lim", s.speedLimitMph).put("on", s.onRoute && !s.offRoute).put("dark", ui.gpsLost)
         num("al", s.alongM, 0); num("rm", s.remainingM, 0); num("rs", s.remainingS, 0); num("del", ui.trafficDelayS ?: Double.NaN, 0); num("turn", s.toStepM, 0)
-        o.put("lanes", s.laneStage)
+        o.put("lanes", s.laneStage).put("gps", ui.track.name)
+        if (phone.camera.isNotEmpty()) o.put("cam", phone.camera)
         num("fps", phone.fps, 0); num("slow", phone.slowestMs, 0)
         num("ans", phone.answerMs, 0)
         o.put("heat", phone.heat).put("bat", phone.battery)

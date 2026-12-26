@@ -30,6 +30,10 @@ add_library(dm_engine STATIC
   src/roadside.cpp
   src/trip_time.cpp
   src/navigator.cpp
+  src/free_drive.cpp
+  src/terrain.cpp
+  src/charging.cpp
+  src/doors.cpp
   src/route_rail.cpp
   src/route_summary.cpp
   src/traffic.cpp
@@ -102,6 +106,7 @@ if(DM_BUILD_TESTS)
     tests/test_main.cpp
     tests/test_blind_tracker.cpp tests/test_geo.cpp tests/test_road_rules.cpp tests/test_timed_roads.cpp tests/test_walking.cpp tests/test_heights.cpp
     tests/test_uk_distance.cpp
+    tests/test_other_ways.cpp
     tests/test_gnss_quality.cpp
     tests/test_gps.cpp
     tests/test_routing.cpp

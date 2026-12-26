@@ -79,6 +79,10 @@ fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit)
         } else {
             "Filtered ±${e.accuracyM.roundToInt()} m · phone said ±${state.rawAccuracyM?.roundToInt() ?: "?"} m"
         }
+        if (e.track.words.isNotEmpty()) Text(e.track.words, color = c.text, fontSize = 15.sp)
+        // A receiver that sends nonsense is not the same as one that sends nothing.
+        if (e.acceptedAgeS > 2 && e.receivedAgeS + 2 < e.acceptedAgeS)
+            Text("The phone sends positions, but none has made sense for ${e.acceptedAgeS.roundToInt()} s", color = c.caution, fontSize = 14.sp)
         Text(status, color = if (e.coasting) c.caution else c.ok, fontSize = 15.sp)
         Text(
             "${state.satellitesUsed} of ${state.satellitesSeen} satellites · %.5f, %.5f".format(e.lat, e.lon),

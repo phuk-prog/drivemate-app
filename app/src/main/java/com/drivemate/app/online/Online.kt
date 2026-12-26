@@ -43,6 +43,12 @@ enum class NearbyKind(val label: String, val offlineKinds: List<String>, val tom
     Fuel("Fuel", listOf("Petrol station"), "7311", "700-7600-0116"),
     Parking("Parking", listOf("Car park"), "7369,7313", "800-8500-0000"),
     Charging("Charging", listOf("EV charging"), "7309", "700-7600-0322"),
+    // From our own map only: no code of an online provider has been checked for these.
+    Food("Food", listOf("Restaurant", "Café", "Fast food", "Pub"), "", ""),
+    Shops("Supermarkets", listOf("Supermarket"), "", ""),
+    Garage("Garages", listOf("Garage"), "", "");
+
+    val online: Boolean get() = tomtomCategories.isNotEmpty()
 }
 
 /** The online extras with whichever keys the driver gave: TomTom first, HERE for search if that is the only key. */
@@ -53,29 +59,34 @@ class Online(
     private val london: () -> Boolean = { false }, private val tfl: Tfl = Tfl(),
     /** The driver's own key for National Highways' closures, or "". */
     private val highwaysKey: () -> String = { "" }, private val highways: (String) -> NationalHighways = { NationalHighways(it) },
+    /** What the driver allows. Asked before every request, so that a switch works at once. */
+    private val allows: (Purpose) -> Boolean = { true },
 ) {
+    enum class Purpose { Traffic, Search, Chargers }
+
     private fun tomtom() = tomtomKey().takeIf { it.isNotBlank() }?.let { tomtom(it.trim()) }
     private fun here() = hereKey().takeIf { it.isNotBlank() }?.let { Here(it.trim()) }
 
-    val canSearch: Boolean get() = tomtom() != null || here() != null
-    val canTraffic: Boolean get() = tomtom() != null
+    val canSearch: Boolean get() = allows(Purpose.Search) && (tomtom() != null || here() != null)
+    val canTraffic: Boolean get() = allows(Purpose.Traffic) && tomtom() != null
+    val canChargers: Boolean get() = allows(Purpose.Chargers) && tomtom() != null
     /** Crashes and closures can be had, with a key or without. */
-    val canTrouble: Boolean get() = canTraffic || london() || highwaysKey().isNotBlank()
+    val canTrouble: Boolean get() = canTraffic || (allows(Purpose.Traffic) && (london() || highwaysKey().isNotBlank()))
 
     /** Online search (call off the main thread); empty when no key or no signal. */
-    fun search(q: String, lat: Double?, lon: Double?): List<OnlinePlace> =
+    fun search(q: String, lat: Double?, lon: Double?): List<OnlinePlace> = if (!canSearch) emptyList() else
         runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Search) { t.search(q, lat, lon) } } ?: here()?.search(q, lat, lon) }.getOrNull().orEmpty()
 
-    fun nearby(kind: NearbyKind, lat: Double, lon: Double): List<OnlinePlace> =
+    fun nearby(kind: NearbyKind, lat: Double, lon: Double): List<OnlinePlace> = if (!canSearch || !kind.online) emptyList() else
         runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Search) { t.nearby(kind, lat, lon) } } ?: here()?.nearby(kind, lat, lon) }.getOrNull().orEmpty()
 
-    fun chargingNow(id: String): ChargingNow? = runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Chargers) { t.chargingNow(id) } } }.getOrNull()
+    fun chargingNow(id: String): ChargingNow? = if (!canChargers) null else runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Chargers) { t.chargingNow(id) } } }.getOrNull()
 
     /** Traffic on the roads in one tile. Throws when it cannot be had, so the caller can wait before asking again. */
-    fun roadTraffic(t: TrafficLayer.TileId): ByteArray = (tomtom() ?: throw java.io.IOException("No key")).let { k -> use.ask(KeyUse.Service.Tiles) { k.roadTraffic(t) } }
+    fun roadTraffic(t: TrafficLayer.TileId): ByteArray = (tomtom()?.takeIf { canTraffic } ?: throw java.io.IOException("No key")).let { k -> use.ask(KeyUse.Service.Tiles) { k.roadTraffic(t) } }
 
     /** What is wrong on the roads in a box (at most 10,000 square km), or null when it cannot be had. */
-    fun incidents(south: Double, west: Double, north: Double, east: Double): List<OnlineIncident>? =
+    fun incidents(south: Double, west: Double, north: Double, east: Double): List<OnlineIncident>? = if (!canTrouble) null else
         listOf(
             if (tomtom() != null) runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Incidents) { t.incidents(south, west, north, east) } } }.getOrNull()
             else if (london()) tfl.incidents(TrafficLayer.Box(south, west, north, east)) else null, // never both: one thing would be told twice
@@ -114,7 +125,7 @@ class Online(
      */
     fun roadFacts(latLon: DoubleArray): RoadFacts? {
         val key = tomtomKey().trim()
-        val t = tomtom() ?: return null
+        val t = tomtom()?.takeIf { canTraffic } ?: return null
         val want = listOf("speedLimit", "lanes").filter { !lacking("$key $it") }
         if (want.isEmpty()) return RoadFacts(DoubleArray(0), emptyList(), emptyList())
         return try {
@@ -143,7 +154,7 @@ class Online(
     }
 
     /** Traffic along our route, or null (no TomTom key, no signal, or TomTom could not follow the route). */
-    fun traffic(latLon: DoubleArray): TrafficResult? = runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Route) { t.traffic(latLon) } } }.getOrNull()
+    fun traffic(latLon: DoubleArray): TrafficResult? = if (!canTraffic) null else runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Route) { t.traffic(latLon) } } }.getOrNull()
 
     private companion object {
         const val LACKS_MS = 60 * 60_000L

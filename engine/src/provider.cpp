@@ -160,6 +160,7 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
     if (theirs > 0 && to - from >= least) {
       Difference d = place(route, g, from + 20.0, to - 20.0);
       d.mapMph = ours;
+      d.theirMph = theirs;
       d.rank = ours > 0 ? 0 : 2;
       out.push_back(std::move(d));
     }
@@ -212,6 +213,7 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
       Difference d = place(route, g, std::max(0.0, s.atM - 60.0), s.atM);
       d.kind = Difference::Kind::Lanes;
       d.mapLanes = join(s.lanes.arrows);
+      d.theirLanes = join(h.arrows);
       d.rank = s.lanes.arrows.empty() ? 3 : 1;
       out.push_back(std::move(d));
     }

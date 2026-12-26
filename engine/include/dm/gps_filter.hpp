@@ -24,6 +24,15 @@ struct GpsFix {
   double bearingDeg = kNoValue;
 };
 
+// How much the position is worth, for everything that shows it or acts on it.
+enum class TrackState {
+  Acquiring,   // the first fixes: not yet to be leaned on
+  Tracked,     // fixes come and are believed
+  Estimated,   // none for a moment (a tunnel): worked out from the speed, and still close
+  Held,        // none for so long that how far the car has gone is a guess
+  Recovering,  // fixes are back after a gap: right again once a few agree
+};
+
 struct GpsEstimate {
   double t = 0.0;
   LatLon pos;
@@ -39,6 +48,10 @@ struct GpsEstimate {
   // And how far the car has turned to the right since the last fix, with how far off that may go each second (degrees).
   double turnedDeg = kNoValue;
   double turnedDoubt = kNoValue;
+  TrackState track = TrackState::Acquiring;
+  // Seconds since the phone last gave a fix, and since one was believed. A receiver that sends nonsense is fresh by the first only.
+  double receivedAgeS = 0.0;
+  double acceptedAgeS = 0.0;
 };
 
 struct GpsFilterConfig {
@@ -51,6 +64,10 @@ struct GpsFilterConfig {
   double farJumpS = 12.0;
   double frozenS = 25.0;         // how long a place repeated to the last digit while driving is not believed
   double coastAfterS = 1.5;      // no fix for this many times the usual gap between them (1 s or more) = coasting
+  double heldAfterS = 30.0;      // no believed fix for this long: held, not estimated
+  double stopPredictingS = 240.0;  // and after this the car is not moved on any further
+  int sureAfterFixes = 3;        // believed fixes in a row, over...
+  double sureAfterS = 2.0;       // ...at least this long, before a position is tracked
   double recentreM = 10000.0;    // move the flat frame's origin after this distance
   // Phone GPS error drifts slowly, so averaging fixes does not remove it: the
   // estimate claims no better than this share of the phone's own accuracy.
@@ -100,6 +117,9 @@ class GpsFilter {
   Mat4 P_{};
   double t_ = 0.0;
   double lastFixT_ = 0.0;
+  double lastReceivedT_ = 0.0;
+  double agreeSinceT_ = 0.0;  // the first believed fix of the present run
+  bool wasTracked_ = false;
   double usualGapS_ = 1.0;  // between fixes
   double lastRawAccuracy_ = 0.0;
   double heading_ = 0.0;

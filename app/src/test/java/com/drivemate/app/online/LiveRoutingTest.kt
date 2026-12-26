@@ -149,7 +149,7 @@ class LiveRoutingTest {
             val shut = OnlineIncident(middle(was), 8, 0.0)
             r.goRound(listOf(shut))
             d.useLive()
-            val f = r.fasterWay(e, to, null, 0, was, null, closedAhead = true, nowMs = 1000)
+            val f = r.fasterWay(e, to, DoubleArray(0), 0, was, null, closedAhead = true, nowMs = 1000)
             assertTrue("offered", f != null && f.closed)
             d.offer(f!!, 2000)
             d.onEstimate(e.copy(tSeconds = 3.0), 2000)
@@ -216,7 +216,7 @@ class LiveRoutingTest {
                 val rest = plan(c, w).use { it.options.first().points }
                 val e = GpsFilter.Estimate(rest[0], rest[1], 0.0, Double.NaN, 5.0, false, 0.0)
                 fun now(s: Double) = TrafficResult(s, s, 0.0, rest, IntArray(0), IntArray(0), IntArray(0))
-                fun ask(travelS: Double, closed: Boolean = false) = r.fasterWay(e, to, null, 0, rest, now(travelS), closed, 1000L)
+                fun ask(travelS: Double, closed: Boolean = false) = r.fasterWay(e, to, DoubleArray(0), 0, rest, now(travelS), closed, 1000L)
                 assertNull("the same way is no other way", ask(5000.0))
                 // The app's own copy of the roads learns of a queue.
                 val field = OnlineIncident(middle(rest), 6, 1500.0)

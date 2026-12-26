@@ -39,6 +39,8 @@ struct MapHolder {
   // Overview (route preview): a box to show flat, instead of following the car.
   std::mutex viewMutex;
   bool overview = false;
+  std::atomic<int> mode{0};                 // dm::map::CameraMode of the last picture
+  std::atomic<bool> driving{false}, browsing{false};
   dm::map::Camera screen;
   bool ready = false, exploring = false;
   double box[4] = {0, 0, 0, 0};  // south, west, north, east
@@ -100,6 +102,12 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTheme(JNIEn
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetHeights(JNIEnv* env, jclass, jlong h, jstring path) {
   const char* p = env->GetStringUTFChars(path, nullptr);
   holder(h)->view.setHeights(p);
+  env->ReleaseStringUTFChars(path, p);
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTerrain(JNIEnv* env, jclass, jlong h, jstring path) {
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  holder(h)->view.setTerrain(p);
   env->ReleaseStringUTFChars(path, p);
 }
 
@@ -186,6 +194,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIE
   in.limitMph = limitMph;
   in.arriveAtM = arriveAt;
   MapHolder* m = holder(h);
+  m->driving = onRoute == JNI_TRUE;
   std::lock_guard<std::mutex> l(m->followMutex);
   m->follow.update(in);
 }
@@ -337,9 +346,19 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetBrowse(JNIE
                                                                            jdouble zoom) {
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);
+  m->browsing = browse == JNI_TRUE;
   m->follow.setBrowse(browse);
   m->follow.setZoomOverride(browse ? zoom : std::nan(""));
 }
+
+// One tilt and slower zooming, for those a moving map makes ill.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetCalm(JNIEnv*, jclass, jlong h, jboolean on) {
+  std::lock_guard<std::mutex> l(holder(h)->followMutex);
+  holder(h)->follow.setCalm(on == JNI_TRUE);
+}
+
+// What the camera did in the last picture, in the order of MapEngine.CameraMode.
+JNIEXPORT jint JNICALL Java_com_drivemate_app_map_MapEngine_nativeMode(JNIEnv*, jclass, jlong h) { return holder(h)->mode; }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeContextLost(JNIEnv*, jclass, jlong h) {
   holder(h)->view.contextLost();
@@ -454,6 +473,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
   }
   {
     std::lock_guard<std::mutex> l(m->viewMutex);
+    m->mode = static_cast<int>(dm::map::cameraMode(m->exploring, m->overview, m->browsing, m->driving, pose));
     plain = plain && m->buildings && !m->overview && !m->exploring;
   }
   // They fade in and out over half a second.

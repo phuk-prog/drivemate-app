@@ -108,7 +108,9 @@ class MapPacks(private val context: Context, private val scope: CoroutineScope, 
         _ui.value = _ui.value.copy(loading = true)
         scope.launch(Dispatchers.IO) {
             try {
-                val text = String(fetch(CATALOGUE))
+                val bytes = fetch(CATALOGUE)
+                com.drivemate.app.update.ListTrust(context).check(bytes, runCatching { String(fetch("$CATALOGUE.sig")) }.getOrNull())
+                val text = String(bytes)
                 val packs = parse(text)
                 cachedCatalogue.writeText(text)
                 setPacks(packs)

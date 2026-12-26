@@ -29,11 +29,50 @@ data class SavedPlace(val name: String, val area: String, val lat: Double, val l
     }
 }
 
+/** Where a car was left. [accuracyM]: how far off that may be, 0 when the driver put it there by hand. */
+data class CarPin(val car: String, val place: SavedPlace, val atMs: Long, val accuracyM: Double) {
+    fun toJson(): JSONObject = JSONObject().put("place", place.toJson()).put("at", atMs).put("acc", accuracyM)
+}
+
+/** Going to [place], the car was left at [lat], [lon]: worth offering the next time. */
+data class StoppedAt(val place: SavedPlace, val lat: Double, val lon: Double) {
+    fun toJson(): JSONObject = JSONObject().put("place", place.toJson()).put("lat", lat).put("lon", lon)
+
+    companion object {
+        fun fromJson(o: JSONObject) = StoppedAt(SavedPlace.fromJson(o.getJSONObject("place")), o.getDouble("lat"), o.getDouble("lon")).also { require(it.lat in -90.0..90.0 && it.lon in -180.0..180.0) }
+    }
+}
+
 /** The driver's settings and places, kept on the phone only. */
 class Settings(context: Context) {
     data class Values(
         val theme: ThemeChoice = ThemeChoice.Auto,
         val voice: Boolean = true,
+        /** Of the spoken directions only what has to be heard. */
+        val brief: Boolean = false,
+        /** Kilometres and metres instead of miles and yards. Speeds stay in mph. */
+        val kilometres: Boolean = false,
+        /** Less movement of the map itself. */
+        val calmMap: Boolean = false,
+        /** Nothing goes over the internet but the map downloads the driver starts. */
+        val offlineOnly: Boolean = false,
+        /** What a key may be used for: each its own yes. */
+        val onlineTraffic: Boolean = true, val onlineSearch: Boolean = true, val onlineChargers: Boolean = true,
+        /** Remember where the car is left at the end of a drive. */
+        val rememberCar: Boolean = true,
+        /** And also when its Bluetooth goes while it stands still. Only when asked for. */
+        val parkOnDisconnect: Boolean = false,
+        /** Cars that ask, when they connect, whether to open DriveMate; by their Bluetooth names. */
+        val askWhenConnected: Set<String> = emptySet(),
+        /** What the way that comes first is chosen for. */
+        val goal: RouteGoal = RouteGoal.Quickest,
+        /** Say so after two hours without a break. */
+        val breakReminder: Boolean = true,
+        /** Where the car was left the last time at places driven to. */
+        val stoppedAt: List<StoppedAt> = emptyList(),
+        val ev: EvRange = EvRange(),
+        /** Where each car was left, by its Bluetooth name; "" when there was none. */
+        val carsLeft: Map<String, CarPin> = emptyMap(),
         /** Testing: keep a CSV of raw GPS fixes while the app runs (see TraceRecorder). Off by default. */
         val recordDrives: Boolean = false,
         val setupDone: Boolean = false,
@@ -79,11 +118,15 @@ class Settings(context: Context) {
         /** Films the road during a drive, on this phone only: how much space it may use, and whether with sound. */
         val dashcam: Boolean = false, val dashcamGb: Int = 2, val dashcamSound: Boolean = false,
     ) {
+        /** The car left last. */
+        val pin: CarPin? get() = carsLeft.values.maxByOrNull { it.atMs }
+
         fun sound(car: String?): CarSound = cars[car.orEmpty()] ?: CarSound()
 
-        /** Avoid flags for the engine: 1 motorways, 2 tolls, 4 ferries. */
         val pace: Double get() = if (driveRatios.isEmpty()) 1.0 else com.drivemate.app.engine.Engine.learnedPace(driveRatios)
-        val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0)
+        /** For the engine: 1 motorways, 2 tolls, 4 ferries, and what the way is chosen for ([RouteGoal.bit]). */
+        val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0) or goal.bit or
+            (if (goal == RouteGoal.LeastFuel && vehicle.kind == VehicleKind.Electric) ELECTRIC_BIT else 0)
     }
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -107,6 +150,15 @@ class Settings(context: Context) {
             setupDone = prefs.getBoolean("setupDone", prefs.contains("voice")),
             voice = prefs.getBoolean("voice", true),
             recordDrives = prefs.getBoolean("recordDrives", false),
+            brief = prefs.getBoolean("brief", false), kilometres = prefs.getBoolean("kilometres", false), calmMap = prefs.getBoolean("calmMap", false),
+            offlineOnly = prefs.getBoolean("offlineOnly", false), onlineTraffic = prefs.getBoolean("onlineTraffic", true),
+            onlineSearch = prefs.getBoolean("onlineSearch", true), onlineChargers = prefs.getBoolean("onlineChargers", true),
+            rememberCar = prefs.getBoolean("rememberCar", true), parkOnDisconnect = prefs.getBoolean("parkOnDisconnect", false), askWhenConnected = prefs.getStringSet("askWhenConnected", null).orEmpty().toSet(),
+            goal = prefs.getString("goal", null)?.let { runCatching { RouteGoal.valueOf(it) }.getOrNull() } ?: if (prefs.getBoolean("preferShortest", false)) RouteGoal.Shortest else RouteGoal.Quickest,
+            breakReminder = prefs.getBoolean("breakReminder", true),
+            stoppedAt = runCatching { JSONArray(prefs.getString("stoppedAt", null) ?: "[]") }.getOrNull()?.let { a -> (0 until a.length()).mapNotNull { i -> runCatching { StoppedAt.fromJson(a.getJSONObject(i)) }.getOrNull() } }.orEmpty(),
+            ev = prefs.getString("ev", null)?.let { runCatching { EvRange.fromJson(JSONObject(it)) }.getOrNull() } ?: EvRange(),
+            carsLeft = pins(),
             avoidMotorways = prefs.getBoolean("avoidMotorways", false),
             avoidTolls = prefs.getBoolean("avoidTolls", false),
             avoidFerries = prefs.getBoolean("avoidFerries", false),
@@ -127,10 +179,18 @@ class Settings(context: Context) {
         )
     }
 
+    private fun pins(): Map<String, CarPin> {
+        val o = runCatching { JSONObject(prefs.getString("carsLeft", null) ?: "{}") }.getOrNull() ?: return emptyMap()
+        return o.keys().asSequence().mapNotNull { k ->
+            runCatching { o.getJSONObject(k).let { k to CarPin(k, SavedPlace.fromJson(it.getJSONObject("place")), it.getLong("at"), it.optDouble("acc", 0.0)) } }.getOrNull()
+        }.toMap()
+    }
+
     private fun cars(): Map<String, CarSound> {
         val o = runCatching { JSONObject(prefs.getString("cars", null) ?: "{}") }.getOrNull() ?: return emptyMap()
         return o.keys().asSequence().mapNotNull { k ->
-            runCatching { o.getJSONObject(k).let { k to CarSound(Output.valueOf(it.getString("output")), if (it.has("lead")) it.getInt("lead") else null, it.optBoolean("right")) } }.getOrNull()
+            runCatching { o.getJSONObject(k).let { k to CarSound(Output.valueOf(it.getString("output")), if (it.has("lead")) it.getInt("lead") else null, it.optBoolean("right"),
+                runCatching { com.drivemate.app.voice.Fallback.valueOf(it.getString("fallback")) }.getOrDefault(com.drivemate.app.voice.Fallback.Automatic)) } }.getOrNull()
         }.toMap()
     }
 
@@ -146,6 +206,12 @@ class Settings(context: Context) {
             .putString("theme", v.theme.name)
             .putBoolean("voice", v.voice)
             .putBoolean("recordDrives", v.recordDrives)
+            .putBoolean("brief", v.brief).putBoolean("kilometres", v.kilometres).putBoolean("calmMap", v.calmMap)
+            .putBoolean("offlineOnly", v.offlineOnly).putBoolean("onlineTraffic", v.onlineTraffic).putBoolean("onlineSearch", v.onlineSearch).putBoolean("onlineChargers", v.onlineChargers)
+            .putBoolean("rememberCar", v.rememberCar).putBoolean("parkOnDisconnect", v.parkOnDisconnect).putStringSet("askWhenConnected", v.askWhenConnected).putString("goal", v.goal.name).putBoolean("breakReminder", v.breakReminder)
+            .putString("stoppedAt", JSONArray(v.stoppedAt.map { it.toJson() }).toString())
+            .putString("ev", v.ev.toJson().toString())
+            .putString("carsLeft", JSONObject().also { o -> v.carsLeft.forEach { (k, p) -> o.put(k, p.toJson()) } }.toString())
             .putBoolean("setupDone", v.setupDone)
             .putString("addresses", JSONArray(v.addresses.map { it.toJson() }).toString())
             .putBoolean("avoidMotorways", v.avoidMotorways)
@@ -157,7 +223,7 @@ class Settings(context: Context) {
             .putString("work", v.work?.toJson()?.toString())
             .putString("driveRatios", v.driveRatios.joinToString(","))
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
-            .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).put("right", s.phoneOnRight).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
+            .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).put("right", s.phoneOnRight).put("fallback", s.fallback.name).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
             .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
             .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("cameraWarnings", v.cameraWarnings).putBoolean("hudMirrored", v.hudMirrored)
             .putBoolean("weather", v.weather)
@@ -171,6 +237,9 @@ class Settings(context: Context) {
             .putString("highwaysKey", sealed("highwaysKey", v.highwaysKey, was.highwaysKey))
             .apply()
     }
+
+    /** The car was left at [lat], [lon] for [place]. */
+    fun stoppedAt(place: SavedPlace, lat: Double, lon: Double) = update { v -> v.copy(stoppedAt = (listOf(StoppedAt(place, lat, lon)) + v.stoppedAt.filterNot { it.place.samePlace(place) }).take(60)) }
 
     /** Puts [p] first in the recent destinations (at most 12, no repeats). */
     fun addRecent(p: SavedPlace) = update { v ->

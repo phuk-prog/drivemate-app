@@ -23,17 +23,18 @@ object RoadRules {
     fun bind(core: RoutingCore, folder: File) = loaded && nativeBind(core.nativeHandle, File(folder, "rules.bin").path)
 
     /**
-     * From now on routes are for [v], starting about here and now. Does nothing when that is what it was. A car goes without the rules
+     * From now on routes are for [v], starting about here and now. False: its limits cannot be looked up (yet), and routes do not keep to them. Does nothing when that is what it was. A car goes without the rules
      * until they are bound: for the others that is worth waiting for.
      */
     @Synchronized
-    fun use(core: RoutingCore, folder: File, v: Vehicle, lat: Double, lon: Double, at: LocalDateTime = LocalDateTime.now()) {
-        if (!loaded || (!v.kind.sized && !nativeBound(core.nativeHandle))) return
-        if (!bind(core, folder)) return
+    fun use(core: RoutingCore, folder: File, v: Vehicle, lat: Double, lon: Double, at: LocalDateTime = LocalDateTime.now()): Boolean {
+        if (!loaded || (!v.kind.sized && !nativeBound(core.nativeHandle))) return false
+        if (!bind(core, folder)) return false
         val now = listOf(core.nativeHandle, v, Math.round(lat * 20), Math.round(lon * 12), minute(at) / 10)
-        if (now == used) return
+        if (now == used) return true
         nativeUse(core.nativeHandle, v.kind.code, v.heightM, v.widthM, v.lengthM, v.weightT, v.isClean, v.avoidZones, lat, lon, minute(at))
         used = now
+        return true
     }
 
     fun minute(at: LocalDateTime): Int = (at.dayOfWeek.value - 1) * 1440 + at.hour * 60 + at.minute

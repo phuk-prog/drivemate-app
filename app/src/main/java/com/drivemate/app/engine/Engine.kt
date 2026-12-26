@@ -10,11 +10,18 @@ object Engine {
 
     val version: String get() = nativeVersion()
 
-    /** Turn-card distance in UK style: "300" yds, "880" yds, "6.2" mi. */
+    /** A distance as every screen shows it: "150" yds, "0.4" mi, "6.2" mi; or metres and kilometres. */
     fun displayDistance(metres: Double): DisplayDistance {
         val parts = nativeDisplayDistance(metres)
         return DisplayDistance(parts[0], parts[1])
     }
+
+    /** As the voice says it: "half a mile", "300 yards", or in metres and kilometres when the driver chose those. */
+    fun spokenDistance(metres: Double): String = nativeSpokenDistance(metres)
+
+    /** Kilometres and metres instead of miles and yards, everywhere at once: the screen, the voice and the car. Speeds stay in mph. */
+    var kilometres = false
+        set(on) { field = on; nativeSetKilometres(on) }
 
     fun distanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double =
         nativeDistanceM(lat1, lon1, lat2, lon2)
@@ -69,6 +76,8 @@ object Engine {
     internal fun closeWays(handle: Long) = nativeCloseWays(handle)
     private external fun nativeOpenWays(path: String): Long
     private external fun nativeCloseWays(handle: Long)
+    private external fun nativeSpokenDistance(metres: Double): String
+    private external fun nativeSetKilometres(on: Boolean)
     private external fun nativeDisplayDistance(metres: Double): Array<String>
     private external fun nativeDistanceM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double
 }

@@ -47,6 +47,8 @@ class MapView {
   void setAlternatives(const std::vector<std::vector<LatLon>>& routes);
   // Heights of buildings (heights.hpp), for the tiles built from now on; "" or a file that is no good: none.
   void setHeights(const std::string& path);
+  // The heights of the ground (dm/terrain.hpp): hills are shaded, lit from the north-west as on a paper map. Missing: it is flat.
+  void setTerrain(const std::string& path);
   // How plain the buildings with a height are, 0 (not drawn) to 1. They are see-through, under the route and only close to.
   void setBuildings(float strength);
   // The next turn drawn on the route as a white arrow (the route from a little

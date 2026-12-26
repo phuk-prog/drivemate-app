@@ -11,7 +11,7 @@ import org.json.JSONObject
 
 /**
  * Places from past drives where our map and the online service disagree, and what the driver says they saw there.
- * Kept on this phone. What the online service says is never kept: only the driver's own answer corrects anything.
+ * Kept on this phone. What the online service says is kept only until the question is answered: the driver's own answer is what stays.
  */
 class RoadReviews(context: Context) {
     enum class State { Waiting, Answered, NotSure }
@@ -33,7 +33,9 @@ class RoadReviews(context: Context) {
     /** The differences of the drive that began at [startMs], so far: the ones that matter most, and none asked before. */
     @Synchronized
     fun driven(startMs: Long, found: List<Navigation.Difference>, mapDate: String) {
-        val others = _all.value.filter { it.timeMs != startMs }
+        val before = _all.value.filter { it.timeMs != startMs }
+        // A place nobody answered about before is asked about again, now that it was driven again.
+        val others = before.filterNot { b -> b.state == State.Waiting && found.any { same(it, b.place) } }
         val fresh = found.filter { d -> others.none { same(it.place, d) } }.sortedBy { it.rank }.take(A_DRIVE)
         // Old questions nobody answered make way; answers stay.
         val keep = others.filter { it.state != State.Waiting } + others.filter { it.state == State.Waiting }.takeLast(WAITING - fresh.size)
@@ -41,7 +43,7 @@ class RoadReviews(context: Context) {
     }
 
     @Synchronized
-    fun answer(item: Item, mph: Int = 0, lanes: String = "") = replace(item, item.copy(state = State.Answered, mph = mph, lanes = lanes))
+    fun answer(item: Item, mph: Int = 0, lanes: String = "") = replace(item, item.copy(place = item.place.copy(theirMph = 0, theirLanes = ""), state = State.Answered, mph = mph, lanes = lanes))
 
     /** The driver put it right on the spot: an answer at once, in place of any other for the same road. */
     @Synchronized
@@ -53,7 +55,7 @@ class RoadReviews(context: Context) {
     fun takeBack(place: Navigation.Difference) = save(_all.value.filterNot { it.place == place })
 
     @Synchronized
-    fun notSure(item: Item) = replace(item, item.copy(state = State.NotSure))
+    fun notSure(item: Item) = replace(item, item.copy(place = item.place.copy(theirMph = 0, theirLanes = ""), state = State.NotSure))
 
     @Synchronized
     fun forget() = save(emptyList())
@@ -77,7 +79,7 @@ class RoadReviews(context: Context) {
         (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
             Item(
                 Navigation.Difference(o.getBoolean("lanes"), o.getInt("rank"), o.getString("road"), o.getLong("way"), o.getBoolean("oneWay"),
-                    o.getDouble("heading"), o.getInt("mapMph"), o.getString("mapLanes"), o.getString("points")),
+                    o.getDouble("heading"), o.getInt("mapMph"), o.getString("mapLanes"), o.getString("points"), o.optInt("theirMph"), o.optString("theirLanes")),
                 o.getLong("time"), o.getString("map"), State.valueOf(o.getString("state")), o.getInt("mph"), o.getString("saidLanes"),
             )
         }
@@ -87,14 +89,15 @@ class RoadReviews(context: Context) {
         val a = JSONArray()
         for (i in list) a.put(JSONObject().put("lanes", i.place.lanes).put("rank", i.place.rank).put("road", i.place.road).put("way", i.place.way)
             .put("oneWay", i.place.oneWay).put("heading", i.place.headingDeg).put("mapMph", i.place.mapMph).put("mapLanes", i.place.mapLanes)
-            .put("points", i.place.points).put("time", i.timeMs).put("map", i.mapDate).put("state", i.state.name).put("mph", i.mph).put("saidLanes", i.lanes))
+            .put("points", i.place.points).put("time", i.timeMs).put("map", i.mapDate).put("state", i.state.name).put("mph", i.mph).put("saidLanes", i.lanes)
+            .put("theirMph", i.place.theirMph).put("theirLanes", i.place.theirLanes))
         file.writeText(a.toString())
         _all.value = list
     }
 
     companion object {
-        /** Questions from one drive at most: a short list gets answered, a long one does not. */
-        const val A_DRIVE = 8
-        const val WAITING = 24
+        /** Questions from one drive at most, those that matter most. */
+        const val A_DRIVE = 30
+        const val WAITING = 60
     }
 }

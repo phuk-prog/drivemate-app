@@ -92,7 +92,7 @@ class MapUpdatesTest {
         assertEquals("2026-12-22", CoreDownloader(app).mapDate)
         asked.clear()
         runBlocking { u.run(whole = false) }
-        assertEquals(listOf("routing.json", "map-packs.json"), asked)
+        assertEquals(listOf("routing.json", "map-packs.json"), asked.filterNot { it.endsWith(".sig") })
         assertEquals(0L, u.ui.value.askBytes)
     }
 

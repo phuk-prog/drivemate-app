@@ -69,6 +69,22 @@ class RoadReviewScreenTest {
         assertEquals(listOf("40", "left|through|right", "not sure", "done"), said)
     }
 
+    @Test fun both_maps_side_by_side() {
+        val a = item(false, "Stockport Road", 30).let { it.copy(place = it.place.copy(theirMph = 40)) }
+        val b = item(true, "Hollywood Way").let { it.copy(place = it.place.copy(theirLanes = "left|through")) }
+        val left = mutableStateOf(listOf(a, a.copy(timeMs = 2), b))
+        val said = mutableListOf<String>()
+        fun next(what: String) { said += what; left.value = left.value.drop(1) }
+        rule.setContent { DriveMateTheme { Box(Modifier.size(360.dp, 640.dp)) { RoadReviewScreen(left.value, { _, m -> next("$m") }, { _, l -> next(l) }, { next("not sure") }, {}) } } }
+        rule.onNodeWithText("Which is right?").assertIsDisplayed()
+        rule.onNodeWithText("TomTom").performClick()
+        rule.onNodeWithText("DriveMate's map").performClick()
+        rule.onNodeWithText("No lanes").assertIsDisplayed()
+        rule.assertNoSidewaysOverflow("both")
+        rule.onNodeWithText("TomTom").performClick()
+        assertEquals(listOf("40", "30", "left|through"), said)
+    }
+
     @Test fun day() = run(412, 915, night = false, shots = true)
     @Test fun small_phone_at_night() = run(360, 640, night = true, shots = false)
     @Test fun the_compass_word() = assertEquals(listOf("north", "north", "east", "south-west"), listOf(0.0, 350.0, 90.0, 225.0).map(::compassWord))

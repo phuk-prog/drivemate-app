@@ -71,6 +71,7 @@ TEST(a_road_with_no_limit_on_the_map_is_filled_in) {
   Drive d;
   for (int i = 0; i < 10; ++i) d.g.pieces[static_cast<size_t>(i)].speedLimitMph = 0;
   const auto out = dm::useProvider(d.route, d.g, {{0, 1000, 20}}, {});
+  for (const auto& x : out) CHECK(x.theirMph == 20);
   CHECK_EQ(d.g.pieces[3].speedLimitMph, 20);
   CHECK_EQ(d.g.pieces[20].speedLimitMph, 30);  // no news: ours stays
   CHECK_EQ(out.size(), static_cast<size_t>(1));

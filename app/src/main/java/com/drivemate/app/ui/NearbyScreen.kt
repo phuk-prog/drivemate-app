@@ -50,6 +50,8 @@ fun NearbyScreen(
     offline: (NearbyKind) -> List<NearbyPlace>,
     online: ((NearbyKind) -> List<OnlinePlace>)?,
     chargingNow: ((String) -> ChargingNow?)?,
+    /** The plug of the driver's car. */
+    plug: com.drivemate.app.data.EvRange.Plug = com.drivemate.app.data.EvRange.Plug.Any,
     onBack: () -> Unit,
     onPick: (SavedPlace) -> Unit,
 ) {
@@ -62,7 +64,7 @@ fun NearbyScreen(
         loading = true
         val off = withContext(Dispatchers.Default) { offline(kind) }
         places = off
-        if (online != null) {
+        if (online != null && kind.online) {
             val on = withContext(Dispatchers.IO) { online(kind) }.map { NearbyPlace(it.name, it.area, it.lat, it.lon, it.distanceM, it.chargingId) }
             // Online first for EV charging (it knows what's free); otherwise add what the map lacks.
             places = if (kind == NearbyKind.Charging && on.isNotEmpty()) on else (off + on.filter { o ->
@@ -82,22 +84,12 @@ fun NearbyScreen(
             RoundButton(Glyph.Back, "Back", onClick = onBack)
             Text(title, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
-        Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (k in NearbyKind.entries) {
-                val on = k == kind
-                Box(
-                    Modifier.heightIn(min = 44.dp).background(if (on) c.action else c.surface, RoundedCornerShape(22.dp))
-                        .border(1.dp, if (on) c.action else c.surfaceLine, RoundedCornerShape(22.dp))
-                        .clickable { kind = k }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text(k.label, color = if (on) c.onAction else c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-            }
-        }
+        Box(Modifier.padding(horizontal = 12.dp)) { KindChips(kind) { kind = it } }
         LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
             if (places.isEmpty()) {
                 item {
                     Text(
-                        if (loading) "Looking…" else "None found nearby on the map." + if (online == null) " A TomTom or HERE key in Settings, under Advanced, can find more." else "",
+                        if (loading) "Looking…" else "None found nearby on the map." + if (online == null && kind.online) " A TomTom or HERE key in Settings, under Navigation & Routing, can find more." else "",
                         color = c.textMuted, fontSize = 15.sp, modifier = Modifier.padding(20.dp),
                     )
                 }
@@ -106,6 +98,7 @@ fun NearbyScreen(
                 val f = p.chargingId?.let { free[it] }
                 val area = listOfNotNull(
                     f?.let { "${it.available} of ${it.total} free" + if (it.kinds.isNotEmpty()) " · ${it.kinds.joinToString(", ")}" else "" },
+                    if (f == null || plug == com.drivemate.app.data.EvRange.Plug.Any) null else when (plug.fits(f.kinds)) { true -> "has ${plug.label}"; false -> "no ${plug.label}"; null -> null },
                     p.area.takeIf { it.isNotEmpty() },
                 ).joinToString(" · ")
                 PlaceRow(Glyph.Pin, p.name, area, if (p.distanceM >= 0) distanceText(p.distanceM) else "") {

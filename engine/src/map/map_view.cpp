@@ -15,6 +15,7 @@
 #include <unordered_set>
 
 #include "dm/map/heights.hpp"
+#include "dm/terrain.hpp"
 #include "dm/map/mvt.hpp"
 #include "dm/map/pmtiles.hpp"
 #include "dm/map/route_markers.hpp"
@@ -127,6 +128,23 @@ in float v_light;
 in float v_near;
 out vec4 o_color;
 void main() { o_color = vec4(min(u_color.rgb * v_light, 1.0), u_color.a * v_near); }
+)";
+
+// Hills: how light (up to 1) or dark (down to -1) the slope is, at each corner of the net over the ground.
+const char* kHillVs = R"(#version 300 es
+layout(location = 0) in vec3 a_at;
+uniform mat4 u_matrix;
+out float v_shade;
+void main() { v_shade = a_at.z; gl_Position = u_matrix * vec4(a_at.xy, 0.0, 1.0); }
+)";
+
+// u_color: how strong the light side is, then the dark one.
+const char* kHillFs = R"(#version 300 es
+precision mediump float;
+in float v_shade;
+uniform vec4 u_color;
+out vec4 o_color;
+void main() { o_color = v_shade > 0.0 ? vec4(1.0, 1.0, 1.0, v_shade * u_color.x) : vec4(0.0, 0.0, 0.0, -v_shade * u_color.y); }
 )";
 
 GLuint compile(GLenum type, const char* src) {
@@ -252,12 +270,19 @@ struct MapView::Impl {
   std::mutex cacheMutex;        // the data-tile cache below, and GL eviction
   std::unordered_map<SourceKey, std::weak_ptr<BuiltTile>, SourceKeyHash> dataCache;
   std::shared_ptr<const Heights> heights;  // of buildings, if there are any
+  std::shared_ptr<const Terrain> terrain;  // of the ground, if there is any
   std::vector<std::thread> workers;  // a few, so tiles build in parallel
 
   // --- GL thread only
   bool glReady = false;
-  Program fill, line, route, haze, high;
+  Program fill, line, route, haze, high, hill;
   GLuint quadVao = 0, quadVbo = 0;
+  // The net of slopes about the camera, and what it was made for.
+  GLuint hillVao = 0, hillVbo = 0, hillIbo = 0;
+  const Terrain* hillOf = nullptr;
+  TileKey hillTile{};
+  double hillX = 0, hillY = 0, hillR = 0;
+  std::vector<float> hillHigh, hillNet;
   GLuint carVao = 0, carVbo = 0;
   GLuint haloVao = 0, haloVbo = 0;
   GLuint chevVao = 0, chevVbo = 0, chevIbo = 0;
@@ -453,6 +478,8 @@ struct MapView::Impl {
     route.build(kRouteVs, kRouteFs);
     haze.build(kHazeVs, kHazeFs);
     high.build(kHighVs, kHighFs);
+    hill.build(kHillVs, kHillFs);
+    initHills();
     const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};
     glGenVertexArrays(1, &quadVao);
     glGenBuffers(1, &quadVbo);
@@ -505,6 +532,80 @@ struct MapView::Impl {
     glGenBuffers(1, &deckIbo);
     glBindVertexArray(0);
     glReady = true;
+  }
+
+  static constexpr int kNet = 96;  // squares each way
+
+  void initHills() {
+    hillOf = nullptr;
+    std::vector<uint16_t> index;
+    index.reserve(static_cast<size_t>(kNet * kNet * 6));
+    for (int y = 0; y < kNet; ++y)
+      for (int x = 0; x < kNet; ++x) {
+        const auto a = static_cast<uint16_t>(y * (kNet + 1) + x), b = static_cast<uint16_t>(a + 1), c = static_cast<uint16_t>(a + kNet + 1), d = static_cast<uint16_t>(c + 1);
+        index.insert(index.end(), {a, b, c, b, d, c});
+      }
+    glGenVertexArrays(1, &hillVao);
+    glGenBuffers(1, &hillVbo);
+    glGenBuffers(1, &hillIbo);
+    glBindVertexArray(hillVao);
+    glBindBuffer(GL_ARRAY_BUFFER, hillVbo);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, hillIbo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(index.size() * 2), index.data(), GL_STATIC_DRAW);
+    glBindVertexArray(0);
+  }
+
+  // The net is laid anew only when the camera has gone some way or has zoomed. Its corners stay on the same places, so that the hills
+  // do not swim.
+  void netFor(const Terrain& t, const Camera& cam) {
+    const double x = cam.cx / cam.worldSize, y = cam.cy / cam.worldSize, metres = 40'075'017.0 * std::cos(cam.lat * kPi / 180);
+    const double r = std::clamp(6.0 * cam.cameraDistance / cam.worldSize, 0.5 * kNet * 200.0 / metres, 0.02);
+    if (hillOf == &t && r < hillR * 1.01 && r > hillR * 0.55 && std::hypot(x - hillX, y - hillY) < hillR * 0.15) return;
+    // A little more than is needed, in steps that are the same for a while.
+    const double step = std::pow(2.0, std::ceil(std::log2(2.0 * r * 1.15 / kNet) * 2) / 2);
+    hillOf = &t;
+    hillR = step * kNet / 2 / 1.15;
+    hillX = x, hillY = y;
+    const double west = (std::floor(x / step) - kNet / 2) * step, north = (std::floor(y / step) - kNet / 2) * step;
+    const int z = std::clamp(static_cast<int>(cam.zoom), 0, 14);
+    const double tiles = std::pow(2.0, z);
+    hillTile = {z, static_cast<int>(x * tiles), static_cast<int>(y * tiles)};
+    constexpr int kRow = kNet + 3;  // one more on every side, for the slopes
+    hillHigh.resize(static_cast<size_t>(kRow * kRow));
+    for (int j = 0; j < kRow; ++j) {
+      const double lat = Camera::latOf(north + (j - 1) * step);
+      for (int i = 0; i < kRow; ++i) hillHigh[static_cast<size_t>(j * kRow + i)] = static_cast<float>(t.heightM({lat, Camera::lonOf(west + (i - 1) * step)}));
+    }
+    hillNet.clear();
+    const double across = 2 * step * metres, more = std::clamp(across / 400.0, 1.0, 4.0);  // from far off slopes are averaged out: made up for
+    for (int j = 1; j < kRow - 1; ++j)
+      for (int i = 1; i < kRow - 1; ++i) {
+        const auto h = [&](int dx, int dy) { return static_cast<double>(hillHigh[static_cast<size_t>((j + dy) * kRow + i + dx)]); };
+        const double east = (h(1, 0) - h(-1, 0)) / across, south = (h(0, 1) - h(0, -1)) / across;
+        const double lit = (east + south) * 0.707 * more * 5.0;
+        const double edge = std::min({i - 1, j - 1, kRow - 2 - i, kRow - 2 - j}) / 6.0;  // it ends softly
+        hillNet.push_back(static_cast<float>((west + (i - 1) * step) * tiles - hillTile.x));
+        hillNet.push_back(static_cast<float>((north + (j - 1) * step) * tiles - hillTile.y));
+        hillNet.push_back(std::isnan(lit) ? 0.0f : static_cast<float>(lit / std::sqrt(1 + lit * lit) * std::min(1.0, edge)));
+      }
+    glBindBuffer(GL_ARRAY_BUFFER, hillVbo);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(hillNet.size() * sizeof(float)), hillNet.data(), GL_DYNAMIC_DRAW);
+  }
+
+  void drawHills(const Terrain& t, const Camera& cam, Theme th) {
+    netFor(t, cam);
+    glDisable(GL_STENCIL_TEST);
+    glUseProgram(hill.id);
+    setMatrix(hill.matrix, cam.tileMatrix(hillTile.z, hillTile.x, hillTile.y));
+    const bool day = th == Theme::Day || th == Theme::Sun;
+    // Among the streets it is only a hint: the roads come first.
+    const auto much = static_cast<float>(std::clamp(1.0 - (cam.zoom - 14.0) * 0.2, 0.35, 1.0));
+    glUniform4f(hill.color, (day ? 0.35f : 0.10f) * much, (day ? 0.22f : 0.38f) * much, 0, 0);
+    glBindVertexArray(hillVao);
+    glDrawElements(GL_TRIANGLES, kNet * kNet * 6, GL_UNSIGNED_SHORT, nullptr);
+    glEnable(GL_STENCIL_TEST);
   }
 
   static void freeGl(GlTile& g) {
@@ -835,7 +936,16 @@ struct MapView::Impl {
     matrices.clear();
     for (const Item& it : items) matrices.push_back(cam.tileMatrix(it.tile->z, it.tile->x, it.tile->y));
 
+    std::shared_ptr<const Terrain> ground;
+    {
+      std::lock_guard<std::mutex> l(mutex);
+      ground = terrain;
+    }
     for (int b = 0; b < kBucketCount; ++b) {
+      if (ground && isLineBucket(b)) {
+        drawHills(*ground, cam, th);  // over the fields and the water, under the first road
+        ground.reset();
+      }
       const Paint p = paint(static_cast<Bucket>(b), th, cam.zoom);
       if (!p.visible) continue;
       const bool isLine = isLineBucket(b);
@@ -1176,6 +1286,12 @@ void MapView::setHeights(const std::string& path) {
   d_->heights = h;
   d_->dataCache.clear();
   ++d_->sourcesVersion;  // the tiles are built again
+}
+
+void MapView::setTerrain(const std::string& path) {
+  const auto t = Terrain::open(path);
+  std::lock_guard<std::mutex> l(d_->mutex);
+  if (t || d_->terrain) d_->terrain = t;
 }
 
 void MapView::setBuildings(float strength) {

@@ -75,8 +75,9 @@ refuses one of the two is still used for the other.
 
 ## Roads to check
 Where the two disagree on a road the car went along, the place is kept (`dm::useProvider`, `RoadReviews`) and asked
-about after the drive, at most 8 a drive, disagreements before gaps. **What TomTom says is never kept or shown there**: the driver
-says what they saw. The answer beats both maps on this phone from the next drive, and that place is not asked about again.
+about after the drive, at most 30 a drive, disagreements before gaps: what our map says and what TomTom says, side by side, and the
+driver taps the right one, or neither (the owner's wish, 26 Dec 2026). Only that drive, and only the part that was driven: a route
+that was looked at and not driven asks nothing. What TomTom says is on the phone until the question is answered, and then goes. The answer beats both maps on this phone from the next drive, and that place is not asked about again.
 Nothing is sent anywhere. Sending to OpenStreetMap waits for TomTom's agreement (their terms bar using the data to help
 make a map database) and, whatever they say, would only ever carry the driver's own answer.
 

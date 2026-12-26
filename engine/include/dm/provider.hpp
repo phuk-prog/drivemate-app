@@ -2,9 +2,9 @@
 // Speed limits and lanes from an online provider (TomTom, with the driver's own
 // key), shown in place of the map's, and the places where the two differ.
 //
-// A difference keeps what OUR map says and where, never what the provider says:
-// the driver is asked what the sign or the road said, and only that answer may
-// correct the map (the provider's data must not be copied into OpenStreetMap).
+// A difference has what each of the two says, for the driver to say which is right
+// after the drive (the owner's wish, 26 Dec 2026). What the provider says is only
+// for that question: it goes once it is answered, and only the driver's answer stays.
 
 #include <string>
 #include <vector>
@@ -40,6 +40,8 @@ struct Difference {
   bool oneWay = false;
   int mapMph = 0;                // what our map says; 0: nothing
   std::string mapLanes;          // the same, "left|through"; "": nothing
+  int theirMph = 0;              // what the provider says
+  std::string theirLanes;
   // How much it matters: 0 the limits differ, 1 the lanes differ, 2 our map has no limit, 3 no lanes.
   int rank = 0;
 };

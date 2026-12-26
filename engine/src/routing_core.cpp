@@ -1,5 +1,8 @@
 #include "dm/routing_core.hpp"
 
+#include "dm/energy.hpp"
+#include "dm/terrain.hpp"
+
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -1523,6 +1526,138 @@ struct RoutingCore::Impl {
     return std::nullopt;
   }
 
+  // ---------------------------------------------------------------- the shortest way, and the one that takes the least fuel
+  // The time already spent and the hierarchy's exact time still to go keep the search to ways that take no longer than `mostMs`; the
+  // straight line to the end (and the climb to it) says how much is still to come at the least, which keeps it short. Of two ways to the
+  // same place it goes on with the one that is less, so among ways that only just keep to the time it may miss one.
+  std::vector<int32_t> lessOf(const Found& f, const std::vector<int32_t>& usual, const RouteOptions& o, int32_t avoid, int64_t usualMs) const {
+    size_t a = 0, b = usual.size();
+    while (a < b && isPrivate(usual[a])) ++a;
+    while (b > a && isPrivate(usual[b - 1])) --b;
+    if (b - a < 2) return {};
+    const bool fuel = o.goal == RouteGoal::LeastFuel && o.energy;
+    const EnergyModel model = fuel ? *o.energy : EnergyModel{};
+    const LiveRoads* live = o.live && o.live->core == this ? o.live.get() : nullptr;
+    const auto high = [&](LatLon p) {
+      const double h = fuel && o.terrain ? o.terrain->heightM(p) : 0.0;
+      return std::isnan(h) ? 0.0 : h;
+    };
+    struct Piece {
+      double cost = 0, speed = 0, in = 0, out = 0;  // its own cost, how fast, and the way it points at either end
+      LatLon end;
+      double endUp = 0;
+    };
+    std::unordered_map<int32_t, Piece> pieces;
+    const auto piece = [&](int32_t state) -> const Piece& {
+      const int32_t key = base(state);
+      const auto it = pieces.find(key);
+      if (it != pieces.end()) return it->second;
+      Piece p;
+      const int32_t n = length(key >> 1);
+      LatLon prev = point(pointOf(key, 0));
+      double metres = 0, since = 0, climb = 0, up = high(prev);
+      const double from = up;
+      for (int32_t k = 1; k < n; ++k) {
+        const LatLon at = point(pointOf(key, k));
+        const double d = dist(prev, at);
+        metres += d, since += d;
+        if (k == 1) p.in = bearingDeg(prev, at);
+        if (k == n - 1) p.out = bearingDeg(prev, at);
+        prev = at;
+        // The heights are 200 m apart: looked at that often, and at the end.
+        if (fuel && (since >= 150 || k == n - 1)) {
+          const double h = high(at);
+          climb += std::max(0.0, h - up);
+          up = h, since = 0;
+        }
+      }
+      p.end = prev;
+      p.endUp = up;
+      p.speed = metres / std::max(0.1, realMs(key >> 1) / 1000.0);
+      p.cost = !fuel ? metres : climb > 0 && up < from + climb ? model.joules(metres * 0.5, p.speed, climb) + model.joules(metres * 0.5, p.speed, up - from - climb)
+                                                                 : model.joules(metres, p.speed, up - from);
+      return pieces.emplace(key, p).first->second;
+    };
+    const double least = fuel ? model.leastPerMetre() : 1.0, lift = fuel ? model.massKg * EnergyModel::kG : 0.0;
+
+    std::unordered_map<int32_t, int64_t> goals;
+    std::unordered_map<int32_t, double> goalLess;  // the part of its road that is not driven
+    if (b == usual.size()) {
+      for (const auto& [s, snap] : f.ends)
+        if (!isPrivate(s)) goals[s] = -leftOf(snap), goalLess[s] = piece(s).cost * (1 - snap.done);
+    } else {
+      goals[usual[b - 1]] = 0, goalLess[usual[b - 1]] = 0;
+    }
+    if (goals.empty()) return {};
+    const LatLon to = piece(usual[b - 1]).end;
+    const double toUp = piece(usual[b - 1]).endUp;
+    // (The ends of the goals' roads are not all the same place, and part of one is not driven: some slack.)
+    double slack = 0;
+    for (const auto& [s, less] : goalLess) slack = std::max(slack, less + least * dist(piece(s).end, to) + lift * std::fabs(piece(s).endUp - toUp));
+    const auto ahead = [&](const Piece& p) { return least * dist(p.end, to) + lift * (toUp - p.endUp) - slack; };
+
+    ToEnd toEnd(*this, goals, avoid);
+    struct At {
+      double cost;
+      int64_t ms;
+      int32_t parent;
+      bool settled;
+    };
+    std::unordered_map<int32_t, At> labels;
+    using Item = std::pair<double, int32_t>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> queue;
+    const auto offer = [&](int32_t s, double cost, int64_t ms, int32_t parent) {
+      const auto it = labels.find(s);
+      if (it != labels.end() && (it->second.settled || it->second.cost <= cost)) return;
+      const int64_t left = toEnd.from(s);
+      if (left >= ToEnd::kNone || ms + left > usualMs) return;
+      labels[s] = {cost, ms, parent, false};
+      queue.push({cost + ahead(piece(s)), s});
+    };
+    if (a == 0) {
+      for (const auto& [s, snap] : f.starts)
+        if (!isPrivate(s)) {
+          if (goals.count(s)) return {};  // on the destination's own road
+          offer(s, piece(s).cost * (1 - snap.done), leftOf(snap), -1);
+        }
+    } else {
+      offer(usual[a], 0, 0, -1);
+    }
+    double best = std::numeric_limits<double>::max();
+    int32_t bestState = -1;
+    const int effort = std::clamp(o.liveEffort, 150'000, 400'000);
+    for (int settled = 0; !queue.empty() && settled < effort;) {
+      const auto [key, state] = queue.top();
+      queue.pop();
+      if (key >= best) break;
+      At& here = labels[state];
+      if (here.settled) continue;
+      here.settled = true;
+      ++settled;
+      const At now = here;
+      if (const auto g = goalLess.find(state); g != goalLess.end() && now.cost - g->second < best) best = now.cost - g->second, bestState = state;
+      const Piece from = piece(state);
+      for (int32_t i = i32(moveFirst, state), e = i32(moveFirst, int64_t(state) + 1); i < e; ++i) {
+        const int32_t next = moveTo(i);
+        if ((avoidFlags(segmentOf(next)) & avoid) != 0) continue;
+        const int32_t extra = live ? extraMs(*live, next) : 0;
+        if (extra >= 1'200'000) continue;  // shut, or not for this vehicle
+        const Piece& p = piece(next);
+        double cost = now.cost + p.cost;
+        if (fuel) cost += model.corner(from.speed, p.speed, bearingDiffDeg(from.out, p.in)) + model.idleW * extra / 1000.0;
+        offer(next, cost, now.ms + moveMs(i) + extra, state);
+      }
+      if (settled == effort) return {};  // too much to look at: the quickest will have to do
+    }
+    if (bestState < 0) return {};
+    std::vector<int32_t> out;
+    for (int32_t s = bestState; s >= 0; s = labels[s].parent) out.push_back(s);
+    std::reverse(out.begin(), out.end());
+    out.insert(out.begin(), usual.begin(), usual.begin() + static_cast<std::ptrdiff_t>(a));
+    out.insert(out.end(), usual.begin() + static_cast<std::ptrdiff_t>(b), usual.end());
+    return out;
+  }
+
   static int32_t avoidMask(const RouteOptions& o) {
     return (o.avoidMotorways ? 1 : 0) | (o.avoidTolls ? 2 : 0) | (o.avoidFerries ? 4 : 0) | (o.avoidUnpaved ? 8 : 0);
   }
@@ -1618,6 +1753,22 @@ struct RoutingCore::Impl {
         out.insert(out.begin(), std::move(*r));
         if (static_cast<int>(out.size()) > std::max(1, o.wanted)) out.pop_back();
       }
+    if (o.goal != RouteGoal::Quickest && !out.front().closed) {
+      // No more than two fifths longer than the quickest, and ten minutes: a mile saved is not worth an hour in lanes.
+      const std::vector<int32_t> way = lessOf(f, bestStates, o, avoid | kGate, bestCost + bestCost * 2 / 5 + 600'000);
+      if (!way.empty()) {
+        Route r = build(f, way);
+        if (o.live && o.live->core == this) priceLive(r, way, *o.live);
+        r.goal = o.goal;
+        if (way == bestStates) {
+          for (Route& x : out)
+            if (x.points.size() == r.points.size() && std::fabs(x.metres - r.metres) < 1.0) x.goal = o.goal;  // the quickest is that one too
+        } else {
+          out.insert(out.begin(), std::move(r));
+          if (static_cast<int>(out.size()) > std::max(1, o.wanted)) out.pop_back();
+        }
+      }
+    }
     for (Route& r : out) {
       r.startShortM = dist(from, r.points.front());
       r.endShortM = dist(to, r.points.back());
@@ -2130,6 +2281,7 @@ Route joinRoutes(const Route& a, const Route& b) {
   r.endShortM = b.endShortM;
   r.liveDelayS = a.liveDelayS + b.liveDelayS;
   r.closed = a.closed || b.closed;
+  r.goal = a.goal == b.goal ? a.goal : RouteGoal::Quickest;
   for (TimedStretch t : b.timed) {
     t.fromPoint += offset, t.toPoint += offset;
     r.timed.push_back(t);

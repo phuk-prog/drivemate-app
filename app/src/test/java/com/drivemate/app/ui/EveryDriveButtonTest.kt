@@ -118,6 +118,7 @@ class EveryDriveButtonTest(private val name: String) {
         show(full)
         score("$name: Drive: Add a stop: type, none found, pick, refused, pick again") {
             tap("Add a stop")
+            rule.onNodeWithText("I am a passenger").performClick(); rule.waitForIdle() // the car is moving
             rule.onNode(hasSetTextAction()).performTextInput("zz")
             rule.waitUntil(5000) { rule.onAllNodesWithText("No match").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("Back").performClick(); rule.waitForIdle()
@@ -130,6 +131,7 @@ class EveryDriveButtonTest(private val name: String) {
         show(full)
         score("$name: Drive: Add a stop: pick one, told why not, pick again") {
             tap("Add a stop")
+            rule.onNodeWithText("I am a passenger").performClick(); rule.waitForIdle() // the car is moving
             rule.onNode(hasSetTextAction()).performTextInput("tesco".take(2))
             rule.waitUntil(5000) { rule.onAllNodesWithText("Tesco Extra, Stockport").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("Tesco Extra, Stockport").performClick(); rule.waitForIdle()

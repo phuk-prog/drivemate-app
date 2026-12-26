@@ -23,11 +23,12 @@ class NavigationService : Service() {
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        val to = (application as DriveMateApp).routing.drive.value?.destinationName ?: "your destination"
+        val app = application as DriveMateApp
+        val to = app.routing.drive.value?.destinationName
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Driving to $to")
-            .setContentText("DriveMate is guiding you")
+            .setContentTitle(if (to != null) "Driving to $to" else "Driving with no destination")
+            .setContentText(if (to != null) "DriveMate is guiding you" else "Speed limits and cameras, no route")
             .setContentIntent(open)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_NAVIGATION)

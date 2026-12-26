@@ -5,7 +5,8 @@
 - Never push to `main`. Create a branch, push it, open a pull request, and merge it once CI passes.
 - No release signing keys in GitHub, and no key in any file, log or pull request. One exception, by the owner's choice (25 Dec 2026): the TomTom key as the encrypted Actions secret `TOMTOM_KEY`, used only by `compare.yml`. `app/debug.keystore` is a public test-only key, so every test APK installs over the previous one.
 - Online services (TomTom, HERE, Google, Mapbox, parking, EV charging) stay optional. With no keys, the app must still plan routes, give directions and search offline.
-- Decisions and design: the Project docs `claude/drivemate-driving-screen-plan.md` (screen) and `claude/drivemate-targets.md` (targets). Units are yards and miles.
+- Decisions and design: the Project docs `claude/drivemate-driving-screen-plan.md` (screen) and `claude/drivemate-targets.md` (targets). Units are miles, with yards below a tenth of a mile; kilometres are a setting. One formatter: `engine/include/dm/uk_distance.hpp`.
+- What was asked for on 26 December 2026 and what became of it: `docs/TWENTY_DECISIONS.md`.
 
 ## Layout
 - `engine/`: C++20 engine, no third-party code. `cmake -S engine -B build/engine -G Ninja && cmake --build build/engine && ctest --test-dir build/engine`.

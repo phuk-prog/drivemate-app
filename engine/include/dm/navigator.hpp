@@ -97,6 +97,9 @@ struct NavigatorConfig {
   double turnRoundSavesS = 180.0;  // after a wrong turn, turning round must save this much to be suggested
   double speechLeadS = 0.0;     // the car plays the voice this much late: everything is said this much sooner
   bool sayBends = true;         // hairpins and the like, aloud; they are on the screen anyway
+  // Only what has to be heard: the call to prepare and the call at the turn, cameras, closed roads and queues. Not the first call a
+  // mile off when another comes, "Continue for nine miles", the reminder at the corner, lower limits or bends: those are on the screen.
+  bool brief = false;
   bool warnCameras = true;      // speed cameras ahead, on the screen and aloud
   double remindM = 23.0;        // in town, a turn is said once more this far before it (25 yards)
 };
@@ -125,6 +128,15 @@ class Navigator {
   void setJunctions(const JunctionSource* j) { junctions_ = j; }
   void setRoadside(const Roadside* r) { roadside_ = r; }
   void setSpeech(double leadS, bool sayBends) { cfg_.speechLeadS = leadS; cfg_.sayBends = sayBends; }
+  void setBrief(bool on) { cfg_.brief = on; }
+  // What a line of the last update's `say` is about, so that it can be dropped when it no longer holds: a direction is for one step of
+  // one route, and is worth nothing once the car is past `untilM` along it. Anything else is a notice (step -1).
+  struct Cue {
+    int route = 0;        // counts up with every new route
+    int step = -1;
+    double untilM = -1.0;
+  };
+  Cue cueOf(const std::string& said) const;
   void setCameraWarnings(bool on) { cfg_.warnCameras = on; }
   // What the arrival time allows for (trip_time.hpp).
   void setConditions(const TripConditions& c);
@@ -205,6 +217,7 @@ class Navigator {
   bool arrived_ = false;
   bool departSaid_ = false;
   int reroutes_ = 0;
+  int routeNo_ = 0;  // routes used so far on this drive, stops and all
   int otherRoad_ = 0;  // fixes in a row that fit another road better than the route
   double steeredM_ = 0.0;  // how far the car has steered to one side of the route lately (metres, right is positive)
   double steeredT_ = 0.0;

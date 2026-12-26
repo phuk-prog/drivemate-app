@@ -58,7 +58,7 @@ void GpsFilter::start(const GpsFix& fix) {
   P_ = {};
   P_[0] = P_[5] = sp * sp;
   P_[10] = P_[15] = sv * sv;
-  t_ = lastFixT_ = fix.t;
+  t_ = lastFixT_ = lastReceivedT_ = agreeSinceT_ = fix.t;
   lastRawAccuracy_ = fix.accuracyM;
   rejectsInRow_ = 0;
   acceptedInRow_ = 1;
@@ -167,6 +167,16 @@ GpsEstimate GpsFilter::makeEstimate(double t, bool coasting) {
     if (now && now->held != turnedAtFix_->held) turnedAtFix_.reset();
     else if (now) e.turnedDeg = (turnedAtFix_->rad - now->rad + turnedAtFix_->errorPerS * (t - lastFixT_)) * kRadToDeg, e.turnedDoubt = turnedAtFix_->doubtPerS * kRadToDeg;
   }
+  e.receivedAgeS = std::max(0.0, t - lastReceivedT_);
+  e.acceptedAgeS = std::max(0.0, t - lastFixT_);
+  if (coasting) {
+    e.track = e.acceptedAgeS > cfg_.heldAfterS ? TrackState::Held : TrackState::Estimated;
+  } else if (acceptedInRow_ >= cfg_.sureAfterFixes && lastFixT_ - agreeSinceT_ >= cfg_.sureAfterS) {
+    e.track = TrackState::Tracked;
+    wasTracked_ = true;
+  } else {
+    e.track = wasTracked_ ? TrackState::Recovering : TrackState::Acquiring;
+  }
   est_ = e;
   return e;
 }
@@ -192,6 +202,7 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
     start(fix);
     return makeEstimate(fix.t, false);
   }
+  lastReceivedT_ = std::max(lastReceivedT_, fix.t);
   // Older than one already used, or the same one again.
   if (fix.t <= lastFixT_) return ignore(t_);
   // The very same place to the last digit while driving: the receiver is stuck, not the car
@@ -235,7 +246,8 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
     // Some phones give a fix every 2 or 5 seconds: that is not a tunnel.
     const double gap = std::clamp(fix.t - lastFixT_, 1.0, 6.0);
     usualGapS_ += (gap - usualGapS_) * (gap < usualGapS_ ? 0.5 : 0.2);
-    acceptedInRow_ = fix.t - lastFixT_ > 5.0 ? 1 : acceptedInRow_ + 1;
+    acceptedInRow_ = fix.t - lastFixT_ > 5.0 && fix.t - lastFixT_ > cfg_.coastAfterS * usualGapS_ ? 1 : acceptedInRow_ + 1;
+    if (acceptedInRow_ == 1) agreeSinceT_ = fix.t;
     lastFixT_ = fix.t;
     motion_.fix(fix.t, fix.speedMps, fix.bearingDeg, fix.accuracyM);
     turnedAtFix_ = motion_.turned(fix.t);
@@ -270,6 +282,8 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
 GpsEstimate GpsFilter::predict(double t) {
   if (!started_) return est_;
   if (!std::isfinite(t)) return est_;
+  // Minutes without a fix: it could be anywhere by now, so it is left where it last made sense to put it.
+  if (t - lastFixT_ > cfg_.stopPredictingS) x_[2] = x_[3] = 0.0;
   propagate(t);
   recentreIfFar();
   const bool coasting = t_ - lastFixT_ > cfg_.coastAfterS * usualGapS_;

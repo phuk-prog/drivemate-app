@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -62,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.ThemeChoice
 import com.drivemate.app.voice.CarSound
+import com.drivemate.app.voice.Fallback
 import com.drivemate.app.voice.InCalls
 import com.drivemate.app.voice.Output
 import kotlinx.coroutines.launch
@@ -71,7 +73,53 @@ import androidx.core.content.FileProvider
 import java.io.File
 import kotlin.math.roundToInt
 
-/** Settings: how it looks, what it says, the car, the vehicle, routes and places; and a page of the rare ones: the files, the keys, the checks. */
+/** The five parts of Settings. [about]: what is in it, under its name. */
+enum class SettingsPart(val title: String, val about: String) {
+    Display("Display & Layout", "Day and night, distance units, less movement, buttons by your hand"),
+    Navigation("Navigation & Routing", "Your vehicle, what to avoid, Home and Work, electric range, live traffic"),
+    Voice("Voice & Alerts", "All, brief or no directions, cameras, bends, weather, calls"),
+    Car("Car & Sound", "Where directions come out, this car's own settings, music, parking, dashcam"),
+    System("Offline Maps & System", "Maps on this phone, privacy, GPS, drive logs, about"),
+}
+
+/** One thing that can be looked for: [label] as it stands on its page, and other words people use for it. */
+internal class SettingsEntry(val label: String, val part: SettingsPart, val advanced: Boolean, val words: String)
+
+internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
+    fun add(part: SettingsPart, advanced: Boolean, vararg e: Pair<String, String>) = e.forEach { (l, w) -> add(SettingsEntry(l, part, advanced, w)) }
+    add(SettingsPart.Display, false, "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
+        "Phone is on my right" to "buttons left hand side layout passenger mirror")
+    add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
+    add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge", "Home and Work" to "places address recent saved")
+    add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
+        "Free traffic news: London" to "tfl crash closure", "Saved addresses" to "house number pin", "Average speed" to "section camera", "Arrival times" to "eta learn pace")
+    add(SettingsPart.Voice, false, "Spoken directions" to "voice mute all brief speech guidance quiet talk", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
+    add(SettingsPart.Voice, true, "Say very sharp bends" to "hairpin corner curve", "Weather on the way" to "ice snow wind rain fog forecast", "Remind me to take a break" to "rest tired sleepy pause two hours", "During a phone call" to "call vibrate silent")
+    add(SettingsPart.Car, false, "Navigation voice output" to "speaker bluetooth android auto handset hands-free sound audio car directions test hear", "Music" to "podcast pause spotify buttons quieter duck")
+    add(SettingsPart.Car, true, "Wait before speaking" to "delay cut off first word lead", "When it is not connected" to "fallback disconnect", "Where you park" to "parking car find remember bluetooth", "Ask when this car connects" to "start open automatically bluetooth", "Dashcam" to "video camera record film")
+    add(SettingsPart.System, false, "Maps on this phone" to "download offline update region storage space delete", "Privacy" to "data online offline delete export consent private")
+    add(SettingsPart.System, true, "GPS check" to "location satellites accuracy signal", "Drive logs" to "record replay gpx trace crash share test", "About" to "version licence credits openstreetmap")
+}
+
+/** Every word typed must begin a word of the setting's name, its part or its other names. */
+internal fun findSettings(text: String): List<SettingsEntry> {
+    val typed = text.lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+    if (typed.isEmpty()) return emptyList()
+    fun words(t: String) = t.lowercase().split(Regex("[^a-z0-9]+"))
+    return SETTINGS_INDEX.mapNotNull { e ->
+        val name = words(e.label)
+        val rest = words(e.words) + words(e.part.title)
+        if (typed.all { t -> (name + rest).any { it.startsWith(t) } }) e to typed.count { t -> name.any { it.startsWith(t) } } else null
+    }.sortedByDescending { it.second }.map { it.first }
+}
+
+/** The name of the setting that was looked for: its card comes into view with a thick edge. */
+private val LocalSought = androidx.compose.runtime.compositionLocalOf<String?> { null }
+
+/**
+ * Settings: five parts, each a page of the usual ones with the rare ones folded away under Advanced, and a search over all of them.
+ * What the driver sets is kept at once. Only when standing still, or for a passenger.
+ */
 @Composable
 fun SettingsScreen(
     v: Settings.Values,
@@ -91,201 +139,351 @@ fun SettingsScreen(
     musicAllowed: Boolean = true,
     onAllowMusic: () -> Unit = {},
     onTrySound: () -> Unit = {},
+    /** Which outputs can be used now, and where directions come out at this moment, in words. */
+    canPlay: (Output) -> Boolean = { true }, playsAt: () -> String = { "" },
+    /** Turn on or off that this car asks to open DriveMate; may have to ask Android first. */
+    onAskWhenConnected: (String, Boolean) -> Unit = { _, _ -> },
     onReplay: () -> Unit = {},
     /** How right the arrival times were, in words. */
     arrivals: List<String> = emptyList(),
     dashcamCard: @Composable () -> Unit = {},
-    /** Open on the page of rare settings: it was left from there. */
-    startAdvanced: Boolean = false,
+    privacyCard: @Composable () -> Unit = {},
+    /** Open on this part: it was left from there. With [startAdvanced] its rare ones are unfolded. */
+    start: SettingsPart? = null, startAdvanced: Boolean = false,
+    /** The car is moving. */
+    moving: Boolean = false,
+    onPart: (SettingsPart?) -> Unit = {},
     onBack: () -> Unit,
 ) {
+    var part by rememberSaveable { mutableStateOf(start) }
     var advanced by rememberSaveable { mutableStateOf(startAdvanced) }
-    // Each page keeps its own place.
-    val high = rememberScrollState()
-    val low = rememberScrollState()
-    BackHandler(enabled = advanced) { advanced = false }
-    if (advanced) SettingsPage("Advanced", low, { advanced = false }) {
+    var typed by rememberSaveable { mutableStateOf("") }
+    var sought by remember { mutableStateOf<String?>(null) }
+    var passenger by rememberSaveable { mutableStateOf(false) }
+    fun open(p: SettingsPart?, rare: Boolean = false, label: String? = null) { part = p; advanced = rare; sought = label; onPart(p) }
+    val places = SettingsPart.entries.associateWith { rememberScrollState() }
+    val first = rememberScrollState()
+    BackHandler(enabled = part != null) { open(null) }
+    if (moving && !passenger) return SettingsPage("Settings", first, onBack) {
         val c = LocalDmColors.current
-        offlineCard()
-        mapsCard()
-        Section("Online extras") {
-            Text(
-                "Optional. With your own key: live traffic on the roads, crashes and closures ahead, speed limits and lanes where the key gives them, arrival times with delays, online search, " +
-                    "and how many EV chargers are free. Keys stay on this phone. Without one, everything works offline.",
-                color = c.textMuted, fontSize = 14.sp,
-            )
-            KeyRow("TomTom key", v.tomtomKey, { k -> onChange { it.copy(tomtomKey = k) } }, testTomTom)
-            if (v.tomtomKey.isNotBlank() && keyUse.isNotBlank()) Text("Used this month on this phone: $keyUse.", color = c.textMuted, fontSize = 14.sp)
-            if (v.tomtomKey.isNotBlank() && compareLanes != null) CompareLanes(compareLanes)
-            KeyRow("HERE key (search only)", v.hereKey, { k -> onChange { it.copy(hereKey = k) } }, testHere)
-            KeyRow("National Highways key (closed motorways)", v.highwaysKey, { k -> onChange { it.copy(highwaysKey = k) } }, testHighways)
-            Text("Free, for \"Road and Lane Closures\". Closed motorways and big A roads in England, with or without a TomTom key. Where you go is not sent.", color = c.textMuted, fontSize = 13.sp)
-            if (v.highwaysKey.isNotBlank()) Text("Powered by National Highways' Transport Data Feeds.", color = c.textMuted, fontSize = 13.sp)
+        Section("For when you are parked") {
+            Text("Settings take a look and a think. Stop somewhere safe first.", color = c.text, fontSize = 16.sp)
+            TextButton(onClick = { passenger = true }) { Text("I am a passenger", color = c.route, fontSize = 16.sp) }
         }
-        Section("Weather on the way") {
-            Toggle("Warn about ice, snow, wind, rain and fog", v.weather) { on -> onChange { it.copy(weather = on) } }
-            Text("Needs a signal. Places along your route are sent to Open-Meteo, rounded to about two miles, and nothing about you. It is a forecast, not the state of the road.", color = c.textMuted, fontSize = 13.sp)
-            if (v.weather) Text("Weather data by Open-Meteo.com, CC BY 4.0", color = c.textMuted, fontSize = 13.sp)
-        }
-        Section("Free traffic news: London") {
-            Toggle("Crashes and closed roads in London", v.londonNews) { on -> onChange { it.copy(londonNews = on) } }
-            Text("No key needed. The list for all of London is fetched, so nobody learns where you go. With a TomTom key, TomTom's news is used instead.", color = c.textMuted, fontSize = 13.sp)
-            if (v.londonNews) Text("Powered by TfL Open Data. Contains OS data © Crown copyright and database rights.", color = c.textMuted, fontSize = 13.sp)
-        }
-        Section("Saved addresses") {
-            Text("Press and hold a point on the Home map to save a numbered address for offline search.",
-                color = c.textMuted, fontSize = 14.sp)
-            for (place in v.addresses) {
-                SavedLine("Address", place.name) { onChange { it.copy(addresses = it.addresses - place) } }
-            }
-        }
-        Section("Average speed") {
-            Text("Before driving, press and hold the start and end points on the Home map. DriveMate measures one saved section in that direction. The average is an estimate from GPS.",
-                color = c.textMuted, fontSize = 14.sp)
-            if (v.sectionFrom != null) {
-                SavedLine("Section", if (v.sectionTo != null) "Saved on this phone" else "Choose an end point") {
-                    onChange { it.copy(sectionFrom = null, sectionTo = null) }
-                }
-            }
-        }
-        Section("Arrival times") {
-            val n = v.driveRatios.size
-            val change = ((v.pace - 1) * 100).roundToInt()
-            Text(
-                if (n == 0) "Worked out from the roads, their lights and the time of day. DriveMate also learns from your own drives as you finish them, on this phone only."
-                else if (n < 8) "Learning from your drives: $n of the 8 needed before it changes any times. Kept on this phone only."
-                else "Learned from your last $n drives: " + when {
-                    change > 0 -> "$change% longer than usual."
-                    change < 0 -> "${-change}% shorter than usual."
-                    else -> "about as usual."
-                } + " Kept on this phone only.",
-                color = c.textMuted, fontSize = 14.sp,
-            )
-            for (line in arrivals) Text(line, color = c.text, fontSize = 14.sp)
-            if (n > 0) TextButton(onClick = { onChange { it.copy(driveRatios = emptyList()) } }) { Text("Start learning again", color = c.route) }
-        }
-        dashcamCard()
-        gpsCard()
-        Section("Drive logs (for testing)") {
-            // Map speed while the map is on screen (bundle 4, item 18). Target: no frame over 33 ms (30 fps or better).
-            var mapLine by remember { mutableStateOf("Map speed: shows here once the map has drawn.") }
-            LaunchedEffect(Unit) {
-                val memory = ArrayDeque<Tidying.Count>() // the last minute
-                while (true) {
-                    memory.addLast(Tidying.count())
-                    if (memory.size > 61) memory.removeFirst()
-                    val f = FrameStats.fps
-                    mapLine = if (f <= 0.0) "Map speed: shows here once the map has drawn."
-                        else "Map: %.0f frames a second, slowest frame %.0f ms, a new position drawn within %.0f ms (last 5 s)".format(f, FrameStats.worstMs, FrameStats.answerMs)
-                    val tidy = Tidying.words(memory.first(), memory.last())
-                    if (tidy.isNotEmpty()) mapLine += "\n$tidy"
-                    kotlinx.coroutines.delay(1000)
-                }
-            }
-            Text(mapLine, color = c.textMuted, fontSize = 13.sp)
-            Toggle("Record drives on this phone", v.recordDrives) { on -> onChange { it.copy(recordDrives = on) } }
-            Text("Where you were, what was shown and said, and how the phone did. Never sent anywhere. The last ten drives, for two weeks.", color = c.textMuted, fontSize = 13.sp)
-            TextButton(onClick = onReplay) { Text("Look at recorded drives", color = c.route, fontSize = 16.sp) }
-            val ctx = LocalContext.current
-            val latest = remember { TraceRecorder.latest(File(ctx.filesDir, TraceRecorder.DIR)) }
-            Text(if (latest == null) "No drive log yet." else "Latest: ${latest.name}", color = c.textMuted, fontSize = 13.sp)
-            if (latest != null) Box(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.action, RoundedCornerShape(12.dp))
-                    .clickable { shareTrace(ctx, latest) },
-                contentAlignment = Alignment.Center,
-            ) { Text("Share latest drive log", color = c.onAction, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-            // Crashes are kept on this phone only; the driver decides whether to share them.
-            val crash = remember { CrashLog.file(ctx).takeIf { it.exists() } }
-            Text(
-                if (crash == null) "Crash log: none. Nothing has crashed on this phone."
-                else "Crash log: ${crash.length() / 1000} KB, kept on this phone only.",
-                color = c.textMuted, fontSize = 13.sp,
-            )
-            if (crash != null) Box(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.surfaceLine, RoundedCornerShape(12.dp))
-                    .clickable { shareFile(ctx, crash, "text/plain", "Share crash log") },
-                contentAlignment = Alignment.Center,
-            ) { Text("Share crash log", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-        }
-        Section("About") {
-            Text("DriveMate $VERSION, engine ${Engine.version}. Our own GPS, routing, guidance and map, offline.", color = c.text, fontSize = 14.sp)
-            if (v.tomtomKey.isNotBlank()) Text("Live traffic © TomTom.", color = c.textMuted, fontSize = 13.sp)
-            Text(
-                "Map data © OpenStreetMap contributors. Contains OS data © Crown copyright and database right.",
-                color = c.textMuted, fontSize = 13.sp,
-            )
-        }
-    } else SettingsPage("Settings", high, onBack) {
+    }
+    val p = part
+    if (p == null) return SettingsPage("Settings", first, onBack) {
         val c = LocalDmColors.current
-        Section("Display & Layout", Glyph.Screen, Brand.Cobalt) {
-            Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (t in listOf(ThemeChoice.Auto, ThemeChoice.Day, ThemeChoice.Night)) ThemeTile(t, v.theme == t, Modifier.weight(1f)) { onChange { it.copy(theme = t) } }
-            }
-            Text("Auto: Day map from sunrise to sunset where you are, Night Blue after dark.", color = c.textMuted, fontSize = 13.sp)
-            Toggle("True black at night", v.blackNight) { on -> onChange { it.copy(blackNight = on) } }
-            Toggle("Stronger colours in bright sun", v.sunTheme) { on -> onChange { it.copy(sunTheme = on) } }
-            Toggle("Phone is on my right", v.sound(car).phoneOnRight) { on -> onChange { it.copy(cars = it.cars + (car.orEmpty() to it.sound(car).copy(phoneOnRight = on))) } }
-            Text("Puts the driving buttons on its left, where your hand is." + if (car == null) "" else " For $car.", color = c.textMuted, fontSize = 13.sp)
-        }
-        Section("Voice & Alerts", Glyph.Sound, Brand.EmeraldDeep) {
-            Toggle("Spoken directions", v.voice) { on -> onChange { it.copy(voice = on) } }
-            Toggle("Speed camera warnings", v.cameraWarnings) { on -> onChange { it.copy(cameraWarnings = on) } }
-            Toggle("Say very sharp bends", v.sayBends) { on -> onChange { it.copy(sayBends = on) } }
-        }
-        Section("Car & Sound", Glyph.Car, Brand.Violet) {
-            val now = v.sound(car)
-            fun set(s: CarSound) = onChange { it.copy(cars = it.cars + (car.orEmpty() to s)) }
-            Text(if (car == null) "No car connected: this is for the phone by itself. Connect a car by Bluetooth to set that car." else "For $car, remembered for next time.",
-                color = c.textMuted, fontSize = 14.sp)
-            Choice(listOf(Output.Automatic to "Automatic", Output.PhoneSpeaker to "Phone speaker", Output.BluetoothMedia to "Bluetooth, like music", Output.BluetoothCall to "Bluetooth, like a phone call"),
-                now.output) { set(now.copy(output = it, leadMs = null)) }
-            Text("Like a phone call: for cars that only play directions over the radio that way.", color = c.textMuted, fontSize = 13.sp)
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Wait before speaking", color = c.text, fontSize = 16.sp)
-                    Text("%.1f seconds. More if the first word is cut off.".format(now.lead / 1000.0), color = c.textMuted, fontSize = 13.sp)
-                }
-                TextButton(enabled = now.lead > 0, onClick = { set(now.copy(leadMs = now.lead - 100)) }) { Text("Less", color = c.route) }
-                TextButton(enabled = now.lead < CarSound.MAX_LEAD_MS, onClick = { set(now.copy(leadMs = now.lead + 100)) }) { Text("More", color = c.route) }
-            }
-            TextButton(onClick = onTrySound) { Text("Hear it", color = c.route) }
-            Toggle("Pause podcasts while speaking", v.pausePodcasts) { on -> onChange { it.copy(pausePodcasts = on) } }
-            Text("Music goes quieter instead.", color = c.textMuted, fontSize = 13.sp)
-            Text("During a phone call", color = c.text, fontSize = 16.sp)
-            Choice(listOf(InCalls.Silent to "Show only", InCalls.Vibrate to "Show and vibrate", InCalls.Speak to "Speak as usual"), v.inCalls) { x -> onChange { it.copy(inCalls = x) } }
-            Toggle("Music buttons while driving", v.musicStrip) { on -> onChange { it.copy(musicStrip = on) }; if (on && !musicAllowed) onAllowMusic() }
-            if (v.musicStrip && !musicAllowed) {
-                Text("Android asks you to allow \"notification access\" for this. DriveMate uses it only for the name of what is playing and its buttons, and reads no notifications.",
-                    color = c.textMuted, fontSize = 13.sp)
-                TextButton(onClick = onAllowMusic) { Text("Allow it", color = c.route) }
-            }
-        }
-        VehicleSection(v.vehicle) { x -> onChange { it.copy(vehicle = x) } }
-        Section("Routes", Glyph.Route, Color(0xFFB45309)) {
-            Toggle("Avoid motorways", v.avoidMotorways) { on -> onChange { it.copy(avoidMotorways = on) } }
-            Toggle("Avoid tolls", v.avoidTolls) { on -> onChange { it.copy(avoidTolls = on) } }
-            Toggle("Avoid ferries", v.avoidFerries) { on -> onChange { it.copy(avoidFerries = on) } }
-        }
-        Section("Places", Glyph.Pin, Brand.Cobalt) {
-            SavedLine("Home", v.home?.let { "${it.name}${if (it.area.isNotEmpty()) ", " + it.area else ""}" }) { onChange { it.copy(home = null) } }
-            SavedLine("Work", v.work?.let { "${it.name}${if (it.area.isNotEmpty()) ", " + it.area else ""}" }) { onChange { it.copy(work = null) } }
-            if (v.recents.isNotEmpty()) {
-                TextButton(onClick = { onChange { it.copy(recents = emptyList()) } }) { Text("Clear recent places", color = c.route) }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).clickable(role = Role.Button) { advanced = true }.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Badge(Glyph.Cog, Color(0xFF475569))
-            Column(Modifier.weight(1f)) {
-                Text("Advanced", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Maps and offline data, traffic keys, weather, dashcam, GPS check, drive logs", color = c.textMuted, fontSize = 14.sp)
-            }
-            GlyphIcon(Glyph.Chevron, c.textMuted, 20.dp)
+        androidx.compose.material3.OutlinedTextField(typed, { typed = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Find a setting") },
+            leadingIcon = { GlyphIcon(Glyph.Search, c.textMuted, 20.dp) },
+            trailingIcon = if (typed.isEmpty()) null else ({ RoundButton(Glyph.Close, "Clear the search", 48.dp) { typed = "" } }))
+        if (typed.isNotBlank()) {
+            val found = findSettings(typed)
+            if (found.isEmpty()) Text("Nothing by that name. Try another word.", color = c.textMuted, fontSize = 15.sp)
+            for (e in found) PartRow(e.label, e.part.title + if (e.advanced) ", under Advanced" else "", null, Color.Unspecified) { open(e.part, e.advanced, e.label) }
+        } else for (x in SettingsPart.entries) {
+            val (g, colour) = x.look()
+            PartRow(x.title, x.about, g, colour) { open(x) }
         }
         Text("DriveMate $VERSION", color = c.textMuted, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
     }
+    androidx.compose.runtime.CompositionLocalProvider(LocalSought provides sought) {
+        SettingsPage(p.title, places.getValue(p), { open(null) }) {
+            val c = LocalDmColors.current
+            when (p) {
+                SettingsPart.Display -> {
+                    Section("Day, night or auto", Glyph.Screen, Brand.Cobalt) {
+                        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (t in listOf(ThemeChoice.Auto, ThemeChoice.Day, ThemeChoice.Night)) ThemeTile(t, v.theme == t, Modifier.weight(1f)) { onChange { it.copy(theme = t) } }
+                        }
+                        Text("Auto: Day map from sunrise to sunset where you are, Night Blue after dark.", color = c.textMuted, fontSize = 13.sp)
+                    }
+                    Section("Distance units", Glyph.Route, Brand.Cobalt) {
+                        Choice(listOf(false to "Miles and yards", true to "Kilometres and metres"), v.kilometres) { x -> onChange { it.copy(kilometres = x) } }
+                        Text("On the screen, in the voice and in the car. Speeds stay in miles an hour, as on the signs.", color = c.textMuted, fontSize = 13.sp)
+                    }
+                    Section("Phone is on my right", untitled = true) {
+                        Toggle("Phone is on my right", v.sound(car).phoneOnRight) { on -> onChange { it.copy(cars = it.cars + (car.orEmpty() to it.sound(car).copy(phoneOnRight = on))) } }
+                        Text("Puts the driving buttons on its left, where your hand is." + if (car == null) "" else " For $car.", color = c.textMuted, fontSize = 13.sp)
+                    }
+                    Advanced(advanced, { advanced = !advanced }) {
+                        Section("True black at night", untitled = true) { Toggle("True black at night", v.blackNight) { on -> onChange { it.copy(blackNight = on) } } }
+                        Section("Stronger colours in bright sun", untitled = true) { Toggle("Stronger colours in bright sun", v.sunTheme) { on -> onChange { it.copy(sunTheme = on) } } }
+                        Section("Less movement of the map", untitled = true) {
+                            Toggle("Less movement of the map", v.calmMap) { on -> onChange { it.copy(calmMap = on) } }
+                            Text("One tilt all the way and slower zooming. Also on when Android's animations are off.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                    }
+                }
+                SettingsPart.Navigation -> {
+                    VehicleSection(v.vehicle) { x -> onChange { it.copy(vehicle = x) } }
+                    Section("Avoid", Glyph.Route, Color(0xFFB45309)) {
+                        Toggle("Avoid motorways", v.avoidMotorways) { on -> onChange { it.copy(avoidMotorways = on) } }
+                        Toggle("Avoid tolls", v.avoidTolls) { on -> onChange { it.copy(avoidTolls = on) } }
+                        Toggle("Avoid ferries", v.avoidFerries) { on -> onChange { it.copy(avoidFerries = on) } }
+                        Text("Used only where there is no other way. Limits and bans for your vehicle are not a choice: they always count.", color = c.textMuted, fontSize = 13.sp)
+                    }
+                    Section("Home and Work", Glyph.Pin, Brand.Cobalt) {
+                        SavedLine("Home", v.home?.let { "${it.name}${if (it.area.isNotEmpty()) ", " + it.area else ""}" }) { onChange { it.copy(home = null) } }
+                        SavedLine("Work", v.work?.let { "${it.name}${if (it.area.isNotEmpty()) ", " + it.area else ""}" }) { onChange { it.copy(work = null) } }
+                        if (v.recents.isNotEmpty()) {
+                            TextButton(onClick = { onChange { it.copy(recents = emptyList()) } }) { Text("Clear recent places", color = c.route) }
+                        }
+                    }
+                    Advanced(advanced, { advanced = !advanced }) {
+                        Section("Which way is picked first") {
+                            Choice(com.drivemate.app.data.RouteGoal.entries.map { it to it.label }, v.goal) { x -> onChange { it.copy(goal = x) } }
+                            Text("The shortest and the thriftiest are looked for road by road, among ways that take no more than two fifths longer, and ten minutes. The fuel is worked out from speed, bends, hills and the kind of vehicle: an estimate to choose by, not litres. For a very long trip it can be too much to look at: then you get the quickest, and it says so.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        EvSection(v.ev) { x -> onChange { it.copy(ev = x) } }
+                        Section("Live traffic keys") {
+                            Text(
+                                "Optional. With your own key: live traffic on the roads, crashes and closures ahead, speed limits and lanes where the key gives them, arrival times with delays, online search, " +
+                                    "and how many EV chargers are free. Keys stay on this phone. Without one, everything works offline.",
+                                color = c.textMuted, fontSize = 14.sp,
+                            )
+                            KeyRow("TomTom key", v.tomtomKey, { k -> onChange { it.copy(tomtomKey = k) } }, testTomTom)
+                            if (v.tomtomKey.isNotBlank() && keyUse.isNotBlank()) Text("Used this month on this phone: $keyUse.", color = c.textMuted, fontSize = 14.sp)
+                            if (v.tomtomKey.isNotBlank() && compareLanes != null) CompareLanes(compareLanes)
+                            KeyRow("HERE key (search only)", v.hereKey, { k -> onChange { it.copy(hereKey = k) } }, testHere)
+                            KeyRow("National Highways key (closed motorways)", v.highwaysKey, { k -> onChange { it.copy(highwaysKey = k) } }, testHighways)
+                            Text("Free, for \"Road and Lane Closures\". Closed motorways and big A roads in England, with or without a TomTom key. Where you go is not sent.", color = c.textMuted, fontSize = 13.sp)
+                            if (v.highwaysKey.isNotBlank()) Text("Powered by National Highways' Transport Data Feeds.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        Section("Free traffic news: London") {
+                            Toggle("Crashes and closed roads in London", v.londonNews) { on -> onChange { it.copy(londonNews = on) } }
+                            Text("No key needed. The list for all of London is fetched, so nobody learns where you go. With a TomTom key, TomTom's news is used instead.", color = c.textMuted, fontSize = 13.sp)
+                            if (v.londonNews) Text("Powered by TfL Open Data. Contains OS data © Crown copyright and database rights.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        Section("Saved addresses") {
+                            Text("Press and hold a point on the Home map to save a numbered address for offline search.",
+                                color = c.textMuted, fontSize = 14.sp)
+                            for (place in v.addresses) {
+                                SavedLine("Address", place.name) { onChange { it.copy(addresses = it.addresses - place) } }
+                            }
+                        }
+                        Section("Average speed") {
+                            Text("Before driving, press and hold the start and end points on the Home map. DriveMate measures one saved section in that direction. The average is an estimate from GPS.",
+                                color = c.textMuted, fontSize = 14.sp)
+                            if (v.sectionFrom != null) {
+                                SavedLine("Section", if (v.sectionTo != null) "Saved on this phone" else "Choose an end point") {
+                                    onChange { it.copy(sectionFrom = null, sectionTo = null) }
+                                }
+                            }
+                        }
+                        Section("Arrival times") {
+                            val n = v.driveRatios.size
+                            val change = ((v.pace - 1) * 100).roundToInt()
+                            Text(
+                                if (n == 0) "Worked out from the roads, their lights and the time of day. DriveMate also learns from your own drives as you finish them, on this phone only."
+                                else if (n < 8) "Learning from your drives: $n of the 8 needed before it changes any times. Kept on this phone only."
+                                else "Learned from your last $n drives: " + when {
+                                    change > 0 -> "$change% longer than usual."
+                                    change < 0 -> "${-change}% shorter than usual."
+                                    else -> "about as usual."
+                                } + " Kept on this phone only.",
+                                color = c.textMuted, fontSize = 14.sp,
+                            )
+                            for (line in arrivals) Text(line, color = c.text, fontSize = 14.sp)
+                            if (n > 0) TextButton(onClick = { onChange { it.copy(driveRatios = emptyList()) } }) { Text("Start learning again", color = c.route) }
+                        }
+                    }
+                }
+                SettingsPart.Voice -> {
+                    Section("Spoken directions", Glyph.Sound, Brand.EmeraldDeep) {
+                        val now = if (!v.voice) 2 else if (v.brief) 1 else 0
+                        Choice(listOf(0 to "All", 1 to "Brief", 2 to "Mute"), now) { x -> onChange { it.copy(voice = x != 2, brief = if (x == 2) it.brief else x == 1) } }
+                        Text(when (now) {
+                            0 -> "Everything: early calls, lanes, lower limits and long stretches."
+                            1 -> "One call to get ready and one at the turn, with the lanes, cameras, queues and closed roads. The rest is on the screen."
+                            else -> "Nothing is said and nothing chimes, warnings too. All of it stays on the screen."
+                        }, color = c.textMuted, fontSize = 13.sp)
+                    }
+                    Section("Speed camera warnings", untitled = true) {
+                        Toggle("Speed camera warnings", v.cameraWarnings) { on -> onChange { it.copy(cameraWarnings = on) } }
+                        Text("Fixed cameras and average-speed sections that are on the map. There can be others.", color = c.textMuted, fontSize = 13.sp)
+                    }
+                    PartRow("Where directions come out", "Now: ${v.sound(car).output.label}. In Car & Sound", Glyph.Car, Brand.Violet) { open(SettingsPart.Car, false, "Navigation voice output") }
+                    Advanced(advanced, { advanced = !advanced }) {
+                        Section("Say very sharp bends", untitled = true) {
+                            Toggle("Say very sharp bends", v.sayBends) { on -> onChange { it.copy(sayBends = on) } }
+                            Text("Not with Brief. They are always on the screen.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        Section("Remind me to take a break", untitled = true) {
+                            Toggle("Remind me to take a break", v.breakReminder) { on -> onChange { it.copy(breakReminder = on) } }
+                            Text("After two hours of driving, as the Highway Code says: stop for 15 minutes. A stop of 15 minutes starts the time again.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        Section("During a phone call") {
+                            Choice(listOf(InCalls.Silent to "Show only", InCalls.Vibrate to "Show and vibrate", InCalls.Speak to "Speak as usual"), v.inCalls) { x -> onChange { it.copy(inCalls = x) } }
+                        }
+                        Section("Weather on the way") {
+                            Toggle("Warn about ice, snow, wind, rain and fog", v.weather) { on -> onChange { it.copy(weather = on) } }
+                            Text("Needs a signal. Places along your route are sent to Open-Meteo, rounded to about two miles, and nothing about you. It is a forecast, not the state of the road.", color = c.textMuted, fontSize = 13.sp)
+                            if (v.weather) Text("Weather data by Open-Meteo.com, CC BY 4.0", color = c.textMuted, fontSize = 13.sp)
+                        }
+                    }
+                }
+                SettingsPart.Car -> {
+                    val now = v.sound(car)
+                    fun set(s: CarSound) = onChange { it.copy(cars = it.cars + (car.orEmpty() to s)) }
+                    Section("Navigation voice output", Glyph.Sound, Brand.Violet) {
+                        Text(if (car == null) "No car connected: this is for the phone by itself. Connect a car by Bluetooth to set that car." else "For $car, remembered for next time.",
+                            color = c.textMuted, fontSize = 14.sp)
+                        // One that is not connected cannot be picked, unless it is the one picked already.
+                        val can = Output.entries.associateWith(canPlay)
+                        Choice(Output.entries.map { it to it.label }, now.output, enabled = { can.getValue(it) || it == now.output }, note = { if (can.getValue(it)) "" else "Not connected" }) { set(now.copy(output = it, leadMs = null)) }
+                        Text("Like a phone call: for cars that only play directions over the radio that way.", color = c.textMuted, fontSize = 13.sp)
+                        val at = playsAt()
+                        if (at.isNotEmpty()) Text("Plays at the moment: $at", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        TextButton(onClick = onTrySound) { Text("Hear it", color = c.route) }
+                    }
+                    Section("Music", Glyph.Play, Brand.EmeraldDeep) {
+                        Toggle("Pause podcasts while speaking", v.pausePodcasts) { on -> onChange { it.copy(pausePodcasts = on) } }
+                        Text("Music goes quieter instead.", color = c.textMuted, fontSize = 13.sp)
+                        Toggle("Music buttons while driving", v.musicStrip) { on -> onChange { it.copy(musicStrip = on) }; if (on && !musicAllowed) onAllowMusic() }
+                        if (v.musicStrip && !musicAllowed) {
+                            Text("Android asks you to allow \"notification access\" for this. DriveMate uses it only for the name of what is playing and its buttons, and reads no notifications.",
+                                color = c.textMuted, fontSize = 13.sp)
+                            TextButton(onClick = onAllowMusic) { Text("Allow it", color = c.route) }
+                        }
+                    }
+                    Advanced(advanced, { advanced = !advanced }) {
+                        Section("Wait before speaking") {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("%.1f seconds. More if the first word is cut off.".format(now.lead / 1000.0), color = c.textMuted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                TextButton(enabled = now.lead > 0, onClick = { set(now.copy(leadMs = now.lead - 100)) }) { Text("Less", color = c.route) }
+                                TextButton(enabled = now.lead < CarSound.MAX_LEAD_MS, onClick = { set(now.copy(leadMs = now.lead + 100)) }) { Text("More", color = c.route) }
+                            }
+                        }
+                        Section("When it is not connected") {
+                            Text("What to do when the output picked above has gone.", color = c.textMuted, fontSize = 13.sp)
+                            Choice(Fallback.entries.map { it to it.label }, now.fallback) { set(now.copy(fallback = it)) }
+                        }
+                        if (car != null) Section("Ask when this car connects") {
+                            Toggle("Ask to open DriveMate when $car connects", car in v.askWhenConnected) { on -> onAskWhenConnected(car, on) }
+                            Text("A notification to tap. Nothing starts by itself. Android asks for the \"nearby devices\" permission to know which car it is.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        Section("Where you park") {
+                            Toggle("Remember it at the end of a drive", v.rememberCar) { on -> onChange { it.copy(rememberCar = on) } }
+                            Toggle("And when the car's Bluetooth goes", v.parkOnDisconnect) { on -> onChange { it.copy(parkOnDisconnect = on) } }
+                            Text("Only when GPS is sure of the place and the car stands still. On this phone only.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        Sought("Dashcam") { dashcamCard() }
+                    }
+                }
+                SettingsPart.System -> {
+                    Sought("Maps on this phone") { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { offlineCard(); mapsCard() } }
+                    Sought("Privacy") { privacyCard() }
+                    Advanced(advanced, { advanced = !advanced }) {
+                        Sought("GPS check") { gpsCard() }
+                        Section("Drive logs") {
+                            // Map speed while the map is on screen (bundle 4, item 18). Target: no frame over 33 ms (30 fps or better).
+                            var mapLine by remember { mutableStateOf("Map speed: shows here once the map has drawn.") }
+                            LaunchedEffect(Unit) {
+                                val memory = ArrayDeque<Tidying.Count>() // the last minute
+                                while (true) {
+                                    memory.addLast(Tidying.count())
+                                    if (memory.size > 61) memory.removeFirst()
+                                    val f = FrameStats.fps
+                                    mapLine = if (f <= 0.0) "Map speed: shows here once the map has drawn."
+                                        else "Map: %.0f frames a second, slowest frame %.0f ms, a new position drawn within %.0f ms (last 5 s)".format(f, FrameStats.worstMs, FrameStats.answerMs)
+                                    val tidy = Tidying.words(memory.first(), memory.last())
+                                    if (tidy.isNotEmpty()) mapLine += "\n$tidy"
+                                    kotlinx.coroutines.delay(1000)
+                                }
+                            }
+                            Text(mapLine, color = c.textMuted, fontSize = 13.sp)
+                            Toggle("Record drives on this phone", v.recordDrives) { on -> onChange { it.copy(recordDrives = on) } }
+                            Text("Where you were, what was shown and said, and how the phone did. Never sent anywhere. The last ten drives, for two weeks.", color = c.textMuted, fontSize = 13.sp)
+                            TextButton(onClick = onReplay) { Text("Look at recorded drives", color = c.route, fontSize = 16.sp) }
+                            val ctx = LocalContext.current
+                            val scope = androidx.compose.runtime.rememberCoroutineScope()
+                            val latest = remember { TraceRecorder.latest(File(ctx.filesDir, TraceRecorder.DIR)) }
+                            Text(if (latest == null) "No drive log yet." else "Latest: ${latest.name}", color = c.textMuted, fontSize = 13.sp)
+                            if (latest != null) Box(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.action, RoundedCornerShape(12.dp))
+                                    .clickable { shareTrace(ctx, latest) },
+                                contentAlignment = Alignment.Center,
+                            ) { Text("Share latest drive log", color = c.onAction, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                            if (latest != null) {
+                                TextButton(onClick = { scope.launch { com.drivemate.app.location.Gpx.of(latest)?.let { shareFile(ctx, it, "application/gpx+xml", "Share the track") } } }) { Text("Share it as a GPX track", color = c.route, fontSize = 16.sp) }
+                                Text("A log and a track show where you were, to the metre. They go only where you send them.", color = c.textMuted, fontSize = 13.sp)
+                            }
+                            // Crashes are kept on this phone only; the driver decides whether to share them.
+                            val crash = remember { CrashLog.file(ctx).takeIf { it.exists() } }
+                            Text(
+                                if (crash == null) "Crash log: none. Nothing has crashed on this phone."
+                                else "Crash log: ${crash.length() / 1000} KB, kept on this phone only.",
+                                color = c.textMuted, fontSize = 13.sp,
+                            )
+                            if (crash != null) Box(
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.surfaceLine, RoundedCornerShape(12.dp))
+                                    .clickable { shareFile(ctx, crash, "text/plain", "Share crash log") },
+                                contentAlignment = Alignment.Center,
+                            ) { Text("Share crash log", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                        }
+                        Section("About") {
+                            Text("DriveMate $VERSION, engine ${Engine.version}. Our own GPS, routing, guidance and map, offline.", color = c.text, fontSize = 14.sp)
+                            if (v.tomtomKey.isNotBlank()) Text("Live traffic © TomTom.", color = c.textMuted, fontSize = 13.sp)
+                            Text(
+                                "Map data © OpenStreetMap contributors. Contains OS data © Crown copyright and database right.",
+                                color = c.textMuted, fontSize = 13.sp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun SettingsPart.look(): Pair<Glyph, Color> = when (this) {
+    SettingsPart.Display -> Glyph.Screen to Brand.Cobalt
+    SettingsPart.Navigation -> Glyph.Route to Color(0xFFB45309)
+    SettingsPart.Voice -> Glyph.Sound to Brand.EmeraldDeep
+    SettingsPart.Car -> Glyph.Car to Brand.Violet
+    SettingsPart.System -> Glyph.Cog to Color(0xFF475569)
+}
+
+/** The rare ones of a part, folded away. */
+@Composable
+private fun Advanced(open: Boolean, onToggle: () -> Unit, cards: @Composable () -> Unit) {
+    val c = LocalDmColors.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).clickable(role = Role.Button, onClickLabel = if (open) "Fold away" else "Show", onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Advanced", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(if (open) "Hide" else "Show", color = c.route, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+    if (open) Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { cards() }
+}
+
+/** A row that opens something. */
+@Composable
+private fun PartRow(title: String, about: String, g: Glyph?, colour: Color, onClick: () -> Unit) {
+    val c = LocalDmColors.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).clickable(role = Role.Button, onClick = onClick).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (g != null) Badge(g, colour)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(about, color = c.textMuted, fontSize = 14.sp)
+        }
+        GlyphIcon(Glyph.Chevron, c.textMuted, 20.dp)
+    }
+}
+
+/** Comes into view, with a thick edge, when it is what was looked for. */
+@Composable
+private fun Sought(label: String, content: @Composable () -> Unit) {
+    val c = LocalDmColors.current
+    val here = LocalSought.current == label
+    val into = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(here) { if (here) { kotlinx.coroutines.delay(100); into.bringIntoView() } }
+    Box(Modifier.bringIntoViewRequester(into).then(if (here) Modifier.border(3.dp, c.route, RoundedCornerShape(16.dp)) else Modifier)) { content() }
 }
 
 /** This app's own version, with the number each test build has. */
@@ -340,13 +538,13 @@ private fun ThemeTile(t: ThemeChoice, on: Boolean, modifier: Modifier, onClick: 
 }
 
 @Composable
-private fun Section(title: String, g: Glyph? = null, colour: Color = Color.Unspecified, content: @Composable () -> Unit) {
+private fun Section(title: String, g: Glyph? = null, colour: Color = Color.Unspecified, /** Its one switch says it already. */ untitled: Boolean = false, content: @Composable () -> Unit) = Sought(title) {
     val c = LocalDmColors.current
     Column(
         Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(16.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!untitled) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (g != null) Badge(g, colour)
             Text(title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
@@ -375,12 +573,13 @@ internal fun DmSwitch(on: Boolean, onToggle: ((Boolean) -> Unit)?) {
 
 /** One of a few, each on its own line. */
 @Composable
-internal fun <T> Choice(all: List<Pair<T, String>>, now: T, onPick: (T) -> Unit) {
+internal fun <T> Choice(all: List<Pair<T, String>>, now: T, enabled: (T) -> Boolean = { true }, /** Why one cannot be picked, beside it. */ note: (T) -> String = { "" }, onPick: (T) -> Unit) {
     val c = LocalDmColors.current
     Column {
-        for ((x, label) in all) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onPick(x) }, verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = x == now, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = c.route, unselectedColor = c.textMuted))
-            Text(label, color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 10.dp))
+        for ((x, label) in all) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(x == now, enabled = enabled(x), role = Role.RadioButton) { onPick(x) }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = x == now, onClick = null, enabled = enabled(x), colors = RadioButtonDefaults.colors(selectedColor = c.route, unselectedColor = c.textMuted))
+            Text(label, color = if (enabled(x)) c.text else c.textMuted, fontSize = 16.sp, modifier = Modifier.weight(1f).padding(start = 10.dp))
+            if (note(x).isNotEmpty()) Text(note(x), color = c.textMuted, fontSize = 13.sp)
         }
     }
 }
@@ -520,4 +719,22 @@ private fun Size(label: String, value: String, less: () -> Unit, more: () -> Uni
         TextButton(onClick = less) { Text("Less", color = c.route) }
         TextButton(onClick = more) { Text("More", color = c.route) }
     }
+}
+
+/** What the driver says of the battery: the car itself cannot be asked. */
+@Composable
+private fun EvSection(e: com.drivemate.app.data.EvRange, onChange: (com.drivemate.app.data.EvRange) -> Unit) = Section("Electric range") {
+    val c = LocalDmColors.current
+    fun miles(m: Int) = if (m == 0) "Not set" else "$m miles" + if (Engine.kilometres) " (${(m * 1.609344).roundToInt()} km)" else ""
+    Size("On a full battery, as you find it", miles(e.fullMiles), { onChange(e.copy(fullMiles = if (e.fullMiles <= 40) 0 else e.fullMiles - 10)) }) { onChange(e.copy(fullMiles = if (e.fullMiles == 0) 150 else minOf(600, e.fullMiles + 10))) }
+    if (e.set) {
+        val now = System.currentTimeMillis()
+        Size("In the battery now", "${e.chargePct}%" + if (e.old(now)) ", from a while ago" else "", { onChange(e.copy(chargePct = maxOf(0, e.chargePct - 5), chargeAtMs = now)) }) { onChange(e.copy(chargePct = minOf(100, e.chargePct + 5), chargeAtMs = now)) }
+        Size("Always keep", "${e.reservePct}%", { onChange(e.copy(reservePct = maxOf(5, e.reservePct - 5))) }) { onChange(e.copy(reservePct = minOf(50, e.reservePct + 5))) }
+        Size("The battery holds", "${e.batteryKwh} kWh", { onChange(e.copy(batteryKwh = maxOf(10, e.batteryKwh - 5))) }) { onChange(e.copy(batteryKwh = minOf(200, e.batteryKwh + 5))) }
+        Size("Charges at up to", "${e.mostKw} kW", { onChange(e.copy(mostKw = maxOf(20, e.mostKw - 10))) }) { onChange(e.copy(mostKw = minOf(350, e.mostKw + 10))) }
+        Text("Plug", color = c.text, fontSize = 16.sp)
+        Choice(com.drivemate.app.data.EvRange.Plug.entries.map { it to it.label }, e.plug) { onChange(e.copy(plug = it)) }
+    }
+    Text("For an electric car, set above. DriveMate cannot read your car: what it says about range is worked out from these figures with 12% taken off, and is an estimate. Cold, wind and speed take more.", color = c.textMuted, fontSize = 13.sp)
 }

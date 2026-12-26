@@ -74,16 +74,33 @@ trap 'kill $FIXES 2>/dev/null || true; adb logcat -d > logcat.txt 2>/dev/null ||
 tap "Settings" ui.xml
 sleep 2
 read -r W H < <(adb shell wm size | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
-# Rare settings, with the GPS check, are a page of their own at the end of the first.
-: > ui1.xml
-for k in $(seq 1 24); do
-  adb shell uiautomator dump /sdcard/ui1.xml > /dev/null
-  adb shell cat /sdcard/ui1.xml > ui1one.xml; cat ui1one.xml >> ui1.xml
-  grep -q 'text="Advanced"' ui1one.xml && break
-  adb shell input swipe $((W / 2)) $((H * 75 / 100)) $((W / 2)) $((H * 40 / 100)) 1000
-  sleep 1
-done
-grep -q "Avoid motorways" ui1.xml || { echo "Settings not shown"; exit 1; }
+# Scrolls down until the words are there; what is on the screen then is in the file.
+bring() { # file, words
+  local k
+  for k in $(seq 1 24); do
+    adb shell uiautomator dump /sdcard/bring.xml > /dev/null 2>&1 || true
+    adb shell cat /sdcard/bring.xml > "$1" 2>/dev/null || true
+    grep -q "$2" "$1" && return 0
+    adb shell input swipe $((W / 2)) $((H * 75 / 100)) $((W / 2)) $((H * 40 / 100)) 1000
+    sleep 1
+  done
+  echo "Not found by scrolling: $2. There was:"; grep -o 'text="[^"]\+"' "$1" | tail -30
+  return 1
+}
+# Five parts, each a page of its own. (uiautomator writes & as &amp;.)
+bring ui1.xml "Navigation &amp; Routing"
+tap "Navigation &amp; Routing" ui1.xml
+sleep 2
+bring ui1.xml "Avoid motorways"
+grep -q "Avoid motorways" ui1.xml || { echo "Settings not shown"; grep -o 'text="[^"]\+"' ui1.xml | tail -30; exit 1; }
+adb shell input keyevent 4
+# The GPS check is a rare one, folded away under Advanced on the last part.
+sleep 2
+bring ui1one.xml "Offline Maps &amp; System"
+tap "Offline Maps &amp; System" ui1one.xml
+sleep 2
+bring ui1one.xml 'text="Advanced"'
+grep -q 'text="Advanced"' ui1one.xml || { echo "No Advanced in Settings"; grep -o 'text="[^"]\+"' ui1one.xml | tail -30; exit 1; }
 tap "Advanced" ui1one.xml
 sleep 2
 : > ui2.xml

@@ -93,7 +93,7 @@ class RealRoadPreviewTest {
                             val f = System.getenv("DM_SHOTS")?.let { File(it, "$map.png") }?.takeIf { map.isNotEmpty() && it.exists() }
                             Box(m) { if (f != null) Image(BitmapFactory.decodeFile(f.path).asImageBitmap(), null, m, contentScale = ContentScale.FillBounds) }
                         },
-                        preview = RoutingController.Preview(to = to, plan = plan, selected = picked, planning = false, stop = stop, traffic = traffic),
+                        preview = RoutingController.Preview(to = to, plan = plan, selected = picked, planning = false, stops = listOfNotNull(stop), traffic = traffic),
                         startError = null,
                         onSelect = onSelect,
                         onGo = onGo,
@@ -103,7 +103,7 @@ class RealRoadPreviewTest {
                         placeOf = { p -> FloatArray(p.size) { i -> ((if (i % 2 == 0) (p[i + 1] + 2.675) / 0.075 * w else (51.232 - p[i - 1]) / 0.047 * (h * 0.5)) * rule.density.density).toFloat() } },
                         turns = { plan.steps(picked, core, ways, 0) },
                         choices = listOf(RouteChoice("Avoid tolls", tolls) { tolls = !tolls }, RouteChoice("Avoid motorways", false) {}, RouteChoice("Avoid ferries", false) {}, RouteChoice("Keep out of paid zones", false) {}),
-                        onAddStop = { stop = SavedPlace("Costa Drive Thru", "Wells", 51.21, -2.64) }, onRemoveStop = { stop = null },
+                        onAddStop = { stop = SavedPlace("Costa Drive Thru", "Wells", 51.21, -2.64) }, onStops = { stop = it.firstOrNull() },
                     )
                 }
             }
@@ -140,9 +140,9 @@ class RealRoadPreviewTest {
         assertTrue("the routes get at least 40% of the height: $room", 1 - room.first - room.second > 0.4f && room.third == 0f)
         rule.onNodeWithText("Avoid tolls").assertIsOff().performClick().assertIsOn()
         rule.onNodeWithText("Add stop").performClick()
-        rule.onNodeWithText("By way of Costa Drive Thru").assertIsDisplayed()
-        rule.onNodeWithText("Change stop").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Remove the stop").performClick()
+        rule.onNodeWithText("Costa Drive Thru").assertIsDisplayed()
+        rule.onNodeWithText("Add stop").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Remove the stop Costa Drive Thru").performClick()
         rule.onNodeWithText("Add stop").assertIsDisplayed()
         rule.onNodeWithContentDescription("Route options").performClick()
         rule.onNodeWithText("Keep out of paid zones").performScrollTo().assertIsDisplayed()

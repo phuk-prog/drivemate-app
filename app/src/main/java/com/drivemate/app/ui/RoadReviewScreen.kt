@@ -43,8 +43,8 @@ import com.drivemate.app.data.RoadReviews
 import com.drivemate.app.ui.theme.LocalDmColors
 
 /**
- * After a drive: the places where the maps disagree, one at a time. It asks what the driver saw and never says
- * what the online service has there, so the answer is the driver's own.
+ * After a drive: the places on it where the maps disagree, one at a time. What each of them says stands side by side, and a tap says
+ * which is right; when neither is, the driver says what it was.
  */
 @Composable
 fun RoadReviewScreen(waiting: List<RoadReviews.Item>, onLimit: (RoadReviews.Item, Int) -> Unit, onLanes: (RoadReviews.Item, String) -> Unit,
@@ -72,16 +72,56 @@ fun RoadReviewScreen(waiting: List<RoadReviews.Item>, onLimit: (RoadReviews.Item
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(p.road.ifBlank { "A road with no name" }, color = c.text, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
                 Text("Going ${compassWord(p.headingDeg)}" + when {
+                    item.both -> if (p.lanes) ". The lanes just before the junction." else ". For ${distanceText(p.metres)}."
                     p.lanes && p.mapLanes.isEmpty() -> ". Our map has no lanes here."
                     p.lanes -> ". The maps disagree about the lanes."
                     p.mapMph > 0 -> ". Our map says ${p.mapMph} mph, but the maps disagree."
                     else -> ". Our map has no speed limit here."
                 }, color = c.textMuted, fontSize = 15.sp)
             }
-            if (p.lanes) Lanes(item, onLanes) else Limits(item, onLimit)
+            var neither by remember(item) { mutableStateOf(false) }
+            if (item.both && !neither) {
+                Text("Which is right?", color = c.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                if (p.lanes) {
+                    Says("DriveMate's map", if (p.mapLanes.isEmpty()) null else ({ onLanes(item, p.mapLanes) })) { LaneRow(p.mapLanes) }
+                    Says("TomTom", { onLanes(item, p.theirLanes) }) { LaneRow(p.theirLanes) }
+                } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Says("DriveMate's map", if (p.mapMph == 0) null else ({ onLimit(item, p.mapMph) }), Modifier.weight(1f)) { if (p.mapMph > 0) LimitSign(p.mapMph, 96) else Text("No limit", color = c.textMuted, fontSize = 17.sp) }
+                    Says("TomTom", { onLimit(item, p.theirMph) }, Modifier.weight(1f)) { LimitSign(p.theirMph, 96) }
+                }
+                Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).border(1.5.dp, c.surfaceLine, RoundedCornerShape(14.dp)).clickable { neither = true },
+                    contentAlignment = Alignment.Center) { Text("Neither", color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+            } else if (p.lanes) Lanes(item, onLanes) else Limits(item, onLimit)
             Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).border(1.5.dp, c.surfaceLine, RoundedCornerShape(14.dp)).clickable { onNotSure(item) },
                 contentAlignment = Alignment.Center) { Text("Not sure", color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             Text("Only answer from what you saw on the road.", color = c.textMuted, fontSize = 14.sp)
+        }
+    }
+}
+
+/** What both maps say is still known. */
+private val RoadReviews.Item.both: Boolean get() = if (place.lanes) place.theirLanes.isNotEmpty() else place.theirMph > 0
+
+/** What one map says; a tap says that it is right. */
+@Composable
+private fun Says(who: String, onRight: (() -> Unit)?, modifier: Modifier = Modifier, what: @Composable () -> Unit) {
+    val c = LocalDmColors.current
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface).border(1.5.dp, c.surfaceLine, RoundedCornerShape(16.dp))
+        .clickable(enabled = onRight != null, onClickLabel = "$who is right") { onRight?.invoke() }.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(who, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.heightIn(min = 64.dp), contentAlignment = Alignment.Center) { what() }
+        if (onRight != null) Text("This is right", color = c.route, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun LaneRow(lanes: String) {
+    val c = LocalDmColors.current
+    if (lanes.isEmpty()) return Text("No lanes", color = c.textMuted, fontSize = 17.sp)
+    Row(Modifier.background(Color(0xFF0B1B33), RoundedCornerShape(12.dp)).horizontalScroll(rememberScrollState()).padding(8.dp).semantics { contentDescription = lanes.split('|').joinToString(", ", transform = ::laneWords) },
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (a in lanes.split('|')) Box(Modifier.size(44.dp, 52.dp), contentAlignment = Alignment.Center) {
+            if (a.isEmpty() || a == "none") Text("–", color = Color.White, fontSize = 20.sp) else LaneArrow(a, use = true, best = false, follow = "", size = 36.dp)
         }
     }
 }

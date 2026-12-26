@@ -24,8 +24,8 @@ class DriveChecksTest {
         check(!state.copy(toStepM = 1610.0).showLanes(false))
         check(!state.copy(laneRangeM = 400.0, toStepM = 401.0).showLanes(false))
         check(state.copy(laneRangeM = 400.0, toStepM = 399.0).showLanes(false))
-        check(Engine.displayDistance(804.672).value == "880")
-        check(Engine.displayDistance(1609.343).unit == "yds")
+        check(Engine.displayDistance(804.672).value == "0.5")
+        check(Engine.displayDistance(160.0).unit == "yds")
         check(Engine.displayDistance(1609.344).unit == "mi")
     }
 
