@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
-
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -149,7 +151,12 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Engine_nativeOpenRoutingCo
   std::string s(p);
   env->ReleaseStringUTFChars(path, p);
   try {
-    return reinterpret_cast<jlong>(dm::RoutingCore::open(s).release());
+    auto core = dm::RoutingCore::open(s);
+    // Beside it, if it has come: the roads that are shut only at times. Without it they stay shut.
+    std::stringstream timed;
+    timed << std::ifstream(s.substr(0, s.rfind('/') + 1) + "uk-timed.tsv", std::ios::binary).rdbuf();
+    core->setTimed(dm::TimedRoads::read(timed.str()));
+    return reinterpret_cast<jlong>(core.release());
   } catch (const std::exception& e) {
     throwIo(env, e.what());
     return 0;
@@ -327,6 +334,7 @@ struct NavHolder {
   NavHolder(const dm::RoutingCore& c, const dm::TagSource& t) : nav(c, t), side(roadside()) {
     nav.setJunctions(&junctions());
     nav.setRoadside(side.get());
+    nav.setClock([] { return static_cast<int64_t>(std::time(nullptr)); });
     std::lock_guard<std::mutex> l(answersMutex);
     nav.setAnswers(answersNow);
   }
@@ -720,6 +728,7 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
   o.headingDeg = heading;
   o.wanted = 3;
   o.live = live();
+  o.departUtcS = static_cast<int64_t>(std::time(nullptr));
   try {
     if (std::isnan(stopLat)) {
       p->routes = core(coreH)->routes({fromLat, fromLon}, {toLat, toLon}, o);
@@ -727,6 +736,7 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
       o.wanted = 1;
       const auto first = core(coreH)->routes({fromLat, fromLon}, {stopLat, stopLon}, o);
       o.headingDeg = std::nan("");
+      o.departUtcS = 0;  // how long the stop takes is not known
       p->routes = {dm::joinRoutes(first.front(), core(coreH)->routes({stopLat, stopLon}, {toLat, toLon}, o).front())};
     }
     const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
