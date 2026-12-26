@@ -77,7 +77,7 @@ class NewFeaturesTest {
         rule.onNodeWithContentDescription("Road sign").assertExists()
         rule.onNodeWithText("Stoke-on-Trent, Stafford").assertExists()
         rule.onNodeWithText("14").assertExists()
-        assertTrue(box("Lanes").let { box("Road sign").contains(it.center) })
+        assertTrue("the lanes are in the strip under the sign", box("Lanes").top >= box("Road sign").bottom)
         rule.assertNoSidewaysOverflow("gantry")
     }
 

@@ -393,8 +393,7 @@ private fun DriveCards(
 }
 
 /**
- * What to do next, in one panel: the turn, or from lane range on the lanes for it in its place, and the turn after it
- * along the bottom edge. DriveMate sapphire to the top of the glass, with the distance as the biggest thing on the screen.
+ * What to do next, in one panel: the turn, and in a strip along the bottom edge the turn after it and the lanes. DriveMate sapphire to the top of the glass, with the distance as the biggest thing on the screen.
  */
 @Composable
 private fun GuidancePanel(
@@ -423,25 +422,19 @@ private fun GuidancePanel(
             }
             return@Column
         }
-        // A2: the lanes for this turn; before that, those for a junction to go straight through on the way to it.
+        // A2: the lanes for this turn; before that, those for a junction to go straight through on the way to it. Only where the map knows them.
         val pass = if (ui.gpsLost || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
         val painted = pass?.lanesAt(s.laneStage) ?: if (s.showLanes(ui.gpsLost)) step.lanesAt(s.laneStage) else null
-        if (painted != null) {
-            // The lanes are the card: how far and which road are beside them, and nothing is said twice.
-            LanePanel(painted, s, step, pass)
-            val to = if (pass != null) s.toPassM else s.toStepM
-            if (!ui.gpsLost && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
-            if (pass != null) {
-                if (step.type != Navigation.Maneuver.Arrive && pass.ring == 0) ThenRow(step, s.toStepM - s.toPassM)
-                return@Column
-            }
-        } else {
+        val to = if (pass != null) s.toPassM else s.toStepM
+        if (pass != null) PassRow(pass, s, step)
+        else {
             TurnRow(ui, s, step, destinationName)
-            if (!ui.gpsLost && hasGantry(s, step)) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { Gantry(s, step, null, 0f) }
-            if (!ui.gpsLost && s.onRoute && s.toStepM < countdownFromM(ui.speedMph * 0.447)) CountdownBar(s.stepIndex, s.toStepM, countdownFromM(ui.speedMph * 0.447))
+            if (!ui.gpsLost && hasGantry(s, step)) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { Gantry(s, step) }
         }
-        // C1, C4: arrow and distance only, and not for the arrival.
-        if (then != null && then.type != Navigation.Maneuver.Arrive) ThenRow(then, s.thenGapM)
+        if (!ui.gpsLost && s.onRoute && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
+        // C1, C4: the turn after this one, and not the arrival. Past a junction to go straight through, the turn itself is the one after.
+        val after = (if (pass != null) step.takeIf { pass.ring == 0 } else then)?.takeIf { it.type != Navigation.Maneuver.Arrive }
+        LowerStrip(after, if (pass != null) s.toStepM - s.toPassM else s.thenGapM, painted, (1 - to / maxOf(s.laneRangeM, 1.0)).toFloat())
     }
 }
 
@@ -465,58 +458,90 @@ private fun CountdownBar(key: Int, toM: Double, start: Double) {
 /** From how far out the bar shows: some 20 seconds, and never less than lane range in town. */
 internal fun countdownFromM(speedMps: Double): Double = (speedMps * 20).coerceIn(200.0, 800.0)
 
-@Composable
-private fun ThenRow(then: Navigation.Step, gapM: Double) = Row(
-    Modifier.fillMaxWidth().background(DriveLook.of(LocalDmColors.current.map).strip).padding(horizontal = 18.dp, vertical = 7.dp),
-    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-) {
-    val look = DriveLook.of(LocalDmColors.current.map)
-    Text("Then", color = look.quiet, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    ManeuverIcon(then.type, then.turnDeg, look.ink, 26.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
-    Text(turnDistanceText(gapM), color = look.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+/** The turn after this one in a word or two, to go after "Then". */
+internal fun thenWords(step: Navigation.Step): String = when (step.type) {
+    Navigation.Maneuver.KeepLeft -> "keep left"
+    Navigation.Maneuver.KeepRight -> "keep right"
+    Navigation.Maneuver.SlightLeft -> "bear left"
+    Navigation.Maneuver.SlightRight -> "bear right"
+    Navigation.Maneuver.Left -> "left"
+    Navigation.Maneuver.Right -> "right"
+    Navigation.Maneuver.SharpLeft -> "sharp left"
+    Navigation.Maneuver.SharpRight -> "sharp right"
+    Navigation.Maneuver.UTurn -> "U-turn"
+    Navigation.Maneuver.ExitLeft, Navigation.Maneuver.ExitRight -> if (step.junction.isBlank()) "exit" else "exit J${step.junction}"
+    Navigation.Maneuver.Roundabout, Navigation.Maneuver.MiniRoundabout -> when (step.roundaboutExit) {
+        0 -> "roundabout"
+        1 -> "1st exit"
+        2 -> "2nd exit"
+        3 -> "3rd exit"
+        else -> "${step.roundaboutExit}th exit"
+    }
+    else -> "ahead"
 }
 
-/** Whether the lit lane arrows already show which way [step] goes. Bare lanes, and "ahead" at a fork, do not. */
-internal fun lanesShowTurn(lanes: Navigation.Lanes, step: Navigation.Step): Boolean {
-    val lit = lanes.arrows.indices.filter { lanes.use.getOrElse(it) { false } }
-        .map { i -> laneAngle(lanes.follow.getOrElse(i) { "" }.ifEmpty { lanes.arrows[i] }) }
-    if (lit.isEmpty() || lit.any { it == null }) return false
-    val way = step.arrowDeg
-    return lit.all { if (way == 0.0) it == 0.0 else it!! * way > 0 }
+/**
+ * The strip along the turn card's lower edge: what comes after this turn on the left, the lanes on the right. Lanes alone have it all
+ * and are bigger; where both do not fit beside each other the lanes go under it. Nothing to say: no strip.
+ */
+@Composable
+private fun LowerStrip(then: Navigation.Step?, gapM: Double, lanes: Navigation.Lanes?, /** 0 far off, 1 at the junction. */ near: Float) {
+    if (then == null && lanes == null) return
+    val look = DriveLook.of(LocalDmColors.current.map)
+    BoxWithConstraints(Modifier.fillMaxWidth().background(look.strip).padding(horizontal = 14.dp, vertical = 7.dp)) {
+        val words = then?.let { thenWords(it) }.orEmpty()
+        val bold = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        val left = if (then == null) 0.dp else with(LocalDensity.current) {
+            38.dp + rememberTextMeasurer().measure("Then $words", LocalTextStyle.current.merge(bold), maxLines = 1, softWrap = false).size.width.toDp() + 4.dp
+        }
+        val n = lanes?.arrows?.size ?: 0
+        // Under 28 dp a lane's arrow can no longer be read at a glance.
+        val beside = then == null || lanes == null || (maxWidth - left - 22.dp - 6.dp * (n - 1)) / n >= 28.dp
+        val next: @Composable () -> Unit = {
+            if (then != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ManeuverIcon(then.type, then.turnDeg, look.ink, 30.dp, then.text, then.ringArmsDeg, then.ringExitDeg)
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Then", color = look.quiet, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(words, color = look.ink, fontSize = 17.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Text(turnDistanceText(gapM), color = look.quiet, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        }
+        when {
+            lanes == null -> next()
+            then == null -> LaneStrip(lanes, Modifier.fillMaxWidth(), near, 56.dp)
+            beside -> Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(left)) { next() }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.width(1.dp).fillMaxHeight().background(look.quiet.copy(alpha = 0.35f)))
+                Spacer(Modifier.width(10.dp))
+                val each = minOf((this@BoxWithConstraints.maxWidth - left - 22.dp - 6.dp * (n - 1)) / n, 44.dp)
+                LanesInARow(lanes, near, each, 6.dp)
+            }
+            else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                next()
+                LaneStrip(lanes, Modifier.fillMaxWidth(), near, 48.dp)
+            }
+        }
+    }
 }
 
-/** Big lanes, and one line with what they do not say: how far, which road, and at a roundabout which exit. */
+/** Straight through a junction where some lanes leave the road: how far, and what to stay on. The strip under it has the lanes and the next turn. */
 @Composable
-private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Navigation.Step, pass: Navigation.Pass?) {
+private fun PassRow(pass: Navigation.Pass, s: Navigation.State, step: Navigation.Step) {
     val look = DriveLook.of(LocalDmColors.current.map)
-    Column(
-        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        val to = if (pass != null) s.toPassM else s.toStepM
-        val near = (1 - to / maxOf(s.laneRangeM, 1.0)).toFloat()
-        val gantry = pass == null && hasGantry(s, step)
-        if (gantry) Gantry(s, step, lanes, near) else LaneStrip(lanes, Modifier.fillMaxWidth(), near)
-        // What does not fit beside the distance goes under it, whole.
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
-            val ring = step.type == Navigation.Maneuver.Roundabout
-            if (pass != null && pass.ring > 0 && step.roundaboutExit > 0) RoundaboutIcon(step, look.ink, 52.dp)
-            if (pass == null) when {
-                ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, look.ink, 52.dp)
-                gantry || !lanesShowTurn(lanes, step) -> ManeuverIcon(step.type, step.turnDeg, look.ink, 40.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
-            }
-            Text(turnDistanceText(if (pass != null) s.toPassM else s.toStepM), color = look.ink, fontSize = 34.sp, lineHeight = 38.sp,
-                fontWeight = FontWeight.Bold, maxLines = 1)
-            if (gantry) return@FlowRow // the sign says which road
-            if (pass != null) Text(pass.label(s.roadRefStyle == Navigation.RefStyle.Motorway), color = look.quiet, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            else {
-                val road = step.road.takeUnless { it == step.ref || it.startsWith("Junction ") }.orEmpty()
-                RoadChip(step.ref, step.refStyle, 17)
-                val label = listOf(if (step.junction.isBlank()) "" else "J${step.junction}", road).filter { it.isNotBlank() }.joinToString(" · ")
-                    .ifBlank { if (step.ref.isBlank()) step.towards else "" }
-                if (label.isNotBlank()) Text(label, color = look.quiet, fontSize = 20.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis)
-            }
+        if (pass.ring > 0 && step.roundaboutExit > 0) RoundaboutIcon(step, look.ink, 82.dp)
+        else ManeuverIcon(Navigation.Maneuver.Continue, 0.0, look.ink, 68.dp, "Ahead")
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            OneLine(turnDistanceText(s.toPassM), look.ink, 42, 46, FontWeight.Bold)
+            Text(pass.label(s.roadRefStyle == Navigation.RefStyle.Motorway), color = look.quiet, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -529,10 +554,10 @@ internal fun hasGantry(s: Navigation.State, step: Navigation.Step): Boolean =
 
 /**
  * The sign over the road as the driver will see it: blue on a motorway, green on an A road, with the junction's number, the road and
- * the places it leads to, and the lanes under them. Only what the map says is signed there; nothing is made up.
+ * the places it leads to. Only what the map says is signed there; nothing is made up.
  */
 @Composable
-private fun Gantry(s: Navigation.State, step: Navigation.Step, lanes: Navigation.Lanes?, near: Float) {
+private fun Gantry(s: Navigation.State, step: Navigation.Step) {
     val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(if (s.roadRefStyle == Navigation.RefStyle.Motorway) RoadSign.motorway else RoadSign.primaryGreen)
@@ -546,7 +571,6 @@ private fun Gantry(s: Navigation.State, step: Navigation.Step, lanes: Navigation
             RoadChip(step.ref, step.refStyle, 18)
             Text(step.towards, color = Color.White, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        if (lanes != null) LaneStrip(lanes, Modifier.fillMaxWidth(), near)
     }
 }
 
