@@ -25,6 +25,10 @@ for o in a:
 print(f"{len(a)} disruptions, {len(raw) / 1e6:.1f} MB")
 for k, n in sorted(c.items()):
     print(f"{n:6} {k}")
-ok = len(a) > 0 and c["has a place"] > 0 and any(k.startswith("status Active") for k in c)
+WAYS = ("both", "all", "northbound", "eastbound", "southbound", "westbound", "north ", "south ")
+strange = [k for k in c if k.startswith("street Closed") and not k.split(", ")[1].lower().startswith(WAYS)]
+if strange:
+    print("directions the app does not know:", strange)
+ok = not strange and len(a) > 0 and c["has a place"] > 0 and any(k.startswith("status Active") for k in c)
 print("PASS" if ok else "FAIL: the app would find nothing in this")
 sys.exit(not ok)

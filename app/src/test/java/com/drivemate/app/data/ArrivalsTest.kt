@@ -70,22 +70,27 @@ class ArrivalsTest {
     private fun street(closure: String, ways: String) = ""","streets":[{"name":"[A3] X","closure":"$closure","directions":"$ways","segments":[{"toid":"1","lineString":"[[-0.10,51.50],[-0.11,51.51]]"}]}]"""
 
     @Test fun london_closures() {
-        val both = Tfl.read("[${entry(streets = street("Closed", "All Directions"))}]", now)
+        val both = Tfl.read("[${entry(streets = street("Closed", "Both directions"))}]", now)
         assertEquals("each way", listOf(8, 8), both.map { it.category })
         assertEquals(listOf(51.50, -0.10, 51.51, -0.11), both[0].points.toList())
         assertEquals(listOf(51.51, -0.11, 51.50, -0.10), both[1].points.toList())
-        assertEquals("which way is not said: no road is shut", listOf(7, 7), Tfl.read("[${entry(streets = street("Closed", "One Direction"))}]", now).map { it.category })
-        assertTrue("open", Tfl.read("[${entry(streets = street("Open", "All Directions"))}]", now).isEmpty())
-        assertTrue("not yet", Tfl.read("[${entry(from = "2026-12-27T08:00:00Z", to = "2026-12-28T08:00:00Z", streets = street("Closed", "All Directions"))}]", now).isEmpty())
-        assertTrue("over", Tfl.read("[${entry(to = "2026-12-26T11:00:00Z", streets = street("Closed", "All Directions"))}]", now).isEmpty())
-        assertTrue("planned", Tfl.read("[${entry(status = "Scheduled", streets = street("Closed", "All Directions"))}]", now).isEmpty())
+        assertEquals(listOf(8, 8), Tfl.read("[${entry(streets = street("Closed", "All approaches"))}]", now).map { it.category })
+        // The line is drawn to the north-west: that way for northbound, and turned round for southbound.
+        assertEquals(listOf(8 to 51.50), Tfl.read("[${entry(streets = street("Closed", "Northbound"))}]", now).map { it.category to it.points[0] })
+        assertEquals(listOf(8 to 51.51), Tfl.read("[${entry(streets = street("Closed", "Southbound"))}]", now).map { it.category to it.points[0] })
+        assertEquals("which way is not said: no road is shut", listOf(7, 7), Tfl.read("[${entry(streets = street("Closed", "One way"))}]", now).map { it.category })
+        assertTrue("open", Tfl.read("[${entry(streets = street("Open", "Both directions"))}]", now).isEmpty())
+        assertTrue("not yet", Tfl.read("[${entry(from = "2026-12-27T08:00:00Z", to = "2026-12-28T08:00:00Z", streets = street("Closed", "Both directions"))}]", now).isEmpty())
+        assertTrue("over", Tfl.read("[${entry(to = "2026-12-26T11:00:00Z", streets = street("Closed", "Both directions"))}]", now).isEmpty())
+        assertTrue("planned", Tfl.read("[${entry(status = "Scheduled", streets = street("Closed", "Both directions"))}]", now).isEmpty())
         assertTrue("one bad entry does not spoil the rest", Tfl.read("[{\"status\":\"Active\",\"startDateTime\":\"x\"},${entry(category = "Collisions")}]", now).size == 1)
+        assertEquals(listOf(14), Tfl.read("[${entry(category = "Breakdowns", severity = "Moderate")}]", now).map { it.category })
         assertTrue("roadworks known as a place only are no news", Tfl.read("[${entry(category = "Works", severity = "Minimal")}]", now).isEmpty())
     }
 
     @Test fun london_only_and_not_too_often() {
         var t = now; var asked = 0; var works = true
-        val tfl = Tfl({ t }) { asked++; if (!works) throw java.io.IOException("no signal"); "[${entry(streets = street("Closed", "All Directions"))}]" }
+        val tfl = Tfl({ t }) { asked++; if (!works) throw java.io.IOException("no signal"); "[${entry(streets = street("Closed", "Both directions"))}]" }
         val london = TrafficLayer.Box(51.4, -0.2, 51.6, 0.0)
         assertEquals(0, tfl.incidents(TrafficLayer.Box(53.3, -2.4, 53.6, -2.0))!!.size)
         assertEquals("Manchester is not asked about", 0, asked)

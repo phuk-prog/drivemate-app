@@ -9,8 +9,8 @@ import java.time.Instant
  * Crashes and closed roads in London, from Transport for London, without a key ("Powered by TfL Open Data"). The whole list for London is
  * fetched, so TfL does not learn where the driver goes. Off until the driver turns it on.
  *
- * A road counts as closed only when TfL gives its line and says that it is shut both ways: which way a closure "in one direction" goes is
- * not said, and shutting the wrong side of a road would be worse than saying nothing.
+ * A road counts as closed only where TfL gives its line, and only the way TfL says: "Both directions", "All approaches" or "Southbound".
+ * Where the road there does not plainly run that way it is a warning and no more: shutting the wrong side would be worse than nothing.
  */
 class Tfl(private val now: () -> Long = System::currentTimeMillis, private val get: () -> String = { String(Http.bytes(URL, 20_000), Charsets.UTF_8) }) {
     private var kept: List<OnlineIncident>? = null
@@ -52,16 +52,23 @@ class Tfl(private val now: () -> Long = System::currentTimeMillis, private val g
             for (i in 0 until streets.length()) {
                 val s = streets.getJSONObject(i)
                 if (s.optString("closure") != "Closed") continue
-                val both = s.optString("directions") == "All Directions"
+                val said = s.optString("directions").lowercase()
+                val both = said.startsWith("both") || said.startsWith("all")
+                val way = COMPASS.entries.firstOrNull { said.startsWith(it.key) }?.value
                 val parts = s.optJSONArray("segments") ?: continue
                 for (j in 0 until parts.length()) {
                     val line = line(parts.getJSONObject(j).optString("lineString"))
                     if (line.size < 4) continue
                     val back = DoubleArray(line.size) { line[line.size - 2 - it / 2 * 2 + it % 2] }
-                    // One way only, and not said which: a warning on both, and no road shut.
-                    val what = if (both) CLOSED else LANE_CLOSED
-                    out += OnlineIncident(line, what, 0.0)
-                    out += OnlineIncident(back, what, 0.0)
+                    // How far the line, as drawn, is from the way that is shut: near 0 it is that way, near 180 it is the other.
+                    val turn = if (way == null) 90.0 else {
+                        val n = line.size
+                        val along = Math.toDegrees(Math.atan2((line[n - 1] - line[1]) * Math.cos(Math.toRadians(line[0])), line[n - 2] - line[0]))
+                        Math.abs(Math.IEEEremainder(along - way, 360.0))
+                    }
+                    if (both || turn <= SURE_DEG) out += OnlineIncident(line, CLOSED, 0.0)
+                    if (both || turn >= 180 - SURE_DEG) out += OnlineIncident(back, CLOSED, 0.0)
+                    if (!both && turn > SURE_DEG && turn < 180 - SURE_DEG) for (x in listOf(line, back)) out += OnlineIncident(x, LANE_CLOSED, 0.0)
                 }
             }
             if (out.isNotEmpty()) return out
@@ -70,7 +77,7 @@ class Tfl(private val now: () -> Long = System::currentTimeMillis, private val g
             val category = o.optString("category") + " " + o.optString("subCategory")
             val what = when {
                 "ollision" in category || "ccident" in category -> CRASH
-                "roken" in category -> BROKEN_DOWN
+                "reakdown" in category || "roken" in category -> BROKEN_DOWN
                 "lood" in category -> FLOOD
                 serious && "ncident" in category -> DANGER
                 else -> return emptyList()
@@ -104,6 +111,10 @@ class Tfl(private val now: () -> Long = System::currentTimeMillis, private val g
             }
             if (at < 0) null else OnlineIncident(route.copyOfRange(2 * at, 2 * at + 4), i.category, i.delayS)
         }
+
+        private val COMPASS = mapOf("northbound" to 0.0, "eastbound" to 90.0, "southbound" to 180.0, "westbound" to 270.0,
+            "north east" to 45.0, "south east" to 135.0, "south west" to 225.0, "north west" to 315.0)
+        private const val SURE_DEG = 60.0
 
         // The live traffic's numbers, as TomTom gives them.
         private const val CRASH = 1
