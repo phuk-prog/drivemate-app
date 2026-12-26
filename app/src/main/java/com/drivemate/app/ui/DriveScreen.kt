@@ -312,12 +312,14 @@ private fun DriveCards(
             ) { Text("Done", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
-    val tools: @Composable () -> Unit = {
-        Column(Modifier.reportBox("tools", report), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val tools: @Composable (Boolean) -> Unit = { inARow ->
+        val keys: @Composable () -> Unit = {
             MapButton(if (voiceOn) Glyph.Sound else Glyph.Muted, if (voiceOn) "Mute" else "Unmute", toggleVoice)
             if (mic != null) MapButton(Glyph.Mic, if (mic.listening) "Listening" else "Talk to DriveMate", mic.tap)
             MapButton(if (overview) Glyph.Recentre else Glyph.Route, if (overview) "Recentre" else "Overview", toggleOverview)
         }
+        if (inARow) Row(Modifier.reportBox("tools", report), horizontalArrangement = Arrangement.spacedBy(10.dp)) { keys() }
+        else Column(Modifier.reportBox("tools", report), verticalArrangement = Arrangement.spacedBy(10.dp)) { keys() }
     }
     // The speed, and beside it the one warning that matters most now.
     val warning = if (s == null || s.arrived || ui.gpsLost) null else warningFor(s)
@@ -364,7 +366,7 @@ private fun DriveCards(
             }
             Row(Modifier.align(near).then(clear), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 compass()
-                tools()
+                tools(low) // side by side where a message goes under them
             }
             Row(Modifier.align(if (phoneOnRight) Alignment.BottomStart else Alignment.BottomEnd).then(clear).widthIn(max = maxWidth - left - 10.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.weight(1f, fill = false)) { pill() }
@@ -375,9 +377,9 @@ private fun DriveCards(
             panel(Modifier, RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), PaddingValues(top = top, start = leftIn, end = rightIn))
             // Under the panel, never over it: the compass, any message, and the map buttons.
             Row(sides, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (phoneOnRight) tools() else compass()
+                if (phoneOnRight) tools(false) else compass()
                 messages(Modifier.weight(1f))
-                if (phoneOnRight) compass() else tools()
+                if (phoneOnRight) compass() else tools(false)
             }
             Spacer(Modifier.weight(1f))
             Row(sides, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -952,7 +954,7 @@ private fun TripSheet(
                     ) { Text("${r.name}${if (r.area.isBlank()) "" else ", ${r.area}"}", fontSize = 15.sp) }
                 }
                 if (query.isNotBlank() && results.isEmpty()) Text("No match", color = c.textMuted, fontSize = 14.sp)
-                problem?.let { Text(it, color = c.trafficSlow, fontSize = 14.sp) }
+                problem?.let { Text(it, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
                 Button(
                     onClick = { searching = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
@@ -977,7 +979,7 @@ private fun TripSheet(
                     ) { Text(name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 }
                 if (working) Text("Looking for a way round…", color = c.textMuted, fontSize = 15.sp)
-                outcome?.takeIf { it.isNotEmpty() }?.let { Text(it, color = c.trafficSlow, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                outcome?.takeIf { it.isNotEmpty() }?.let { Text(it, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             } else if (!confirming) {
                 if (onBlock != null) Button(
                     onClick = { blocking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -1125,13 +1127,14 @@ private fun JunctionFork(step: Navigation.Step, color: Color) {
     }
 }
 
+/** [color]: how serious, as a dot; the words themselves stay dark on light or light on dark, to be read. */
 @Composable
 private fun StatusLine(text: String, color: Color) {
     val c = LocalDmColors.current
-    Text(
-        text, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 4, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
-    )
+    Row(Modifier.background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (color != c.text) Box(Modifier.size(10.dp).background(color, CircleShape))
+        Text(text, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 4, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /**
