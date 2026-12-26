@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -85,7 +85,8 @@ class SearchNearbyLayoutTest {
                 onPick = { picked = it },
             )
         }
-        rule.waitForIdle()
+        // The places are looked up in the background, which the test's clock knows nothing of.
+        rule.waitUntil(10_000) { runCatching { rule.onNodeWithText("Esso Wells").assertIsDisplayed() }.isSuccess }
         rule.onNodeWithText("Esso Wells").assertIsDisplayed().performClick()
         assertEquals("Esso Wells", picked?.name)
         rule.assertNoSidewaysOverflow("nearby ${w}x$h")
