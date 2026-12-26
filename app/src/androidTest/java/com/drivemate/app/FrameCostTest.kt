@@ -57,8 +57,8 @@ class FrameCostTest {
             assertEquals(emptyList<String>(), engine.loadFiles(listOf(map)))
             // Straight across Oldham, with everything on the way that is drawn on a road.
             engine.setRoute(doubleArrayOf(FROM_LAT, FROM_LON, TO_LAT, TO_LON))
-            engine.setMarkers(doubleArrayOf(RouteMarkers.CAMERA.toDouble(), 500.0, RouteMarkers.SIGNAL.toDouble(), 350.0, RouteMarkers.HUMP.toDouble(), 250.0,
-                RouteMarkers.DESTINATION.toDouble(), 1e8))
+            val kinds = doubleArrayOf(RouteMarkers.CAMERA.toDouble(), RouteMarkers.SIGNAL.toDouble(), RouteMarkers.HUMP.toDouble())
+            engine.setMarkers((1..12).flatMap { listOf(kinds[it % 3], it * 50.0) }.toDoubleArray() + doubleArrayOf(RouteMarkers.DESTINATION.toDouble(), 1e8))
             engine.setNextRoad("A long name for a road to come")
             val overlay = LabelOverlay(tools.targetContext)
             val renderer = MapRenderer(engine, 2f, overlay)
