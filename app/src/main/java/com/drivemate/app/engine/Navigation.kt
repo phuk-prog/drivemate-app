@@ -125,6 +125,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val turnRound: Boolean = false,
         /** Which of the stages of the pass on the screen, or else of the next step, the car is in; -1: before the first. */
         val laneStage: Int = 0,
+        /** The next bend too tight for the speed now: 2 sharp, 3 a hairpin; 0 none. */
+        val bendKind: Int = 0,
+        val bendRight: Boolean = false,
+        val bendInM: Double = -1.0,
+        /** Stops still to be made, and how far and how long (without live delays) to the next, or -1. */
+        val stopsLeft: Int = 0,
+        val toStopM: Double = -1.0,
+        val toStopS: Double = -1.0,
     ) {
         fun showLanes(lost: Boolean) = active && !lost && !turnRound && onRoute && !offRoute && !arrived &&
             toStepM > 0.0 && toStepM <= laneRangeM
@@ -157,6 +165,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** Drops the stop; the next reroute goes straight to the destination. */
     fun clearStop() = nativeClearStop(handle)
 
+    private var speech: Pair<Double, Boolean>? = null
+
+    /** How many seconds late the car plays the voice, and whether very sharp bends are said. */
+    fun setSpeech(leadS: Double, sayBends: Boolean) {
+        val now = leadS to sayBends
+        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends) }
+    }
+
     fun update(e: GpsFilter.Estimate): State {
         val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting, e.courseDeg)
         val t = nativeTexts(handle)
@@ -176,6 +192,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
             trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED, differences = v[31].toInt(),
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
+            bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
         )
     }
 
@@ -213,12 +230,24 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         nativeReplan(handle, lat, lon, headingDeg).also { if (it) steps = readSteps() }
 
     /** The stop still to come (lat, lon), or null. */
-    fun stop(): DoubleArray? = nativeStop(handle).takeIf { it.size == 2 }
+    fun stop(): DoubleArray? = nativeStop(handle).takeIf { it.size >= 2 }?.copyOf(2)
 
-    fun differences(): List<Difference> = nativeDifferences(handle).map { line ->
-        val f = line.split('\t')
-        Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8])
+    /** All the stops still to be made: lat, lon, ... Null when there is a way through them, else why not (the old ones stay). */
+    fun setStops(stops: DoubleArray, fromLat: Double, fromLon: Double, headingDeg: Double = Double.NaN): String? {
+        val error = nativeSetStops(handle, stops, fromLat, fromLon, headingDeg)
+        if (error == null) steps = readSteps()
+        return error
     }
+
+    fun differences(): List<Difference> = nativeDifferences(handle).map(::readDifference)
+
+    private fun readDifference(line: String): Difference {
+        val f = line.split('\t')
+        return Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8])
+    }
+
+    /** The driver says what the limit is on the road the car is on (0: none known). In use at once; the stretch, with what was shown before. */
+    fun correctLimit(mph: Int): Difference? = nativeCorrectLimit(handle, mph)?.let(::readDifference)
 
     /** What the arrival time allows for, from the next [update] on. */
     fun setConditions(c: TripConditions) = nativeSetConditions(handle, c.busyness, c.pace)
@@ -328,7 +357,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeUseLive(handle: Long)
     private external fun nativeReplan(handle: Long, lat: Double, lon: Double, heading: Double): Boolean
     private external fun nativeStop(handle: Long): DoubleArray
+    private external fun nativeSetStops(handle: Long, stops: DoubleArray, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeSetProvider(handle: Long, limits: DoubleArray, laneAt: DoubleArray, lanes: Array<String>)
+    private external fun nativeCorrectLimit(handle: Long, mph: Int): String?
     private external fun nativeDifferences(handle: Long): Array<String>
     private external fun nativeSetIncidents(handle: Long, laid: DoubleArray)
     private external fun nativeSetDelays(handle: Long, theirs: DoubleArray, starts: IntArray, ends: IntArray, delays: DoubleArray, total: Double, along: Double)
@@ -336,4 +367,5 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)
+    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean)
 }

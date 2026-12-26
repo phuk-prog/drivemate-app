@@ -11,6 +11,9 @@ import org.junit.Assert.assertTrue
 /** Phone portrait, phone landscape, and a wide strip like a car head unit (width x height, dp). */
 val SCREEN_SIZES = listOf(360 to 800, 800 to 360, 1280 to 480)
 
+/** A window that holds every one of [SCREEN_SIZES] whole; in a smaller one a box would be cut to it. */
+const val BIG_WINDOW = "w1280dp-h1280dp-160dpi"
+
 /** Every text node must lie inside the root's width (1 px of slack): no sideways overflow. */
 fun ComposeContentTestRule.assertNoSidewaysOverflow(label: String) {
     val root = onRoot().fetchSemanticsNode().boundsInRoot

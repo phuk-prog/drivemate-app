@@ -62,6 +62,16 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
                 conditions.busyness, conditions.pace, stopLat, stopLon), toLat, toLon,
         )
 
+        /** [order]: the stops' places in the quickest order; driving time in the order given and in that one. */
+        class Order(val order: List<Int>, val wasS: Double, val nowS: Double)
+
+        /** The quickest order for [stops] (lat, lon, ...) between here and the end. Thousands of short routes for a long list: off the main thread. */
+        fun bestOrder(core: RoutingCore, fromLat: Double, fromLon: Double, stops: DoubleArray, toLat: Double, toLon: Double, avoid: Int): Order {
+            val v = nativeBestOrder(core.nativeHandle, fromLat, fromLon, stops, toLat, toLon, avoid)
+            return Order(v.dropLast(2).map { it.toInt() }, v[v.size - 2], v[v.size - 1])
+        }
+
+        @JvmStatic private external fun nativeBestOrder(core: Long, fromLat: Double, fromLon: Double, stops: DoubleArray, toLat: Double, toLon: Double, avoid: Int): DoubleArray
         @JvmStatic private external fun nativePlan(
             core: Long, ways: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double, avoid: Int,
             busyness: Double, pace: Double, stopLat: Double, stopLon: Double,

@@ -40,6 +40,8 @@ class MapView {
   int dataZoomAt(double lat, double lon) const;
   void setRoute(const std::vector<LatLon>& points);  // empty: no route
   void setRouteProgress(double metresDone);
+  // The place driven to: the building it is in, if it is in one, stands out close to. NaN: none.
+  void setTarget(double lat, double lon);
   // Other routes to choose from (the route preview), drawn grey under the route.
   void setAlternatives(const std::vector<std::vector<LatLon>>& routes);
   // The next turn drawn on the route as a white arrow (the route from a little

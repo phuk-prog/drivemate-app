@@ -445,6 +445,23 @@ TEST(guidance_the_slip_before_a_turn_is_part_of_the_turn) {
   CHECK(std::fabs(s->leaveAtM - 318) < 2);   // ...until the turn is made
 }
 
+// A92 in Aberdeen: right in two bends across a wide junction, "none|none|right" painted before it. The first bend alone is no right.
+TEST(guidance_lanes_are_for_the_whole_of_a_turn_made_in_two) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"ref", "A92"}, {"oneway", "yes"}, {"turn:lanes", "none|none|right"}});
+  t.way(2, {{"highway", "primary"}, {"ref", "A92"}, {"oneway", "yes"}});
+  t.way(3, {{"highway", "primary"}, {"ref", "A944"}, {"oneway", "yes"}});
+  const auto mid = at(357, 10);
+  auto r = route({at(180, 300), kC, mid, dm::destination(mid, 85, 10), dm::destination(mid, 90, 300)}, {1, 2, 3, 3});
+  r.exits[1] = {{3, 270.0}};
+  r.exits[2] = {{2, 350.0}};
+  r.choices[1] = r.choices[2] = 2;
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  const dm::Step* s = find(g, dm::Maneuver::Right);
+  CHECK(s != nullptr);
+  if (s) CHECK(s->lanes.use == std::vector<bool>({false, false, true}));
+}
+
 TEST(trip_time_lights_bumps_and_the_time_of_day) {
   FakeTags t;
   t.way(1, {{"highway", "primary"}, {"name", "Stockport Road"}, {"ref", "A560"}, {"maxspeed", "30 mph"}});
@@ -827,6 +844,72 @@ TEST(guidance_staying_on_a_motorway_past_a_lane_that_leaves) {
   m6(2, "4", "");
   m6(3, "4", "");
   CHECK(drive(1200).passes.empty());
+}
+
+// The M40 for the M42, the M6 for the M62: a slip road with more lanes than the motorway loses, and no arrows on the map.
+TEST(guidance_a_wide_slip_road_shows_lanes_only_when_it_is_known_which) {
+  FakeTags t;
+  auto r = route({at(180, 2000), kC, at(345, 500)}, {1, 3});
+  r.exits[1] = {{2, 0.0}};
+  r.choices[1] = 2;
+  const auto lanes = [&](const char* before, const char* after, const std::string& signs) {
+    t.way(1, {{"highway", "motorway"}, {"ref", "M6"}, {"lanes", before}});
+    t.way(2, {{"highway", "motorway"}, {"ref", "M6"}, {"lanes", after}});
+    t.way(3, {{"highway", "motorway_link"}, {"lanes", "2"}});
+    const auto side = dm::Roadside::parse(signs);
+    return find(dm::buildGuidance(r, t, r.points.back(), nullptr, &side), dm::Maneuver::ExitLeft)->lanes.use;
+  };
+  const std::vector<bool> leftOfFour{true, false, false, false};
+  CHECK(lanes("4", "3", "").empty());
+  CHECK(lanes("4", "3", "D\t1\t4\t1\n") == leftOfFour);
+  CHECK(lanes("4", "3", "D\t1\t4\t2\n").empty());  // the second lane has the exit's places over it too
+  CHECK(lanes("4", "3", "D\t1\t3\t1\n").empty());  // signs for another number of lanes say nothing
+  CHECK(lanes("3", "2", "") == std::vector<bool>({true, false, false}));
+  CHECK(lanes("3", "2", "D\t1\t3\t\n").empty());
+}
+
+// M25 at junction 27: the M11 north leaves with lane 1, and lane 2 is painted for the M11 south, the next exit.
+TEST(guidance_an_arrow_for_the_next_exit_is_not_for_this_one) {
+  FakeTags t;
+  t.way(1, {{"highway", "motorway"}, {"ref", "M25"}, {"lanes", "4"}, {"turn:lanes", "slight_left|slight_left;through|through|through"}});
+  t.way(2, {{"highway", "motorway"}, {"ref", "M25"}, {"lanes", "3"}, {"turn:lanes", "slight_left;through|through|through"}});
+  t.way(3, {{"highway", "motorway_link"}, {"lanes", "1"}});
+  auto r = route({at(180, 2000), kC, at(345, 500)}, {1, 3});
+  r.exits[1] = {{2, 0.0}};
+  r.choices[1] = 2;
+  const auto here = [&] { return find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::ExitLeft)->lanes; };
+  CHECK(here().use == std::vector<bool>({true, false, false, false}));
+  CHECK(here().arrows[1] == "slight_left;through");  // drawn as painted
+  // Two lanes on the slip road, or other paint beyond: lane 2 does lead there.
+  t.way(3, {{"highway", "motorway_link"}, {"lanes", "2"}});
+  CHECK(here().use == std::vector<bool>({true, true, false, false}));
+  t.way(3, {{"highway", "motorway_link"}, {"lanes", "1"}});
+  t.way(2, {{"highway", "motorway"}, {"ref", "M25"}, {"lanes", "3"}});
+  CHECK(here().use == std::vector<bool>({true, true, false, false}));
+}
+
+// A lane count put right by hand: from where it holds, and only while the map still has the old one.
+TEST(guidance_checked_lane_count) {
+  FakeTags t;
+  const auto lanes = [&](const char* mapSays, const char* side, const char* paint = "") {
+    t.way(1, {{"highway", "motorway"}, {"ref", "M27"}, {"lanes", mapSays}, {"turn:lanes", paint}});
+    t.way(2, {{"highway", "motorway"}, {"ref", "M27"}, {"lanes", "2"}});
+    t.way(3, {{"highway", "motorway_link"}, {"lanes", "2"}});
+    auto r = route({at(180, 2000), at(180, 300), kC, at(0, 1000)}, {1, 1, 2});
+    r.exits[2] = {{3, 345.0}};
+    r.choices[2] = 2;
+    const auto s = dm::Roadside::parse(side);
+    return dm::buildGuidance(r, t, r.points.back(), nullptr, &s).passes.at(0);
+  };
+  const std::vector<bool> three{false, true, true}, four{false, false, true, true};
+  CHECK(lanes("3", "").lanes.use == three);
+  const auto p = lanes("3", "N\t1\t1002\t3\t4\t350\n");
+  CHECK(p.lanes.use == four);
+  CHECK(!p.stages.empty() && p.stages.front().lanes.use == three);  // the fourth opens on the way
+  CHECK(lanes("3", "N\t1\t1002\t3\t4\t0\n").lanes.use == four);
+  CHECK(lanes("3", "N\t1\t999\t3\t4\t350\n").lanes.use == three);  // the route leaves the road before its end
+  CHECK(lanes("5", "N\t1\t1002\t3\t4\t0\n").lanes.use.size() == 5);  // the map was changed since
+  CHECK(lanes("3", "N\t1\t1002\t3\t4\t0\n", "slight_left|through|through").lanes.use == three);
 }
 
 // A48 in Cardiff: three lanes, the left one for buses and leaving, and no arrows on the map. Counting the lanes had

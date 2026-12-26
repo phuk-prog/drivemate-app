@@ -27,7 +27,7 @@ Settings and places stay on the phone (`SharedPreferences`).
 
 The first launch offers voice and location setup. Download routing and search files on Home, then add detailed regions in Settings. The setup can be skipped. Existing preferences are kept.
 
-Press and hold the Home map to save a named or numbered address locally. Search for saved addresses on the phone or in Android Auto. The UK street index alone does not contain every property. On the phone a numbered query also checks the selected online provider when configured. A street-only match has no verified house location.
+Press and hold the Home map to save a named or numbered address locally. Search for saved addresses on the phone or in Android Auto. The UK street index alone does not contain every property. On the phone a numbered query also checks the selected online provider when configured. The house itself is listed first when it is found; when only the street is, the screen says so. A street-only match has no verified house location.
 
 Pan and pinch on the map. The view recentres after eight seconds. Overview shows the road ahead, with the next two decisions after the current one when available. The separate junction inset exaggerates the spacing of mapped branches while preserving their order. It is a diagram, not a lane count.
 

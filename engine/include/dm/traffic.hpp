@@ -16,7 +16,7 @@ namespace dm {
 
 struct TrafficPiece {
   int startPoint = 0, endPoint = 0;  // indexes into the provider's points
-  int level = 1;                     // 1 slow (amber), 2 stopped or closed (dark red)
+  int level = 1;                     // 1 slow (amber), 2 stopped (dark red), 3 closed (striped)
   double delayS = 0.0;               // what it costs a driver, when the provider says
 };
 
@@ -42,15 +42,15 @@ struct RouteDelays {
 RouteDelays layDelays(const std::vector<LatLon>& ourRoute, const std::vector<LatLon>& theirPoints,
                       const std::vector<TrafficPiece>& pieces, double totalS, double alongM);
 
-// UK-style level from a provider's figures: closures and major delays stopped,
-// the rest slow. `magnitude`: 0 unknown .. 4 indefinite (TomTom's scale).
+// UK-style level from a provider's figures: closures closed, major
+// delays stopped, the rest slow. `magnitude`: 0 unknown .. 4 indefinite (TomTom's scale).
 int trafficLevel(int magnitude, double speedKmh, bool closed);
 
 // ---- Traffic on every road around the car (the provider's vector flow tiles) ----
 
 struct FlowLine {
   std::vector<LatLon> points;  // in the direction of travel
-  int level = 1;               // 1 slow, 2 stopped or closed
+  int level = 1;               // 1 slow, 2 stopped, 3 closed
   bool oneSide = false;        // only this direction of a two-way road
 };
 

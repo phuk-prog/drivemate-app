@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.data.Settings
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.location.GpsSource
@@ -18,6 +19,7 @@ import com.drivemate.app.update.MapUpdates
 import com.drivemate.app.online.Online
 import com.drivemate.app.online.TrafficLayer
 import com.drivemate.app.routing.RoutingController
+import com.drivemate.app.routing.TripKeeper
 import com.drivemate.app.voice.Voice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,16 @@ class DriveMateApp : Application() {
     lateinit var online: Online
     lateinit var routing: RoutingController
     lateinit var voice: Voice
+    lateinit var control: com.drivemate.app.voice.VoiceControl
+        private set
+    lateinit var sunlight: com.drivemate.app.ui.theme.Sunlight
+        private set
+    lateinit var blocks: com.drivemate.app.routing.RoadBlocks
+        private set
+    lateinit var music: com.drivemate.app.voice.Music
+        private set
+    lateinit var trips: TripKeeper
+        private set
     lateinit var mistakes: com.drivemate.app.data.MapMistakes
         private set
     lateinit var reviews: com.drivemate.app.data.RoadReviews
@@ -49,6 +61,8 @@ class DriveMateApp : Application() {
     val feed = MapFeed()
     lateinit var phoneMap: MapEngine
     private var trafficJob: Job? = null
+    private var keepJob: Job? = null
+    private var resumed = false
     /** DriveMate is on the phone's screen: only then, or on a drive, is traffic fetched. */
     val onScreen = kotlinx.coroutines.flow.MutableStateFlow(false)
 
@@ -64,7 +78,23 @@ class DriveMateApp : Application() {
             use = com.drivemate.app.online.KeyUse(load = { used.getString("month", null) }, save = { used.edit().putString("month", it).apply() }))
         routing = RoutingController(this, scope, online, pace = { settings.values.value.pace },
             onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } })
-        voice = Voice(this)
+        voice = Voice(this, carSound = { settings.values.value.sound(it) }, pauseSpeech = { settings.values.value.pausePodcasts }, inCalls = { settings.values.value.inCalls })
+        music = com.drivemate.app.voice.Music(this)
+        trips = TripKeeper(this)
+        sunlight = com.drivemate.app.ui.theme.Sunlight(this)
+        control = com.drivemate.app.voice.VoiceControl(this, scope)
+        blocks = com.drivemate.app.routing.RoadBlocks(this)
+        routing.blocked = blocks::incidents
+        com.drivemate.app.map.Heat.watch(this)
+        // The building driven to stands out; not for a postcode, which is many houses.
+        scope.launch {
+            routing.drive.collect { d ->
+                val u = d?.ui?.value
+                if (u == null || POSTCODE.matches(d.destinationName.trim())) feed.setTarget(Double.NaN, Double.NaN) else feed.setTarget(u.toLat, u.toLon)
+            }
+        }
+        scope.launch { while (true) { com.drivemate.app.map.Heat.look(); delay(10_000) } }
+        scope.launch(Dispatchers.Default) { while (!routing.core.installed()) delay(5_000); if (blocks.incidents().isNotEmpty()) routing.goRound(routing.trouble.current()) }
         phoneMap = MapEngine(this)
         feed.add(phoneMap)
         mapPacks = MapPacks(this, scope) { reloadMaps() }
@@ -80,7 +110,7 @@ class DriveMateApp : Application() {
             reviews.all.collect { Navigation.setAnswers(reviews.answers()) }
         }
         scope.launch { updates.watch() }
-        scope.launch { settings.values.collect { voice.muted = !it.voice } }
+        scope.launch { settings.values.collect { voice.muted = !it.voice; voice.sayBends = it.sayBends } }
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
         var gpsOffSaid = false
@@ -112,7 +142,7 @@ class DriveMateApp : Application() {
                         val closeUp = turn != null && (turn.type == Navigation.Maneuver.ExitLeft || turn.type == Navigation.Maneuver.ExitRight ||
                             ((turn.type == Navigation.Maneuver.KeepLeft || turn.type == Navigation.Maneuver.KeepRight) && n.roadRefStyle != Navigation.RefStyle.Other))
                         feed.setNextRoad(turn?.let { it.road.ifBlank { it.ref } }.orEmpty())
-                        feed.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM, turnAt, turnEnd, closeUp)
+                        feed.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM, turnAt, turnEnd, closeUp, n.speedLimitMph, n.alongM + n.remainingM)
                         return@collect
                     }
                 }
@@ -124,14 +154,151 @@ class DriveMateApp : Application() {
         scope.launch {
             routing.drive.collect { d ->
                 trafficJob?.cancel()
+                keepJob?.cancel()
                 if (d == null) {
+                    music.stop()
                     stopService(Intent(this@DriveMateApp, NavigationService::class.java))
                     return@collect
                 }
                 ContextCompat.startForegroundService(this@DriveMateApp, Intent(this@DriveMateApp, NavigationService::class.java))
                 val startMs = System.currentTimeMillis()
+                if (settings.values.value.parked != null) settings.update { it.copy(parked = null) }
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
                 trafficJob = scope.launch { trafficLoop(d) }
+                keepJob = scope.launch { keepLoop(d, startMs) }
+                if (settings.values.value.musicStrip) music.start()
+            }
+        }
+    }
+
+    /** Keeps the drive on the phone, so that it can carry on after a crash: every ten seconds, and at once when a stop is added or made. */
+    private suspend fun keepLoop(d: com.drivemate.app.routing.DriveController, startMs: Long) {
+        val to = SavedPlace(d.destinationName, "", d.ui.value.toLat, d.ui.value.toLon)
+        var stopWas: List<SavedPlace>? = null
+        var saved = 0L
+        while (true) {
+            val s = d.ui.value.state
+            if (s?.arrived == true) return withContext(Dispatchers.IO) { trips.forget() }
+            val stop = d.ui.value.stops
+            val now = System.currentTimeMillis()
+            if (s != null && (stop != stopWas || now - saved >= 10_000)) {
+                stopWas = stop
+                saved = now
+                val t = TripKeeper.Trip(to, stop, d.avoid, startMs, now, s.snappedLat, s.snappedLon, s.sectionActive)
+                withContext(Dispatchers.IO) { trips.save(t) }
+            }
+            delay(1_000)
+        }
+    }
+
+    /**
+     * "This road is blocked": keeps off the next [metres] of the route for an hour and goes round. What was done, in words, for the screen;
+     * the voice says it too. When there is no way round nothing is blocked: a driver must not be led in circles.
+     */
+    suspend fun blockAhead(metres: Double): String {
+        val d = routing.drive.value ?: return ""
+        val e = d.place ?: return "Waiting for your position"
+        val ahead = com.drivemate.app.routing.RoadBlocks.ahead(d.routePoints(), d.alongM(), metres)
+        if (ahead.size < 4) return "You are nearly there"
+        blocks.add(ahead)
+        val ui = d.ui.value
+        val stop = d.stop()
+        val found = withContext(Dispatchers.Default) {
+            routing.goRound(routing.trouble.current())
+            routing.wayRound(e, doubleArrayOf(ui.toLat, ui.toLon), stop, d.avoid)
+        }
+        if (routing.drive.value !== d) return ""
+        if (!found) {
+            undoBlock()
+            return "There is no other way round".also(d::tell)
+        }
+        d.useLive()
+        d.replanNow()
+        return "Going round".also(d::tell)
+    }
+
+    private var corrected: Navigation.Difference? = null
+
+    /** The driver puts the limit on this road right: used at once and on later drives, kept on this phone. What was done, in words. */
+    fun correctLimit(mph: Int): String {
+        val place = routing.drive.value?.correctLimit(mph) ?: return "Only on the route"
+        reviews.corrected(place, mph, System.currentTimeMillis(), routing.core.mapDate)
+        corrected = place
+        return "$mph mph on ${place.road.ifBlank { "this road" }}, from now on"
+    }
+
+    /** Takes the last correction back. */
+    fun undoLimit(): String {
+        val was = corrected ?: return ""
+        corrected = null
+        reviews.takeBack(was)
+        routing.drive.value?.correctLimit(was.mapMph)
+        return "As it was"
+    }
+
+    /** One tap: the place is kept on this phone, to look at when parked. */
+    fun markHere(kind: String): String {
+        val e = gps.state.value.estimate ?: return "Waiting for your position"
+        val road = routing.drive.value?.ui?.value?.state?.roadName.orEmpty()
+        mistakes.add(com.drivemate.app.data.MapMistakes.Mistake(kind, road, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 1.5 && !it.isNaN() }, System.currentTimeMillis(), routing.core.mapDate))
+        return "Marked. It is in Settings when you are parked"
+    }
+
+    /** Puts the stops in the quickest order; what came of it, in words. */
+    suspend fun bestOrder(): String {
+        val d = routing.drive.value ?: return ""
+        val was = d.ui.value.stops
+        val (stops, savesS) = routing.bestOrder(d) ?: return "This is the quickest order"
+        if (routing.drive.value !== d || d.ui.value.stops != was) return ""
+        return d.setStops(stops) ?: "Saves about ${maxOf(1, (savesS / 60).toInt())} min"
+    }
+
+    /** Takes the last block back. The route stays as it is: it is a good one still, and the old one is offered if it saves time. */
+    fun undoBlock() {
+        blocks.undo()
+        scope.launch {
+            withContext(Dispatchers.Default) { routing.goRound(routing.trouble.current()) }
+            routing.drive.value?.useLive()
+        }
+    }
+
+    /** The driver ended it (or it was given up): nothing to carry on with. */
+    fun endDrive() {
+        // Stopped at the end of the way: that is where the car is left.
+        val e = gps.state.value.estimate
+        val u = routing.drive.value?.ui?.value
+        if (e != null && u != null && !e.coasting && e.speedMps < 2 && com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, u.toLat, u.toLon) < 1_500) {
+            val road = u.state?.roadName.orEmpty()
+            settings.update { it.copy(parked = SavedPlace(road.ifBlank { "Where you left it" }, "", e.lat, e.lon), parkedMs = System.currentTimeMillis()) }
+        }
+        routing.endDrive()
+        trips.forget()
+    }
+
+    /**
+     * Carries on with a drive that was cut off by a crash or a restart. Called when the app is opened on the phone or in the car, never
+     * from the background, and once. Nothing is said about it: the screen shows the way on.
+     */
+    fun resumeTrip() {
+        if (resumed || routing.drive.value != null) return
+        resumed = true
+        scope.launch {
+            val t = withContext(Dispatchers.IO) { trips.left() } ?: return@launch
+            // A fix and the offline files; a drive the driver starts meanwhile wins.
+            val e = kotlinx.coroutines.withTimeoutOrNull(90_000) {
+                while (gps.state.value.estimate == null || !routing.core.installed()) delay(200)
+                gps.state.value.estimate
+            } ?: return@launch
+            if (routing.drive.value != null || routing.preview.value != null) return@launch
+            // There already, or somewhere else altogether by now.
+            val left = com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, t.to.lat, t.to.lon)
+            val moved = com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, t.lat, t.lon)
+            if (left < 80 || moved > 60_000) return@launch trips.forget()
+            val v = settings.values.value
+            val on = routing.resume(t, e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, voice, v.sectionFrom, v.sectionTo) { pts, marks -> feed.setRoute(pts, marks) }
+            if (on) {
+                feed.setAlternatives(null)
+                feed.follow()
             }
         }
     }
@@ -212,7 +379,7 @@ class DriveMateApp : Application() {
                 }
             } else if (!online.canTraffic && lastRoute != null) {
                 lastRoute = null
-                TrafficLayer.clearLive()
+                withContext(Dispatchers.Default) { routing.goRound(emptyList()) } // only what the driver has blocked
                 d.useLive()
                 d.clearTraffic()
                 d.setIncidents(d.routePoints(), DoubleArray(0))
@@ -250,3 +417,5 @@ class DriveMateApp : Application() {
         return DoubleArray(0)
     }
 }
+
+private val POSTCODE = Regex("[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2}", RegexOption.IGNORE_CASE)

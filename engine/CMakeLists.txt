@@ -27,6 +27,8 @@ add_library(dm_engine STATIC
   src/route_summary.cpp
   src/traffic.cpp
   src/provider.cpp
+  src/bends.cpp
+  src/stops.cpp
   src/sun.cpp
   src/map/pmtiles.cpp
   src/map/mvt.cpp
@@ -40,6 +42,7 @@ add_library(dm_engine STATIC
   src/map/junctions.cpp
   src/search/text.cpp
   src/search/search_index.cpp
+  src/search/houses.cpp
 )
 target_include_directories(dm_engine PUBLIC include)
 # Map files are gzip-compressed: the system zlib (part of Android and every
@@ -96,6 +99,7 @@ if(DM_BUILD_TESTS)
     tests/test_traffic.cpp
     tests/test_provider.cpp
     tests/test_search.cpp
+    tests/test_houses.cpp
   )
   target_link_libraries(dm_engine_tests PRIVATE dm_engine)
   add_test(NAME dm_engine_tests COMMAND dm_engine_tests)
@@ -113,6 +117,8 @@ add_executable(dm_search_build tools/search_build.cpp)
 target_link_libraries(dm_search_build PRIVATE dm_engine)
 add_executable(dm_search tools/search_query.cpp)
 target_link_libraries(dm_search PRIVATE dm_engine)
+  add_executable(dm_search_batch tools/search_batch.cpp)
+  target_link_libraries(dm_search_batch PRIVATE dm_engine)
 add_executable(dm_search_eval tools/search_eval.cpp)
 target_link_libraries(dm_search_eval PRIVATE dm_engine)
 
@@ -137,11 +143,22 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_gps_dump PRIVATE dm_engine)
   add_executable(dm_reroute_eval tools/reroute_eval.cpp)
   target_link_libraries(dm_reroute_eval PRIVATE dm_engine)
+  # What a driver is warned of, second by second; judged by tools/warnings/score.py.
+  add_executable(dm_roads_near tools/roads_near.cpp)
+  target_link_libraries(dm_roads_near PRIVATE dm_engine)
+  add_executable(dm_warn_eval tools/warn_eval.cpp)
+  target_link_libraries(dm_warn_eval PRIVATE dm_engine)
   add_executable(dm_screen_eval tools/screen_eval.cpp)
   target_link_libraries(dm_screen_eval PRIVATE dm_engine)
+  add_executable(dm_view_eval tools/view_eval.cpp)
+  target_link_libraries(dm_view_eval PRIVATE dm_engine)
   add_executable(dm_guidance_dump tools/guidance_dump.cpp)
   target_link_libraries(dm_guidance_dump PRIVATE dm_engine)
+  add_executable(dm_voice_dump tools/voice_dump.cpp)
+  target_link_libraries(dm_voice_dump PRIVATE dm_engine)
   # Average speeds against the Department for Transport's.
+  add_executable(dm_plan_dump tools/plan_dump.cpp)
+  target_link_libraries(dm_plan_dump PRIVATE dm_engine)
   add_executable(dm_eta_eval tools/eta_eval.cpp)
   target_link_libraries(dm_eta_eval PRIVATE dm_engine)
   add_executable(dm_data_delta tools/data_delta.cpp)

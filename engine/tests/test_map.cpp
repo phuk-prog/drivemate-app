@@ -508,7 +508,35 @@ TEST(driving_tilt_comes_back_after_browsing) {
   CHECK(std::fabs(p.pitchDeg - 20) < 0.5);
   f.setBrowse(false);
   settle(10);
-  CHECK(std::fabs(p.pitchDeg - FollowConfig{}.pitchDeg) < 0.5);
+  CHECK(std::fabs(p.pitchDeg - dm::map::pitchForSpeed(0)) < 0.5);
+}
+
+// Further out and lower on faster roads; no bobbing in stop-and-go traffic; never past where it is going.
+TEST(camera_settles_without_overshoot_and_waits_before_going_out) {
+  CHECK(dm::map::pitchForSpeed(31) > dm::map::pitchForSpeed(9) + 15);
+  CHECK(zoomForSpeed(5, 70) < zoomForSpeed(5, 20) - 1);  // a queue on a motorway is not a side street
+  FollowCamera f;
+  FollowInput in;
+  in.pos = {51.5, -0.1};
+  double t = 0;
+  FollowPose p;
+  auto go = [&](double v, double seconds, auto each) {
+    in.speedMps = v;
+    for (const double end = t + seconds; t < end; t += 0.05) {
+      in.t = t;
+      f.update(in);
+      p = f.frame(t);
+      each();
+    }
+  };
+  go(9, 20, [] {});
+  const double town = p.zoom;
+  go(20, 2, [] {});  // a short burst
+  CHECK(std::fabs(p.zoom - town) < 0.05);
+  go(30, 12, [&] { CHECK(p.zoom >= zoomForSpeed(30) - 1e-3); });
+  CHECK(std::fabs(p.zoom - zoomForSpeed(30)) < 0.05);
+  go(9, 3, [&] { CHECK(p.zoom <= town + 1e-3); });
+  CHECK(std::fabs(p.zoom - town) < 0.1);  // in again within three seconds
 }
 
 TEST(follow_glides_along_the_route_between_fixes) {
@@ -618,9 +646,14 @@ TEST(follow_junction_zoom_is_lower_when_the_turn_is_far) {
   CHECK_NEAR(near.zoom, 18.8, 0.1);
 }
 
-TEST(follow_motorway_zoom_at_70_mph_is_16_5) {
-  // Plan section 13: 16.5 at 70 mph (was 16.1), so the next junction shows sooner.
-  CHECK_NEAR(zoomForSpeed(70 / 2.236936), 16.5, 0.01);
+TEST(follow_zoom_fits_the_road) {
+  // The master plan's ranges (decision 9): motorway 14.1-14.6, A road 14.9-15.6, suburb 16.0-16.6, town 17.0-17.5, slow 18.0-18.2.
+  auto z = [](double mph) { return zoomForSpeed(mph / 2.236936); };
+  CHECK(z(70) >= 14.1 && z(70) <= 14.6);
+  CHECK(z(57) >= 14.9 && z(57) <= 15.6);
+  CHECK(z(42) >= 16.0 && z(42) <= 16.6);
+  CHECK(z(28) >= 17.0 && z(28) <= 17.5);
+  CHECK(z(8) >= 18.0 && z(8) <= 18.2);
   CHECK(zoomForSpeed(70 / 2.236936) < zoomForSpeed(30 / 2.236936));  // faster: further out
 }
 
@@ -681,10 +714,8 @@ TEST(follow_points_along_the_road_and_zooms_in_for_turns) {
   in.pos = route[8];
   f.update(in);
   for (int i = 1; i <= 300; ++i) p = f.frame(5 + i / 60.0);
-  CHECK(p.zoom > far + 0.9);
-  // Plan section 13: at the junction the view tilts up to 35 degrees, not down.
-  CHECK(p.pitchDeg > cruisePitch + 8);
-  CHECK_NEAR(p.pitchDeg, 35, 0.5);
+  CHECK(p.zoom > far + 0.6);
+  CHECK_NEAR(p.pitchDeg, 34, 0.5);  // the same tilt at every plain turn
   // Off the route (nearby, not on it): the car's own direction.
   in.t = 11;
   in.onRoute = false;
@@ -718,5 +749,5 @@ TEST(traffic_laid_onto_our_route) {
   CHECK_EQ(dm::trafficLevel(1, 40, false), 1);
   CHECK_EQ(dm::trafficLevel(3, 40, false), 2);
   CHECK_EQ(dm::trafficLevel(0, 5, false), 2);
-  CHECK_EQ(dm::trafficLevel(0, -1, true), 2);
+  CHECK_EQ(dm::trafficLevel(0, -1, true), 3);
 }

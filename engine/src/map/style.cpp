@@ -93,22 +93,57 @@ Bucket roadBucket(int cls) { return static_cast<Bucket>(kService + cls); }
 
 }  // namespace
 
-Rgba background(Theme t) { return t == Theme::Day ? hex(0xF1EEE8) : hex(0x0E1A2B); }
+float tunnelWidth(int cls) { return roadWidth(cls, 16) / roadWidth(6, 16); }
+
+Rgba background(Theme t) {
+  switch (t) {
+    case Theme::Day: return hex(0xF1EEE8);
+    case Theme::Sun: return hex(0xFFFFFF);
+    case Theme::Black: return hex(0x000000);
+    default: return hex(0x0E1A2B);
+  }
+}
 
 Paint paint(Bucket b, Theme t, double z) {
-  const bool day = t == Theme::Day;
+  const bool day = isDay(t);
+  // Black: nothing but roads and water on the black. Sun: no soft shades that sunshine washes out, and dark road edges.
+  if (t == Theme::Black) switch (b) {
+      case kGreen: return {hex(0x06140C), 0, true};
+      case kUrban: return {hex(0x000000), 0, false};
+      case kWater: return {hex(0x04182C), 0, true};
+      case kStreetArea: return {hex(0x101820), 0, z >= 15};
+      case kBuilding: return {hex(0x0D1420), 0, z >= 15.5};
+      default: break;
+    }
+  if (t == Theme::Sun) switch (b) {
+      case kGreen: return {hex(0xD5F0C2), 0, true};
+      case kUrban: return {hex(0xFFFFFF), 0, false};
+      case kWater: return {hex(0x7CC0F2), 0, true};
+      case kBuilding: return {hex(0xE6E0D4), 0, z >= 16};
+      default: break;
+    }
   switch (b) {
     case kGreen: return {day ? hex(0xCFE5C0) : hex(0x163828), 0, true};
     case kUrban: return {day ? hex(0xEBE6DE) : hex(0x112036), 0, z >= 9};
     case kWater: return {day ? hex(0xA7D0EE) : hex(0x08233F), 0, true};
     case kRiver: return {day ? hex(0xA7D0EE) : hex(0x0B2A4A), stops(z, {{12, 0.8f}, {15, 2.0f}, {18, 6.0f}}), z >= 12};
     case kStreetArea: return {day ? hex(0xFBFAF7) : hex(0x1A2A40), 0, z >= 15};
+    case kTunnel: return {t == Theme::Sun ? hex(0xC9C9C9) : day ? hex(0xD9D3C8) : t == Theme::Black ? hex(0x141D29) : hex(0x1D2C43), roadWidth(6, z), z >= 12};
     case kBuilding: return {day ? hex(0xDDD6CA) : hex(0x1C2D47), 0, z >= 15};
     case kBuildingEdge: return {day ? hex(0xBFB5A5) : hex(0x33496D), stops(z, {{15, 0.6f}, {17, 1.0f}, {18, 1.4f}}), z >= 15.5};
     case kRail: return {day ? hex(0xB9B5AE) : hex(0x2A3A52), stops(z, {{11, 0.6f}, {14, 1.5f}, {18, 3.5f}}), z >= 11};
     default: break;
   }
-  if (b >= kFirstRoad && b < kBucketCount) {
+  if (b >= kFirstBridge && b < kBucketCount) return paint(static_cast<Bucket>(kFirstRoad + (b - kFirstBridge)), t, z);
+  if (b >= kFirstBridgeCasing && b < kFirstBridge) {
+    const int cls = b - kFirstBridgeCasing;
+    Paint p = paint(static_cast<Bucket>(kFirstCasing + cls), t, z);
+    p.color = t == Theme::Sun ? hex(0x1E1E1E) : day ? hex(0x6E6A62) : t == Theme::Black ? hex(0x2B3645) : hex(0x05090F);
+    p.widthPx += z >= 15 ? 2.4f : 1.0f;
+    p.visible = z >= kRoads[cls].minZoom && z >= 13;
+    return p;
+  }
+  if (b >= kFirstRoad && b < kFirstBridgeCasing) {
     const int cls = b - kFirstRoad;
     return {day ? hex(kRoads[cls].day) : hex(kRoads[cls].night), roadWidth(cls, z), z >= kRoads[cls].minZoom};
   }
@@ -117,7 +152,7 @@ Paint paint(Bucket b, Theme t, double z) {
     const float w = roadWidth(cls, z);
     // A casing only once the road is wide enough to show one.
     const float edge = z >= 15 ? 2.6f : z >= 13 ? 2.0f : 1.2f;
-    return {day ? hex(kRoads[cls].dayCase) : hex(kRoads[cls].nightCase), w + edge,
+    return {t == Theme::Sun ? hex(0x3A3A3A) : day ? hex(kRoads[cls].dayCase) : t == Theme::Black ? hex(0x000000) : hex(kRoads[cls].nightCase), w + edge,
             z >= kRoads[cls].minZoom && z >= 11.5};
   }
   return {hex(0), 0, false};
@@ -136,9 +171,14 @@ Classified classify(const Feature& f, std::string_view layer) {
     }
     const int cls = shortbreadRoadClass(kind);
     if (cls < 0) return c;
-    c.bucket = roadBucket(cls);
     c.link = f.flag("link");
-    c.tunnel = f.flag("tunnel");
+    c.width = c.link ? kLinkWidth : 1.0f;
+    if (f.flag("tunnel")) {
+      c.bucket = kTunnel;
+      c.width *= tunnelWidth(cls);
+    } else {
+      c.bucket = f.flag("bridge") ? static_cast<Bucket>(kFirstBridge + cls) : roadBucket(cls);
+    }
     return c;
   }
   if (layer == "ocean" || layer == "water_polygons") {

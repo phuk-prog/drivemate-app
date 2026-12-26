@@ -1,5 +1,6 @@
 package com.drivemate.app.routing
 
+import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.GpsFilter
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.voice.Voice
@@ -23,8 +24,13 @@ class DriveController(
     private val pace: Double = 1.0,
     /** At the end of a drive that kept to its route: its real time over ours at pace 1. */
     private val onLearned: (Double) -> Unit = {},
+    /** What the driver wants to keep off (the engine's flags), for a drive carried on later. */
+    val avoid: Int = 0,
+    stops: List<SavedPlace> = emptyList(),
 ) {
     data class Ui(
+        /** Stops still to be made, the next first. */
+        val stops: List<SavedPlace> = emptyList(),
         val state: Navigation.State? = null,
         val plannedS: Double = 0.0,
         val actualS: Double? = null,
@@ -76,6 +82,20 @@ class DriveController(
         voice.say(if (f.closed) "The road is closed ahead. There is a way round." else "There is a faster way. It saves about $mins minutes.")
     }
 
+    /** Where the car was last known to be, for planning from there. */
+    val place: GpsFilter.Estimate? get() = last
+
+    /** A new route at once, for a reason of the driver's. False: none was found, and the old one stays. */
+    fun replanNow(): Boolean {
+        val was = navigation.routePoints()
+        takeFaster()
+        return !was.contentEquals(navigation.routePoints())
+    }
+
+    fun correctLimit(mph: Int): Navigation.Difference? = navigation.correctLimit(mph)
+
+    fun tell(text: String) = voice.say(text)
+
     fun stay() {
         _ui.value = _ui.value.copy(faster = null)
     }
@@ -84,25 +104,34 @@ class DriveController(
         val e = last
         val done = e != null && navigation.replan(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN)
         if (done) {
+            voice.cancel()
             trafficAt = 0L
             onRoute(navigation.routePoints(), navigation.routeMarkers())
         }
         _ui.value = _ui.value.copy(faster = null, steps = navigation.steps, passes = navigation.passes, routeChanged = _ui.value.routeChanged || done, trafficDelayS = if (done) null else _ui.value.trafficDelayS)
     }
 
-    private val _ui = MutableStateFlow(Ui(steps = navigation.steps, passes = navigation.passes, toLat = toLat, toLon = toLon))
+    private val _ui = MutableStateFlow(Ui(stops = stops, steps = navigation.steps, passes = navigation.passes, toLat = toLat, toLon = toLon))
     private val startMs = android.os.SystemClock.elapsedRealtime()
 
     /** The route's points now (for the traffic refresh). */
     fun routePoints(): DoubleArray = navigation.routePoints()
 
-    /** Adds a stop: the route goes from the car, through the stop, to the destination. Null when planned, else why not. */
-    fun addStop(lat: Double, lon: Double): String? {
+    /** Adds a stop, before any others. Null when planned, else why not. */
+    fun addStop(p: SavedPlace): String? = setStops(listOf(p) + _ui.value.stops)
+
+    /** All the stops still to be made, in this order: the route goes through each to the destination. Null when planned, else why not. */
+    fun setStops(stops: List<SavedPlace>): String? {
         val s = _ui.value.state ?: return "Waiting for your position"
-        val error = navigation.addStop(lat, lon, s.snappedLat, s.snappedLon)
+        val e = last
+        if (stops.size > MOST_STOPS) return "No more than $MOST_STOPS stops"
+        val error = navigation.setStops(stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), s.snappedLat, s.snappedLon,
+            if (e != null && e.speedMps >= 3.0) e.headingDeg else Double.NaN)
         if (error == null) {
+            voice.cancel()
+            trafficAt = 0L
             onRoute(navigation.routePoints(), navigation.routeMarkers())
-            _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes, routeChanged = true)
+            _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes, routeChanged = true, stops = stops, faster = null, trafficDelayS = null)
         }
         return error
     }
@@ -164,9 +193,11 @@ class DriveController(
         val now = com.drivemate.app.engine.TripConditions.now(pace)
         navigation.setConditions(if (trafficAt == 0L) now else now.copy(busyness = com.drivemate.app.engine.TripConditions.QUIET))
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
+        navigation.setSpeech(voice.leadS, voice.sayBends)
         val s = navigation.update(e)
         if (s.rerouted) {
-            trafficAt = 0L // it was for the old route
+            voice.cancel() // what was still to be said was for the old route
+            trafficAt = 0L // so was the traffic
             onRoute(navigation.routePoints(), navigation.routeMarkers())
         }
         s.say.forEach(voice::say)
@@ -200,7 +231,7 @@ class DriveController(
             gpsLost = e.coasting,
             trafficDelayS = s.liveDelayS,
             faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
-            toLat = toLat, toLon = toLon,
+            toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft),
         )
     }
 
@@ -211,9 +242,13 @@ class DriveController(
         _ui.value = cur.copy(gpsOff = !providerOn, gpsDenied = !permitted)
     }
 
-    fun close() = navigation.close()
+    fun close() {
+        voice.cancel()
+        navigation.close()
+    }
 
     private companion object {
+        const val MOST_STOPS = 100
         /** After asking, whatever the answer, it is left alone for a while. */
         const val ASK_AGAIN_MS = 10 * 60_000L
 

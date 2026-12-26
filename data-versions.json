@@ -13,11 +13,11 @@
     "repo": "phuk-prog/Drivemate-map"
   },
   "search": {
-    "release": "search-uk-20261220T073839Z",
-    "gz_sha256": "00cae11d81eca27557272dbc8cb17ee3bdfcc6259478ffeaf1bf1775bbbb2b14",
-    "raw_sha256": "a71f53e7ba520853dd1333c71e70195becaa2c2561d5d3ba2e328584679b1102",
+    "release": "search-uk-20261225T230928Z",
+    "gz_sha256": "8e9f7fc3746ddf7d9d69240ca768440286729e3acef3dac61c1f384913cac274",
+    "raw_sha256": "13fc5eddb85b4da403e04ccd5b7e991713cd2ab6092e1ff4d5dbcb28b395a3c4",
     "repo": "phuk-prog/drivemate-app",
-    "gz_bytes": 40419362,
-    "raw_bytes": 94106696
+    "gz_bytes": 74123220,
+    "raw_bytes": 155775102
   }
 }

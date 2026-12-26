@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -42,12 +44,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import com.drivemate.app.engine.Search
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
@@ -56,10 +61,17 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.Engine
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.map.DriveMap
@@ -106,15 +118,29 @@ fun DriveScreen(
     onParking: (() -> Unit)? = null,
     searchStops: (String) -> List<Search.Result> = { emptyList() },
     onAddStop: (Search.Result) -> String? = { null },
+    /** The stops still to be made, changed by the driver; and put in the quickest order. */
+    onStops: (List<SavedPlace>) -> String? = { null }, onBestOrder: suspend () -> String = { "" },
     onFaster: (Boolean) -> Unit = {},
+    /** What the driver can say about the road here. */
+    report: Report = Report(),
+    onHud: (() -> Unit)? = null,
+    /** Voice commands: a tap to talk, and what the microphone is doing. Null: this phone cannot understand speech by itself. */
+    mic: Mic? = null,
+    /** The phone is to the driver's right: the buttons go to its left edge. */
+    phoneOnRight: Boolean = false,
+    music: (@Composable () -> Unit)? = null,
+    /** "This road is blocked", for so many metres: what was done, in words. Null: not offered. */
+    onBlock: (suspend (Double) -> String)? = null,
+    /** The driver takes back the last block. Null: there is none. */
+    onUnblock: (() -> Unit)? = null,
 ) {
-    val night = LocalDmColors.current == NightBlue
+    val look = LocalDmColors.current.map
     DisposableEffect(map) { onDispose { map.follow() } }
     DriveLayout(
         ui, destinationName, nowMs, onEnd, voiceOn, toggleVoice, onParking, searchStops, onAddStop,
         follow = { map.follow() },
-        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster,
-    ) { keep -> DriveMap(map, night = night, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
+        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock, onStops = onStops, onBestOrder = onBestOrder, report = report, onHud = onHud, phoneOnRight = phoneOnRight, mic = mic,
+    ) { keep -> DriveMap(map, look = look, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
 }
 
 /** Where the car sits, as a fraction of the screen's height: low, so more road ahead shows. */
@@ -126,7 +152,10 @@ internal fun DriveLayout(
     ui: DriveController.Ui, destinationName: String, nowMs: Long, onEnd: () -> Unit,
     voiceOn: Boolean, toggleVoice: () -> Unit, onParking: (() -> Unit)?,
     searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
-    follow: () -> Unit, showRoute: () -> Unit, onFaster: (Boolean) -> Unit = {},
+    follow: () -> Unit, showRoute: () -> Unit, onFaster: (Boolean) -> Unit = {}, /** What is playing, with its buttons; null: nothing, or not wanted. */ music: (@Composable () -> Unit)? = null,
+    onBlock: (suspend (Double) -> String)? = null, onUnblock: (() -> Unit)? = null,
+    onStops: (List<SavedPlace>) -> String? = { null }, onBestOrder: suspend () -> String = { "" },
+    report: Report = Report(), onHud: (() -> Unit)? = null, phoneOnRight: Boolean = false, mic: Mic? = null,
     map: @Composable (FloatArray) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -140,20 +169,36 @@ internal fun DriveLayout(
     var tripSheet by remember { mutableStateOf(false) }
     var stopSearch by remember { mutableStateOf(false) }
     var ending by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(c.ground)) {
+    // These words are big already. The phone's text size makes them up to a third bigger; beyond that the cards would cover the car.
+    val density = LocalDensity.current
+    val readable = remember(density) { Density(density.density, minOf(density.fontScale, 1.3f)) }
+    Box(Modifier.fillMaxSize().background(c.ground)) { CompositionLocalProvider(LocalDensity provides readable) {
         map(keep)
         // The clock and battery stay readable, whatever the map shows behind them.
         Box(Modifier.fillMaxWidth().background(Color(0xE609192F)).statusBarsPadding())
         // A19: the road the car is on, under the car.
         if (s != null && !s.arrived && !s.offRoute && s.roadName.isNotBlank()) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                // Only where there is room between the car and the cards at the bottom.
-                if (maxHeight >= 560.dp) Box(
-                    Modifier.align(Alignment.TopCenter).offset(y = maxHeight * (CAR_AT + 0.032f)).widthIn(max = 220.dp)
+                // Only where there is room between the car and the cards at the bottom: beside the speed, never over it or a warning.
+                val style = LocalTextStyle.current.copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold)
+                val text = rememberTextMeasurer().measure(s.roadName, style, maxLines = 1, softWrap = false).size
+                val at = with(LocalDensity.current) {
+                    val w = minOf(text.width + 26.dp.toPx(), 220.dp.toPx())
+                    val h = text.height + 8.dp.toPx()
+                    val y = maxHeight.toPx() * (CAR_AT + 0.032f)
+                    val gap = 6.dp.toPx()
+                    val dial = boxes["speed"]?.takeIf { it.top < y + h && it.bottom > y }
+                    val x = maxOf((maxWidth.toPx() - w) / 2, (dial?.right ?: 0f) + gap)
+                    val me = Rect(x, y, x + w, y + h)
+                    me.takeIf { maxHeight >= 560.dp && me.right < maxWidth.toPx() - gap && listOf("warning", "arrival", "music").none { k -> boxes[k]?.overlaps(me) == true } }
+                }
+                if (at == null) DisposableEffect(Unit) { boxes.remove("road"); onDispose {} }
+                else Box(
+                    Modifier.offset { IntOffset(at.left.roundToInt(), at.top.roundToInt()) }.widthIn(max = 220.dp)
                         .reportBox("road") { k, r -> boxes[k] = r }
                         .background(c.surface, RoundedCornerShape(50)).border(1.5.dp, c.surfaceLine, RoundedCornerShape(50))
                         .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) { Text(s.roadName, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text(s.roadName, color = c.text, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
         DriveCards(
@@ -162,9 +207,11 @@ internal fun DriveLayout(
             follow = { overview = false; follow() },
             onTrip = { stopSearch = false; ending = false; tripSheet = true },
             onSearch = { stopSearch = true; ending = false; tripSheet = true },
-            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onFaster = onFaster,
+            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music, phoneOnRight = phoneOnRight, mic = mic,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
-        if (tripSheet) TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop)
+        if (tripSheet) CompositionLocalProvider(LocalDensity provides density) {
+            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock, ui.stops, onStops, onBestOrder, report, ui.speedMph >= 3, onHud)
+        }
         LaunchedEffect(overview, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview) {
                 if (s?.offRoute != true && s?.rerouted != true) {
@@ -175,7 +222,25 @@ internal fun DriveLayout(
                 follow()
             }
         }
-    }
+    } }
+}
+
+/** How much smaller, if at all, [parts] in one line must be to fit [width] with [gaps] between them: every word stays whole. */
+@Composable
+private fun shrinkToFit(width: Dp, gaps: Dp, parts: List<Pair<String, TextStyle>>): Float {
+    val measurer = rememberTextMeasurer()
+    val base = LocalTextStyle.current
+    val room = with(LocalDensity.current) { (width - gaps).toPx() }
+    var k = 1f
+    while (k > 0.6f && parts.sumOf { (t, s) -> measurer.measure(t, base.merge(s).let { it.copy(fontSize = it.fontSize * k) }, maxLines = 1, softWrap = false).size.width + 1 } > room) k -= 0.05f
+    return k
+}
+
+/** One line that gets smaller rather than lose its end. */
+@Composable
+private fun OneLine(text: String, color: Color, size: Int, line: Int, weight: FontWeight) = BoxWithConstraints {
+    val k = shrinkToFit(maxWidth, 0.dp, listOf(text to TextStyle(fontSize = size.sp, fontWeight = weight)))
+    Text(text, color = color, fontSize = size.sp * k, lineHeight = line.sp, fontWeight = weight, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 private fun Modifier.reportBox(key: String, report: (String, Rect) -> Unit) =
@@ -198,7 +263,11 @@ private fun DriveCards(
     onTrip: () -> Unit,
     onSearch: () -> Unit,
     onEnd: () -> Unit,
+    onDone: () -> Unit,
     onFaster: (Boolean) -> Unit,
+    music: (@Composable () -> Unit)?,
+    phoneOnRight: Boolean,
+    mic: Mic?,
     report: (String, Rect?) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -206,6 +275,7 @@ private fun DriveCards(
     val compass: @Composable () -> Unit = { Compass(ui.headingDeg, Modifier.reportBox("compass", report), follow) }
     val messages: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (mic?.listening == true) StatusLine("Listening…", c.text)
             when {
                 ui.gpsOff -> StatusLine("Location is off: turn it on to keep your place", c.trafficSlow)
                 ui.gpsDenied -> StatusLine("Location permission is off: allow it in Settings", c.trafficSlow)
@@ -220,11 +290,17 @@ private fun DriveCards(
                     colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
                 ) { Text("Parking near here", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             }
+            // There already: nothing to ask, as the cross does.
+            if (s?.arrived == true) Button(
+                onClick = onDone, modifier = Modifier.heightIn(min = 52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+            ) { Text("Done", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
     val tools: @Composable () -> Unit = {
         Column(Modifier.reportBox("tools", report), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MapButton(if (voiceOn) Glyph.Sound else Glyph.Muted, if (voiceOn) "Mute" else "Unmute", toggleVoice)
+            if (mic != null) MapButton(Glyph.Mic, if (mic.listening) "Listening" else "Talk to DriveMate", mic.tap)
             MapButton(if (overview) Glyph.Recentre else Glyph.Route, if (overview) "Recentre" else "Overview", toggleOverview)
         }
     }
@@ -237,21 +313,33 @@ private fun DriveCards(
     val dial: @Composable () -> Unit = { SpeedDial(ui, s, Modifier.reportBox("speed", report)) }
     val bar: @Composable () -> Unit = { TripBar(ui, s, onTrip, onSearch, onEnd, Modifier.reportBox("arrival", report)) }
 
+    // The music is out of the way well before anything has to be done.
+    val calm = s != null && (s.arrived || (!s.offRoute && !s.turnRound && s.toStepM > maxOf(300.0, ui.speedMph * 0.447 * 15)))
+    val strip: @Composable (Boolean) -> Unit = { room ->
+        if (music != null && calm && room && !overview) Box(Modifier.fillMaxWidth().reportBox("music", report)) { music() }
+        else DisposableEffect(Unit) { report("music", null); onDispose {} }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp)) {
         if (maxWidth > maxHeight) {
             // A phone on its side, or a wide screen: what to do on the left, the map to its right.
             val left = minOf(maxWidth * 0.44f, 420.dp)
-            Column(Modifier.width(left).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A phone on its side has no height for a message between the turn and the trip: it goes under the map buttons.
+            val low = maxHeight < 440.dp
+            val near = if (phoneOnRight) Alignment.TopStart else Alignment.TopEnd // the map's side
+            if (low) messages(Modifier.align(near).padding(top = 62.dp).width(minOf(maxWidth - left - 10.dp, 420.dp)))
+            Column(Modifier.align(if (phoneOnRight) Alignment.TopEnd else Alignment.TopStart).width(left).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 panel()
-                messages(Modifier.fillMaxWidth())
+                if (!low) messages(Modifier.fillMaxWidth())
                 Spacer(Modifier.weight(1f))
+                strip(!low)
                 bar()
             }
-            Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.align(near), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 compass()
                 tools()
             }
-            Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.align(if (phoneOnRight) Alignment.BottomStart else Alignment.BottomEnd), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pill()
                 dial()
             }
@@ -259,15 +347,16 @@ private fun DriveCards(
             panel()
             // Under the panel, never over it: the compass, any message, and the map buttons.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                compass()
+                if (phoneOnRight) tools() else compass()
                 messages(Modifier.weight(1f))
-                tools()
+                if (phoneOnRight) compass() else tools()
             }
             Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 dial()
                 pill()
             }
+            strip(this@BoxWithConstraints.maxHeight >= 620.dp)
             bar()
         }
     }
@@ -310,15 +399,41 @@ private fun GuidancePanel(
         if (painted != null) {
             // The lanes are the card: how far and which road are beside them, and nothing is said twice.
             LanePanel(painted, s, step, pass)
+            val to = if (pass != null) s.toPassM else s.toStepM
+            if (!ui.gpsLost && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
             if (pass != null) {
                 if (step.type != Navigation.Maneuver.Arrive) ThenRow(step, s.toStepM - s.toPassM)
                 return@Column
             }
-        } else TurnRow(ui, s, step, destinationName)
+        } else {
+            TurnRow(ui, s, step, destinationName)
+            if (!ui.gpsLost && hasGantry(s, step)) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { Gantry(s, step, null, 0f) }
+            if (!ui.gpsLost && s.onRoute && s.toStepM < countdownFromM(ui.speedMph * 0.447)) CountdownBar(s.stepIndex, s.toStepM, countdownFromM(ui.speedMph * 0.447))
+        }
         // C1, C4: arrow and distance only, and not for the arrival.
         if (then != null && then.type != Navigation.Maneuver.Arrive) ThenRow(then, s.thenGapM)
     }
 }
+
+/**
+ * How much of the approach is left, as a line that runs out at the turn. It starts at [start] metres and only ever gets
+ * shorter for one turn: a small slip back of the position is not worth a flicker.
+ */
+@Composable
+private fun CountdownBar(key: Int, toM: Double, start: Double) {
+    val c = LocalDmColors.current
+    // The start is kept from when it first showed; the length left is the shortest so far.
+    val from = remember(key) { maxOf(start, toM) }
+    val least = remember(key) { doubleArrayOf(toM) }
+    least[0] = if (toM > least[0] + 40) toM else minOf(least[0], toM)
+    val left = (least[0] / from).coerceIn(0.0, 1.0).toFloat()
+    Box(Modifier.fillMaxWidth().height(6.dp).background(Color(0x40000000))) {
+        Box(Modifier.fillMaxWidth(left).fillMaxHeight().background(if (c.dark) Color(0xFF6FB6FF) else Color(0xFF9CCBFF)))
+    }
+}
+
+/** From how far out the bar shows: some 20 seconds, and never less than lane range in town. */
+internal fun countdownFromM(speedMps: Double): Double = (speedMps * 20).coerceIn(200.0, 800.0)
 
 @Composable
 private fun ThenRow(then: Navigation.Step, gapM: Double) = Row(
@@ -348,15 +463,20 @@ private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Naviga
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        LaneStrip(lanes, Modifier.fillMaxWidth())
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val to = if (pass != null) s.toPassM else s.toStepM
+        val near = (1 - to / maxOf(s.laneRangeM, 1.0)).toFloat()
+        val gantry = pass == null && hasGantry(s, step)
+        if (gantry) Gantry(s, step, lanes, near) else LaneStrip(lanes, Modifier.fillMaxWidth(), near)
+        // What does not fit beside the distance goes under it, whole.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
             val ring = step.type == Navigation.Maneuver.Roundabout
             if (pass == null) when {
                 ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, c.onBrand, 52.dp)
-                !lanesShowTurn(lanes, step) -> ManeuverIcon(step.type, step.turnDeg, c.onBrand, 40.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+                gantry || !lanesShowTurn(lanes, step) -> ManeuverIcon(step.type, step.turnDeg, c.onBrand, 40.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
             }
             Text(turnDistanceText(if (pass != null) s.toPassM else s.toStepM), color = c.onBrand, fontSize = 34.sp, lineHeight = 38.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1)
+            if (gantry) return@FlowRow // the sign says which road
             if (pass != null) Text(pass.label(s.roadRefStyle == Navigation.RefStyle.Motorway), color = Color(0xFF9CCBFF), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             else {
                 val road = step.road.takeUnless { it == step.ref || it.startsWith("Junction ") }.orEmpty()
@@ -364,9 +484,38 @@ private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Naviga
                 val label = listOf(if (step.junction.isBlank()) "" else "J${step.junction}", road).filter { it.isNotBlank() }.joinToString(" · ")
                     .ifBlank { if (step.ref.isBlank()) step.towards else "" }
                 if (label.isNotBlank()) Text(label, color = Color(0xFF9CCBFF), fontSize = 20.sp, lineHeight = 23.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+/** Whether a big road sign is due: a slip road or a split of a fast road, near enough, with the places signed there known. */
+internal fun hasGantry(s: Navigation.State, step: Navigation.Step): Boolean =
+    step.towards.isNotBlank() && s.toStepM <= 800 && s.roadRefStyle != Navigation.RefStyle.Other && s.roadRefStyle != Navigation.RefStyle.None &&
+        (step.type == Navigation.Maneuver.ExitLeft || step.type == Navigation.Maneuver.ExitRight ||
+            step.type == Navigation.Maneuver.KeepLeft || step.type == Navigation.Maneuver.KeepRight)
+
+/**
+ * The sign over the road as the driver will see it: blue on a motorway, green on an A road, with the junction's number, the road and
+ * the places it leads to, and the lanes under them. Only what the map says is signed there; nothing is made up.
+ */
+@Composable
+private fun Gantry(s: Navigation.State, step: Navigation.Step, lanes: Navigation.Lanes?, near: Float) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(if (s.roadRefStyle == Navigation.RefStyle.Motorway) RoadSign.motorway else RoadSign.primaryGreen)
+            .border(2.dp, Color.White, shape).padding(horizontal = 10.dp, vertical = 8.dp).semantics { contentDescription = "Road sign" },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
+            if (step.junction.isNotBlank()) Box(Modifier.background(Color(0xFF111111), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                Text(step.junction, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            RoadChip(step.ref, step.refStyle, 18)
+            Text(step.towards, color = Color.White, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (lanes != null) LaneStrip(lanes, Modifier.fillMaxWidth(), near)
     }
 }
 
@@ -419,19 +568,19 @@ private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigatio
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(turnDistanceText(s.toStepM), color = c.onBrand, fontSize = 42.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             if (action.isNotBlank()) Text(action, color = c.onBrand, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!cruise) {
+            if (!cruise && (ui.gpsLost || !hasGantry(s, step))) {
                 val label = when {
                     arrive -> destinationName
                     exit || keep -> road
                     else -> road.ifBlank { step.towards }
                 }
                 val detail = if (step.ref.isBlank() && label.isBlank() && action.isBlank()) step.text else label
-                if (step.ref.isNotBlank() || detail.isNotBlank()) Row(
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                if (step.ref.isNotBlank() || detail.isNotBlank()) FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     RoadChip(step.ref, step.refStyle, 17)
                     if (detail.isNotBlank()) Text(detail, color = Color(0xFF9CCBFF), fontSize = 21.sp, lineHeight = 25.sp,
-                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -509,6 +658,8 @@ internal data class Warning(
     val kind: Int, val text: String, val limitMph: Int = 0, val urgent: Boolean = false,
     /** Live trouble: what it is ("Queue: crash"); [text] then says how far and how long. */
     val trouble: String = "", val closed: Boolean = false,
+    /** A bend too tight for the speed: 2 sharp, 3 a hairpin; to the left below zero. */
+    val bend: Int = 0,
 )
 
 /**
@@ -520,6 +671,7 @@ internal fun warningFor(s: Navigation.State): Warning? = when {
     s.camerasAhead > 0 && s.nextCameraM in 0.0..CAMERA_M ->
         Warning(RouteMarkers.CAMERA, cameraDistanceText(s.nextCameraM), urgent = true)
     s.lowerLimitMph > 0 -> Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph)
+    s.bendKind > 0 -> Warning(0, turnDistanceText(s.bendInM), urgent = s.bendKind >= 3, bend = if (s.bendRight) s.bendKind else -s.bendKind)
     s.sectionActive -> Warning(RouteMarkers.CAMERA, if (s.sectionMph > 0) "Average ${s.sectionMph.roundToInt()} mph" else "Measuring average…")
     s.trouble.isNotEmpty() && s.troubleInM >= 0 -> troubleWarning(s)
     s.humpsAhead > 0 && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
@@ -548,6 +700,7 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
     val name = when {
         w.trouble.isNotEmpty() -> "Trouble ahead"
         w.limitMph > 0 -> "Lower limit"
+        w.bend != 0 -> "Sharp bend to the " + if (w.bend > 0) "right" else "left"
         w.kind == RouteMarkers.HUMP -> "Speed bump"
         else -> "Speed camera"
     }
@@ -558,19 +711,47 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
             .semantics { contentDescription = name },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (w.trouble.isNotEmpty()) TroubleSign(w.closed) else if (w.limitMph > 0) LimitSign(w.limitMph, 42) else Canvas(Modifier.size(42.dp)) {
+        if (w.trouble.isNotEmpty()) TroubleSign(w.closed) else if (w.limitMph > 0) LimitSign(w.limitMph, 42) else if (w.bend != 0) BendSign(w.bend) else Canvas(Modifier.size(42.dp)) {
             drawIntoCanvas {
                 RouteMarkers.draw(it.nativeCanvas, android.graphics.Paint(), w.kind, "", size.width / 2, size.height / 2, size.width * 0.92f, 255, false)
             }
         }
         val ink = if (w.urgent) Color(0xFF0B1B33) else c.text
         if (w.trouble.isEmpty()) {
-            Text(w.text, color = ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            OneLine(w.text, ink, 20, 24, FontWeight.Bold)
         } else Column {
-            Text(w.trouble, color = ink, fontSize = 18.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(w.text, color = ink, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            OneLine(w.trouble, ink, 18, 21, FontWeight.Bold)
+            OneLine(w.text, ink, 16, 19, FontWeight.SemiBold)
         }
     }
+}
+
+/** The UK's bend sign: a red triangle with the way the road goes. */
+@Composable
+private fun BendSign(bend: Int) = Canvas(Modifier.size(42.dp)) {
+    val w = size.width
+    fun triangle(inset: Float) = androidx.compose.ui.graphics.Path().apply {
+        moveTo(w / 2, w * 0.06f + inset * 1.9f)
+        lineTo(w * 0.98f - inset * 1.6f, w * 0.92f - inset)
+        lineTo(w * 0.02f + inset * 1.6f, w * 0.92f - inset)
+        close()
+    }
+    drawPath(triangle(0f), RoadSign.limitRing)
+    drawPath(triangle(w * 0.09f), Color.White)
+    val side = if (bend > 0) 1f else -1f
+    fun x(v: Float) = w * (0.5f + side * v)
+    val ink = Color(0xFF111111)
+    val line = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.085f)
+    val hairpin = kotlin.math.abs(bend) >= 3
+    drawPath(androidx.compose.ui.graphics.Path().apply {
+        moveTo(x(-0.09f), w * 0.8f)
+        if (hairpin) { lineTo(x(-0.09f), w * 0.52f); cubicTo(x(-0.09f), w * 0.38f, x(0.12f), w * 0.38f, x(0.12f), w * 0.56f) }
+        else { lineTo(x(-0.09f), w * 0.66f); quadraticTo(x(-0.09f), w * 0.5f, x(0.04f), w * 0.46f) }
+    }, ink, style = line)
+    val tip = if (hairpin) listOf(x(0.02f) to 0.55f, x(0.22f) to 0.55f, x(0.12f) to 0.72f) else listOf(x(0.0f) to 0.37f, x(0.05f) to 0.56f, x(0.17f) to 0.41f)
+    drawPath(androidx.compose.ui.graphics.Path().apply {
+        moveTo(tip[0].first, w * tip[0].second); lineTo(tip[1].first, w * tip[1].second); lineTo(tip[2].first, w * tip[2].second); close()
+    }, ink)
 }
 
 /** As on UK roads: a red triangle for a danger, a red disc with a white bar for a closed road. */
@@ -632,12 +813,21 @@ private fun TripBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BarButton(Glyph.Search, "Add a stop", onSearch)
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.weight(1f), contentAlignment = Alignment.Center) { Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            val left = if (mins < 60) "$mins min" else "${mins / 60} h ${"%02d".format(mins % 60)}"
+            val far = turnDistanceText(s?.remainingM ?: 0.0)
+            val small = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            val k = shrinkToFit(this@BoxWithConstraints.maxWidth, 26.dp, listOf(left to TextStyle(fontSize = 23.sp, fontWeight = FontWeight.Bold), arrivalText(secs) to small, far to small))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (mins < 60) "$mins min" else "${mins / 60} h ${"%02d".format(mins % 60)}",
-                    color = c.text, fontSize = 23.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.alignByBaseline())
-                Text(arrivalText(secs), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
-                Text(turnDistanceText(s?.remainingM ?: 0.0), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
+                Text(left,
+                    color = c.text, fontSize = 23.sp * k, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.alignByBaseline())
+                Text(arrivalText(secs), color = c.text, fontSize = 18.sp * k, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
+                Text(far, color = c.text, fontSize = 18.sp * k, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
+            }
+            if (s != null && !s.arrived && ui.stops.isNotEmpty() && s.toStopM >= 0) {
+                val stopMins = maxOf(1, (s.toStopS / 60).roundToInt())
+                Text("Next stop $stopMins min · ${ui.stops.first().name}", color = c.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                return@Column
             }
             // No traffic key: say so, rather than a made-up delay (rule B4).
             val delay = ui.trafficDelayS
@@ -646,7 +836,7 @@ private fun TripBar(
             } else if (delay >= 60) {
                 Text("Traffic +${(delay / 60).roundToInt()} min", color = if (delay >= 300) c.trafficSlow else c.textMuted, fontSize = 12.sp)
             }
-        }
+        } }
         BarButton(Glyph.Close, "End drive", onEnd)
     }
 }
@@ -667,8 +857,16 @@ private fun BarButton(g: Glyph, description: String, onClick: () -> Unit) {
 private fun TripSheet(
     destinationName: String, onEnd: () -> Unit, onDismiss: () -> Unit,
     startSearching: Boolean, startEnding: Boolean, searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
+    onBlock: (suspend (Double) -> String)?, onUnblock: (() -> Unit)?,
+    stops: List<SavedPlace>, onStops: (List<SavedPlace>) -> String?, onBestOrder: suspend () -> String,
+    report: Report, moving: Boolean, onHud: (() -> Unit)?,
 ) {
     val c = LocalDmColors.current
+    var reporting by remember { mutableStateOf(false) }
+    var blocking by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    var outcome by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var confirming by remember { mutableStateOf(startEnding) }
     var searching by remember { mutableStateOf(startSearching) }
     var query by remember { mutableStateOf("") }
@@ -706,11 +904,49 @@ private fun TripSheet(
                     onClick = { searching = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Back", fontSize = 15.sp) }
+            } else if (reporting) {
+                ReportPage(report, moving)
+            } else if (blocking && onBlock != null) {
+                Text("How much of the road ahead is blocked?", color = c.text, fontSize = 16.sp)
+                listOf("550 yards" to 503.0, "Half a mile" to 805.0, "1 mile" to 1609.0).forEach { (name, metres) ->
+                    Button(
+                        enabled = !working,
+                        onClick = {
+                            working = true
+                            scope.launch {
+                                val done = onBlock(metres)
+                                working = false
+                                if (done == "Going round") onDismiss() else outcome = done
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                    ) { Text(name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                }
+                if (working) Text("Looking for a way round…", color = c.textMuted, fontSize = 15.sp)
+                outcome?.takeIf { it.isNotEmpty() }?.let { Text(it, color = c.trafficSlow, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
             } else if (!confirming) {
+                if (onBlock != null) Button(
+                    onClick = { blocking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Road ahead is blocked", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                Button(
+                    onClick = { reporting = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Something wrong here", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (onHud != null) Button(
+                    onClick = { onHud(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Speed and turn only", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (onUnblock != null) Button(
+                    onClick = { onUnblock(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("The blocked road is open again", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 Button(
                     onClick = { searching = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Add a stop", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (stops.isNotEmpty()) StopList(stops, onStops, onBestOrder)
                 Button(
                     onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
@@ -726,6 +962,71 @@ private fun TripSheet(
             }
         }
     }
+}
+
+class Mic(val listening: Boolean, val tap: () -> Unit)
+
+/** What the driver can say about the road the car is on. Each gives back what was done, in words. */
+class Report(val limit: (Int) -> String = { "" }, val undoLimit: () -> String = { "" }, val mark: (String) -> String = { "" })
+
+/** One tap marks the place. The limit can be put right when standing still: it takes a look at the sign and a choice. */
+@Composable
+private fun ReportPage(report: Report, moving: Boolean) {
+    val c = LocalDmColors.current
+    var said by remember { mutableStateOf("") }
+    var undo by remember { mutableStateOf(false) }
+    @Composable fun key(label: String, onClick: () -> Unit) = Button(
+        onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+    ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+    key("Mark this place") { said = report.mark("Marked on a drive"); undo = false }
+    key("Pothole") { said = report.mark("Pothole"); undo = false }
+    if (moving) Text("Stopped, you can put the speed limit right here.", color = c.textMuted, fontSize = 14.sp)
+    else {
+        Text("The speed limit here is", color = c.text, fontSize = 16.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (mph in listOf(10, 20, 30, 40, 50, 60, 70)) Box(
+                Modifier.clip(CircleShape).clickable { said = report.limit(mph); undo = true }.semantics { contentDescription = "$mph miles an hour" },
+            ) { LimitSign(mph, 60) }
+        }
+    }
+    if (said.isNotEmpty()) Text(said, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    if (undo && said.isNotEmpty()) key("Undo") { said = report.undoLimit(); undo = false }
+}
+
+/** The stops still to be made: earlier, later or out, and the quickest order. */
+@Composable
+private fun StopList(stops: List<SavedPlace>, onStops: (List<SavedPlace>) -> String?, onBestOrder: suspend () -> String) {
+    val c = LocalDmColors.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var working by remember { mutableStateOf(false) }
+    var said by remember { mutableStateOf("") }
+    fun change(to: List<SavedPlace>) { said = onStops(to).orEmpty() }
+    Text(if (stops.size == 1) "1 stop on the way" else "${stops.size} stops on the way", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(stops.size) { i ->
+            val p = stops[i]
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${i + 1}  ${p.name}", color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (i > 0) SmallKey("↑", "${p.name} earlier", !working) { change(stops.toMutableList().apply { add(i - 1, removeAt(i)) }) }
+                if (i < stops.size - 1) SmallKey("↓", "${p.name} later", !working) { change(stops.toMutableList().apply { add(i + 1, removeAt(i)) }) }
+                SmallKey("×", "Leave out ${p.name}", !working) { change(stops.filterIndexed { k, _ -> k != i }) }
+            }
+        }
+    }
+    if (stops.size > 1) Button(
+        enabled = !working,
+        onClick = { working = true; said = ""; scope.launch { said = onBestOrder(); working = false } }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+    ) { Text(if (working) "Working out the order…" else "Quickest order", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+    if (said.isNotEmpty()) Text(said, color = c.text, fontSize = 15.sp)
+}
+
+@Composable
+private fun SmallKey(sign: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = LocalDmColors.current
+    Box(Modifier.size(48.dp).clip(CircleShape).background(c.surfaceLine).clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = description },
+        contentAlignment = Alignment.Center) { Text(sign, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
 }
 
 /** False when two arms leave in the same direction: a drawing could not tell them apart. */
@@ -775,7 +1076,7 @@ private fun JunctionFork(step: Navigation.Step, color: Color) {
 private fun StatusLine(text: String, color: Color) {
     val c = LocalDmColors.current
     Text(
-        text, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        text, color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 4, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }

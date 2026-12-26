@@ -41,6 +41,10 @@ internal object Http {
                 }
             }
             return c.inputStream.use { it.readBytes() }
+        } catch (e: Refused) {
+            throw e
+        } catch (e: IOException) {
+            throw IOException("No answer: check the signal", e) // Android's own words name servers and sockets
         } finally {
             c.disconnect()
         }

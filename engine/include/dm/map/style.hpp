@@ -1,6 +1,6 @@
 #pragma once
 // DriveMate map style: which features are drawn, in what order, colour and
-// width, for the Day and Night Blue themes. Works on both schemas in
+// width, for the Day, Night Blue, Black and bright-sun themes. Works on both schemas in
 // Drivemate-map: Shortbread (UK base and region packs) and Protomaps (the
 // world overview).
 //
@@ -14,7 +14,9 @@
 
 namespace dm::map {
 
-enum class Theme { Day, Night };
+// Black: Night on true black, for screens that switch black off. Sun: Day with the most contrast, for bright sunshine.
+enum class Theme { Day, Night, Black, Sun };
+constexpr bool isDay(Theme t) { return t == Theme::Day || t == Theme::Sun; }
 
 // Drawing order, bottom to top.
 enum Bucket : uint8_t {
@@ -23,18 +25,23 @@ enum Bucket : uint8_t {
   kWater,        // sea, lakes, wide rivers (fill)
   kRiver,        // rivers and canals (line)
   kStreetArea,   // pedestrian squares (fill)
+  kTunnel,       // roads in tunnels (line): faint, and everything above ground is drawn over them
   kBuilding,     // buildings (fill)
   kBuildingEdge, // building outlines (line), so blocks read as separate buildings
   kRail,         // railways (line)
   // Roads: all casings first, then all fills, minor to major.
   kCaseService, kCaseMinor, kCaseTertiary, kCaseSecondary, kCasePrimary, kCaseTrunk, kCaseMotorway,
   kService, kMinor, kTertiary, kSecondary, kPrimary, kTrunk, kMotorway,
+  // Roads on bridges, over every road on the ground: again casings first. A bridge's casing is its parapet, dark and wide.
+  kBridgeCaseService, kBridgeCaseMinor, kBridgeCaseTertiary, kBridgeCaseSecondary, kBridgeCasePrimary, kBridgeCaseTrunk, kBridgeCaseMotorway,
+  kBridgeService, kBridgeMinor, kBridgeTertiary, kBridgeSecondary, kBridgePrimary, kBridgeTrunk, kBridgeMotorway,
   kBucketCount,
   kNone = 255,
 };
 
-constexpr bool isLineBucket(int b) { return b == kRiver || b == kBuildingEdge || b >= kRail; }
-constexpr int kFirstCasing = kCaseService, kFirstRoad = kService, kRoadClasses = 7;
+constexpr bool isLineBucket(int b) { return b == kRiver || b == kTunnel || b == kBuildingEdge || b >= kRail; }
+constexpr int kFirstCasing = kCaseService, kFirstRoad = kService, kRoadClasses = 7,
+              kFirstBridgeCasing = kBridgeCaseService, kFirstBridge = kBridgeService;
 
 struct Rgba {
   float r, g, b, a;
@@ -55,12 +62,13 @@ Rgba background(Theme t);
 struct Classified {
   Bucket bucket = kNone;
   bool link = false;
-  bool tunnel = false;
+  float width = 1;  // times the bucket's own
 };
 Classified classify(const Feature& f, std::string_view layer);
 
-// Road width multiplier for slip roads and tunnels' alpha.
+// Road width multiplier for slip roads.
 constexpr float kLinkWidth = 0.6f;
-constexpr float kTunnelAlpha = 0.45f;
+// A tunnel's width beside a motorway's: one bucket holds them all.
+float tunnelWidth(int cls);
 
 }  // namespace dm::map

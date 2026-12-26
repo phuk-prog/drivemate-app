@@ -28,6 +28,7 @@ class CarSession : Session() {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) = map.close()
         })
+        (carContext.applicationContext as com.drivemate.app.DriveMateApp).resumeTrip()
         return NavScreen(carContext, map)
     }
 }

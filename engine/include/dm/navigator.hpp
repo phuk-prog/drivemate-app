@@ -52,11 +52,17 @@ struct NavState {
   int signalsAhead = 0;        // traffic lights ahead within 1 km
   double nextHumpM = -1;       // to the nearest speed hump or bump ahead (within 500 m), or -1
   int humpsAhead = 0;          // humps and bumps ahead within 500 m
+  // The next bend that is too tight for the speed the car is going (within 400 m); kind 0 when there is none.
+  int bendKind = 0;            // Bend::Kind
+  bool bendRight = false;
+  double bendInM = -1;
   // Live trouble ahead on the route (online), near enough to matter now; kind None when there is none.
   RouteIncident incident;
   double incidentInM = -1;     // to where the driver meets it
   double sectionMph = 0;
   bool sectionActive = false;
+  int stopsLeft = 0;           // stops still to be made
+  double toStopM = -1.0, toStopS = -1.0;  // to the next of them, or -1
   double remainingM = 0.0;
   double remainingS = 0.0;     // without the live delay
   double liveDelayS = -1.0;    // live traffic still ahead on the route; -1 when it is not known
@@ -81,6 +87,8 @@ struct NavigatorConfig {
   double besideM = 45.0;        // this far to one side with no other road there is the GPS, not the car
   double minPromptGapS = 3.0;   // between an early prompt and the one before it
   double turnRoundSavesS = 180.0;  // after a wrong turn, turning round must save this much to be suggested
+  double speechLeadS = 0.0;     // the car plays the voice this much late: everything is said this much sooner
+  bool sayBends = true;         // hairpins and the like, aloud; they are on the screen anyway
   double remindM = 23.0;        // in town, a turn is said once more this far before it (25 yards)
 };
 
@@ -93,12 +101,13 @@ class Navigator {
   bool start(LatLon from, LatLon to, double headingDeg, std::string* error);
   // Starts on a route already planned (the one the driver picked in the preview).
   void startWith(Route route, LatLon to);
-  // Adds a stop on the way to the destination: the route becomes the car to the
-  // stop, then the stop to the destination, and stays so on reroutes until
-  // clearStop(). Plans from `from` (the car's place now).
+  // Adds a stop on the way, before the others: the route becomes the car to the first stop, on to the next, and so to the
+  // destination, and stays so on reroutes until each is made. Plans from `from` (the car's place now).
   bool addStop(LatLon stop, LatLon from, double headingDeg, std::string* error);
-  void clearStop() { stop_.reset(); }
-  bool hasStop() const { return stop_.has_value(); }
+  // All the stops still to be made, in this order. When there is no way through them the old ones stay.
+  bool setStops(std::vector<LatLon> stops, LatLon from, double headingDeg, std::string* error);
+  const std::vector<LatLon>& stops() const { return stops_; }
+  void clearStop() { stops_.clear(); }
   // Optional direction-specific section selected before driving.
   void setSection(LatLon from, LatLon to) { saved_.from = from; saved_.to = to; }
   // Avoid settings for this and later plans (reroutes).
@@ -106,6 +115,7 @@ class Navigator {
   // Where motorway junction numbers come from (the map packs); may be null. Not owned.
   void setJunctions(const JunctionSource* j) { junctions_ = j; }
   void setRoadside(const Roadside* r) { roadside_ = r; }
+  void setSpeech(double leadS, bool sayBends) { cfg_.speechLeadS = leadS; cfg_.sayBends = sayBends; }
   // What the arrival time allows for (trip_time.hpp).
   void setConditions(const TripConditions& c);
   // Live trouble on the current route (layIncidents); replaces the last list. A new route drops it.
@@ -116,9 +126,11 @@ class Navigator {
   void setLive(std::shared_ptr<const LiveRoads> live) { live_ = std::move(live); }
   // The driver took the faster way offered: plans again from the car, with the live trouble.
   bool replan(LatLon from, double headingDeg);
-  const std::optional<LatLon>& stop() const { return stop_; }
   // What the driver has said about the roads; for this and later routes.
   void setAnswers(std::vector<Answer> a) { answers_ = std::move(a); }
+  // The driver, on the spot: the limit on this road is `mph` (0: not known). Used at once, and on later routes. Returns the stretch, with
+  // what was shown there before; nothing when the car is not on the route.
+  std::optional<Difference> correctLimit(int mph);
   // A provider's limits and lanes for the current route, shown in place of the map's.
   void setProvider(const std::vector<LimitStretch>& limits, const std::vector<LaneStretch>& lanes);
   // Where our map said something else, only on roads this drive has gone along.
@@ -141,6 +153,7 @@ class Navigator {
   void cameras(const GpsEstimate& est, NavState& s, double alongM);
   void limits(const GpsEstimate& est, NavState& s, double alongM);
   void passes(const GpsEstimate& est, NavState& s);
+  void bends(const GpsEstimate& est, NavState& s, double alongM);
   void trouble(const GpsEstimate& est, NavState& s, double alongM);
   std::string spoken(int stepIndex, bool withChain, double speed) const;
   int pieceAt(double alongM) const;
@@ -157,7 +170,7 @@ class Navigator {
   std::optional<RouteDelays> delays_;
   NavigatorConfig cfg_;
   LatLon to_;
-  std::optional<LatLon> stop_;
+  std::vector<LatLon> stops_;  // still to be made, the next one first
   SavedSection saved_;
   SectionAverage section_;
   Route route_;
@@ -174,13 +187,13 @@ class Navigator {
   double steeredT_ = 0.0;
   double biasE_ = 0.0, biasN_ = 0.0;  // how far the GPS has slid off without the car steering (metres)
   std::vector<double> rerouteT_;      // new routes in the last minute
-  double stopAtM_ = -1.0;             // the added stop, along the route
+  std::vector<double> stopAtM_;       // where each is along the route
   double firstT_ = -1.0;    // the first estimate of this drive
   int goodFixes_ = 0;
   bool settled_ = false;    // the receiver has known where it is
   LatLon anchor_;           // where the car has been standing, and since when
   double anchorT_ = -1.0;
-  LatLon stopEnd_;          // where the road to the stop ends
+  std::vector<LatLon> stopEnd_;  // where the road to each ends
   double headingT_ = -1e9;           // when the car last moved fast enough to be sure of its direction
   bool turnRound_ = false;           // the route starts against the way the car points
   int against_ = 0;                  // fixes in a row going against a route it has not joined yet
@@ -197,6 +210,7 @@ class Navigator {
   int other_ = 0;      // fixes in a row where the GPS as it is, not as put right, is on another road
   bool otherwise_ = false;
   int fitted_ = 0;
+  int against180_ = 0;  // fixes in a row going the other way beside the route
   int nowhere_ = 0;    // fixes in a row that looked off the route but on no road at all
   int beside_ = 0;     // fixes in a row that fit another road, steered there or not
   bool joined_ = true;   // the car has been on the current route since it was planned
@@ -211,6 +225,7 @@ class Navigator {
   double lastSpokenAtM_ = -1e9;  // route metres of the last instruction said
   std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act
   std::vector<char> cameraSaid_;  // per speed camera on the route: warned, or passed
+  double bendSaidAtM_ = -1e9;
   std::vector<RouteIncident> incidents_, incidentsSaid_;
   std::vector<Answer> answers_;
   std::vector<Difference> ahead_, passed_;

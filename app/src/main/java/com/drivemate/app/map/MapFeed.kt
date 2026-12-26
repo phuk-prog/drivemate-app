@@ -26,6 +26,7 @@ class MapFeed {
         m.setRoute(route)
         m.setMarkers(if (route == null) DoubleArray(0) else markers)
         m.setNextRoad(nextRoad)
+        m.setTarget(target.first, target.second)
         m.setAlternatives(alternatives)
         m.setTraffic(traffic)
         m.setRoadTraffic(roadTraffic)
@@ -54,6 +55,15 @@ class MapFeed {
             it.setRoute(latLon)
             it.setMarkers(if (latLon == null) DoubleArray(0) else marks)
         }
+    }
+
+    private var target = Double.NaN to Double.NaN
+
+    /** The place driven to, when it is known to the house (NaN: not). */
+    @Synchronized
+    fun setTarget(lat: Double, lon: Double) {
+        target = lat to lon
+        maps.forEach { it.setTarget(lat, lon) }
     }
 
     /** The road after the next turn, for the plate on the map. */
@@ -102,8 +112,10 @@ class MapFeed {
         nextTurnAtM: Double = -1.0,
         nextTurnEndM: Double = -1.0,
         closeUp: Boolean = false,
+        limitMph: Int = 0,
+        arriveAtM: Double = -1.0,
     ) {
-        car = { it.updateCar(tSeconds, lat, lon, speedMps, headingDeg, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp) }
+        car = { it.updateCar(tSeconds, lat, lon, speedMps, headingDeg, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp, limitMph, arriveAtM) }
         maps.forEach(car)
     }
 

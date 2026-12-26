@@ -48,6 +48,22 @@ class Roadside {
     return it == oneWay_.end() ? nullptr : &it->second;
   }
 
+  // Whether the signs over the lanes of a one-way road (destination:lanes) send the first `from` of its `count` lanes to other
+  // places than the rest: 1 yes, -1 no, one place is over lanes of both, 0 not known.
+  int signsPart(int64_t way, int count, int from) const;
+
+  // The number of lanes of a one-way road where the map's is wrong (uk-lanes-checked.tsv, each with its source). Only while
+  // the map still says `was`, and only for the last metres of the road where `lastM` is not 0.
+  struct LaneCount {
+    int64_t lastNode = 0;
+    int was = 0, lanes = 0;
+    double lastM = 0.0;
+  };
+  const LaneCount* checkedCount(int64_t way) const {
+    const auto it = counts_.find(way);
+    return it == counts_.end() ? nullptr : &it->second;
+  }
+
   size_t laneRoadCount() const { return lanes_.size(); }
   size_t cameraCount() const { return cameras_.size(); }
   size_t zoneCount() const { return zones_.size(); }
@@ -59,6 +75,8 @@ class Roadside {
   };
   std::unordered_map<int64_t, Lanes> lanes_;
   std::unordered_map<int64_t, std::string> oneWay_;
+  std::unordered_map<int64_t, std::pair<int, std::vector<int>>> signs_;  // lanes, and after which of them the signs part
+  std::unordered_map<int64_t, LaneCount> counts_;
   std::vector<Camera> cameras_;
   std::vector<Zone> zones_;
   std::unordered_map<int64_t, std::vector<int>> cells_;  // cameras by 0.01 degree square

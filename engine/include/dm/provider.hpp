@@ -53,6 +53,9 @@ struct Answer {
   std::string lanes;
 };
 
+// The stretch of the route with one limit on one road that `alongM` is on, no more than 3 km each way.
+Difference limitStretch(const Route& route, const Guidance& g, double alongM);
+
 // Puts the driver's own answers onto a route's guidance. They come before the map and the provider.
 void useAnswers(const Route& route, Guidance& g, const std::vector<Answer>& answers);
 

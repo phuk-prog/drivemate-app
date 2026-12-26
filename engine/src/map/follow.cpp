@@ -17,18 +17,40 @@ double wrap180(double d) {
 
 }  // namespace
 
-double zoomForSpeed(double v) {
+namespace {
+
+// Straight lines between (mph, value) points.
+template <size_t N>
+double byMph(const double (&t)[N][2], double mph) {
+  if (mph <= t[0][0]) return t[0][1];
+  for (size_t i = 1; i < N; ++i)
+    if (mph <= t[i][0]) return t[i - 1][1] + (t[i][1] - t[i - 1][1]) * (mph - t[i - 1][0]) / (t[i][0] - t[i - 1][0]);
+  return t[N - 1][1];
+}
+
+// What sort of road it is, as a speed: mostly the car's own, partly the limit, so that a queue on a motorway is not a side street.
+double roadMph(double v, int limitMph) {
   const double mph = v * 2.236936;
-  // (mph, zoom): town streets close up, motorways further out to see ahead.
-  constexpr double kTable[][2] = {{0, 17.8}, {15, 17.8}, {30, 17.3}, {50, 16.7}, {70, 16.5}};
-  if (mph <= kTable[0][0]) return kTable[0][1];
-  for (size_t i = 1; i < std::size(kTable); ++i) {
-    if (mph <= kTable[i][0]) {
-      const double f = (mph - kTable[i - 1][0]) / (kTable[i][0] - kTable[i - 1][0]);
-      return kTable[i - 1][1] + (kTable[i][1] - kTable[i - 1][1]) * f;
-    }
-  }
-  return kTable[std::size(kTable) - 1][1];
+  return limitMph > 0 ? 0.6 * mph + 0.4 * limitMph : mph;
+}
+
+// One step of a critically damped spring towards `to`.
+void spring(double& x, double& v, double to, double w, double dt) {
+  const double k = std::exp(-w * dt), d = x - to, c = v + w * d;
+  x = to + (d + c * dt) * k;
+  v = (v - w * c * dt) * k;
+}
+
+}  // namespace
+
+double zoomForSpeed(double v, int limitMph) {
+  static constexpr double kTable[][2] = {{0, 18.1}, {15, 18.0}, {25, 17.4}, {35, 16.8}, {45, 16.1}, {55, 15.5}, {65, 14.8}, {72, 14.5}};
+  return byMph(kTable, roadMph(v, limitMph));
+}
+
+double pitchForSpeed(double v, int limitMph) {
+  static constexpr double kTable[][2] = {{0, 35}, {20, 36}, {35, 42}, {50, 50}, {70, 58}};
+  return byMph(kTable, roadMph(v, limitMph));
 }
 
 void FollowCamera::setRoute(const std::vector<LatLon>& points) {
@@ -79,8 +101,8 @@ void FollowCamera::update(const FollowInput& in) {
     pose_.valid = true;
     pose_.pos = in.pos;
     pose_.headingDeg = pose_.bearingDeg = in.headingDeg;
-    pose_.zoom = std::isnan(zoomOverride_) ? zoomForSpeed(in.speedMps) : zoomOverride_;
-    pose_.pitchDeg = cfg_.pitchDeg;
+    pose_.zoom = std::isnan(zoomOverride_) ? zoomForSpeed(in.speedMps, in.limitMph) : zoomOverride_;
+    pose_.pitchDeg = browse_ ? 20.0 : pitchForSpeed(in.speedMps, in.limitMph);
     pose_.alongM = in.alongM;
     lastT_ = in.t;
   }
@@ -145,23 +167,71 @@ FollowPose FollowCamera::frame(double t) {
   // Faster: start sooner (about 18 s before the turn). Stay in until the turn
   // is done (round a roundabout to its exit).
   const double reach = std::max(cfg_.turnZoomM, in_.speedMps * 18);
-  const double maxBoost = in_.closeUp ? cfg_.closeUpZoomMax : cfg_.turnZoomMax;
-  double boost = 0;
+  double near = 0;  // 0 on the open road, 1 at the turn
   if (in_.onRoute && in_.nextTurnAtM >= 0 && pose_.toTurnM >= -15 - pose_.turnLengthM && pose_.toTurnM < reach)
-    boost = maxBoost * std::clamp((reach - pose_.toTurnM) / (reach - 60), 0.0, 1.0);
-  // Leave more of a large ring in view at low speed.
+    near = std::clamp((reach - pose_.toTurnM) / (reach - 60), 0.0, 1.0);
+  const double mph = in_.speedMps * 2.236936;
+  // The last 150 m: close enough to pick out the building.
+  const double toEnd = in_.onRoute && in_.arriveAtM >= 0 ? in_.arriveAtM - pose_.alongM : 1e9;
+  const bool arriving = toEnd < 150.0;
+  if (arriving) near = std::max(near, std::clamp((150.0 - toEnd) / 70.0, 0.0, 1.0));
+
+  // The open road's zoom: in at once, out only when it is wanted for a while.
+  const double road = zoomForSpeed(in_.speedMps, in_.limitMph);
+  if (cruiseZoom_ < 0 || road >= cruiseZoom_ - 0.05 || near > 0) {
+    cruiseZoom_ = road;
+    outT_ = -1;
+  } else if (outT_ < 0) {
+    outT_ = t;
+  } else if (t - outT_ >= cfg_.outAfterS) {
+    cruiseZoom_ = road;  // and on from here with every frame, until it is there
+  }
+
+  // At the turn: close enough to see its shape. A slip road or fork is seen from further back.
+  const double atTurn = arriving ? 18.6 : in_.closeUp ? 16.9 : std::clamp(18.8 - (mph - 20.0) * 0.035, 17.2, 18.8);
+  double want = cruiseZoom_ + std::max(0.0, atTurn - cruiseZoom_) * near;
   // Far from the turn, zoom less so the turn stays in view: 18.8 when close, 18.3 at 300 m.
-  const double farFrac = boost > 0 ? std::clamp((pose_.toTurnM - 60.0) / 240.0, 0.0, 1.0) : 0.0;
+  const double farFrac = near > 0 ? std::clamp((pose_.toTurnM - 60.0) / 240.0, 0.0, 1.0) : 0.0;
   double zoomCap = 18.8 - 0.5 * farFrac;
-  if (boost > 0 && pose_.turnLengthM > 100.0)
+  // Leave more of a large ring in view.
+  if (near > 0 && pose_.turnLengthM > 100.0)
     zoomCap = std::min(zoomCap, std::max(16.6, 18.8 - std::log2(pose_.turnLengthM / 100.0)));
-  const double zt = std::isnan(zoomOverride_) ? std::min(zoomForSpeed(in_.speedMps) + boost, zoomCap) : zoomOverride_;
-  pose_.zoom += (zt - pose_.zoom) * ease(dt, std::isnan(zoomOverride_) ? (boost > 0 ? cfg_.turnTimeS : cfg_.zoomTimeS) : 0.05);
-  // Tilt up at the junction (towards junctionPitchDeg) so the turn and the car are both visible.
-  // Plan section 13: this replaces the old drop to 9 degrees, which flattened the view at the turn.
-  const double junctionFrac = std::min(1.0, boost / cfg_.turnZoomMax);
-  const double wantPitch = cfg_.pitchDeg + (cfg_.junctionPitchDeg - cfg_.pitchDeg) * junctionFrac;
-  pose_.pitchDeg += (wantPitch - pose_.pitchDeg) * ease(dt, cfg_.turnTimeS);
+
+  // Tilt: low and far ahead on the open road; at a turn just enough to see it and the car; higher over a roundabout, so that all
+  // of the ring shows; low at a motorway split, where the lanes part a long way ahead.
+  const double open = std::isnan(cfg_.pitchDeg) ? pitchForSpeed(in_.speedMps, in_.limitMph) : cfg_.pitchDeg;
+  const bool ring = pose_.turnLengthM > 30.0 && !in_.closeUp;
+  const double turnPitch = !std::isnan(cfg_.junctionPitchDeg) ? cfg_.junctionPitchDeg : in_.closeUp ? std::max(open, 50.0) : ring ? 27.0 : 34.0;
+  const double wantPitch = browse_ ? 20.0 : open + (turnPitch - open) * near;
+
+  // The road bends before the turn, which would be past the side of the screen: further out, until it is on it.
+  if (near > 0 && byRoad && pose_.toTurnM > 0) {
+    const LatLon turn = routeAt(in_.nextTurnAtM, nullptr);
+    const double off = wrap180(bearingDeg(pose_.pos, turn) - pose_.bearingDeg) * 0.017453292519943295, far = distanceM(pose_.pos, turn);
+    // Half the view is some 165 points wide at the car, and wider further up the tilted map.
+    const double mpp = (std::fabs(std::sin(off)) * far - 0.14 * std::sin(wantPitch * 0.017453292519943295) * std::max(0.0, std::cos(off) * far)) / 165.0;
+    if (mpp > 0) zoomCap = std::min(zoomCap, std::max(std::min(cruiseZoom_, 16.4), std::log2(78271.5 * std::cos(pose_.pos.lat * 0.017453292519943295) / mpp)));
+  }
+  want = std::min(want, zoomCap);
+  // A bend: the road of the next seconds stays on the screen, not past its side.
+  if (byRoad && near < 0.5 && in_.speedMps > 5) {
+    double wide = 0;
+    for (const double s : {3.0, 6.0, 9.0}) {
+      const double ahead = in_.speedMps * s;
+      if (pose_.alongM + ahead > cum_.back()) break;
+      const LatLon q = routeAt(pose_.alongM + ahead, nullptr);
+      const double off = wrap180(bearingDeg(pose_.pos, q) - pose_.bearingDeg) * 0.017453292519943295, far = distanceM(pose_.pos, q);
+      wide = std::max(wide, (std::fabs(std::sin(off)) * far - 0.14 * std::sin(wantPitch * 0.017453292519943295) * std::max(0.0, std::cos(off) * far)) / 150.0);
+    }
+    if (wide > 0) want = std::min(want, std::max(want - 1.2, std::log2(78271.5 * std::cos(pose_.pos.lat * 0.017453292519943295) / wide)));
+  }
+  if (!std::isnan(zoomOverride_)) {
+    pose_.zoom += (zoomOverride_ - pose_.zoom) * ease(dt, 0.05);
+    zoomV_ = 0;
+  } else {
+    spring(pose_.zoom, zoomV_, want, want > pose_.zoom ? cfg_.inPerS : cfg_.outPerS, dt);
+  }
+  spring(pose_.pitchDeg, pitchV_, wantPitch, near > 0 ? cfg_.inPerS : cfg_.outPerS, dt);
   return pose_;
 }
 

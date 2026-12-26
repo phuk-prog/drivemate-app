@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
@@ -211,7 +212,7 @@ internal fun laneAngle(arrow: String): Double? = when (arrow) {
  * next turn; in a lane with several arrows only the one to follow is lit. A lane with no arrow is a bare line.
  */
 @Composable
-fun LaneStrip(lanes: com.drivemate.app.engine.Navigation.Lanes, modifier: Modifier = Modifier) {
+fun LaneStrip(lanes: com.drivemate.app.engine.Navigation.Lanes, modifier: Modifier = Modifier, /** 0 far off, 1 at the junction: the wrong lanes fade as there is less time left to be in them. */ near: Float = 0f) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.semantics { contentDescription = "Lanes" }, contentAlignment = Alignment.Center) {
         val n = lanes.arrows.size.coerceAtLeast(1)
         val gap = if (n > 5) 4.dp else 10.dp
@@ -219,22 +220,23 @@ fun LaneStrip(lanes: com.drivemate.app.engine.Navigation.Lanes, modifier: Modifi
         val size = ((maxWidth - gap * (n - 1)) / n).coerceAtMost(76.dp)
         androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
             lanes.arrows.forEachIndexed { i, a ->
-                LaneArrow(a, lanes.use.getOrElse(i) { false }, lanes.best.getOrElse(i) { false }, lanes.follow.getOrElse(i) { "" }, size)
+                LaneArrow(a, lanes.use.getOrElse(i) { false }, lanes.best.getOrElse(i) { false }, lanes.follow.getOrElse(i) { "" }, size,
+                    androidx.compose.ui.Modifier.graphicsLayer { alpha = if (lanes.use.getOrElse(i) { false } || lanes.use.none { it }) 1f else 1f - 0.5f * near.coerceIn(0f, 1f) })
             }
         }
     }
 }
 
 @Composable
-internal fun LaneArrow(arrows: String, use: Boolean, best: Boolean, follow: String, size: Dp) {
+internal fun LaneArrow(arrows: String, use: Boolean, best: Boolean, follow: String, size: Dp, modifier: Modifier = Modifier) {
     if (arrows == "bus") {
         // A bus lane: there, so the lanes can be counted, and never one to use.
-        Box(Modifier.size(size, size * 1.1f), contentAlignment = Alignment.Center) {
+        Box(modifier.size(size, size * 1.1f), contentAlignment = Alignment.Center) {
             Text("BUS", color = Color(0xFF8A9BB5), fontSize = (size.value * 0.28f).sp, fontWeight = FontWeight.Bold)
         }
         return
     }
-    Canvas(Modifier.size(size, size * 1.1f)) {
+    Canvas(modifier.size(size, size * 1.1f)) {
         if (best) drawRoundRect(Color(0xFF1F6FEB), cornerRadius = androidx.compose.ui.geometry.CornerRadius(this.size.width * 0.18f))
         inset(this.size.width * 0.05f, this.size.height * 0.06f) {
             val w = this.size.width

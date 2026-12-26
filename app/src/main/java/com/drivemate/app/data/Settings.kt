@@ -2,6 +2,9 @@ package com.drivemate.app.data
 
 import android.content.Context
 import com.drivemate.app.ui.theme.ThemeChoice
+import com.drivemate.app.voice.CarSound
+import com.drivemate.app.voice.InCalls
+import com.drivemate.app.voice.Output
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,8 +15,17 @@ import org.json.JSONObject
 data class SavedPlace(val name: String, val area: String, val lat: Double, val lon: Double) {
     fun toJson(): JSONObject = JSONObject().put("name", name).put("area", area).put("lat", lat).put("lon", lon)
 
+    /**
+     * The same place to the driver: the same spot, or the same name in the same area or within 100 m (the area can be
+     * blank at first and filled in later, and the online spot is not quite the offline one).
+     */
+    fun samePlace(o: SavedPlace): Boolean = (lat == o.lat && lon == o.lon) || (name.equals(o.name, ignoreCase = true) &&
+        (area.equals(o.area, ignoreCase = true) || com.drivemate.app.ui.near(lat, lon, o.lat, o.lon) < 100))
+
     companion object {
+        /** Throws when it is damaged. A spot that is not on the map counts as damaged: it could not be saved again. */
         fun fromJson(o: JSONObject) = SavedPlace(o.getString("name"), o.optString("area"), o.getDouble("lat"), o.getDouble("lon"))
+            .also { require(it.lat in -90.0..90.0 && it.lon in -180.0..180.0) }
     }
 }
 
@@ -39,7 +51,23 @@ class Settings(context: Context) {
         /** Online extras: the driver's own keys, kept on this phone only. Empty: offline only. */
         val tomtomKey: String = "",
         val hereKey: String = "",
+        /** Sound: how each car likes its directions, by its Bluetooth name; "" is the phone by itself. */
+        val cars: Map<String, CarSound> = emptyMap(),
+        val pausePodcasts: Boolean = true,
+        val inCalls: InCalls = InCalls.Silent,
+        /** The strip with the music's name and buttons on the driving screen. */
+        val musicStrip: Boolean = false,
+        /** Night on true black; and Day with more contrast when the sun is on the screen. */
+        val blackNight: Boolean = false,
+        val sunTheme: Boolean = true,
+        /** Hairpins said aloud; on the screen they always are. */
+        val sayBends: Boolean = true,
+        val hudMirrored: Boolean = false,
+        /** Where the car was left, and when; null once it is driven again. */
+        val parked: SavedPlace? = null, val parkedMs: Long = 0,
     ) {
+        fun sound(car: String?): CarSound = cars[car.orEmpty()] ?: CarSound()
+
         /** Avoid flags for the engine: 1 motorways, 2 tolls, 4 ferries. */
         val pace: Double get() = if (driveRatios.isEmpty()) 1.0 else com.drivemate.app.engine.Engine.learnedPace(driveRatios)
         val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0)
@@ -54,15 +82,15 @@ class Settings(context: Context) {
 
     private fun load(): Values {
         fun place(key: String) = prefs.getString(key, null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }
-        val recents = prefs.getString("recents", null)?.let { s ->
-            runCatching { JSONArray(s).let { a -> (0 until a.length()).map { SavedPlace.fromJson(a.getJSONObject(it)) } } }.getOrNull()
-        }.orEmpty()
+        // One damaged place is left out; the rest of the list is kept.
+        fun places(key: String): List<SavedPlace> {
+            val a = runCatching { JSONArray(prefs.getString(key, null) ?: "[]") }.getOrNull() ?: return emptyList()
+            return (0 until a.length()).mapNotNull { i -> runCatching { SavedPlace.fromJson(a.getJSONObject(i)) }.getOrNull() }
+        }
+        val recents = places("recents").fold(emptyList<SavedPlace>()) { kept, p -> if (kept.any(p::samePlace)) kept else kept + p }
         return Values(
             theme = runCatching { ThemeChoice.valueOf(prefs.getString("theme", "Auto")!!) }.getOrDefault(ThemeChoice.Auto),
-            addresses = runCatching {
-                val a = JSONArray(prefs.getString("addresses", "[]") ?: "[]")
-                List(a.length()) { SavedPlace.fromJson(a.getJSONObject(it)) }
-            }.getOrDefault(emptyList()),
+            addresses = places("addresses"),
             setupDone = prefs.getBoolean("setupDone", prefs.contains("voice")),
             voice = prefs.getBoolean("voice", true),
             recordDrives = prefs.getBoolean("recordDrives", false),
@@ -72,13 +100,29 @@ class Settings(context: Context) {
             sectionFrom = place("sectionFrom"), sectionTo = place("sectionTo"),
             home = place("home"), work = place("work"), recents = recents,
             driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
+            cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
+            blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
+            parked = prefs.getString("parked", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }, parkedMs = prefs.getLong("parkedMs", 0),
+            inCalls = runCatching { InCalls.valueOf(prefs.getString("inCalls", "Silent")!!) }.getOrDefault(InCalls.Silent),
             tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
         )
     }
 
+    private fun cars(): Map<String, CarSound> {
+        val o = runCatching { JSONObject(prefs.getString("cars", null) ?: "{}") }.getOrNull() ?: return emptyMap()
+        return o.keys().asSequence().mapNotNull { k ->
+            runCatching { o.getJSONObject(k).let { k to CarSound(Output.valueOf(it.getString("output")), if (it.has("lead")) it.getInt("lead") else null, it.optBoolean("right")) } }.getOrNull()
+        }.toMap()
+    }
+
     fun update(change: (Values) -> Values) {
-        val v = change(_values.value)
+        val was = _values.value
+        val v = change(was)
         _values.value = v
+        // A key that cannot be sealed this time keeps what is stored, if it is the same key and sealed.
+        fun sealed(name: String, now: String, before: String) = SecretBox.seal(now).ifEmpty {
+            prefs.getString(name, "")!!.takeIf { now.isNotEmpty() && now == before && it.startsWith(SecretBox.PREFIX) }.orEmpty()
+        }
         prefs.edit()
             .putString("theme", v.theme.name)
             .putBoolean("voice", v.voice)
@@ -94,13 +138,17 @@ class Settings(context: Context) {
             .putString("work", v.work?.toJson()?.toString())
             .putString("driveRatios", v.driveRatios.joinToString(","))
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
-            .putString("tomtomKey", SecretBox.seal(v.tomtomKey))
-            .putString("hereKey", SecretBox.seal(v.hereKey))
+            .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).put("right", s.phoneOnRight).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
+            .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
+            .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("hudMirrored", v.hudMirrored)
+            .putString("parked", v.parked?.toJson()?.toString()).putLong("parkedMs", v.parkedMs)
+            .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))
+            .putString("hereKey", sealed("hereKey", v.hereKey, was.hereKey))
             .apply()
     }
 
     /** Puts [p] first in the recent destinations (at most 12, no repeats). */
     fun addRecent(p: SavedPlace) = update { v ->
-        v.copy(recents = (listOf(p) + v.recents.filterNot { it.name == p.name && it.area == p.area }).take(12))
+        v.copy(recents = (listOf(p) + v.recents.filterNot(p::samePlace)).take(12))
     }
 }

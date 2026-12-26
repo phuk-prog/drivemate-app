@@ -76,11 +76,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        (application as DriveMateApp).onScreen.value = true
+        app.onScreen.value = true
+        app.sunlight.onScreen(true)
+        app.resumeTrip()
+        // Back from Android's settings, where the driver may have allowed the music.
+        if (settings.values.value.musicStrip && routing.drive.value != null) app.music.start()
     }
 
     override fun onStop() {
         (application as DriveMateApp).onScreen.value = false
+        app.sunlight.onScreen(false)
         super.onStop()
     }
 
@@ -93,6 +98,7 @@ class MainActivity : ComponentActivity() {
             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
                 allowed = hasLocation()
             }
+            val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) app.control.tap() }
             LaunchedEffect(allowed) { if (allowed) app.startGpsIfAllowed() }
             val gpsState by gps.state.collectAsState()
             val coreState by routing.core.state.collectAsState()
@@ -113,6 +119,8 @@ class MainActivity : ComponentActivity() {
             val sunLon = gpsState.estimate?.lon ?: -2.0
             val sun = remember(Math.round(sunLat * 4), Math.round(sunLon * 4), nowMs / 3_600_000) { Engine.sunTimes(sunLat, sunLon, nowMs) }
             val daylight = sun.isDay(nowMs)
+            val sunny by app.sunlight.bright.collectAsState()
+            LaunchedEffect(v.sunTheme, daylight) { app.sunlight.watch(v.sunTheme && daylight) }
 
             // Home: the road you are on, looked up now and then (offline).
             var roadHere by remember { mutableStateOf("") }
@@ -197,43 +205,71 @@ class MainActivity : ComponentActivity() {
                 val t = p.traffic[p.selected]
                 feed.setTraffic(if (t != null) TrafficLayer.lay(sel.points, t) else DoubleArray(0))
             }
+            LaunchedEffect(Unit) {
+                app.control.asks.collect { a ->
+                    app.endDrive()
+                    when (a) {
+                        com.drivemate.app.voice.VoiceControl.Ask.End -> goHome()
+                        is com.drivemate.app.voice.VoiceControl.Ask.GoTo -> preview(a.place)
+                    }
+                }
+            }
             LaunchedEffect(screen, drive, homeZoom) {
                 if (screen == Screen.Home && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
-            DriveMateTheme(choice = v.theme, daylight = daylight) {
-                val night = LocalDmColors.current == NightBlue
+            DriveMateTheme(choice = v.theme, daylight = daylight, black = v.blackNight, sunny = v.sunTheme && sunny) {
+                val night = LocalDmColors.current.dark
                 androidx.compose.runtime.SideEffect {
                     androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
                         .isAppearanceLightStatusBars = drive == null && !night
                 }
                 val mapView: @Composable (Modifier, Float, FloatArray) -> Unit = { m, cy, keep ->
-                    DriveMap(app.phoneMap, night = night, centerY = cy, modifier = m, keepClear = keep)
+                    DriveMap(app.phoneMap, look = LocalDmColors.current.map, centerY = cy, modifier = m, keepClear = keep)
                 }
                 val offline: @Composable () -> Unit = {
                     OfflineDataCard(
                         coreState, searchState, routing.core.onWifi(), routing::download,
                         sizeBytes = routing.core.sizeBytes() + routing.searchData.sizeBytes(),
                         onDelete = { routing.deleteOffline() },
+                        onStop = routing::stopDownload,
                     )
                 }
                 val d = drive
                 if (d != null) {
                     val ui by d.ui.collectAsState()
+                    val track by app.music.track.collectAsState()
+                    val blocked by app.blocks.all.collectAsState()
+                    val listening by app.control.listener.state.collectAsState()
+                    val carName by app.voice.car.collectAsState()
+                    var hud by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                    if (hud) {
+                        com.drivemate.app.ui.HudScreen(ui, v.hudMirrored, { on -> settings.update { it.copy(hudMirrored = on) } }) { hud = false }
+                        return@DriveMateTheme
+                    }
                     DriveScreen(
                         ui, d.destinationName, System.currentTimeMillis(), app.phoneMap,
                         voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
                         routePoints = d::routePoints,
                         searchStops = { text -> routing.searchStops(text, ui.state?.snappedLat, ui.state?.snappedLon) },
-                        onAddStop = { r -> d.addStop(r.lat, r.lon) },
+                        onAddStop = { r -> d.addStop(SavedPlace(r.name, r.area, r.lat, r.lon)) },
+                        onStops = d::setStops, onBestOrder = app::bestOrder,
+                        report = com.drivemate.app.ui.Report(app::correctLimit, app::undoLimit, app::markHere), onHud = { hud = true },
+                        mic = if (!app.control.listener.available) null else com.drivemate.app.ui.Mic(listening == com.drivemate.app.voice.Listener.State.Listening) {
+                            if (app.control.listener.allowed) app.control.tap() else askMic.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        phoneOnRight = v.cars[carName.orEmpty()]?.phoneOnRight == true,
+                        onBlock = app::blockAhead,
+                        onUnblock = if (blocked.isNotEmpty()) app::undoBlock else null,
                         onFaster = { yes -> if (yes) d.takeFaster() else d.stay() },
+                        music = track?.takeIf { v.musicStrip }?.let { t -> { com.drivemate.app.ui.MusicStrip(t, app.music::previous, app.music::toggle, app.music::next) } },
                         onEnd = {
-                            routing.endDrive()
+                            app.endDrive()
                             goHome()
                             // Stopped, and the maps disagreed on the way: ask now, while it is fresh.
                             if ((gps.state.value.estimate?.speedMps ?: 0.0) < 2.0 && app.reviews.waiting.isNotEmpty()) screen = Screen.Review
                         },
                         onParking = {
-                            routing.endDrive()
+                            app.endDrive()
                             goHome()
                             nearbyAt = NearbyAt(NearbyKind.Parking, ui.toLat, ui.toLon, "Near ${d.destinationName}")
                             screen = Screen.Nearby
@@ -316,6 +352,11 @@ class MainActivity : ComponentActivity() {
                         home = v.home, work = v.work, recents = v.recents, times = times, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
                         whereLine = roadHere,
+                        parked = v.parked?.takeIf { p -> gpsState.estimate?.let { com.drivemate.app.ui.near(it.lat, it.lon, p.lat, p.lon) in 60.0..5_000.0 } == true &&
+                            System.currentTimeMillis() - v.parkedMs < 48 * 3_600_000L },
+                        // Our own map has no footpaths yet: the phone's walking map shows the way.
+                        onWalk = { v.parked?.let { p -> runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(Your car)"))) } } },
+                        onForgetCar = { settings.update { it.copy(parked = null) } },
                         onRecentre = { app.phoneMap.recentre(); homeZoom = 15.8 },
                         onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
@@ -327,7 +368,13 @@ class MainActivity : ComponentActivity() {
                         onGo = ::preview,
                         onSettings = { screen = Screen.Settings },
                         onNearby = { k ->
-                            gpsState.estimate?.let { e ->
+                            val e = gpsState.estimate
+                            if (e == null) {
+                                // As for a place tapped too early: say why, instead of nothing.
+                                routing.closePreview()
+                                startError = "Waiting for your position"
+                                screen = Screen.Preview
+                            } else {
                                 nearbyAt = NearbyAt(k, e.lat, e.lon, "Near you")
                                 screen = Screen.Nearby
                             }
@@ -443,6 +490,9 @@ class MainActivity : ComponentActivity() {
                         compareLanes = { say -> online.compareLanes(app.assets.open("roadside/lane-compare.tsv").bufferedReader().use { it.readText() }, say) },
                         keyUse = online.use.summary(),
                         testHere = { k -> Here(k).test() },
+                        car = app.voice.car.collectAsState().value, musicAllowed = app.music.allowed(),
+                        onAllowMusic = { runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
+                        onTrySound = { app.voice.say("In 200 yards, turn left onto the High Street") },
                         onBack = { goHome() },
                     )
                 }

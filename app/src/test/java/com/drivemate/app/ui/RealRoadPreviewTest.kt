@@ -31,7 +31,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = ScreenTestApp::class, sdk = [34])
+@Config(application = ScreenTestApp::class, sdk = [34], qualifiers = BIG_WINDOW)
 class RealRoadPreviewTest {
     @get:Rule val rule = createComposeRule()
 

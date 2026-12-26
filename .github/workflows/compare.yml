@@ -10,6 +10,10 @@ on:
         description: 'TomTom journeys of each length (about 9 requests for each one)'
         type: number
         default: 25
+      parts:
+        description: 'Only these parts (times junctions lanes roads short); empty for the usual four'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -43,8 +47,9 @@ jobs:
         env:
           TOMTOM_KEY: ${{ secrets.TOMTOM_KEY }}
           EACH: ${{ inputs.each }}
+          PARTS: ${{ inputs.parts }}
         run: |
-          python3 tools/compare.py core --each "$EACH" > /dev/null
+          python3 tools/compare.py core $PARTS --each "$EACH" > /dev/null
           if grep -q '^\*\*TomTom\*\*: skipped' build/compare/report.md; then
             echo "::warning::TomTom's journey times were skipped. The report says why"
           fi

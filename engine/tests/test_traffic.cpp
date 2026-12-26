@@ -68,7 +68,7 @@ TEST(only_roads_with_trouble_are_coloured) {
   CHECK_EQ(dm::flowLevel(0.75, false), 0);  // an ordinary town road
   CHECK_EQ(dm::flowLevel(0.5, false), 1);
   CHECK_EQ(dm::flowLevel(0.2, false), 2);
-  CHECK_EQ(dm::flowLevel(1.0, true), 2);
+  CHECK_EQ(dm::flowLevel(1.0, true), 3);
   CHECK_EQ(dm::flowLevel(-1.0, false), 0);
   CHECK_EQ(dm::flowLevel(std::nan(""), false), 0);
 
@@ -92,7 +92,7 @@ TEST(only_roads_with_trouble_are_coloured) {
   if (lines.size() != 2) return;
   CHECK_EQ(lines[0].level, 1);
   CHECK(lines[0].oneSide);
-  CHECK_EQ(lines[1].level, 2);
+  CHECK_EQ(lines[1].level, 3);
   CHECK(!lines[1].oneSide);
   // The car's tile is the one it is in, and the line runs west to east across it.
   CHECK(lines[0].points.front().lon <= kStart.lon && lines[0].points.back().lon >= kStart.lon);

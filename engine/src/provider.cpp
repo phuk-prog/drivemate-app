@@ -101,6 +101,20 @@ std::string laneArrow(const std::string& d) {
   return "";
 }
 
+Difference limitStretch(const Route& route, const Guidance& g, double alongM) {
+  const size_t here = pieceAt(g, alongM);
+  auto same = [&](size_t i) {
+    const RoadPiece &a = g.pieces[here], &b = g.pieces[i];
+    return a.speedLimitMph == b.speedLimitMph && a.name == b.name && a.ref == b.ref && std::fabs(g.pointAtM[i] - alongM) < 3000.0;
+  };
+  size_t first = here, last = here;
+  while (first > 0 && same(first - 1)) --first;
+  while (last + 1 < g.pieces.size() && same(last + 1)) ++last;
+  Difference d = place(route, g, g.pointAtM[first], g.pointAtM[last + 1]);
+  d.mapMph = g.pieces[here].speedLimitMph;
+  return d;
+}
+
 void useAnswers(const Route& route, Guidance& g, const std::vector<Answer>& answers) {
   if (answers.empty() || route.points.size() < 2) return;
   const LineOnRoute on(route.points);

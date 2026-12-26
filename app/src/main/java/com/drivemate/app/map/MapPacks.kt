@@ -156,37 +156,40 @@ class MapPacks(private val context: Context, private val scope: CoroutineScope, 
             var have = if (part.length() <= p.bytes) part.length() else 0L
             if (have == 0L) part.delete()
             setStatus(p.id, Status.Downloading(have, p.bytes))
-            val c = URL(p.url).openConnection() as HttpURLConnection
-            c.connectTimeout = 30_000
-            c.readTimeout = 60_000
-            c.instanceFollowRedirects = true
-            c.setRequestProperty("User-Agent", "DriveMate-Android/0.1")
-            if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
-            try {
-                val code = c.responseCode
-                if (code == 200) have = 0L // the server sent it all again
-                else if (code != 206) throw IOException("Download failed ($code)")
-                FileOutputStream(part, have > 0).use { out ->
-                    c.inputStream.use { input ->
-                        val buf = ByteArray(1 shl 16)
-                        var sinceUpdate = 0L
-                        while (true) {
-                            kotlin.coroutines.coroutineContext.ensureActive()
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            have += n
-                            sinceUpdate += n
-                            if (sinceUpdate > 1_000_000) {
-                                setStatus(p.id, Status.Downloading(have, p.bytes))
-                                sinceUpdate = 0
+            // All of it came last time, and the app closed before the check: there is nothing left to ask for.
+            if (have < p.bytes) {
+                val c = URL(p.url).openConnection() as HttpURLConnection
+                c.connectTimeout = 30_000
+                c.readTimeout = 60_000
+                c.instanceFollowRedirects = true
+                c.setRequestProperty("User-Agent", "DriveMate-Android/0.1")
+                if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
+                try {
+                    val code = c.responseCode
+                    if (code == 200) have = 0L // the server sent it all again
+                    else if (code != 206) throw IOException("Download failed ($code)")
+                    FileOutputStream(part, have > 0).use { out ->
+                        c.inputStream.use { input ->
+                            val buf = ByteArray(1 shl 16)
+                            var sinceUpdate = 0L
+                            while (true) {
+                                kotlin.coroutines.coroutineContext.ensureActive()
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                have += n
+                                sinceUpdate += n
+                                if (sinceUpdate > 1_000_000) {
+                                    setStatus(p.id, Status.Downloading(have, p.bytes))
+                                    sinceUpdate = 0
+                                }
                             }
                         }
+                        out.fd.sync()
                     }
-                    out.fd.sync()
+                } finally {
+                    c.disconnect()
                 }
-            } finally {
-                c.disconnect()
             }
             setStatus(p.id, Status.Checking)
             if (part.length() != p.bytes || sha256(part) != p.sha256) {

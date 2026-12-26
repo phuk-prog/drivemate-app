@@ -35,30 +35,31 @@ import kotlin.math.max
  */
 @Composable
 fun DriveMap(
-    engine: MapEngine, night: Boolean, centerY: Float, modifier: Modifier = Modifier,
+    engine: MapEngine, look: MapEngine.Look, centerY: Float, modifier: Modifier = Modifier,
     /** Screen boxes (x0, y0, x1, y1 in pixels, ...) covered by cards: no labels there. */
     keepClear: FloatArray = FloatArray(0),
 ) {
     val context = LocalContext.current
     val holder = remember { MapViews(context, engine) }
     holder.renderer.keepClear = keepClear
-    holder.renderer.night = night
+    val night = look == MapEngine.Look.Night || look == MapEngine.Look.Black
+    holder.renderer.look = look
     holder.renderer.centerY = centerY
     holder.labels.night = night
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val obs = LifecycleEventObserver { _, e ->
             when (e) {
-                Lifecycle.Event.ON_RESUME -> holder.gl.onResume()
-                Lifecycle.Event.ON_PAUSE -> holder.gl.onPause()
+                Lifecycle.Event.ON_RESUME -> holder.resume()
+                Lifecycle.Event.ON_PAUSE -> holder.pause()
                 else -> {}
             }
         }
         lifecycle.addObserver(obs)
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) holder.gl.onResume()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) holder.resume()
         onDispose {
             lifecycle.removeObserver(obs)
-            holder.gl.onPause()
+            holder.pause()
         }
     }
     val position = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
@@ -77,7 +78,7 @@ fun DriveMap(
     })
 }
 
-private class MapViews(context: Context, engine: MapEngine) {
+private class MapViews(context: Context, private val engine: MapEngine) {
     val labels = LabelOverlay(context)
     val renderer = MapRenderer(engine, context.resources.displayMetrics.density, labels)
     @SuppressLint("ViewConstructor")
@@ -86,11 +87,38 @@ private class MapViews(context: Context, engine: MapEngine) {
         setEGLConfigChooser(MsaaConfigChooser())
         preserveEGLContextOnPause = true
         setRenderer(renderer)
-        renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
     }
     val frame = FrameLayout(context).apply {
         addView(gl)
         addView(labels)
+    }
+
+    // The screen's own beat, and a picture on as many of its beats as are worth it now.
+    private var drawnNs = 0L
+    private var going = false
+    private val beat = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(nowNs: Long) {
+            if (!going) return
+            val gap = 1_000_000_000L / Heat.fps(engine.pace, engine.touched)
+            if (nowNs - drawnNs >= gap - 4_000_000L) {
+                drawnNs = nowNs
+                gl.requestRender()
+            }
+            android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    fun resume() {
+        gl.onResume()
+        if (going) return
+        going = true
+        android.view.Choreographer.getInstance().postFrameCallback(beat)
+    }
+
+    fun pause() {
+        going = false
+        gl.onPause()
     }
 }
 
@@ -99,12 +127,13 @@ private class MapRenderer(
     private val density: Float,
     private val overlay: LabelOverlay,
 ) : GLSurfaceView.Renderer {
-    @Volatile var night = true
+    @Volatile var look = MapEngine.Look.Night
     @Volatile var centerY = 0.68f
     @Volatile var keepClear = FloatArray(0)
     private var width = 1
     private var height = 1
-    private var lastNight: Boolean? = null
+    private var lastLook: MapEngine.Look? = null
+    private var keep = FloatArray(4)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // A new GL context: whatever the engine had on the GPU is gone, and this view draws from now on.
@@ -118,15 +147,19 @@ private class MapRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         FrameStats.frame(System.nanoTime())
-        if (lastNight != night) {
-            engine.setNight(night)
-            lastNight = night
+        if (lastLook != look) {
+            engine.setLook(look)
+            lastLook = look
         }
         // Keep labels off the car.
         val cx = width / 2f
         val cy = height * centerY
         val r = 56 * density
-        val keep = floatArrayOf(cx - r, cy - r, cx + r, cy + r) + keepClear
+        // (The same array again while the cards stay as many: nothing new to clear away sixty times a second.)
+        val cards = keepClear
+        if (keep.size != 4 + cards.size) keep = FloatArray(4 + cards.size)
+        keep[0] = cx - r; keep[1] = cy - r; keep[2] = cx + r; keep[3] = cy + r
+        cards.copyInto(keep, 4)
         val l = engine.render(this, SystemClock.elapsedRealtimeNanos() / 1e9, width, height, density, centerY, keep) ?: return
         overlay.post { overlay.show(l) }
     }

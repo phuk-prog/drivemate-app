@@ -20,6 +20,7 @@
 #include "dm/map/junctions.hpp"
 #include "dm/map/route_markers.hpp"
 #include "dm/navigator.hpp"
+#include "dm/stops.hpp"
 #include "dm/route_summary.hpp"
 #include "dm/data_delta.hpp"
 #include "dm/roadside.hpp"
@@ -429,9 +430,8 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetProvide
 
 // Where our map said something else on the roads driven, each as: limit or lanes (0/1), rank, road, OpenStreetMap way,
 // one way (0/1), heading, our mph, our lanes, "lat,lon;..." - tab separated. Never what the provider says.
-JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDifferences(JNIEnv* env, jobject, jlong h) {
-  std::vector<std::string> v;
-  for (const auto& d : holder(h)->nav.differences()) {
+namespace {
+std::string lineOf(const dm::Difference& d) {
     std::string road = d.road;
     std::replace(road.begin(), road.end(), '\t', ' ');
     char b[64];
@@ -442,9 +442,20 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDi
       std::snprintf(b, sizeof b, "%s%.6f,%.6f", i ? ";" : "", d.points[i].lat, d.points[i].lon);
       s += b;
     }
-    v.push_back(std::move(s));
-  }
+    return s;
+}
+}  // namespace
+
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDifferences(JNIEnv* env, jobject, jlong h) {
+  std::vector<std::string> v;
+  for (const auto& d : holder(h)->nav.differences()) v.push_back(lineOf(d));
   return strings(env, v);
+}
+
+// The driver's own limit for the road the car is on; the stretch and what was shown before, or null when it is not on the route.
+JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeCorrectLimit(JNIEnv* env, jobject, jlong h, jint mph) {
+  const auto d = holder(h)->nav.correctLimit(mph);
+  return d ? toJava(env, lineOf(*d)) : nullptr;
 }
 
 // The live trouble known now, for this drive's reroutes; and planning again from the car with it (true when done).
@@ -459,11 +470,29 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_Navigation_nativeReplan
 }
 // The stop still to come, as lat, lon; empty when there is none.
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeStop(JNIEnv* env, jobject, jlong h) {
-  const auto& s = holder(h)->nav.stop();
-  const jdouble v[] = {s ? s->lat : 0.0, s ? s->lon : 0.0};
-  jdoubleArray out = env->NewDoubleArray(s ? 2 : 0);
-  if (s) env->SetDoubleArrayRegion(out, 0, 2, v);
+  std::vector<double> v;
+  for (const dm::LatLon& s : holder(h)->nav.stops()) v.insert(v.end(), {s.lat, s.lon});
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
   return out;
+}
+
+namespace {
+std::vector<dm::LatLon> pointsOf(JNIEnv* env, jdoubleArray latLon) {
+  std::vector<double> v(static_cast<size_t>(env->GetArrayLength(latLon)));
+  env->GetDoubleArrayRegion(latLon, 0, static_cast<jsize>(v.size()), v.data());
+  std::vector<dm::LatLon> out;
+  for (size_t i = 0; i + 1 < v.size(); i += 2) out.push_back({v[i], v[i + 1]});
+  return out;
+}
+}  // namespace
+
+// All the stops still to be made: lat, lon, ... Null when there is a way through them, else why not (the old ones stay).
+JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetStops(JNIEnv* env, jobject, jlong h, jdoubleArray stops,
+                                                                                jdouble fromLat, jdouble fromLon, jdouble heading) {
+  std::string err;
+  if (!holder(h)->nav.setStops(pointsOf(env, stops), {fromLat, fromLon}, heading, &err)) return toJava(env, err);
+  return nullptr;
 }
 
 // Returns null when started, else the reason there is no route.
@@ -510,7 +539,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          s.nextCameraM, double(s.camerasAhead), s.nextSignalM, double(s.signalsAhead),
                          s.nextHumpM, double(s.humpsAhead),
                          double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
-                         double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage)};
+                         double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage),
+                         double(s.bendKind), s.bendRight ? 1.0 : 0.0, s.bendInM, double(s.stopsLeft), s.toStopM, s.toStopS};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -627,6 +657,17 @@ dm::RouteOptions avoidOptions(int avoid) {
 }
 }  // namespace
 
+// The quickest order for stops (lat, lon, ...): their places in it, then the driving time as given and as found.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeBestOrder(JNIEnv* env, jclass, jlong coreH, jdouble fromLat, jdouble fromLon,
+                                                                                   jdoubleArray stops, jdouble toLat, jdouble toLon, jint avoid) {
+  const dm::StopOrder o = dm::bestOrder(*core(coreH), {fromLat, fromLon}, pointsOf(env, stops), {toLat, toLon}, avoidOptions(avoid));
+  std::vector<double> v(o.order.begin(), o.order.end());
+  v.insert(v.end(), {o.wasS, o.nowS});
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
+  return out;
+}
+
 // Up to 3 routes for the preview. Throws IOException when there is no route.
 JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv* env, jclass, jlong coreH, jlong waysH,
                                                                         jdouble fromLat, jdouble fromLon, jdouble toLat,
@@ -721,6 +762,10 @@ JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeAddStop
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeClearStop(JNIEnv*, jobject, jlong navH) {
   holder(navH)->nav.clearStop();
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends) {
+  holder(navH)->nav.setSpeech(leadS, sayBends);
 }
 
 // ---------------------------------------------------------------- search

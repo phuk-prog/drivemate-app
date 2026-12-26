@@ -40,6 +40,10 @@ struct TileGeometry {
   }
 };
 
+// The building the point (tile coordinates) is in, as one filled shape in kBuilding and its outline in kBuildingEdge; empty when
+// the point is in none: a place on a road or in a garden is not guessed at.
+TileGeometry buildingAt(const Tile& tile, float x, float y);
+
 // `tileZoom`: the tile's zoom level (decides which labels it offers).
 TileGeometry buildTile(const Tile& tile, int tileZoom);
 

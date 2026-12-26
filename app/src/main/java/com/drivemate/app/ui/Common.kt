@@ -59,7 +59,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic }
 
 @Composable
 fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
@@ -98,6 +98,11 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                 drawLine(color, Offset(w * 0.24f, w * 0.36f), Offset(w * 0.5f, w * 0.36f), st.width, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.58f, w * 0.3f), Offset(w * 0.78f, w * 0.44f), st.width, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.78f, w * 0.44f), Offset(w * 0.78f, w * 0.74f), st.width, StrokeCap.Round)
+            }
+            Glyph.Mic -> {
+                drawRoundRect(color, Offset(w * 0.36f, w * 0.1f), androidx.compose.ui.geometry.Size(w * 0.28f, w * 0.48f), androidx.compose.ui.geometry.CornerRadius(w * 0.14f), style = st)
+                drawArc(color, 0f, 180f, false, Offset(w * 0.22f, w * 0.2f), androidx.compose.ui.geometry.Size(w * 0.56f, w * 0.54f), style = st)
+                drawLine(color, Offset(w * 0.5f, w * 0.74f), Offset(w * 0.5f, w * 0.9f), st.width, StrokeCap.Round)
             }
             Glyph.Parking -> {
                 drawRoundRect(color, Offset(w * 0.12f, w * 0.12f), androidx.compose.ui.geometry.Size(w * 0.76f, w * 0.76f),
@@ -139,6 +144,21 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                     cubicTo(w * 0.12f, w * 0.5f, w * 0.12f, w * 0.2f, w * 0.38f, w * 0.2f); lineTo(w * 0.64f, w * 0.2f)
                 }
                 drawPath(p, color, style = st)
+            }
+            Glyph.Play -> drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(w * 0.28f, w * 0.16f); lineTo(w * 0.84f, w * 0.5f); lineTo(w * 0.28f, w * 0.84f); close() }, color)
+            Glyph.Pause -> {
+                drawLine(color, Offset(w * 0.34f, w * 0.2f), Offset(w * 0.34f, w * 0.8f), w * 0.16f, StrokeCap.Butt)
+                drawLine(color, Offset(w * 0.66f, w * 0.2f), Offset(w * 0.66f, w * 0.8f), w * 0.16f, StrokeCap.Butt)
+            }
+            Glyph.Next, Glyph.Previous -> {
+                fun x(f: Float) = if (g == Glyph.Next) w * f else w * (1 - f)
+                drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(x(0.18f), w * 0.2f); lineTo(x(0.7f), w * 0.5f); lineTo(x(0.18f), w * 0.8f); close() }, color)
+                drawLine(color, Offset(x(0.8f), w * 0.2f), Offset(x(0.8f), w * 0.8f), w * 0.11f, StrokeCap.Butt)
+            }
+            Glyph.Note -> {
+                drawCircle(color, radius = w * 0.14f, center = Offset(w * 0.32f, w * 0.76f))
+                drawLine(color, Offset(w * 0.45f, w * 0.76f), Offset(w * 0.45f, w * 0.16f), st.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.45f, w * 0.16f), Offset(w * 0.76f, w * 0.32f), st.width, StrokeCap.Round)
             }
             Glyph.Recentre -> {
                 val p = androidx.compose.ui.graphics.Path().apply {
@@ -194,6 +214,8 @@ fun OfflineDataCard(
     onDownload: (Boolean) -> Unit,
     sizeBytes: Long = 0L,
     onDelete: () -> Boolean = { false },
+    /** Stops the download; what has come so far is kept. */
+    onStop: () -> Unit = {},
 ) {
     val c = LocalDmColors.current
     // Deleting takes two taps: the first arms it, the second removes the data.
@@ -228,6 +250,10 @@ fun OfflineDataCard(
                 Text(if (onWifi) "Download" else "Download now ($total MB)")
             }
         }
+        if (core is CoreDownloader.State.Downloading || search is SearchData.State.Downloading) Button(
+            onClick = onStop, modifier = Modifier.heightIn(min = 48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+        ) { Text("Stop") }
         if (ready) {
             Text("Takes ${sizeBytes / 1_000_000} MB on this phone.", color = c.textMuted, fontSize = 14.sp)
             Button(

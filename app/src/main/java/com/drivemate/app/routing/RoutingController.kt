@@ -60,9 +60,31 @@ class RoutingController(
         return list
     }
 
-    internal fun goRound(list: List<com.drivemate.app.online.OnlineIncident>) {
-        runCatching { com.drivemate.app.online.TrafficLayer.setLive(openRouting().first, list) }
+    /** The stops of [d] in the quickest order, with what that saves in seconds; null when the order is as good as it gets. */
+    suspend fun bestOrder(d: DriveController): Pair<List<SavedPlace>, Double>? {
+        val e = d.place ?: return null
+        val u = d.ui.value
+        val o = withContext(Dispatchers.Default) {
+            runCatching {
+                com.drivemate.app.engine.Planner.bestOrder(openRouting().first, e.lat, e.lon, u.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), u.toLat, u.toLon, d.avoid)
+            }.getOrNull()
+        } ?: return null
+        return if (o.wasS - o.nowS < 30) null else o.order.map { u.stops[it] } to o.wasS - o.nowS
     }
+
+    /** What the driver has blocked, as closed roads. Set by the app. */
+    var blocked: () -> List<com.drivemate.app.online.OnlineIncident> = { emptyList() }
+
+    internal fun goRound(list: List<com.drivemate.app.online.OnlineIncident>) {
+        runCatching { com.drivemate.app.online.TrafficLayer.setLive(openRouting().first, list + blocked()) }
+    }
+
+    /** Whether there is a way from here to [to] that does not use a closed road. Call off the main thread. */
+    fun wayRound(e: com.drivemate.app.engine.GpsFilter.Estimate, to: DoubleArray, stop: DoubleArray?, avoid: Int): Boolean = runCatching {
+        val (c, w) = openRouting()
+        Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid, conditions(),
+            stop?.get(0) ?: Double.NaN, stop?.get(1) ?: Double.NaN).use { !it.options.first().closed }
+    }.getOrDefault(false)
 
     /**
      * Another way from the car that is worth offering, or null. [rest]: the route still to drive, [now] its live traffic.
@@ -115,10 +137,17 @@ class RoutingController(
 
     fun download(allowMobileData: Boolean) {
         if (job?.isActive == true) return
+        val last = job
         job = scope.launch {
+            last?.join() // one that was stopped may still be letting go of its files
             core.download(allowMobileData, newestRouting)
             if (core.installed() && (allowMobileData || core.onWifi())) searchData.download()
         }
+    }
+
+    /** Stops the download. What has come is kept, and the next one carries on from there. */
+    fun stopDownload() {
+        job?.cancel()
     }
 
     fun ready() = core.installed() && searchData.installed()
@@ -201,7 +230,7 @@ class RoutingController(
             // Live traffic for each route, if the driver gave a TomTom key.
             var plan = result.plan ?: return@launch
             if (!online.canTraffic) {
-                com.drivemate.app.online.TrafficLayer.clearLive()
+                withContext(Dispatchers.Default) { goRound(emptyList()) }
                 return@launch
             }
             // The trouble on the way, then the routes again, round it.
@@ -255,12 +284,38 @@ class RoutingController(
             _drive.value?.close()
             val live = p.traffic[p.selected]
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
-                plan.options[p.selected].secondsWith(live?.delayS), live, pace(), onLearned)
+                plan.options[p.selected].secondsWith(live?.delayS), live, pace(), onLearned, avoid)
             closePreview()
             null
         } catch (e: IOException) {
             e.message ?: "Could not start"
         }
+    }
+
+    /** Carries on with a drive that was cut off, from where the car is now. True when it is under way. */
+    suspend fun resume(t: TripKeeper.Trip, lat: Double, lon: Double, headingDeg: Double, voice: Voice, sectionFrom: SavedPlace?, sectionTo: SavedPlace?,
+        onRoute: (DoubleArray, DoubleArray) -> Unit): Boolean {
+        var kept = emptyList<SavedPlace>()
+        val made = withContext(Dispatchers.Default) {
+            runCatching {
+                val (c, w) = openRouting()
+                val nav = Navigation(c, w)
+                if (sectionFrom != null && sectionTo != null) nav.setSection(sectionFrom.lat, sectionFrom.lon, sectionTo.lat, sectionTo.lon)
+                val seconds = Planner.plan(c, w, lat, lon, t.to.lat, t.to.lon, headingDeg, t.avoid, conditions()).use { p ->
+                    nav.startWith(p, 0, t.avoid)
+                    p.options.first().seconds
+                }
+                nav.useLive()
+                if (t.stops.isNotEmpty() && nav.setStops(t.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), lat, lon, headingDeg) == null) kept = t.stops
+                nav to seconds
+            }.getOrNull()
+        } ?: return false
+        if (_drive.value != null || _preview.value != null) {
+            made.first.close()
+            return false
+        }
+        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, t.avoid, kept)
+        return true
     }
 
     fun endDrive() {

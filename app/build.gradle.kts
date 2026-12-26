@@ -140,6 +140,11 @@ android {
 dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("junit:junit:4.13.2")
+    // The whole app pressed on the emulator, and its car screens beside it.
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    // It brings Robolectric along, which on a real phone takes over the waiting for the screen and fails.
+    androidTestImplementation("androidx.car.app:app-testing:${libs.versions.carApp.get()}") { exclude(group = "org.robolectric") }
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -162,6 +167,10 @@ dependencies {
 }
 
 android.testOptions.unitTests.isIncludeAndroidResources = true
+// Every button, setting and card pressed one by one: only when a screen has changed (CI decides), or -PdmButtons=true.
+if (findProperty("dmButtons") == "false") android.testOptions.unitTests.all { t -> t.filter { excludeTestsMatching("*.Every*Test"); excludeTestsMatching("*.OlderSizesTest") } }
+// The emulator tests drive on the same corner of Oldham as the JVM ones.
+android.sourceSets.getByName("androidTest").assets.srcDir("src/test/resources/update/old")
 
 // Robolectric's Android runtime, fetched by Gradle (which works on CI) and handed to
 // Robolectric as a local folder, instead of Robolectric downloading it itself at test time.
@@ -180,4 +189,10 @@ tasks.withType<Test>().configureEach {
     systemProperty("java.library.path", System.getenv("DM_HOST_JNI_DIR") ?: "")
     systemProperty("robolectric.dependency.dir", robolectricRuntimeDir.get().asFile.absolutePath)
     systemProperty("robolectric.offline", "true")
+    // Each test as it starts, and what it prints (the SCORE lines), so a run that stops says where.
+    testLogging {
+        events("started", "failed")
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }

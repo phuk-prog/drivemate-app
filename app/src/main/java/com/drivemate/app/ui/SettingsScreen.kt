@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -38,6 +40,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.ThemeChoice
+import com.drivemate.app.voice.CarSound
+import com.drivemate.app.voice.InCalls
+import com.drivemate.app.voice.Output
 import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.Intent
@@ -59,6 +64,11 @@ fun SettingsScreen(
     keyUse: String = "",
     /** Marks TomTom's lanes and DriveMate's at real junctions, saying how far it has got; null leaves it out. */
     compareLanes: (suspend ((String) -> Unit) -> String)? = null,
+    /** The Bluetooth car or headset connected now, or null. */
+    car: String? = null,
+    musicAllowed: Boolean = true,
+    onAllowMusic: () -> Unit = {},
+    onTrySound: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -86,9 +96,42 @@ fun SettingsScreen(
                     }
                 }
                 Text("Auto: Day map from sunrise to sunset where you are, Night Blue after dark.", color = c.textMuted, fontSize = 13.sp)
+                Toggle("True black at night", v.blackNight) { on -> onChange { it.copy(blackNight = on) } }
+                Toggle("Stronger colours in bright sun", v.sunTheme) { on -> onChange { it.copy(sunTheme = on) } }
             }
             Section("Voice") {
                 Toggle("Spoken directions", v.voice) { on -> onChange { it.copy(voice = on) } }
+            }
+            Section("Sound") {
+                val now = v.sound(car)
+                fun set(s: CarSound) = onChange { it.copy(cars = it.cars + (car.orEmpty() to s)) }
+                Text(if (car == null) "No car connected: this is for the phone by itself. Connect a car by Bluetooth to set that car." else "For $car, remembered for next time.",
+                    color = c.textMuted, fontSize = 14.sp)
+                Choice(listOf(Output.Automatic to "Automatic", Output.PhoneSpeaker to "Phone speaker", Output.BluetoothMedia to "Bluetooth, like music", Output.BluetoothCall to "Bluetooth, like a phone call"),
+                    now.output) { set(now.copy(output = it, leadMs = null)) }
+                Toggle("Phone is on my right", now.phoneOnRight) { on -> set(now.copy(phoneOnRight = on)) }
+                Text("Puts its buttons on its left, where your hand is.", color = c.textMuted, fontSize = 13.sp)
+                Text("Like a phone call: for cars that only play directions over the radio that way.", color = c.textMuted, fontSize = 13.sp)
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Wait before speaking", color = c.text, fontSize = 16.sp)
+                        Text("%.1f seconds. More if the first word is cut off.".format(now.lead / 1000.0), color = c.textMuted, fontSize = 13.sp)
+                    }
+                    TextButton(enabled = now.lead > 0, onClick = { set(now.copy(leadMs = now.lead - 100)) }) { Text("Less", color = c.route) }
+                    TextButton(enabled = now.lead < CarSound.MAX_LEAD_MS, onClick = { set(now.copy(leadMs = now.lead + 100)) }) { Text("More", color = c.route) }
+                }
+                TextButton(onClick = onTrySound) { Text("Hear it", color = c.route) }
+                Toggle("Say very sharp bends", v.sayBends) { on -> onChange { it.copy(sayBends = on) } }
+                Toggle("Pause podcasts while speaking", v.pausePodcasts) { on -> onChange { it.copy(pausePodcasts = on) } }
+                Text("Music goes quieter instead.", color = c.textMuted, fontSize = 13.sp)
+                Text("During a phone call", color = c.text, fontSize = 16.sp)
+                Choice(listOf(InCalls.Silent to "Show only", InCalls.Vibrate to "Show and vibrate", InCalls.Speak to "Speak as usual"), v.inCalls) { x -> onChange { it.copy(inCalls = x) } }
+                Toggle("Music buttons while driving", v.musicStrip) { on -> onChange { it.copy(musicStrip = on) }; if (on && !musicAllowed) onAllowMusic() }
+                if (v.musicStrip && !musicAllowed) {
+                    Text("Android asks you to allow \"notification access\" for this. DriveMate uses it only for the name of what is playing and its buttons, and reads no notifications.",
+                        color = c.textMuted, fontSize = 13.sp)
+                    TextButton(onClick = onAllowMusic) { Text("Allow it", color = c.route) }
+                }
             }
             Section("Routes") {
                 Toggle("Avoid motorways", v.avoidMotorways) { on -> onChange { it.copy(avoidMotorways = on) } }
@@ -214,6 +257,18 @@ private fun Toggle(label: String, on: Boolean, onToggle: (Boolean) -> Unit) {
     ) {
         Text(label, color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
         Switch(checked = on, onCheckedChange = onToggle, colors = SwitchDefaults.colors(checkedTrackColor = c.brand))
+    }
+}
+
+/** One of a few, each on its own line. */
+@Composable
+internal fun <T> Choice(all: List<Pair<T, String>>, now: T, onPick: (T) -> Unit) {
+    val c = LocalDmColors.current
+    Column {
+        for ((x, label) in all) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onPick(x) }, verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected = x == now, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = c.brand, unselectedColor = c.textMuted))
+            Text(label, color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 10.dp))
+        }
     }
 }
 

@@ -67,6 +67,9 @@ def main():
         if jid not in want: continue
         j = json.loads(l)
         for r in want.pop(jid):
+            here = (float(r[3]), float(r[4]))
+            if metres(j['points'][nearest(j, here)], here) > 60:  # the route goes another way: no mark either way
+                want['gone'].append(r); print(f'  {r[0]:>4} not marked: the route of {jid} no longer passes it'); continue
             m, lanes = marks_of(j, r)
             marks[m] += 1; seen += 1
             if m != 'right' or '--list' in sys.argv:

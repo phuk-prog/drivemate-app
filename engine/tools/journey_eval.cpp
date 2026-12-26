@@ -352,7 +352,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
       car = dm::destination(car, 40 * exitLeft, 15);
       heading = std::fmod(40 * exitLeft + 270, 360);
     }
-    if (nav.hasStop() && stopWait <= 0 && !stopVisited && onRoute && dm::distanceM(car, stopAt) < 60) {
+    if (!nav.stops().empty() && stopWait <= 0 && !stopVisited && onRoute && dm::distanceM(car, stopAt) < 60) {
       stopVisited = true;
       stopWait = 60;
     }
@@ -510,7 +510,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
           ++sc.storms;
           say("t=" + std::to_string(int(t)) + " STORM: six new routes in a minute");
         }
-        if (stopVisited && nav.hasStop()) {
+        if (stopVisited && !nav.stops().empty()) {
           ++sc.backToStop;
           say("t=" + std::to_string(int(t)) + " BACK TO THE STOP already visited");
         }
@@ -567,7 +567,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
         }
         lastSay = t;
         if (w.log) say("t=" + std::to_string(int(t)) + " at " + std::to_string(int(along)) + ": " + text);
-        const bool other_ = text.find("camera") != std::string::npos || text.rfind("Speed limit", 0) == 0 || text.rfind("In ", 0) == 0 ||
+        const bool other_ = text.find("camera") != std::string::npos || text.rfind("Very sharp bend", 0) == 0 || text.rfind("Speed limit", 0) == 0 || text.rfind("In ", 0) == 0 ||
                             text.rfind("Head ", 0) == 0 || text.rfind("Continue on ", 0) == 0 || text.rfind("Continue for ", 0) == 0 || text.rfind("You have", 0) == 0;
         const bool guess = text.rfind("No GPS", 0) == 0;
         if (other_ || s.stepIndex < 1 || s.arrived) continue;

@@ -13,6 +13,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +52,8 @@ fun MapsCard(
             }
             return@Column
         }
+        // Deleting takes two taps, as for the offline data.
+        var armed by remember { mutableStateOf<String?>(null) }
         val here = if (hereLat != null && hereLon != null) ui.packs.filter { it.contains(hereLat, hereLon) } else emptyList()
         val ordered = here + ui.packs.filter { it !in here }
         for (p in ordered) {
@@ -58,7 +64,7 @@ fun MapsCard(
                     val line = when (st) {
                         is MapPacks.Status.Downloading -> "Downloading ${st.done * 100 / maxOf(st.total, 1)}% of ${p.bytes / 1_000_000} MB"
                         MapPacks.Status.Checking -> "Checking…"
-                        MapPacks.Status.OnPhone -> "On this phone · ${p.bytes / 1_000_000} MB"
+                        MapPacks.Status.OnPhone -> if (armed == p.id) "Tap again to delete this map" else "On this phone · ${p.bytes / 1_000_000} MB"
                         MapPacks.Status.WaitingForWifi -> "Waiting for Wi-Fi · ${p.bytes / 1_000_000} MB"
                         is MapPacks.Status.Failed -> st.message
                         MapPacks.Status.NotOnPhone -> "${p.bytes / 1_000_000} MB"
@@ -66,7 +72,9 @@ fun MapsCard(
                     Text(line, color = if (st is MapPacks.Status.Failed) c.trafficSlow else c.textMuted, fontSize = 13.sp)
                 }
                 when (st) {
-                    MapPacks.Status.OnPhone -> OutlinedButton(onClick = { onDelete(p) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Delete", color = c.text) }
+                    MapPacks.Status.OnPhone -> OutlinedButton(
+                        onClick = { if (armed == p.id) { armed = null; onDelete(p) } else armed = p.id }, modifier = Modifier.heightIn(min = 44.dp),
+                    ) { Text(if (armed == p.id) "Tap again" else "Delete", color = c.text) }
                     is MapPacks.Status.Downloading, MapPacks.Status.Checking -> OutlinedButton(onClick = { onDelete(p) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Stop", color = c.text) }
                     MapPacks.Status.WaitingForWifi -> Button(
                         onClick = { onDownload(p, true) }, modifier = Modifier.heightIn(min = 44.dp),
