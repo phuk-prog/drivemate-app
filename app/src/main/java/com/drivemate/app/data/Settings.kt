@@ -76,6 +76,8 @@ class Settings(context: Context) {
         val parked: SavedPlace? = null, val parkedMs: Long = 0,
         /** Where the drive was going, when the car was left a walk away from it; null once there. */
         val walkTo: SavedPlace? = null,
+        /** Films the road during a drive, on this phone only: how much space it may use, and whether with sound. */
+        val dashcam: Boolean = false, val dashcamGb: Int = 2, val dashcamSound: Boolean = false,
     ) {
         fun sound(car: String?): CarSound = cars[car.orEmpty()] ?: CarSound()
 
@@ -118,6 +120,7 @@ class Settings(context: Context) {
             vehicle = prefs.getString("vehicle", null)?.let { runCatching { Vehicle.fromJson(JSONObject(it)) }.getOrNull() } ?: Vehicle(),
             parked = prefs.getString("parked", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }, parkedMs = prefs.getLong("parkedMs", 0),
             walkTo = prefs.getString("walkTo", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() },
+            dashcam = prefs.getBoolean("dashcam", false), dashcamGb = prefs.getInt("dashcamGb", 2), dashcamSound = prefs.getBoolean("dashcamSound", false),
             inCalls = runCatching { InCalls.valueOf(prefs.getString("inCalls", "Silent")!!) }.getOrDefault(InCalls.Silent),
             tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
             highwaysKey = SecretBox.open(prefs.getString("highwaysKey", "")!!),
@@ -162,6 +165,7 @@ class Settings(context: Context) {
             .putString("vehicle", v.vehicle.toJson().toString())
             .putString("parked", v.parked?.toJson()?.toString()).putLong("parkedMs", v.parkedMs)
             .putString("walkTo", v.walkTo?.toJson()?.toString())
+            .putBoolean("dashcam", v.dashcam).putInt("dashcamGb", v.dashcamGb).putBoolean("dashcamSound", v.dashcamSound)
             .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))
             .putString("hereKey", sealed("hereKey", v.hereKey, was.hereKey))
             .putString("highwaysKey", sealed("highwaysKey", v.highwaysKey, was.highwaysKey))

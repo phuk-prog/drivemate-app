@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private val feed get() = app.feed
 
     /** Which screen shows when not driving. */
-    private enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, Settings, Nearby, Review, Replay, Walk }
+    private enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, Settings, Nearby, Review, Replay, Walk, Dashcam }
 
     /** Where to look for fuel, parking or charging, and what first. */
     private data class NearbyAt(val kind: NearbyKind, val lat: Double, val lon: Double, val title: String)
@@ -99,6 +99,9 @@ class MainActivity : ComponentActivity() {
                 allowed = hasLocation()
             }
             val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) app.control.tap() }
+            var camRefused by remember { mutableStateOf(false) }
+            val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> camRefused = !ok; if (ok) settings.update { it.copy(dashcam = true) } }
+            val askCamSound = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> camRefused = !ok; if (ok) settings.update { it.copy(dashcamSound = true) } }
             // "Where to?" said aloud on Home: into the search, for the driver to pick from.
             var said by remember { mutableStateOf("") }
             // Settings opens again on the page it was left from.
@@ -293,6 +296,7 @@ class MainActivity : ComponentActivity() {
                     val blocked by app.blocks.all.collectAsState()
                     val listening by app.control.listener.state.collectAsState()
                     val carName by app.voice.car.collectAsState()
+                    val cam by app.dashcam.state.collectAsState()
                     var hud by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                     if (hud) {
                         com.drivemate.app.ui.HudScreen(ui, v.hudMirrored, { on -> settings.update { it.copy(hudMirrored = on) } }) { hud = false }
@@ -310,6 +314,7 @@ class MainActivity : ComponentActivity() {
                             if (app.control.listener.allowed) app.control.tap() else askMic.launch(Manifest.permission.RECORD_AUDIO)
                         },
                         phoneOnRight = v.cars[carName.orEmpty()]?.phoneOnRight == true,
+                        dashcam = if (cam.on) com.drivemate.app.ui.Dashcam(cam.filming, cam.line, app.dashcam::keep) else null,
                         onBlock = app::blockAhead,
                         onUnblock = if (blocked.isNotEmpty()) app::undoBlock else null,
                         onFaster = { yes -> if (yes) d.takeFaster() else d.stay() },
@@ -478,6 +483,9 @@ class MainActivity : ComponentActivity() {
                         java.io.File(filesDir, com.drivemate.app.location.TraceRecorder.DIR),
                         onShare = { com.drivemate.app.ui.shareFile(this@MainActivity, it, "application/json", "Share this drive") }, onBack = { screen = Screen.Settings },
                     )
+                    Screen.Dashcam -> com.drivemate.app.ui.DashcamScreen(
+                        app.dashcam.files, onShare = { com.drivemate.app.ui.shareFile(this@MainActivity, it, "video/mp4", "Share this video") }, onBack = { screen = Screen.Settings },
+                    )
                     Screen.Review -> {
                         val all by app.reviews.all.collectAsState()
                         RoadReviewScreen(
@@ -572,6 +580,13 @@ class MainActivity : ComponentActivity() {
                                 moving = (e?.speedMps ?: 0.0) > 2.0, onOpen = { screen = Screen.Review }, onForget = app.reviews::forget,
                             )
                             MapsCard(packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh, onDownload = mapPacks::download, onDelete = mapPacks::delete)
+                        },
+                        dashcamCard = {
+                            com.drivemate.app.ui.DashcamCard(
+                                v, settings::update, refused = camRefused || (v.dashcam && !app.dashcam.allowed()),
+                                onTurnOn = { askCamera.launch(Manifest.permission.CAMERA) }, onSound = { askCamSound.launch(Manifest.permission.RECORD_AUDIO) },
+                                onVideos = { rare = true; screen = Screen.Dashcam },
+                            )
                         },
                         gpsCard = {
                             GpsCard(gpsState, allowed) {
