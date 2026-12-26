@@ -119,6 +119,7 @@ fun SettingsScreen(
                     TextButton(enabled = now.lead < CarSound.MAX_LEAD_MS, onClick = { set(now.copy(leadMs = now.lead + 100)) }) { Text("More", color = c.route) }
                 }
                 TextButton(onClick = onTrySound) { Text("Hear it", color = c.route) }
+                Toggle("Say very sharp bends", v.sayBends) { on -> onChange { it.copy(sayBends = on) } }
                 Toggle("Pause podcasts while speaking", v.pausePodcasts) { on -> onChange { it.copy(pausePodcasts = on) } }
                 Text("Music goes quieter instead.", color = c.textMuted, fontSize = 13.sp)
                 Text("During a phone call", color = c.text, fontSize = 16.sp)

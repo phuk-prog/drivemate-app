@@ -160,6 +160,7 @@ void Navigator::use(Route r) {
   matcher_->setTiming(guidance_.pointAtM, etaElapsedS_);
   said_.assign(guidance_.steps.size(), 0);
   cameraSaid_.assign(guidance_.camerasAtM.size(), 0);
+  bendSaidAtM_ = -1e9;
   limitWarnedAtM_ = -1.0;
   passSaidAtM_ = -1e9;
   longStep_ = stepNow_ = passNow_ = -1;
@@ -671,6 +672,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
     cameras(est, s, along);
     limits(est, s, along);
     trouble(est, s, along);
+    bends(est, s, along);
   }
   return s;
 }
@@ -693,12 +695,12 @@ void Navigator::passes(const GpsEstimate& est, NavState& s) {
   lastPromptT_ = est.t;
 }
 
-// A speed camera on the route: warned once, about 15 s ahead (150 to 400 m), and only
+// A speed camera on the route: warned once, about 20 s ahead (150 to 650 m), and only
 // when the prompt gap allows. A camera that is passed without a warning is marked done.
 void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
   const auto& cams = guidance_.camerasAtM;  // along the route, in order
   if (cameraSaid_.size() != cams.size()) cameraSaid_.assign(cams.size(), 0);
-  const double reach = std::clamp(std::max(est.speedMps, 8.0) * 15.0, 150.0, 400.0);
+  const double reach = std::clamp(std::max(est.speedMps, 8.0) * (20.0 + cfg_.speechLeadS), 150.0, 650.0);
   for (size_t i = 0; i < cams.size(); ++i) {
     if (cameraSaid_[i]) continue;
     const double d = cams[i] - alongM;
@@ -712,6 +714,35 @@ void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
     const auto& zones = guidance_.averageFromM;
     const bool average = std::any_of(zones.begin(), zones.end(), [&](double z) { return std::fabs(z - cams[i]) < 60.0; });
     s.say.push_back(average ? "Average speed cameras ahead" : "Speed camera ahead");
+    lastPromptT_ = est.t;
+    return;
+  }
+}
+
+// A bend that is too tight for how fast the car is going, told in time to slow down gently. At a speed that suits it there is
+// nothing to say, so a driver who knows the road hears nothing. It gives way to turns and to every other warning.
+void Navigator::bends(const GpsEstimate& est, NavState& s, double alongM) {
+  if (est.coasting || s.offRoute || s.turnRound || !s.match.onRoute) return;
+  const double v = est.speedMps;
+  for (const Bend& b : guidance_.bends) {
+    const double d = b.atM - alongM;
+    if (b.endM < alongM) continue;
+    if (d > 400.0) return;
+    if (b.kind == Bend::Moderate || v < 11.0) continue;  // (under 25 mph nothing needs saying)
+    const double easy = b.easyMps();
+    const bool shown = bendSaidAtM_ == b.atM;
+    if (v < easy * (shown ? 1.0 : 1.25)) continue;
+    // Four seconds to take it in, then braking as gently as for lights.
+    if (!shown && d > v * 4.0 + (v * v - easy * easy) / (2 * 1.5)) return;
+    if (s.stepIndex >= 0 && s.toStepM < std::max(d, 0.0)) return;  // the turn before it slows the car down
+    s.bendKind = b.kind;
+    s.bendRight = b.right();
+    s.bendInM = std::max(0.0, d);
+    if (shown) return;
+    bendSaidAtM_ = b.atM;
+    if (b.kind != Bend::Hairpin || !cfg_.sayBends || !s.say.empty() || est.t - lastPromptT_ < cfg_.minPromptGapS) return;
+    if (d < v * 2.0 || (s.stepIndex >= 0 && s.toStepM < v * 12.0)) return;
+    s.say.push_back(b.right() ? "Very sharp bend to the right" : "Very sharp bend to the left");
     lastPromptT_ = est.t;
     return;
   }
@@ -910,7 +941,8 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const bool slip = fast && (st.type == Maneuver::ExitLeft || st.type == Maneuver::ExitRight || st.type == Maneuver::KeepLeft || st.type == Maneuver::KeepRight || st.type == Maneuver::Join);
   // A long line starts sooner: its last word is out two seconds before the turn.
   const double sayS = std::min(9.0, 3.0 + static_cast<double>(spoken(k, true, v).size()) / 14.0);  // (but not so soon that "at the roundabout" could be another)
-  const double act = std::clamp(std::max(v * (slip ? 9.0 : 7.0), std::max({v, 7.0, 0.55 * s.speedLimitMph * 0.44704}) * sayS), 40.0, fast ? 350.0 : 150.0);
+  const double late = v * cfg_.speechLeadS;  // a car that plays the voice late
+  const double act = std::clamp(std::max(v * (slip ? 9.0 : 7.0), std::max({v, 7.0, 0.55 * s.speedLimitMph * 0.44704}) * sayS), 40.0, fast ? 350.0 : 150.0) + late;
   // A junction prompt waits for the gap after the last prompt, unless the junction is
   // so close that waiting would leave too little time to say it.
   const bool urgent = d <= v * 2.0 && est.t - lastPromptT_ >= 1.5;
@@ -943,7 +975,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     }
     return;
   }
-  const double prepare = std::clamp(v * 25.0, 150.0, 500.0);
+  const double prepare = std::clamp(v * 25.0, 150.0, 500.0) + late;
   // Only with time to say it all before the call at the turn itself is due.
   const double prepareS = 1.8 + static_cast<double>(spoken(k, false, v).size() + 12 + (lanes.empty() ? 0 : 24)) / 14.0;
   if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && d - act >= (v + 3.0) * prepareS && gapOk) {

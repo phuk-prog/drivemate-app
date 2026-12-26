@@ -322,7 +322,7 @@ class WholeAppTest {
             assertTrue("${trips.tripsSent.size - before} of 8", trips.tripsSent.size - before >= 8)
         }
         score("Car: draws its map on the car's screen") {
-            val reader = ImageReader.newInstance(800, 480, PixelFormat.RGBA_8888, 3)
+            val reader = ImageReader.newInstance(800, 480, PixelFormat.RGBX_8888, 3) // what the renderer draws in
             main { map.onSurfaceAvailable(SurfaceContainer(reader.surface, 800, 480, 160)); map.onVisibleAreaChanged(Rect(280, 0, 800, 480)) }
             var img: android.media.Image? = null
             val until = System.currentTimeMillis() + 9000
@@ -337,7 +337,7 @@ class WholeAppTest {
             main { map.onSurfaceDestroyed(SurfaceContainer(reader.surface, 800, 480, 160)) }
         }
         score("Car: red over the limit when the phone is, from 2 mph over") {
-            val p = all[all.size / 2]
+            val p = all[all.size - 22] // where the car is: a jump would be a new route
             var limit = 0
             for (over in listOf(0, 1, 2, 5)) {
                 give(GpsFilter.Estimate(p[0], p[1], (limit + over + 0.3) / 2.236936, p[2], 5.0, false, 0.0))

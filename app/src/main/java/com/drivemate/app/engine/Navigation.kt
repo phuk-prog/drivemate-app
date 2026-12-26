@@ -125,6 +125,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val turnRound: Boolean = false,
         /** Which of the stages of the pass on the screen, or else of the next step, the car is in; -1: before the first. */
         val laneStage: Int = 0,
+        /** The next bend too tight for the speed now: 2 sharp, 3 a hairpin; 0 none. */
+        val bendKind: Int = 0,
+        val bendRight: Boolean = false,
+        val bendInM: Double = -1.0,
     ) {
         fun showLanes(lost: Boolean) = active && !lost && !turnRound && onRoute && !offRoute && !arrived &&
             toStepM > 0.0 && toStepM <= laneRangeM
@@ -157,6 +161,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** Drops the stop; the next reroute goes straight to the destination. */
     fun clearStop() = nativeClearStop(handle)
 
+    private var speech: Pair<Double, Boolean>? = null
+
+    /** How many seconds late the car plays the voice, and whether very sharp bends are said. */
+    fun setSpeech(leadS: Double, sayBends: Boolean) {
+        val now = leadS to sayBends
+        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends) }
+    }
+
     fun update(e: GpsFilter.Estimate): State {
         val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting, e.courseDeg)
         val t = nativeTexts(handle)
@@ -176,6 +188,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
             trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED, differences = v[31].toInt(),
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
+            bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40],
         )
     }
 
@@ -336,4 +349,5 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)
+    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean)
 }

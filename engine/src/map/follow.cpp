@@ -209,6 +209,18 @@ FollowPose FollowCamera::frame(double t) {
     if (mpp > 0) zoomCap = std::min(zoomCap, std::max(std::min(cruiseZoom_, 16.4), std::log2(78271.5 * std::cos(pose_.pos.lat * 0.017453292519943295) / mpp)));
   }
   want = std::min(want, zoomCap);
+  // A bend: the road of the next seconds stays on the screen, not past its side.
+  if (byRoad && near < 0.5 && in_.speedMps > 5) {
+    double wide = 0;
+    for (const double s : {3.0, 6.0, 9.0}) {
+      const double ahead = in_.speedMps * s;
+      if (pose_.alongM + ahead > cum_.back()) break;
+      const LatLon q = routeAt(pose_.alongM + ahead, nullptr);
+      const double off = wrap180(bearingDeg(pose_.pos, q) - pose_.bearingDeg) * 0.017453292519943295, far = distanceM(pose_.pos, q);
+      wide = std::max(wide, (std::fabs(std::sin(off)) * far - 0.14 * std::sin(wantPitch * 0.017453292519943295) * std::max(0.0, std::cos(off) * far)) / 150.0);
+    }
+    if (wide > 0) want = std::min(want, std::max(want - 1.2, std::log2(78271.5 * std::cos(pose_.pos.lat * 0.017453292519943295) / wide)));
+  }
   if (!std::isnan(zoomOverride_)) {
     pose_.zoom += (zoomOverride_ - pose_.zoom) * ease(dt, 0.05);
     zoomV_ = 0;

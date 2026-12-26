@@ -18,7 +18,12 @@ class KeepTest {
 
     @Test fun settings_and_key_are_kept() {
         assumeTrue(step.isNotEmpty())
-        if (step == "write") return set(mine)
+        if (step == "write") {
+            set(mine)
+            // Android writes settings in the background, and the end of this test stops the app at once: wait until they are written.
+            app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().putInt("written", 1).commit()
+            return
+        }
         assertEquals(mine, app.settings.values.value)
         set(Settings.Values())
     }

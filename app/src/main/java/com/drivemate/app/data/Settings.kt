@@ -60,6 +60,8 @@ class Settings(context: Context) {
         /** Night on true black; and Day with more contrast when the sun is on the screen. */
         val blackNight: Boolean = false,
         val sunTheme: Boolean = true,
+        /** Hairpins said aloud; on the screen they always are. */
+        val sayBends: Boolean = true,
     ) {
         fun sound(car: String?): CarSound = cars[car.orEmpty()] ?: CarSound()
 
@@ -96,7 +98,7 @@ class Settings(context: Context) {
             home = place("home"), work = place("work"), recents = recents,
             driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
             cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
-            blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true),
+            blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true),
             inCalls = runCatching { InCalls.valueOf(prefs.getString("inCalls", "Silent")!!) }.getOrDefault(InCalls.Silent),
             tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
         )
@@ -134,7 +136,7 @@ class Settings(context: Context) {
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
             .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
             .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
-            .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme)
+            .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends)
             .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))
             .putString("hereKey", sealed("hereKey", v.hereKey, was.hereKey))
             .apply()

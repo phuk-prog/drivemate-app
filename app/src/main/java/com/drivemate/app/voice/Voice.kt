@@ -73,6 +73,12 @@ class Voice(
     /** The Bluetooth car or headset the phone plays through now, or null. */
     val car: StateFlow<String?> = _car.asStateFlow()
 
+    /** Whether very sharp bends are said. */
+    @Volatile var sayBends = true
+
+    /** How late the first word is heard, in seconds: directions are given that much sooner. */
+    val leadS: Double get() = carSound(_car.value).lead / 1000.0
+
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = findCar()
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = findCar()

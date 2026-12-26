@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "dm/bends.hpp"
 #include "dm/geo.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/way_tags.hpp"
@@ -141,6 +142,7 @@ struct Guidance {
   std::vector<double> signalsAtM;     // traffic lights on the route (static OSM signals)
   std::vector<double> humpsAtM;       // speed humps, cushions, tables and bumps on the route
   std::vector<double> crossingsAtM;   // pedestrian crossings on the route
+  std::vector<Bend> bends;            // away from the junctions of the steps
   std::vector<double> averageFromM;   // where average-speed zones start (also in camerasAtM)
 };
 

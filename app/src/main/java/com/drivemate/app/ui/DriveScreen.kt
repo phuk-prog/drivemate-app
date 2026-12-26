@@ -607,6 +607,8 @@ internal data class Warning(
     val kind: Int, val text: String, val limitMph: Int = 0, val urgent: Boolean = false,
     /** Live trouble: what it is ("Queue: crash"); [text] then says how far and how long. */
     val trouble: String = "", val closed: Boolean = false,
+    /** A bend too tight for the speed: 2 sharp, 3 a hairpin; to the left below zero. */
+    val bend: Int = 0,
 )
 
 /**
@@ -618,6 +620,7 @@ internal fun warningFor(s: Navigation.State): Warning? = when {
     s.camerasAhead > 0 && s.nextCameraM in 0.0..CAMERA_M ->
         Warning(RouteMarkers.CAMERA, cameraDistanceText(s.nextCameraM), urgent = true)
     s.lowerLimitMph > 0 -> Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph)
+    s.bendKind > 0 -> Warning(0, turnDistanceText(s.bendInM), urgent = s.bendKind >= 3, bend = if (s.bendRight) s.bendKind else -s.bendKind)
     s.sectionActive -> Warning(RouteMarkers.CAMERA, if (s.sectionMph > 0) "Average ${s.sectionMph.roundToInt()} mph" else "Measuring average…")
     s.trouble.isNotEmpty() && s.troubleInM >= 0 -> troubleWarning(s)
     s.humpsAhead > 0 && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
@@ -646,6 +649,7 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
     val name = when {
         w.trouble.isNotEmpty() -> "Trouble ahead"
         w.limitMph > 0 -> "Lower limit"
+        w.bend != 0 -> "Sharp bend to the " + if (w.bend > 0) "right" else "left"
         w.kind == RouteMarkers.HUMP -> "Speed bump"
         else -> "Speed camera"
     }
@@ -656,7 +660,7 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
             .semantics { contentDescription = name },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (w.trouble.isNotEmpty()) TroubleSign(w.closed) else if (w.limitMph > 0) LimitSign(w.limitMph, 42) else Canvas(Modifier.size(42.dp)) {
+        if (w.trouble.isNotEmpty()) TroubleSign(w.closed) else if (w.limitMph > 0) LimitSign(w.limitMph, 42) else if (w.bend != 0) BendSign(w.bend) else Canvas(Modifier.size(42.dp)) {
             drawIntoCanvas {
                 RouteMarkers.draw(it.nativeCanvas, android.graphics.Paint(), w.kind, "", size.width / 2, size.height / 2, size.width * 0.92f, 255, false)
             }
@@ -669,6 +673,34 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
             OneLine(w.text, ink, 16, 19, FontWeight.SemiBold)
         }
     }
+}
+
+/** The UK's bend sign: a red triangle with the way the road goes. */
+@Composable
+private fun BendSign(bend: Int) = Canvas(Modifier.size(42.dp)) {
+    val w = size.width
+    fun triangle(inset: Float) = androidx.compose.ui.graphics.Path().apply {
+        moveTo(w / 2, w * 0.06f + inset * 1.9f)
+        lineTo(w * 0.98f - inset * 1.6f, w * 0.92f - inset)
+        lineTo(w * 0.02f + inset * 1.6f, w * 0.92f - inset)
+        close()
+    }
+    drawPath(triangle(0f), RoadSign.limitRing)
+    drawPath(triangle(w * 0.09f), Color.White)
+    val side = if (bend > 0) 1f else -1f
+    fun x(v: Float) = w * (0.5f + side * v)
+    val ink = Color(0xFF111111)
+    val line = androidx.compose.ui.graphics.drawscope.Stroke(w * 0.085f)
+    val hairpin = kotlin.math.abs(bend) >= 3
+    drawPath(androidx.compose.ui.graphics.Path().apply {
+        moveTo(x(-0.09f), w * 0.8f)
+        if (hairpin) { lineTo(x(-0.09f), w * 0.52f); cubicTo(x(-0.09f), w * 0.38f, x(0.12f), w * 0.38f, x(0.12f), w * 0.56f) }
+        else { lineTo(x(-0.09f), w * 0.66f); quadraticTo(x(-0.09f), w * 0.5f, x(0.04f), w * 0.46f) }
+    }, ink, style = line)
+    val tip = if (hairpin) listOf(x(0.02f) to 0.55f, x(0.22f) to 0.55f, x(0.12f) to 0.72f) else listOf(x(0.0f) to 0.37f, x(0.05f) to 0.56f, x(0.17f) to 0.41f)
+    drawPath(androidx.compose.ui.graphics.Path().apply {
+        moveTo(tip[0].first, w * tip[0].second); lineTo(tip[1].first, w * tip[1].second); lineTo(tip[2].first, w * tip[2].second); close()
+    }, ink)
 }
 
 /** As on UK roads: a red triangle for a danger, a red disc with a white bar for a closed road. */

@@ -1405,6 +1405,9 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
                  : "You have arrived";
     g.steps.push_back(s);
   }
+  std::vector<Span> turns;
+  for (const Step& st : g.steps) turns.push_back({st.atM, std::max(st.atM, st.leaveAtM)});
+  g.bends = bendsOn(route.points, g.pointAtM, turns);
   return g;
 }
 

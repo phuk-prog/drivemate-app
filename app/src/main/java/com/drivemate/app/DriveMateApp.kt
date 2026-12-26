@@ -100,7 +100,7 @@ class DriveMateApp : Application() {
             reviews.all.collect { Navigation.setAnswers(reviews.answers()) }
         }
         scope.launch { updates.watch() }
-        scope.launch { settings.values.collect { voice.muted = !it.voice } }
+        scope.launch { settings.values.collect { voice.muted = !it.voice; voice.sayBends = it.sayBends } }
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
         var gpsOffSaid = false

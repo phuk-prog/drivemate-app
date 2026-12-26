@@ -1,5 +1,6 @@
 #include <cmath>
 #include "check.hpp"
+#include "dm/bends.hpp"
 #include "dm/geo.hpp"
 
 using dm::LatLon;
@@ -75,4 +76,39 @@ TEST(sun_times_london) {
   CHECK(std::fabs((w.setMs - dec) / 60000.0 - (15 * 60 + 40)) < 6);
   CHECK(dm::isDaylight(51.5, -0.13, dec + 12 * 3600000LL));
   CHECK(!dm::isDaylight(51.5, -0.13, dec + 20 * 3600000LL));
+}
+
+// A straight, a bend of the given radius and angle (right is positive), and a straight; drawn with a point every 9 m.
+static std::vector<dm::Bend> bendOf(double radius, double deg, const std::vector<dm::Span>& skip = {}) {
+  std::vector<dm::LatLon> pts{{54.0, -2.0}};
+  std::vector<double> at{0.0};
+  double head = 20.0;
+  auto go = [&](double m, double turn) {
+    head += turn;
+    pts.push_back(dm::destination(pts.back(), head, m));
+    at.push_back(at.back() + m);
+  };
+  for (int i = 0; i < 30; ++i) go(9.0, i % 2 ? 1.5 : -1.5);  // a road is never drawn quite straight
+  const double each = 9.0 / radius * 57.29578;
+  for (double left = std::fabs(deg); left > 0; left -= each) go(9.0, std::copysign(std::min(left, each), deg));
+  for (int i = 0; i < 30; ++i) go(9.0, i % 2 ? 1.5 : -1.5);
+  return dm::bendsOn(pts, at, skip);
+}
+
+TEST(bends_by_how_tight_they_are) {
+  auto one = [](double radius, double deg) {
+    const auto b = bendOf(radius, deg);
+    CHECK_EQ(b.size(), size_t{1});
+    return b.empty() ? dm::Bend{} : b[0];
+  };
+  const dm::Bend slight = one(200, 60), sharp = one(90, -80), hairpin = one(30, 170);
+  CHECK_EQ(int(slight.kind), int(dm::Bend::Moderate));
+  CHECK_EQ(int(sharp.kind), int(dm::Bend::Sharp));
+  CHECK_EQ(int(hairpin.kind), int(dm::Bend::Hairpin));
+  CHECK(slight.right() && !sharp.right() && hairpin.right());
+  CHECK(std::fabs(sharp.atM - 270) < 30);
+  CHECK(std::fabs(sharp.radiusM - 90) < 15);
+  CHECK(bendOf(600, 60).empty());               // a gentle curve
+  CHECK(bendOf(60, 15).empty());                // a kink in the drawing
+  CHECK(bendOf(90, 80, {{300, 300}}).empty());  // a turn at a junction is told as a turn
 }

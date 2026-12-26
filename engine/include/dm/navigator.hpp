@@ -52,6 +52,10 @@ struct NavState {
   int signalsAhead = 0;        // traffic lights ahead within 1 km
   double nextHumpM = -1;       // to the nearest speed hump or bump ahead (within 500 m), or -1
   int humpsAhead = 0;          // humps and bumps ahead within 500 m
+  // The next bend that is too tight for the speed the car is going (within 400 m); kind 0 when there is none.
+  int bendKind = 0;            // Bend::Kind
+  bool bendRight = false;
+  double bendInM = -1;
   // Live trouble ahead on the route (online), near enough to matter now; kind None when there is none.
   RouteIncident incident;
   double incidentInM = -1;     // to where the driver meets it
@@ -81,6 +85,8 @@ struct NavigatorConfig {
   double besideM = 45.0;        // this far to one side with no other road there is the GPS, not the car
   double minPromptGapS = 3.0;   // between an early prompt and the one before it
   double turnRoundSavesS = 180.0;  // after a wrong turn, turning round must save this much to be suggested
+  double speechLeadS = 0.0;     // the car plays the voice this much late: everything is said this much sooner
+  bool sayBends = true;         // hairpins and the like, aloud; they are on the screen anyway
   double remindM = 23.0;        // in town, a turn is said once more this far before it (25 yards)
 };
 
@@ -106,6 +112,7 @@ class Navigator {
   // Where motorway junction numbers come from (the map packs); may be null. Not owned.
   void setJunctions(const JunctionSource* j) { junctions_ = j; }
   void setRoadside(const Roadside* r) { roadside_ = r; }
+  void setSpeech(double leadS, bool sayBends) { cfg_.speechLeadS = leadS; cfg_.sayBends = sayBends; }
   // What the arrival time allows for (trip_time.hpp).
   void setConditions(const TripConditions& c);
   // Live trouble on the current route (layIncidents); replaces the last list. A new route drops it.
@@ -141,6 +148,7 @@ class Navigator {
   void cameras(const GpsEstimate& est, NavState& s, double alongM);
   void limits(const GpsEstimate& est, NavState& s, double alongM);
   void passes(const GpsEstimate& est, NavState& s);
+  void bends(const GpsEstimate& est, NavState& s, double alongM);
   void trouble(const GpsEstimate& est, NavState& s, double alongM);
   std::string spoken(int stepIndex, bool withChain, double speed) const;
   int pieceAt(double alongM) const;
@@ -212,6 +220,7 @@ class Navigator {
   double lastSpokenAtM_ = -1e9;  // route metres of the last instruction said
   std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act
   std::vector<char> cameraSaid_;  // per speed camera on the route: warned, or passed
+  double bendSaidAtM_ = -1e9;
   std::vector<RouteIncident> incidents_, incidentsSaid_;
   std::vector<Answer> answers_;
   std::vector<Difference> ahead_, passed_;
