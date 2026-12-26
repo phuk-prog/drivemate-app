@@ -4,6 +4,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <string>
@@ -36,6 +37,9 @@ struct MapHolder {
   bool ready = false, exploring = false;
   double box[4] = {0, 0, 0, 0};  // south, west, north, east
   float topFrac = 0, bottomFrac = 0;
+  std::atomic<bool> buildings{true};  // may be drawn with their height: not while the phone is hot
+  float raised = 0;                   // GL thread only: how plain they are now, and when that was
+  double raisedT = 0;
 };
 
 MapHolder* holder(jlong h) { return reinterpret_cast<MapHolder*>(h); }
@@ -86,6 +90,14 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeClearFiles(JNI
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTheme(JNIEnv*, jclass, jlong h, jint theme) {
   holder(h)->view.setTheme(static_cast<dm::map::Theme>(theme < 0 || theme > 3 ? 1 : theme));  // the order of MapEngine.Look
 }
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetHeights(JNIEnv* env, jclass, jlong h, jstring path) {
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  holder(h)->view.setHeights(p);
+  env->ReleaseStringUTFChars(path, p);
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetBuildings(JNIEnv*, jclass, jlong h, jboolean on) { holder(h)->buildings = on == JNI_TRUE; }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTarget(JNIEnv*, jclass, jlong h, jdouble lat, jdouble lon) {
   holder(h)->view.setTarget(lat, lon);
@@ -316,6 +328,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     pose = m->follow.frame(t);
   }
   dm::map::Camera cam;
+  bool plain = false;
   cam.width = width;
   cam.height = height;
   cam.centerY = centerY;
@@ -368,6 +381,8 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
         }
       }
     }
+    // Buildings with their height, along a plain stretch only: gone well before a turn or painted lanes, and until they are behind.
+    plain = deckEnd < 0 && pose.toTurnM > 350;
     if (turnAt < 0 && m->arrowAt >= 0) {
       m->view.setTurnArrow({});
       m->arrowPts.clear();
@@ -405,6 +420,15 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
       m->ready = true;
     }
   }
+  {
+    std::lock_guard<std::mutex> l(m->viewMutex);
+    plain = plain && m->buildings && !m->overview && !m->exploring;
+  }
+  // They fade in and out over half a second.
+  const auto step = static_cast<float>(std::clamp((t - m->raisedT) * 2.0, 0.0, 1.0));
+  m->raisedT = t;
+  m->raised = plain ? std::min(1.0f, m->raised + step) : std::max(0.0f, m->raised - step);
+  m->view.setBuildings(m->raised);
   m->view.setDensity(density);
   dm::map::LabelOptions lo;
   lo.density = density;

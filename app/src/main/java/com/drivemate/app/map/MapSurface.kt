@@ -147,6 +147,7 @@ private class MapRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         FrameStats.frame(System.nanoTime())
+        engine.setBuildings(Heat.level == 0)
         if (lastLook != look) {
             engine.setLook(look)
             lastLook = look
@@ -199,10 +200,11 @@ object FrameStats {
 
 private class MsaaConfigChooser : GLSurfaceView.EGLConfigChooser {
     override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
-        for (samples in intArrayOf(4, 0)) {
+        // Depth is for buildings with their height: a phone without it does without them.
+        for (depth in intArrayOf(16, 0)) for (samples in intArrayOf(4, 0)) {
             val attrs = intArrayOf(
                 EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8,
-                EGL10.EGL_STENCIL_SIZE, 8, EGL10.EGL_RENDERABLE_TYPE, 0x40, // EGL_OPENGL_ES3_BIT_KHR
+                EGL10.EGL_STENCIL_SIZE, 8, EGL10.EGL_DEPTH_SIZE, depth, EGL10.EGL_RENDERABLE_TYPE, 0x40, // EGL_OPENGL_ES3_BIT_KHR
                 EGL10.EGL_SAMPLE_BUFFERS, if (samples > 0) 1 else 0, EGL10.EGL_SAMPLES, samples,
                 EGL10.EGL_NONE,
             )

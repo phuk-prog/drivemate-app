@@ -19,6 +19,7 @@ add_library(dm_engine STATIC
   src/road_tracker.cpp
   src/routing_core.cpp
   src/timed_roads.cpp
+  src/walking.cpp
   src/way_tags.cpp
   src/data_delta.cpp
   src/gzip_same.cpp
@@ -39,6 +40,7 @@ add_library(dm_engine STATIC
   src/map/tessellate.cpp
   src/map/style.cpp
   src/map/tile_geometry.cpp
+  src/map/heights.cpp
   src/map/camera.cpp
   src/map/labels.cpp
   src/map/follow.cpp
@@ -93,7 +95,7 @@ if(DM_BUILD_TESTS)
   enable_testing()
   add_executable(dm_engine_tests
     tests/test_main.cpp
-    tests/test_geo.cpp tests/test_road_rules.cpp tests/test_timed_roads.cpp
+    tests/test_geo.cpp tests/test_road_rules.cpp tests/test_timed_roads.cpp tests/test_walking.cpp tests/test_heights.cpp
     tests/test_uk_distance.cpp
     tests/test_gps.cpp
     tests/test_routing.cpp
@@ -159,6 +161,8 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_roads_near PRIVATE dm_engine)
   add_executable(dm_timed_eval tools/timed_eval.cpp)
   target_link_libraries(dm_timed_eval PRIVATE dm_engine)
+  add_executable(dm_walk_eval tools/walk_eval.cpp)
+  target_link_libraries(dm_walk_eval PRIVATE dm_engine)
   add_executable(dm_rules_eval tools/rules_eval.cpp)
   target_link_libraries(dm_rules_eval PRIVATE dm_engine)
   add_executable(dm_warn_eval tools/warn_eval.cpp)
