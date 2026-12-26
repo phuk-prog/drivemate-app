@@ -212,13 +212,13 @@ bool WalkPaths::route(const RoutingCore& core, const TagSource* tags, LatLon fro
     }
   }
   struct On { int32_t edge = -1; int k = 0; LatLon place; double off = kSnapM, before = 0; };  // before: metres along the edge
-  auto nearest = [&](LatLon p, int wanted) {
+  auto nearest = [&](LatLon p, int wanted, int least = 40) {
     On best;
     const double lat = kSnapM / 110'000.0, lon = lat / std::max(0.3, std::cos(p.lat * 0.017453292519943295));
     for (size_t i = 0; i < g.edges.size(); ++i) {
       const auto& e = g.edges[i];
       const int32_t in = part[static_cast<size_t>(e.a)];
-      if (!usable(e) || (wanted >= 0 ? in != wanted : size[static_cast<size_t>(in)] < 40) || e.kind == kStairs) continue;
+      if (!usable(e) || (wanted >= 0 ? in != wanted : size[static_cast<size_t>(in)] < least) || e.kind == kStairs) continue;
       double gone = 0;
       for (int k = 1; k < e.count; ++k) {
         const LatLon a = g.shape[static_cast<size_t>(e.first + k - 1)], b = g.shape[static_cast<size_t>(e.first + k)];
@@ -230,7 +230,8 @@ bool WalkPaths::route(const RoutingCore& core, const TagSource* tags, LatLon fro
     }
     return best;
   };
-  const On a = nearest(from, -1);
+  On a = nearest(from, -1);
+  if (a.edge < 0) a = nearest(from, -1, 2);  // in the country a few lanes may be all there is
   if (a.edge < 0) return false;
   // On the same network, unless there is none of it near.
   const On b = nearest(to, part[static_cast<size_t>(g.edges[static_cast<size_t>(a.edge)].a)]);
