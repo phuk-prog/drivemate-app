@@ -55,6 +55,8 @@ class DriveController(
         val gpsDenied: Boolean = false,
         /** Live traffic delay on the rest of the route (online, with a TomTom key), or null. */
         val trafficDelayS: Double? = null,
+        /** The whole drive on one line, for the screen's edge; null before the first position. */
+        val rail: Navigation.Rail? = null,
         /** A faster way round, waiting for the driver's yes. */
         val faster: FasterWay? = null,
         /** Where the driver was going (for parking near it on arrival). */
@@ -262,7 +264,7 @@ class DriveController(
             headingDeg = if (e.speedMps > 1.5 && !e.headingDeg.isNaN()) e.headingDeg else prev.headingDeg,
             newRouteUntil = if (s.rerouted) nowMs + 4000 else prev.newRouteUntil,
             gpsLost = e.coasting,
-            trafficDelayS = s.liveDelayS,
+            trafficDelayS = s.liveDelayS, rail = if (s.onRoute && !s.arrived) navigation.rail(RAIL_GAP) else null,
             faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
             toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText, weather = prev.weather.filter { it.alongM > s.alongM || s.rerouted },
         )
@@ -282,6 +284,8 @@ class DriveController(
 
     private companion object {
         const val MOST_STOPS = 100
+        /** Pictures of 25 dp on the shortest line the screen shows (180 dp). */
+        const val RAIL_GAP = 0.14
         /** After asking, whatever the answer, it is left alone for a while. */
         const val ASK_AGAIN_MS = 10 * 60_000L
 
