@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "dm/geo.hpp"
+#include "dm/timed_roads.hpp"
 
 namespace dm {
 
@@ -62,6 +63,8 @@ struct LiveRoads {
   std::unordered_set<int32_t> closed;
   // What this vehicle's rules add (road_rules.hpp): counted in the choice of the way, never told as a delay.
   std::unordered_map<int32_t, int32_t> ruleMs;
+  // Closed, or not for this vehicle, among the roads that are open only at times (timed_roads.hpp).
+  std::unordered_set<int64_t> shutWays;
   const void* core = nullptr;
   bool empty() const { return extraMs.empty() && ruleMs.empty(); }
 };
@@ -77,6 +80,8 @@ struct RouteOptions {
   // road is only used when there is no other way.
   std::shared_ptr<const LiveRoads> live;
   int liveEffort = 1'500'000;       // roads to look at for a way round before settling for the usual one
+  // When the trip sets off (UTC seconds). 0: not known, and then a road that is shut at times counts as shut.
+  int64_t departUtcS = 0;
 };
 
 struct RouteExit {
@@ -104,6 +109,7 @@ struct Route {
   double endShortM = 0.0;
   double liveDelayS = 0.0;   // from RouteOptions::live, not in `seconds`
   bool closed = false;       // it uses a road that is closed now
+  std::vector<TimedStretch> timed;  // where it goes over roads that are open only at times
 };
 
 // Joins two legs into one route: a ends where b starts (the stop). The shared
@@ -125,6 +131,13 @@ class RoutingCore {
   // The best route first, then alternatives. Throws RoutingError if there is no route.
   std::vector<Route> routes(LatLon from, LatLon to, const RouteOptions& options) const;
 
+  // The roads that are open only at times, for trips that say when they set off. Before the core is used, or not at all.
+  void setTimed(std::shared_ptr<const TimedRoads> timed);
+  const TimedRoads* timed() const;
+  // Whether every such road of `route` still to come is open for sure, as the car gets there: `elapsedS` is the time at each
+  // point, `fromPoint` where the car is, `nowUtcS` what time it is there. `lateS`: this much later, too.
+  bool timedOpen(const Route& route, const std::vector<double>& elapsedS, int fromPoint, int64_t nowUtcS, double lateS = 0.0) const;
+
   std::shared_ptr<const LiveRoads> liveRoads(const std::vector<LiveLine>& lines) const;
 
   // For tests: the live search against a plain one with the same delays, in search ms; -1 = none.
@@ -133,6 +146,13 @@ class RoutingCore {
     int settled = 0;
   };
   LiveCheck checkLive(LatLon from, LatLon to, const RouteOptions& options) const;
+
+  // For tests: a trip with the roads that are open only at times, against a plain search that has them too; driving seconds, -1 = none.
+  struct TimedCheck {
+    double usualS = -1, quickS = -1, plainS = -1;  // usual: without them
+    int through = 0;
+  };
+  TimedCheck checkTimed(LatLon from, LatLon to, const RouteOptions& options) const;
 
   // For tests: {hierarchy answer, plain search of every move, cost of the
   // unpacked states, steps that are not legal moves}, in search ms; -1 = none.
@@ -179,6 +199,7 @@ class RoutingCore {
   // Every piece of the ways asked for (sorted). Goes through the whole map: once, and then keep it.
   void piecesOf(const std::vector<int64_t>& ways, const std::function<void(int32_t piece, int64_t way)>& found) const;
   std::vector<int32_t> piecesNear(const std::vector<LatLon>& line) const;  // in the cells the line goes through
+  std::vector<int32_t> piecesIn(double south, double west, double north, double east) const;  // with a point in or near it
   std::pair<LatLon, LatLon> endsOf(int32_t piece) const;
   std::pair<int32_t, LatLon> pieceInfo(int32_t piece) const;  // its driving time in ms, and where it starts
 

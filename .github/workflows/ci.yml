@@ -135,8 +135,8 @@ jobs:
           fi
           echo "$(jq -r .overview_map.sha256 data-versions.json)  maps/uk-base.pmtiles" | sha256sum -c
           S=build/engine/dm_map_snapshot
-          # Bristol Temple Meads to Clifton, 600 m in, heading-up 3D, night and day.
-          $S --map maps/uk-base.pmtiles --at 51.4491,-2.5813 --core core/uk.dmcore --to 51.4545,-2.6205 --drive 600 --zoom 15.5 --pitch 55 --theme night --out pictures/bristol-night.png
+          # Bristol Temple Meads to Clifton, 600 m in, heading-up 3D, night and day. Then ten seconds of driving on, which must ask for no memory.
+          $S --map maps/uk-base.pmtiles --at 51.4491,-2.5813 --core core/uk.dmcore --to 51.4545,-2.6205 --drive 600 --zoom 15.5 --pitch 55 --theme night --out pictures/bristol-night.png --frames 300 --most-asked 1
           $S --map maps/uk-base.pmtiles --at 51.4491,-2.5813 --core core/uk.dmcore --to 51.4545,-2.6205 --drive 600 --zoom 15.5 --pitch 55 --theme day --out pictures/bristol-day.png
           # The whole UK, flat.
           $S --map maps/uk-base.pmtiles --at 54.5,-3.0 --zoom 5.8 --pitch 0 --center-y 0.5 --size 1080x1600 --theme night --out pictures/uk.png
@@ -169,8 +169,13 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "ndk;30.0.16248370" "cmake;4.1.2" > /dev/null
+      - name: The tool that leaves out of the built-in map what the app never draws
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev
+          cmake -S engine -B build/tools -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/tools --target dm_data_delta
       - name: Build test APK
-        run: ./gradlew -PdmVersionCode=${{ github.run_number }} assembleDebug :app:assembleDebugAndroidTest --stacktrace
+        run: ./gradlew -PdmSlimMap=build/tools/dm_data_delta -PdmVersionCode=${{ github.run_number }} assembleDebug :app:assembleDebugAndroidTest --stacktrace
       - name: The test APK installs over the last one (same app, same signature, a newer version)
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
@@ -199,16 +204,42 @@ jobs:
           name: screen-test-report
           path: app/build/reports/tests/testDebugUnitTest
       - name: Build release APK (minified, unsigned) - must compile and shrink
-        run: ./gradlew assembleRelease --stacktrace
-      - name: APK size budget (150 MB, release)
         run: |
-          size=$(find app/build/outputs/apk/release -name '*.apk' -printf '%s\n' | sort -n | tail -1)
-          echo "release APK: $((size / 1000000)) MB (budget 150 MB)"
-          test -n "$size" && test "$size" -le 150000000
+          ./gradlew -PdmSlimMap=build/tools/dm_data_delta assembleRelease --stacktrace
+          # No key of ours is on GitHub, and none may sign this one.
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          if "$tools/apksigner" verify app/build/outputs/apk/release/app-release-unsigned.apk > /dev/null 2>&1; then echo "::error::The release build is signed"; exit 1; fi
+      - name: Build the phone APK (small, public test key), one for phones and one for the emulator
+        run: |
+          ./gradlew -PdmSlimMap=build/tools/dm_data_delta -PdmVersionCode=${{ github.run_number }} -PdmSplit=true assemblePhone --stacktrace
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          phone=app/build/outputs/apk/phone/app-arm64-v8a-phone.apk
+          "$tools/apksigner" verify --print-certs "$phone" | grep -q 'SHA-256 digest: 8107b2e7ea2aabad90abf9fff49587f517fbe5b3df3e783a6696a86dec372e3d' || { echo "::error::Signed with a different key"; exit 1; }
+          "$tools/aapt2" dump badging "$phone" > badging.txt
+          grep "^package: name='com.drivemate.app' versionCode='${{ github.run_number }}'" badging.txt || { echo "::error::Wrong app id or version"; exit 1; }
+          grep "^native-code: 'arm64-v8a'$" badging.txt || { echo "::error::Not for phones only"; exit 1; }
+      - name: APK sizes (release 100 MB at most, phone 75 MB)
+        run: |
+          mb() { stat -c %s "$1" | awk '{ printf "%.1f", $1 / 1000000 }'; }
+          release=app/build/outputs/apk/release/app-release-unsigned.apk
+          phone=app/build/outputs/apk/phone/app-arm64-v8a-phone.apk
+          echo "| APK | MB |
+          |---|---|
+          | test, for the emulator and phones | $(mb app/build/outputs/apk/debug/app-debug.apk) |
+          | release, unsigned | $(mb $release) |
+          | phone | $(mb $phone) |" | tee -a "$GITHUB_STEP_SUMMARY"
+          unzip -lv "$phone" | sort -k1 -n -r | head -12
+          test "$(stat -c %s $release)" -le 100000000 && test "$(stat -c %s $phone)" -le 75000000
       - uses: actions/upload-artifact@v4
         with:
           name: drivemate-test-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drivemate-phone-apk
+          path: |
+            app/build/outputs/apk/phone/app-arm64-v8a-phone.apk
+            app/build/outputs/mapping/phone/mapping.txt
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -221,7 +252,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: tools/ci/start_check.sh
+          script: tools/ci/start_check.sh && tools/ci/phone_check.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

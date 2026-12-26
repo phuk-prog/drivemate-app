@@ -18,7 +18,8 @@ void makeDelta(const std::string& oldPath, const std::string& newPath, const std
 // Writes a map pack again with DriveMate's own compression, which is the same on
 // every device, so that a delta can lead to it. The new file of a map pack's
 // delta must be one of these; the old one need not be.
-void rewritePack(const std::string& from, const std::string& to);
+// `slim`: also leaves out what the app never looks at (map/slim.hpp).
+void rewritePack(const std::string& from, const std::string& to, bool slim = false);
 
 // Builds the new file from the old one. `progress` gets 0..1 and returns false
 // to stop (the unfinished file is removed). Throws RoutingError when the delta

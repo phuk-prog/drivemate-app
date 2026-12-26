@@ -1,0 +1,48 @@
+#pragma once
+// How high buildings are, where OpenStreetMap says so: uk-heights.dmhigh (Drivemate-map/tools/routing_core/building_heights.py).
+// The map pictures have only the outlines. A building that is not in the file is drawn flat: its height is not known.
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "dm/map/mvt.hpp"
+
+namespace dm::map {
+
+// A corner of a building in space: place in the tile (0..1), metres above the ground, and how light that side is.
+struct HighVertex {
+  float x, y, up, light;
+};
+struct HighMesh {
+  std::vector<HighVertex> verts;
+  std::vector<uint32_t> idx;
+};
+
+class Heights {
+ public:
+  struct Known {
+    float x, y;  // a point in the building, in the tile (0..1)
+    float metres;
+  };
+  static std::shared_ptr<const Heights> open(const std::string& path);  // null when it is missing or damaged
+  ~Heights();
+  Heights(const Heights&) = delete;
+  Heights& operator=(const Heights&) = delete;
+  // For a tile of zoom 14, by x.
+  std::vector<Known> tile(int x, int y) const;
+
+ private:
+  Heights() = default;
+  int fd_ = -1;
+  void* map_ = nullptr;
+  size_t size_ = 0;
+  const uint8_t *keys_ = nullptr, *starts_ = nullptr, *known_ = nullptr;
+  int32_t tiles_ = 0;
+};
+
+// Walls and roofs of the buildings of a tile that have a height.
+HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known);
+
+}  // namespace dm::map

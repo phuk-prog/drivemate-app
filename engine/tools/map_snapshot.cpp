@@ -9,12 +9,19 @@
 // With --core and --to, a route is planned from --at; the car is placed
 // --drive metres along it, heading its way, and the camera follows it.
 //
+// --heights uk-heights.dmhigh stands buildings up where their height is known, as on a plain stretch of road (--raise 0.5: half
+// faded); the time of a frame is then given with and without them.
+//
 // --slow lat,lon,lat,lon colours the roads between two places as live traffic
 // (amber; --stopped red; with --one-side only that direction). May be repeated.
 //
 // With --ways uk.dmcore.ways as well, the picture is the driver's view: the
 // app's own camera at --mph, the next turn's arrow, and cameras, lights and
 // bumps on the road. The steps are printed.
+//
+// --frames N then drives on, N frames at 30 a second and --mph, and prints what
+// drawing one costs: how often memory is asked for, and the time.
+// With --most-asked X it fails when that is more than X times a frame.
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -26,20 +33,39 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "dm/guidance.hpp"
 #include "dm/map/follow.hpp"
+#include "dm/map/label_frame.hpp"
 #include "dm/map/map_view.hpp"
 #include "dm/map/route_markers.hpp"
 #include "dm/roadside.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/way_tags.hpp"
+
+// Counts how often this thread asks for memory, while asked to (--frames).
+static thread_local bool gCounting = false;
+static thread_local long gAsked = 0;
+static thread_local long gBytes = 0;
+static void* take(std::size_t n) {
+  if (gCounting) ++gAsked, gBytes += static_cast<long>(n);
+  if (void* p = std::malloc(n ? n : 1)) return p;
+  throw std::bad_alloc();
+}
+void* operator new(std::size_t n) { return take(n); }
+void* operator new[](std::size_t n) { return take(n); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -102,7 +128,8 @@ int main(int argc, char** argv) {
   try {
     std::vector<std::string> maps;
     dm::LatLon target{std::nan(""), 0};
-    std::string out = "map.png", theme = "night", core, ways, roadside;
+    std::string out = "map.png", theme = "night", core, ways, roadside, heights;
+    float raise = 1;
     double mph = 25, density = 0;
     std::vector<std::array<float, 4>> cards;
     std::vector<dm::LatLon> arrow;
@@ -112,6 +139,9 @@ int main(int argc, char** argv) {
     cam.height = 2160;
     double toLat = NAN, toLon = NAN, drive = 0, arrowAt = -1, arrowLen = 0;
     bool car = false;
+    int frames = 0;
+    double mostAsked = -1;
+    bool tooMuch = false;
     for (int i = 1; i < argc; ++i) {
       const std::string a = argv[i];
       auto next = [&]() -> const char* {
@@ -129,6 +159,8 @@ int main(int argc, char** argv) {
       else if (a == "--core") core = next();
       else if (a == "--ways") ways = next();
       else if (a == "--roadside") roadside = next();
+      else if (a == "--heights") heights = next();
+      else if (a == "--raise") raise = static_cast<float>(std::atof(next()));
       else if (a == "--mph") mph = std::atof(next());
       else if (a == "--clear") {  // a card, in pixels: no names under it (may be repeated)
         std::array<float, 4> b{};
@@ -153,6 +185,8 @@ int main(int argc, char** argv) {
         target = {la, lo};
       } else if (a == "--arrow-at") arrowAt = std::atof(next());
       else if (a == "--arrow-len") arrowLen = std::atof(next());  // round a roundabout: metres from entry to exit
+      else if (a == "--frames") frames = std::atoi(next());
+      else if (a == "--most-asked") mostAsked = std::atof(next());
       else if (a == "--out") out = next();
       else fail("Unknown option " + a);
     }
@@ -198,6 +232,7 @@ int main(int argc, char** argv) {
     dm::map::MapView view;
     view.setDensity(static_cast<float>(density));
     for (const auto& m : maps) view.addSource(m);
+    if (!heights.empty()) view.setHeights(heights);
     view.setTarget(target.lat, target.lon);
     view.setTheme(theme == "day" ? dm::map::Theme::Day : theme == "black" ? dm::map::Theme::Black : theme == "sun" ? dm::map::Theme::Sun : dm::map::Theme::Night);
 
@@ -335,11 +370,21 @@ int main(int argc, char** argv) {
       done = view.render(cam);
       if (!done) view.waitIdle();
     }
-    // Time one frame with everything ready.
-    const auto t0 = std::chrono::steady_clock::now();
-    view.render(cam);
-    glFinish();
-    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    // Time a frame with everything ready: the middle one of nine.
+    auto frame = [&](float buildings) {
+      view.setBuildings(buildings);
+      std::vector<double> took;
+      for (int k = 0; k < 9; ++k) {
+        const auto t0 = std::chrono::steady_clock::now();
+        view.render(cam);
+        glFinish();
+        took.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+      }
+      std::sort(took.begin(), took.end());
+      return took[4];
+    };
+    const double flat = frame(0), ms = heights.empty() ? flat : frame(raise);
+    if (!heights.empty()) std::printf("buildings: frame %.1f ms flat, %.1f ms with heights (software GL)\n", flat, ms);
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, msFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
@@ -375,12 +420,54 @@ int main(int argc, char** argv) {
          << (i ? "," : "") << "\n";
     }
     lj << "]\n";
+
+    if (frames > 0) {
+      glBindFramebuffer(GL_FRAMEBUFFER, msFbo);
+      const auto cards0 = mo.keepClear;
+      std::vector<double> times;
+      dm::map::MarkerWork work;
+      dm::map::LabelFrame frame;
+      size_t sum = 0;  // of everything the app would draw on top: the same before and after a change
+      for (int k = -60; k < frames; ++k) {  // two seconds first, for the tiles and the lists to grow
+        const dm::LatLon on = dm::destination({cam.lat, cam.lon}, cam.bearingDeg, mph * 0.44704 / 30);
+        cam.lat = on.lat;
+        cam.lon = on.lon;
+        mo.carAlongM += mph * 0.44704 / 30;
+        cam.update();
+        view.setCar(car, cam.lat, cam.lon, cam.bearingDeg);
+        if (k == 0) gAsked = gBytes = 0;
+        const auto t = std::chrono::steady_clock::now();
+        gCounting = true;
+        dm::map::placeMarkers(cam, markers, mo, work);
+        const auto& seen = work.out;
+        lo.keepClear = cards0;
+        for (const auto& m : seen) lo.keepClear.push_back(dm::map::markerBox(m));
+        view.setLabelOptions(lo);
+        const bool ready = view.render(cam);
+        frame.fill(view.labels(), seen);
+        gCounting = false;
+        if (k >= 0) times.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
+        if (!ready) view.waitIdle();
+        for (const auto& l : view.labels())
+          for (float f : {l.x, l.y, l.angle, l.size, l.alpha}) sum = sum * 31 + std::hash<float>()(f) + std::hash<std::string>()(l.text);
+        for (const auto& m : seen)
+          for (float f : {m.x, m.y, m.size, m.alpha}) sum = sum * 31 + std::hash<float>()(f) + std::hash<std::string>()(m.text);
+      }
+      std::sort(times.begin(), times.end());
+      std::printf("frames %d: memory asked for %.1f times a frame, %.1f KB a frame; middle %.2f ms, 95%% %.2f ms (software GL); check %016zx\n", frames,
+                  static_cast<double>(gAsked) / frames, static_cast<double>(gBytes) / 1024.0 / frames, times[times.size() / 2], times[times.size() * 95 / 100], sum);
+      tooMuch = mostAsked >= 0 && static_cast<double>(gAsked) / frames > mostAsked;
+    }
     eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(dpy, ctx);
     eglTerminate(dpy);
     if (distinct < 4) {
       std::fprintf(stderr, "dm_map_snapshot: the picture is nearly blank (%zu colours)\n", distinct);
       return 3;
+    }
+    if (tooMuch) {
+      std::fprintf(stderr, "dm_map_snapshot: a frame asks for memory more than %.1f times\n", mostAsked);
+      return 4;
     }
     return done ? 0 : 2;
   } catch (const std::exception& e) {

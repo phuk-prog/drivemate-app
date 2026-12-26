@@ -22,7 +22,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.drawBehind
 import com.drivemate.app.engine.Navigation.Maneuver
+import com.drivemate.app.ui.theme.Brand
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -208,51 +210,72 @@ internal fun laneAngle(arrow: String): Double? = when (arrow) {
 }
 
 /**
- * The lanes as they are painted, left to right. The ones to use are white, on a bright tile when they also suit the
+ * The lanes as they are painted, left to right. The ones to use are cyan, on a tile when they also suit the
  * next turn; in a lane with several arrows only the one to follow is lit. A lane with no arrow is a bare line.
  */
 @Composable
-fun LaneStrip(lanes: com.drivemate.app.engine.Navigation.Lanes, modifier: Modifier = Modifier, /** 0 far off, 1 at the junction: the wrong lanes fade as there is less time left to be in them. */ near: Float = 0f) {
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.semantics { contentDescription = "Lanes" }, contentAlignment = Alignment.Center) {
+fun LaneStrip(lanes: com.drivemate.app.engine.Navigation.Lanes, modifier: Modifier = Modifier, near: Float = 0f, most: Dp = 56.dp) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val n = lanes.arrows.size.coerceAtLeast(1)
         val gap = if (n > 5) 4.dp else 10.dp
         // As big as fits, up to a size that is read at a glance.
-        val size = ((maxWidth - gap * (n - 1)) / n).coerceAtMost(76.dp)
-        androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
-            lanes.arrows.forEachIndexed { i, a ->
-                LaneArrow(a, lanes.use.getOrElse(i) { false }, lanes.best.getOrElse(i) { false }, lanes.follow.getOrElse(i) { "" }, size,
-                    androidx.compose.ui.Modifier.graphicsLayer { alpha = if (lanes.use.getOrElse(i) { false } || lanes.use.none { it }) 1f else 1f - 0.5f * near.coerceIn(0f, 1f) })
+        LanesInARow(lanes, near, ((maxWidth - gap * (n - 1)) / n).coerceAtMost(most), gap)
+    }
+}
+
+/** [near]: 0 far off, 1 at the junction. The wrong lanes fade as there is less time left to be in them. */
+@Composable
+internal fun LanesInARow(lanes: com.drivemate.app.engine.Navigation.Lanes, near: Float, size: Dp, gap: Dp) {
+    val line = LaneDim
+    androidx.compose.foundation.layout.Row(
+        Modifier.semantics { contentDescription = "Lanes" }.drawBehind {
+            // The painted lines between the lanes.
+            val step = (size + gap).toPx()
+            for (i in 1 until lanes.arrows.size) {
+                val x = i * step - gap.toPx() / 2
+                drawLine(line.copy(alpha = 0.7f), Offset(x, this.size.height * 0.1f), Offset(x, this.size.height * 0.9f), 1.5.dp.toPx(),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
             }
+        },
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap),
+    ) {
+        lanes.arrows.forEachIndexed { i, a ->
+            val use = lanes.use.getOrElse(i) { false }
+            LaneArrow(a, use, lanes.best.getOrElse(i) { false }, lanes.follow.getOrElse(i) { "" }, size,
+                Modifier.graphicsLayer { alpha = if (use || lanes.use.none { it }) 1f else 1f - 0.4f * near.coerceIn(0f, 1f) })
         }
     }
 }
+
+/** A lane not to use: there to be counted. */
+internal val LaneDim = Color(0xFF6C7FA6)
 
 @Composable
 internal fun LaneArrow(arrows: String, use: Boolean, best: Boolean, follow: String, size: Dp, modifier: Modifier = Modifier) {
     if (arrows == "bus") {
         // A bus lane: there, so the lanes can be counted, and never one to use.
         Box(modifier.size(size, size * 1.1f), contentAlignment = Alignment.Center) {
-            Text("BUS", color = Color(0xFF8A9BB5), fontSize = (size.value * 0.28f).sp, fontWeight = FontWeight.Bold)
+            Text("BUS", color = LaneDim, fontSize = (size.value * 0.28f).sp, fontWeight = FontWeight.Bold)
         }
         return
     }
     Canvas(modifier.size(size, size * 1.1f)) {
-        if (best) drawRoundRect(Color(0xFF1F6FEB), cornerRadius = androidx.compose.ui.geometry.CornerRadius(this.size.width * 0.18f))
+        if (best) drawRoundRect(Brand.Cyan.copy(alpha = 0.28f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(this.size.width * 0.18f))
         inset(this.size.width * 0.05f, this.size.height * 0.06f) {
             val w = this.size.width
             val stroke = Stroke(width = w * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val dim = if (best) Color(0x66FFFFFF) else Color(0xFF5B6B84)
+            val dim = LaneDim
             val parts = arrows.split(';')
             fun lit(p: String) = use && (parts.size == 1 || follow.isEmpty() || p == follow)
             val ways = parts.filter { laneAngle(it) != null }
             if (ways.isEmpty()) {
-                drawLine(if (use) Color.White else dim, Offset(w * 0.5f, w * 0.08f), Offset(w * 0.5f, w * 0.93f), stroke.width, StrokeCap.Round)
+                drawLine(if (use) Brand.CyanGlow else dim, Offset(w * 0.5f, w * 0.08f), Offset(w * 0.5f, w * 0.93f), stroke.width, StrokeCap.Round)
                 return@inset
             }
             // A shared lane: one stem, set away from the side it turns to; the arrow to follow drawn last, on top.
             val stemX = w * (0.5f + 0.14f * (ways.count { "left" in it }.coerceAtMost(1) - ways.count { "right" in it }.coerceAtMost(1)))
             for (p in ways.sortedBy { lit(it) }) {
-                val col = if (lit(p)) Color.White else dim
+                val col = if (lit(p)) Brand.CyanGlow else dim
                 if (ways.size == 1) turn(laneAngle(p)!!, col, stroke) else branch(laneAngle(p)!!, col, stroke, stemX)
             }
         }

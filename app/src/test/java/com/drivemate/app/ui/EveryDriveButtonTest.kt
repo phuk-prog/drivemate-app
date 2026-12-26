@@ -6,6 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -53,7 +56,8 @@ class EveryDriveButtonTest(private val name: String) {
     private val left = step(Maneuver.Left, -90.0, "Gladville Drive", text = "Turn left onto Gladville Drive")
     private val depart = step(Maneuver.Depart, 0.0, "", text = "Head west")
 
-    private fun ui(s: Navigation.State, vararg steps: Navigation.Step) = DriveController.Ui(state = s, steps = listOf(depart) + steps, speedMph = 29, headingDeg = 40.0, trafficDelayS = 400.0)
+    private fun ui(s: Navigation.State, vararg steps: Navigation.Step) = DriveController.Ui(state = s, steps = listOf(depart) + steps, speedMph = 29, headingDeg = 40.0, trafficDelayS = 400.0,
+        rail = Navigation.Rail(0.2, listOf(Navigation.RailMark(true, 0.4, 0.4, 0.4, 0, 2), Navigation.RailMark(false, 0.6, 0.6, 0.66, 12, 1))))
     /** The fullest screen there is: a turn, the one after, a camera, over the limit. */
     private val full = ui(state.copy(thenIndex = 2, thenGapM = 100.0, nextCameraM = 300.0, camerasAhead = 1), turn, left).copy(overLimit = true, speedMph = 34)
 
@@ -153,10 +157,25 @@ class EveryDriveButtonTest(private val name: String) {
         score("$name: $what: every button whole, 48 dp, none over another") { rule.badButtons().let { assertTrue(it.joinToString("; "), it.isEmpty()) } }
         val d = rule.density.density
         println("BOX\t$name\t$what\t" + boxes.toList().chunked(4).joinToString(" ") { b -> b.joinToString(",", "{", "}") { "%.0f".format(it / d) } })
+        score("$name: $what: no message or offer under a button") {
+            val said = listOf("Faster way", "Take it", "Stay", "Location is off: turn it on to keep your place", "No GPS signal: estimating your position", "Parking near here", "Done")
+                .flatMap { rule.onAllNodesWithText(it).fetchSemanticsNodes() }.map { it.boundsInRoot }
+            for (k in listOf("Compass", "Mute", "Overview")) for (b in rule.onAllNodesWithContentDescription(k).fetchSemanticsNodes()) assertTrue("$k is over a message", said.none { it.overlaps(b.boundsInRoot) })
+        }
         score("$name: $what: the car is not under a card") {
             val x = look.w / 2f; val y = look.h * 0.72f
             val over = boxes.toList().chunked(4).map { b -> b.map { it / d } }.filter { it[0] < x + 15 && it[2] > x - 15 && it[1] < y + 15 && it[3] > y - 15 }
             assertTrue("covered by $over, the car is at $x, $y", over.isEmpty())
+        }
+        score("$name: $what: the line of the drive is narrow, on the buttons' side, and over nothing") {
+            for (rail in rule.onAllNodesWithContentDescription("20% of the way", substring = true).fetchSemanticsNodes()) {
+                val b = rail.boundsInRoot
+                assertTrue("${b.width / d} dp wide", b.width / d <= 28.5f)
+                assertTrue("${b.height / d} dp high", b.height / d >= 183.5f)
+                assertTrue(b.right / d > look.w - 28 - 12)
+                val others = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick) or SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes()
+                for (o in others) assertTrue("over ${o.config}", !o.boundsInRoot.overlaps(b))
+            }
         }
         score("$name: $what: cards do not cover each other") {
             val b = boxes.toList().chunked(4).map { r -> r.map { it / d } }

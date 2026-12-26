@@ -86,18 +86,18 @@ fun NearbyScreen(
             for (k in NearbyKind.entries) {
                 val on = k == kind
                 Box(
-                    Modifier.heightIn(min = 44.dp).background(if (on) c.brand else c.surface, RoundedCornerShape(22.dp))
-                        .border(1.dp, if (on) c.brand else c.surfaceLine, RoundedCornerShape(22.dp))
+                    Modifier.heightIn(min = 44.dp).background(if (on) c.action else c.surface, RoundedCornerShape(22.dp))
+                        .border(1.dp, if (on) c.action else c.surfaceLine, RoundedCornerShape(22.dp))
                         .clickable { kind = k }.padding(horizontal = 16.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(k.label, color = if (on) c.onBrand else c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                ) { Text(k.label, color = if (on) c.onAction else c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
         LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
             if (places.isEmpty()) {
                 item {
                     Text(
-                        if (loading) "Looking…" else "None found nearby on the map." + if (online == null) " A TomTom or HERE key in Settings can find more." else "",
+                        if (loading) "Looking…" else "None found nearby on the map." + if (online == null) " A TomTom or HERE key in Settings, under Advanced, can find more." else "",
                         color = c.textMuted, fontSize = 15.sp, modifier = Modifier.padding(20.dp),
                     )
                 }

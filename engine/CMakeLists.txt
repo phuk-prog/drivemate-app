@@ -18,6 +18,8 @@ add_library(dm_engine STATIC
   src/route_matcher.cpp
   src/road_tracker.cpp
   src/routing_core.cpp
+  src/timed_roads.cpp
+  src/walking.cpp
   src/way_tags.cpp
   src/data_delta.cpp
   src/gzip_same.cpp
@@ -26,6 +28,7 @@ add_library(dm_engine STATIC
   src/roadside.cpp
   src/trip_time.cpp
   src/navigator.cpp
+  src/route_rail.cpp
   src/route_summary.cpp
   src/traffic.cpp
   src/provider.cpp
@@ -38,10 +41,13 @@ add_library(dm_engine STATIC
   src/map/tessellate.cpp
   src/map/style.cpp
   src/map/tile_geometry.cpp
+  src/map/heights.cpp
   src/map/camera.cpp
   src/map/labels.cpp
+  src/map/label_frame.cpp
   src/map/follow.cpp
   src/map/lane_deck.cpp
+  src/map/slim.cpp
   src/map/route_markers.cpp
   src/map/junctions.cpp
   src/search/text.cpp
@@ -92,12 +98,13 @@ if(DM_BUILD_TESTS)
   enable_testing()
   add_executable(dm_engine_tests
     tests/test_main.cpp
-    tests/test_geo.cpp tests/test_road_rules.cpp
+    tests/test_geo.cpp tests/test_road_rules.cpp tests/test_timed_roads.cpp tests/test_walking.cpp tests/test_heights.cpp
     tests/test_uk_distance.cpp
     tests/test_gps.cpp
     tests/test_routing.cpp
     tests/test_guidance.cpp
     tests/test_roadside.cpp
+    tests/test_route_rail.cpp
     tests/test_data_delta.cpp
     tests/test_map.cpp
     tests/test_traffic.cpp
@@ -156,6 +163,10 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   # What a driver is warned of, second by second; judged by tools/warnings/score.py.
   add_executable(dm_roads_near tools/roads_near.cpp)
   target_link_libraries(dm_roads_near PRIVATE dm_engine)
+  add_executable(dm_timed_eval tools/timed_eval.cpp)
+  target_link_libraries(dm_timed_eval PRIVATE dm_engine)
+  add_executable(dm_walk_eval tools/walk_eval.cpp)
+  target_link_libraries(dm_walk_eval PRIVATE dm_engine)
   add_executable(dm_rules_eval tools/rules_eval.cpp)
   target_link_libraries(dm_rules_eval PRIVATE dm_engine)
   add_executable(dm_warn_eval tools/warn_eval.cpp)

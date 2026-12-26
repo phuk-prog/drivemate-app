@@ -76,6 +76,8 @@ class Voice(
 
     /** Whether very sharp bends are said. */
     @Volatile var sayBends = true
+    /** Speed cameras ahead, on the screen and aloud. */
+    @Volatile var cameras = true
 
     /** How late the first word is heard, in seconds: directions are given that much sooner. */
     val leadS: Double get() = carSound(_car.value).lead / 1000.0

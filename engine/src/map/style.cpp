@@ -33,16 +33,16 @@ struct RoadLook {
 
 // service, minor, tertiary, secondary, primary, trunk, motorway
 // Night Blue: roads clearly lighter than the land, with near-black edges, so
-// streets stand out at a glance; A roads green and motorways blue as on UK signs.
+// streets stand out at a glance, and far below the brightness of the cyan route. A roads green as on UK signs.
 constexpr RoadLook kRoads[kRoadClasses] = {
-    {14.0, 0xFFFFFF, 0xAFA698, 0x485F80, 0x08111F},
-    {12.0, 0xFFFFFF, 0xA09280, 0x566E94, 0x08111F},
-    {10.5, 0xFFFFFF, 0xA99E89, 0x52698F, 0x08111F},
-    {9.5, 0xFFF0B8, 0xC9A94E, 0x5E7499, 0x08111F},
-    {8.0, 0xB9E2C0, 0x5F9E6C, 0x4E9A6B, 0x08111F},
-    {6.5, 0x9ED6A9, 0x4E8C5C, 0x4E9A6B, 0x08111F},
-    // Motorways: amber, so the blue route line is never mistaken for one.
-    {5.0, 0xF2B45C, 0xA8661A, 0xE0A84A, 0x08111F},
+    {14.0, 0xFFFFFF, 0xA3ACBA, 0x38476A, 0x060B1A},
+    {12.0, 0xFFFFFF, 0x929DAE, 0x41516F, 0x060B1A},
+    {10.5, 0xFFFFFF, 0x8E99AB, 0x42516E, 0x060B1A},
+    {9.5, 0xFFF7D6, 0xA99A66, 0x4E5A70, 0x060B1A},
+    {8.0, 0xB9E2C0, 0x5F9E6C, 0x2F6D4E, 0x060B1A},
+    {6.5, 0x9ED6A9, 0x4E8C5C, 0x2F6D4E, 0x060B1A},
+    // Motorways: pale gold by day and bronze by night, never blue, so that no route is mistaken for one, and well apart from the amber of slow traffic.
+    {5.0, 0xFBDF9D, 0x9A6A1E, 0x755927, 0x060B1A},
 };
 
 float roadWidth(int cls, double z) {
@@ -97,11 +97,25 @@ float tunnelWidth(int cls) { return roadWidth(cls, 16) / roadWidth(6, 16); }
 
 Rgba background(Theme t) {
   switch (t) {
-    case Theme::Day: return hex(0xF1EEE8);
+    case Theme::Day: return hex(0xF1F4F8);
     case Theme::Sun: return hex(0xFFFFFF);
     case Theme::Black: return hex(0x000000);
-    default: return hex(0x0E1A2B);
+    default: return hex(0x0B132B);
   }
+}
+
+RouteLook routeLook(Theme t) {
+  const Rgba none = hex(0, 0);
+  if (isDay(t)) {
+    const bool sun = t == Theme::Sun;
+    return {hex(sun ? 0x1A45C4 : 0x1D4ED8), hex(0xFFFFFF), hex(0xB7C0CC), hex(0x8E99A8), none, none,
+            hex(0xF59E0B), hex(0xEF4444), hex(0x163A9E), hex(0xFFFFFF), hex(0xAAA4D2), hex(0x6D64A8),
+            hex(0x5B6675), hex(sun ? 0x1A45C4 : 0x1D4ED8), hex(0xFFFFFF), hex(sun ? 0xFFFFFF : 0xE6EDF6)};
+  }
+  // (White arrows would be lost on cyan: near-black ones there.)
+  return {hex(0x22D3EE), hex(0x0B4A5E), hex(0x46557A), hex(0x26324F), hex(0x22D3EE, 0.16f), hex(0xF0FDFF, 0.92f),
+          hex(0xF59E0B), hex(0xEF4444), hex(0x22D3EE), hex(0xE2E8F5), hex(0x6B65A3), hex(0x2C2855),
+          hex(t == Theme::Black ? 0x232C3D : 0x2A3552), hex(0x22D3EE), hex(0x06182C), hex(t == Theme::Black ? 0x000000 : 0x101C3D)};
 }
 
 Paint paint(Bucket b, Theme t, double z) {
@@ -119,26 +133,26 @@ Paint paint(Bucket b, Theme t, double z) {
       case kGreen: return {hex(0xD5F0C2), 0, true};
       case kUrban: return {hex(0xFFFFFF), 0, false};
       case kWater: return {hex(0x7CC0F2), 0, true};
-      case kBuilding: return {hex(0xE6E0D4), 0, z >= 16};
+      case kBuilding: return {hex(0xDDE3EC), 0, z >= 16};
       default: break;
     }
   switch (b) {
-    case kGreen: return {day ? hex(0xCFE5C0) : hex(0x163828), 0, true};
-    case kUrban: return {day ? hex(0xEBE6DE) : hex(0x112036), 0, z >= 9};
-    case kWater: return {day ? hex(0xA7D0EE) : hex(0x08233F), 0, true};
-    case kRiver: return {day ? hex(0xA7D0EE) : hex(0x0B2A4A), stops(z, {{12, 0.8f}, {15, 2.0f}, {18, 6.0f}}), z >= 12};
-    case kStreetArea: return {day ? hex(0xFBFAF7) : hex(0x1A2A40), 0, z >= 15};
-    case kTunnel: return {t == Theme::Sun ? hex(0xC9C9C9) : day ? hex(0xD9D3C8) : t == Theme::Black ? hex(0x141D29) : hex(0x1D2C43), roadWidth(6, z), z >= 12};
-    case kBuilding: return {day ? hex(0xDDD6CA) : hex(0x1C2D47), 0, z >= 15};
-    case kBuildingEdge: return {day ? hex(0xBFB5A5) : hex(0x33496D), stops(z, {{15, 0.6f}, {17, 1.0f}, {18, 1.4f}}), z >= 15.5};
-    case kRail: return {day ? hex(0xB9B5AE) : hex(0x2A3A52), stops(z, {{11, 0.6f}, {14, 1.5f}, {18, 3.5f}}), z >= 11};
+    case kGreen: return {day ? hex(0xCDE8C6) : hex(0x11302C), 0, true};
+    case kUrban: return {day ? hex(0xE7ECF3) : hex(0x0F1A38), 0, z >= 9};
+    case kWater: return {day ? hex(0xA5D3F2) : hex(0x0A2A4E), 0, true};
+    case kRiver: return {day ? hex(0xA5D3F2) : hex(0x0D3158), stops(z, {{12, 0.8f}, {15, 2.0f}, {18, 6.0f}}), z >= 12};
+    case kStreetArea: return {day ? hex(0xFBFCFE) : hex(0x18254A), 0, z >= 15};
+    case kTunnel: return {t == Theme::Sun ? hex(0xC9C9C9) : day ? hex(0xCFD6E0) : t == Theme::Black ? hex(0x141D29) : hex(0x1A2747), roadWidth(6, z), z >= 12};
+    case kBuilding: return {day ? hex(0xD8DEE8) : hex(0x1A2850), 0, z >= 15};
+    case kBuildingEdge: return {day ? hex(0xB3BDCB) : hex(0x33466F), stops(z, {{15, 0.6f}, {17, 1.0f}, {18, 1.4f}}), z >= 15.5};
+    case kRail: return {day ? hex(0xB2B9C4) : hex(0x2A3860), stops(z, {{11, 0.6f}, {14, 1.5f}, {18, 3.5f}}), z >= 11};
     default: break;
   }
   if (b >= kFirstBridge && b < kBucketCount) return paint(static_cast<Bucket>(kFirstRoad + (b - kFirstBridge)), t, z);
   if (b >= kFirstBridgeCasing && b < kFirstBridge) {
     const int cls = b - kFirstBridgeCasing;
     Paint p = paint(static_cast<Bucket>(kFirstCasing + cls), t, z);
-    p.color = t == Theme::Sun ? hex(0x1E1E1E) : day ? hex(0x6E6A62) : t == Theme::Black ? hex(0x2B3645) : hex(0x05090F);
+    p.color = t == Theme::Sun ? hex(0x1E1E1E) : day ? hex(0x646E7E) : t == Theme::Black ? hex(0x2B3645) : hex(0x05090F);
     p.widthPx += z >= 15 ? 2.4f : 1.0f;
     p.visible = z >= kRoads[cls].minZoom && z >= 13;
     return p;

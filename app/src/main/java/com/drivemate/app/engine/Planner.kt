@@ -80,6 +80,12 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
             RoadRules.charges(rules(i)), RoadRules.limits(rules(i)))
     }
 
+    /** Every step of one of the routes, for reading before setting off; empty once this is closed. */
+    @Synchronized
+    fun steps(index: Int, core: RoutingCore, ways: WayDetails, avoid: Int): List<Navigation.Step> =
+        if (handle == 0L) emptyList() else Navigation(core, ways).use { it.startWith(this, index, avoid); it.steps }
+
+    @Synchronized
     override fun close() {
         if (handle != 0L) {
             nativeFree(handle)

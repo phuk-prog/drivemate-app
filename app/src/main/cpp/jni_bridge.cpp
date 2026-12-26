@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
-
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -32,6 +34,7 @@
 #include "dm/trip_time.hpp"
 #include "dm/search/search_index.hpp"
 #include "dm/sun.hpp"
+#include "dm/walking.hpp"
 #include "dm/way_tags.hpp"
 #include "dm/uk_distance.hpp"
 
@@ -149,7 +152,12 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Engine_nativeOpenRoutingCo
   std::string s(p);
   env->ReleaseStringUTFChars(path, p);
   try {
-    return reinterpret_cast<jlong>(dm::RoutingCore::open(s).release());
+    auto core = dm::RoutingCore::open(s);
+    // Beside it, if it has come: the roads that are shut only at times. Without it they stay shut.
+    std::stringstream timed;
+    timed << std::ifstream(s.substr(0, s.rfind('/') + 1) + "uk-timed.tsv", std::ios::binary).rdbuf();
+    core->setTimed(dm::TimedRoads::read(timed.str()));
+    return reinterpret_cast<jlong>(core.release());
   } catch (const std::exception& e) {
     throwIo(env, e.what());
     return 0;
@@ -327,6 +335,7 @@ struct NavHolder {
   NavHolder(const dm::RoutingCore& c, const dm::TagSource& t) : nav(c, t), side(roadside()) {
     nav.setJunctions(&junctions());
     nav.setRoadside(side.get());
+    nav.setClock([] { return static_cast<int64_t>(std::time(nullptr)); });
     std::lock_guard<std::mutex> l(answersMutex);
     nav.setAnswers(answersNow);
   }
@@ -593,6 +602,16 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRo
   return out;
 }
 
+// The whole drive on one line (dm::routeRail) from the last update: the car's place, then kind, place, start, end, minutes and count of each mark.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRail(JNIEnv* env, jobject, jlong h, jdouble gap) {
+  const dm::Rail r = holder(h)->nav.rail(holder(h)->last.match.alongM, gap);
+  std::vector<double> v = {r.car};
+  for (const dm::RailMark& m : r.marks) v.insert(v.end(), {static_cast<double>(m.kind), m.at, m.fromAt, m.toAt, static_cast<double>(m.minutes), static_cast<double>(m.count)});
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
+  return out;
+}
+
 // The lanes to draw on the road before its junctions, as text for the map (dm::map::writeDecks).
 JNIEXPORT jbyteArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRouteLanes(JNIEnv* env, jobject, jlong h) {
   const std::string s = dm::map::writeDecks(holder(h)->nav.guidance().decks);
@@ -720,6 +739,7 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
   o.headingDeg = heading;
   o.wanted = 3;
   o.live = live();
+  o.departUtcS = static_cast<int64_t>(std::time(nullptr));
   try {
     if (std::isnan(stopLat)) {
       p->routes = core(coreH)->routes({fromLat, fromLon}, {toLat, toLon}, o);
@@ -727,6 +747,7 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
       o.wanted = 1;
       const auto first = core(coreH)->routes({fromLat, fromLon}, {stopLat, stopLon}, o);
       o.headingDeg = std::nan("");
+      o.departUtcS = 0;  // how long the stop takes is not known
       p->routes = {dm::joinRoutes(first.front(), core(coreH)->routes({stopLat, stopLon}, {toLat, toLon}, o).front())};
     }
     const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
@@ -881,11 +902,40 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeClearStop(
   holder(navH)->nav.clearStop();
 }
 
-JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends) {
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends, jboolean cameras) {
   holder(navH)->nav.setSpeech(leadS, sayBends);
+  holder(navH)->nav.setCameraWarnings(cameras);
 }
 
 // ---------------------------------------------------------------- search
+// ---- On foot ----
+
+JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_WalkPaths_nativeOpen(JNIEnv* env, jclass, jstring path) {
+  const char* c = env->GetStringUTFChars(path, nullptr);
+  auto w = dm::WalkPaths::open(c);
+  env->ReleaseStringUTFChars(path, c);
+  return reinterpret_cast<jlong>(w.release());
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_WalkPaths_nativeClose(JNIEnv*, jclass, jlong h) { delete reinterpret_cast<dm::WalkPaths*>(h); }
+
+// [metres, seconds, short of the end, lat, lon, ...] and "at, turn, text" lines; null when there is no way.
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_WalkPaths_nativeRoute(JNIEnv* env, jclass, jlong h, jlong coreH, jlong waysH, jdouble fromLat,
+                                                                                 jdouble fromLon, jdouble toLat, jdouble toLon) {
+  dm::WalkRoute r;
+  if (!reinterpret_cast<dm::WalkPaths*>(h)->route(*core(coreH), reinterpret_cast<dm::WayTagsFile*>(waysH), {fromLat, fromLon}, {toLat, toLon}, &r)) return nullptr;
+  std::vector<double> v = {r.metres, r.seconds, r.endShortM};
+  for (const dm::LatLon& p : r.points) v.insert(v.end(), {p.lat, p.lon});
+  std::vector<std::string> lines;
+  for (const auto& s : r.steps) lines.push_back(std::to_string(s.atM) + "\t" + std::to_string(s.turnDeg) + "\t" + s.text);
+  jdoubleArray numbers = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(numbers, 0, static_cast<jsize>(v.size()), v.data());
+  jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/Object"), nullptr);
+  env->SetObjectArrayElement(out, 0, numbers);
+  env->SetObjectArrayElement(out, 1, strings(env, lines));
+  return out;
+}
+
 JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Search_nativeOpen(JNIEnv* env, jclass, jstring path) {
   const char* c = env->GetStringUTFChars(path, nullptr);
   std::string err;

@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <set>
+#include <utility>
 
 #include "dm/uk_distance.hpp"
 
@@ -79,7 +80,9 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
   o.headingDeg = headingDeg;
   o.wanted = 1;
   o.live = live_;
+  o.departUtcS = clock_ ? clock_() : 0;
   o.liveEffort = liveEffort;  // a reroute must be quick: a longer look comes with the next live check
+  const std::vector<LatLon> wanted = stops_;
   try {
     // A stop the car has reached is done.
     std::vector<LatLon> stops = stops_;
@@ -98,6 +101,7 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
         ends.push_back(leg.points.back());
         whole = joinRoutes(whole, leg);
         at = stop;
+        o.departUtcS = 0;  // how long the driver stays there is not known
         o.headingDeg = std::nan("");  // it may leave a stop either way
         o.liveEffort = std::min(o.liveEffort, 60'000);
       }
@@ -117,6 +121,14 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
         use(std::move(on));
         if (speedMps >= 3.0) pastFirstTurn(from, o, speedMps);
       }
+    }
+    // By the time the drive really takes, not the plain driving time: open then too, or not used.
+    if (o.departUtcS > 0 && shutAhead(0.0)) {
+      const auto clock = std::exchange(clock_, nullptr);
+      stops_ = wanted;
+      const bool done = plan(from, headingDeg, error, liveEffort, speedMps, mayTurn);
+      clock_ = clock;
+      return done;
     }
     turnRound_ = std::isfinite(headingDeg) && bearingDiffDeg(headingDeg, line_->bearingAt(std::min(3.0, line_->lengthM() / 2))) > 120.0;
   } catch (const RoutingError& e) {
@@ -162,6 +174,15 @@ bool Navigator::pastFirstTurn(LatLon from, const RouteOptions& o, double speedMp
   } catch (const RoutingError&) {
     return false;
   }
+}
+
+// Whether a road on the way that is open only at times may be shut when the car gets there.
+bool Navigator::shutAhead(double alongM) const {
+  if (route_.timed.empty()) return false;
+  if (!clock_) return true;
+  const auto it = std::upper_bound(guidance_.pointAtM.begin(), guidance_.pointAtM.end(), alongM);
+  const int from = std::clamp(static_cast<int>(it - guidance_.pointAtM.begin()) - 1, 0, static_cast<int>(guidance_.pointAtM.size()) - 1);
+  return !core_.timedOpen(route_, etaElapsedS_, from, clock_(), delays_ ? std::max(0.0, delays_->aheadS(alongM, line_->lengthM())) : 0.0);
 }
 
 void Navigator::use(Route r) {
@@ -549,6 +570,15 @@ NavState Navigator::update(const GpsEstimate& raw) {
       }
     }
   }
+  // A school street ahead that will be shut by the time the car gets there after all: another way, in good time.
+  if (!route_.timed.empty() && m.onRoute && !m.coasting && !s.offRoute && !arrived_ && est.t - timedLookT_ >= 20.0) {
+    timedLookT_ = est.t;
+    if (shutAhead(m.alongM) && plan(est.pos, est.speedMps >= 3.0 ? est.headingDeg : std::nan(""), nullptr, 60'000, est.speedMps)) {
+      ++reroutes_;
+      s.rerouted = true;
+      m = matcher_->update(est);
+    }
+  }
   // Against a route it has not joined: there was no way on, or it set off the wrong way.
   if (m.onRoute && !m.coasting && est.speedMps >= 2.0) {
     const double against = bearingDiffDeg(est.headingDeg, line_->bearingAt(m.alongM));
@@ -599,7 +629,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
   for (double c : guidance_.camerasAtM) {
     const double d = c - along;
     if (d < 0.0) continue;
-    if (d > 2000.0) break;
+    if (d > 2000.0 || !cfg_.warnCameras) break;
     if (s.nextCameraM < 0.0) s.nextCameraM = d;
     ++s.camerasAhead;
   }
@@ -791,6 +821,7 @@ void Navigator::passes(const GpsEstimate& est, NavState& s) {
 // A speed camera on the route: warned once, about 20 s ahead (150 to 650 m), and only
 // when the prompt gap allows. A camera that is passed without a warning is marked done.
 void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
+  if (!cfg_.warnCameras) return;
   const auto& cams = guidance_.camerasAtM;  // along the route, in order
   if (cameraSaid_.size() != cams.size()) cameraSaid_.assign(cams.size(), 0);
   const double reach = std::clamp(std::max(est.speedMps, 8.0) * (20.0 + cfg_.speechLeadS), 150.0, 650.0);

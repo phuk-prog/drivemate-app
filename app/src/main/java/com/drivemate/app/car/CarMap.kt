@@ -90,10 +90,10 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
     }
 
     /** Where the speed goes: inside both, so that it neither jumps nor is covered; the visible part alone when they do not agree. */
-    internal fun safe(): Rect {
-        val v = Rect(visible)
-        val both = Rect(v)
-        return if (!stable.isEmpty && both.intersect(stable) && both.width() > 150 && both.height() > 100) both else v
+    internal fun safe(into: Rect = Rect()): Rect {
+        into.set(visible)
+        if (stable.isEmpty || !into.intersect(stable) || into.width() <= 150 || into.height() <= 100) into.set(visible)
+        return into
     }
 
     // The free part of the screen as it is drawn: it glides to where it now is, so that the map does not jump.
@@ -122,6 +122,10 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
         worker = null
     }
 
+    private fun FloatArray.box(at: Int, x0: Float, y0: Float, x1: Float, y1: Float) {
+        this[at] = x0; this[at + 1] = y0; this[at + 2] = x1; this[at + 3] = y1
+    }
+
     private fun loop(s: Surface) {
         val dpy: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         EGL14.eglInitialize(dpy, IntArray(2), 0, IntArray(2), 1)
@@ -142,6 +146,10 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
         engine.claim(this)
         val overlay = Overlay()
         val density = dpi / 160f
+        // Used again for every picture.
+        val labels = MapEngine.Labels()
+        val car4 = FloatArray(4)
+        val car20 = FloatArray(20)
         while (running) {
             val t0 = SystemClock.elapsedRealtime()
             engine.setLook(if (car.isDarkMode) MapEngine.Look.Night else MapEngine.Look.Day)
@@ -152,16 +160,19 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
             val centerY = midY
             val r = 48 * density
             val cx = midX * width
-            val labels = engine.render(
-                this, SystemClock.elapsedRealtimeNanos() / 1e9, width, height, density, centerY,
-                // No names under the car, nor under the car's own cards and bars.
-                if (v.isEmpty) floatArrayOf(cx - r, centerY * height - r, cx + r, centerY * height + r)
-                else floatArrayOf(cx - r, centerY * height - r, cx + r, centerY * height + r,
-                    0f, 0f, v.left.toFloat(), height.toFloat(), v.right.toFloat(), 0f, width.toFloat(), height.toFloat(),
-                    0f, 0f, width.toFloat(), v.top.toFloat(), 0f, v.bottom.toFloat(), width.toFloat(), height.toFloat()),
-                midX,
-            )
-            if (labels != null) overlay.draw(labels, safe(), density)
+            // No names under the car, nor under the car's own cards and bars.
+            val keep = if (v.isEmpty) car4 else car20
+            keep.box(0, cx - r, centerY * height - r, cx + r, centerY * height + r)
+            if (!v.isEmpty) {
+                val w = width.toFloat()
+                val h = height.toFloat()
+                keep.box(4, 0f, 0f, v.left.toFloat(), h)
+                keep.box(8, v.right.toFloat(), 0f, w, h)
+                keep.box(12, 0f, 0f, w, v.top.toFloat())
+                keep.box(16, 0f, v.bottom.toFloat(), w, h)
+            }
+            if (engine.render(this, SystemClock.elapsedRealtimeNanos() / 1e9, width, height, density, centerY, keep, midX, labels))
+                overlay.draw(labels, density)
             EGL14.eglSwapBuffers(dpy, win)
             // About 30 frames a second is smooth in a car and kinder to the phone; fewer when it is hot or nothing moves.
             val each = 1000L / com.drivemate.app.map.Heat.fps(engine.pace, engine.touched).coerceIn(5, 30)
@@ -186,26 +197,36 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
         private val text = Paint(Paint.ANTI_ALIAS_FLAG)
         private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
         private val box = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val mark = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val mark = RouteMarkers.Brush()
+        private val free = Rect()
+        private var canvas = Canvas()
+        // The speed and the limit in figures: made anew only when they change.
+        private var speed = -1
+        private var speedText = ""
+        private var limit = -1
+        private var limitText = ""
 
-        fun draw(l: MapEngine.Labels, v: Rect, density: Float) {
+        fun draw(l: MapEngine.Labels, density: Float) {
+            val v = safe(free)
             val b = bitmap?.takeIf { it.width == width && it.height == height }
-                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap = it }
+                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap = it; canvas = Canvas(it) }
             b.eraseColor(Color.TRANSPARENT)
-            val c = Canvas(b)
+            val c = canvas
+            val d = l.data
             val night = car.isDarkMode
-            for (i in l.texts.indices) {
-                val kind = l.data[i * 6].toInt()
-                val size = l.data[i * 6 + 4]
-                val alpha = (l.data[i * 6 + 5] * 255).toInt().coerceIn(0, 255)
+            for (i in 0 until l.count) {
+                val at = i * MapEngine.STRIDE
+                val kind = d[at].toInt()
+                val size = d[at + 4]
+                val alpha = (d[at + 5] * 255).toInt().coerceIn(0, 255)
                 if (kind >= RouteMarkers.CAMERA) {
-                    RouteMarkers.draw(c, mark, kind, l.texts[i], l.data[i * 6 + 1], l.data[i * 6 + 2], size, alpha, night)
+                    RouteMarkers.draw(c, mark, kind, l.text(i), d[at + 1], d[at + 2], size, alpha, night)
                     continue
                 }
                 c.save()
-                c.translate(l.data[i * 6 + 1], l.data[i * 6 + 2])
-                c.rotate(Math.toDegrees(l.data[i * 6 + 3].toDouble()).toFloat())
-                val s = l.texts[i]
+                c.translate(d[at + 1], d[at + 2])
+                c.rotate(Math.toDegrees(d[at + 3].toDouble()).toFloat())
+                val s = l.text(i)
                 text.textSize = size
                 text.typeface = if (kind == 1) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
                 val w = text.measureText(s)
@@ -230,12 +251,16 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
                 c.restore()
             }
             // Speed (and the limit) in the free area's bottom-left corner.
-            if (speedMph >= 0 && !bare) {
+            val mph = speedMph
+            val lim = limitMph
+            if (mph >= 0 && !bare) {
+                if (mph != speed) { speed = mph; speedText = "$mph" }
+                if (lim != limit) { limit = lim; limitText = "$lim" }
                 val x0 = (if (v.width() > 0) v.left else 0) + 12 * density
                 val y1 = (if (v.height() > 0) v.bottom else height) - 12 * density
                 val r = 26 * density
                 var x = x0
-                if (limitMph > 0) {
+                if (lim > 0) {
                     box.color = Color.WHITE
                     c.drawCircle(x + r, y1 - r, r, box)
                     box.color = 0xFFD32F2F.toInt()
@@ -247,17 +272,17 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
                     text.alpha = 255
                     text.typeface = Typeface.DEFAULT_BOLD
                     text.textSize = r * 0.95f
-                    val tw = text.measureText("$limitMph")
-                    c.drawText("$limitMph", x + r - tw / 2, y1 - r + r * 0.33f, text)
+                    val tw = text.measureText(limitText)
+                    c.drawText(limitText, x + r - tw / 2, y1 - r + r * 0.33f, text)
                     x += 2 * r + 8 * density
                 }
-                val over = limitMph > 0 && overLimit
+                val over = lim > 0 && overLimit
                 box.color = if (over) 0xFFD32F2F.toInt() else if (night) 0xE6152238.toInt() else 0xF2FFFFFF.toInt()
                 c.drawRoundRect(x, y1 - 2 * r, x + 2.4f * r, y1, 12 * density, 12 * density, box)
                 text.color = if (over || night) Color.WHITE else 0xFF1E2837.toInt()
                 text.textSize = r * 0.9f
-                val sw = text.measureText("$speedMph")
-                c.drawText("$speedMph", x + 1.2f * r - sw / 2, y1 - r + r * 0.1f, text)
+                val sw = text.measureText(speedText)
+                c.drawText(speedText, x + 1.2f * r - sw / 2, y1 - r + r * 0.1f, text)
                 text.textSize = r * 0.36f
                 text.typeface = Typeface.DEFAULT
                 val mw = text.measureText("mph")

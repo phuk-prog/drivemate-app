@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <cstdlib>
 #include <cstring>
 
 #include <cstdio>
@@ -15,8 +17,10 @@
 #include "dm/map/lane_deck.hpp"
 #include "dm/map/follow.hpp"
 #include "dm/traffic.hpp"
+#include "dm/map/label_frame.hpp"
 #include "dm/map/labels.hpp"
 #include "dm/map/route_markers.hpp"
+#include "dm/map/slim.hpp"
 #include "dm/map/mvt.hpp"
 #include "dm/map/pmtiles.hpp"
 #include "dm/map/style.hpp"
@@ -491,6 +495,85 @@ TEST(route_markers_show_what_is_ahead) {
 }
 
 // The driving tilt is the one in the settings above, not a steeper one, after looking around on Home.
+// The lists kept from frame to frame give what fresh ones give, also after a frame with more or fewer in it.
+TEST(kept_lists_place_the_same) {
+  Camera c;
+  c.width = 1080;
+  c.height = 2160;
+  c.zoom = 15;
+  c.pitchDeg = 30;
+  const int n = 1 << 15;
+  const double tx = Camera::mercX(c.lon) * n, ty = Camera::mercY(c.lat) * n;
+  TileGeometry g;
+  for (int i = 0; i < 80; ++i)
+    g.labels.push_back({i % 9 ? TileLabel::Kind::Road : TileLabel::Kind::Place, "A road with rather a long name " + std::to_string(i % 23),
+                        static_cast<float>(tx - std::floor(tx)) + static_cast<float>(i % 10 - 5) * 0.3f,
+                        static_cast<float>(ty - std::floor(ty)) + static_cast<float>(i / 10 - 4) * 0.2f, 0, static_cast<float>(i % 7), 0, 2});
+  const std::vector<LabelInput> tiles{{&g, 15, static_cast<int>(tx), static_cast<int>(ty)}};
+  std::vector<RouteMarker> marks;
+  for (int i = 0; i < 12; ++i)
+    marks.push_back({i % 3 ? MarkerKind::Signal : MarkerKind::Camera, 100.0 * (i / 2), dm::destination({c.lat, c.lon}, 0, 60.0 * i), i % 5 ? "" : "Some plate"});
+  LabelPlacer placer;
+  MarkerWork work;
+  CoverWork cover;
+  LabelFrame frame;
+  size_t most = 0, least = 1000;
+  for (int k = 0; k < 40; ++k) {
+    c.zoom = 13.5 + (k * 7 % 40) * 0.1;
+    c.bearingDeg = k * 31;
+    c.update();
+    const auto fresh = placeLabels(c, tiles, LabelOptions{});
+    const auto& kept = placer.place(c, tiles, LabelOptions{});
+    CHECK_EQ(kept.size(), fresh.size());
+    for (size_t i = 0; i < std::min(kept.size(), fresh.size()); ++i) {
+      CHECK_EQ(kept[i].text, fresh[i].text);
+      CHECK(kept[i].kind == fresh[i].kind && kept[i].x == fresh[i].x && kept[i].y == fresh[i].y && kept[i].angle == fresh[i].angle &&
+            kept[i].size == fresh[i].size && kept[i].alpha == fresh[i].alpha);
+    }
+    most = std::max(most, fresh.size());
+    least = std::min(least, fresh.size());
+    MarkerOptions mo;
+    mo.carAlongM = k * 20;
+    const auto one = placeMarkers(c, marks, mo);
+    placeMarkers(c, marks, mo, work);
+    CHECK_EQ(work.out.size(), one.size());
+    for (size_t i = 0; i < std::min(one.size(), work.out.size()); ++i)
+      CHECK(work.out[i].kind == one[i].kind && work.out[i].text == one[i].text && work.out[i].x == one[i].x && work.out[i].alpha == one[i].alpha);
+    coverTiles(c, CoverOptions{}, [](int, int, int) { return 14; }, cover);
+    CHECK(cover.tiles == coverTiles(c, CoverOptions{}, [](int, int, int) { return 14; }));
+    frame.fill(kept, work.out);
+    CHECK_EQ(static_cast<size_t>(frame.count()), kept.size() + work.out.size());
+  }
+  CHECK(most > least + 3);
+}
+
+TEST(label_texts_go_over_by_number) {
+  auto label = [](const std::string& t) { return ScreenLabel{TileLabel::Kind::Road, t, 1, 2, 3, 4, 0.5f}; };
+  auto id = [](const LabelFrame& f, int i) { return static_cast<int>(f.data()[static_cast<size_t>(i * LabelFrame::kStride + 6)]); };
+  LabelFrame f;
+  f.fill({label("A1"), label("High Street"), label("A1")}, {{MarkerKind::Camera, "", 5, 6, 7, 1}, {MarkerKind::NextRoad, "High Street", 8, 9, 10, 1}});
+  CHECK_EQ(f.count(), 5);
+  CHECK_EQ(id(f, 0), id(f, 2));
+  CHECK_EQ(id(f, 1), id(f, 3));  // the markers follow, the most important last
+  CHECK_EQ(static_cast<int>(f.data()[3 * 7]), 14);
+  CHECK_EQ(static_cast<int>(f.data()[4 * 7]), 10);
+  CHECK_EQ(f.text(id(f, 1)), std::string("High Street"));
+  CHECK_EQ(f.text(id(f, 4)), std::string());
+  const int was = id(f, 1);
+  f.fill({label("High Street")}, {});
+  CHECK_EQ(id(f, 0), was);
+  // A long way on the old names are let go, and no number comes to mean another one.
+  int most = was;
+  for (int k = 0; k < 8000; ++k) {
+    f.fill({label("Road " + std::to_string(k))}, {});
+    CHECK(id(f, 0) > most);
+    most = id(f, 0);
+    CHECK_EQ(f.text(most), "Road " + std::to_string(k));
+  }
+  CHECK_EQ(f.text(was), std::string());
+  CHECK_EQ(f.text(-1), std::string());
+}
+
 TEST(driving_tilt_comes_back_after_browsing) {
   FollowCamera f;
   f.setBrowse(true);
@@ -512,9 +595,103 @@ TEST(driving_tilt_comes_back_after_browsing) {
   CHECK(std::fabs(p.pitchDeg - dm::map::pitchForSpeed(0)) < 0.5);
 }
 
+// How a colour looks to an eye without red cones (1), without green ones (2) or without blue ones (3), and how far apart two are.
+namespace {
+using Colour = std::array<double, 3>;
+double linear(double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); }
+Colour seenBy(int eye, const dm::map::Rgba& c) {
+  const Colour l = {linear(c.r), linear(c.g), linear(c.b)};
+  // Machado, Oliveira and Fernandes 2009, whole loss of one kind of cone.
+  static const double m[4][3][3] = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+                                    {{0.152286, 1.052583, -0.204868}, {0.114503, 0.786281, 0.099216}, {-0.003882, -0.048116, 1.051998}},
+                                    {{0.367322, 0.860646, -0.227968}, {0.280085, 0.672501, 0.047413}, {-0.011820, 0.042940, 0.968881}},
+                                    {{1.255528, -0.076749, -0.178779}, {-0.078411, 0.930809, 0.147602}, {0.004733, 0.691367, 0.303900}}};
+  Colour o{};
+  for (size_t i = 0; i < 3; ++i)
+    for (size_t k = 0; k < 3; ++k) o[i] += m[eye][i][k] * l[k];
+  for (double& v : o) v = std::clamp(v, 0.0, 1.0);
+  return o;
+}
+double brightness(const Colour& c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+double contrast(const Colour& a, const Colour& b) { return (std::max(brightness(a), brightness(b)) + 0.05) / (std::min(brightness(a), brightness(b)) + 0.05); }
+// CIE Lab distance: 2 can just be told apart side by side, 20 at a glance.
+double apart(const Colour& a, const Colour& b) {
+  const auto lab = [](const Colour& c) {
+    const auto f = [](double t) { return t > 0.008856 ? std::cbrt(t) : 7.787 * t + 16.0 / 116; };
+    const double x = f((0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.9505), y = f(brightness(c)), z = f((0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.089);
+    return Colour{116 * y - 16, 500 * (x - y), 200 * (y - z)};
+  };
+  const Colour p = lab(a), q = lab(b);
+  return std::sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]));
+}
+}  // namespace
+
+TEST(route_and_trouble_stand_out_from_every_road_to_every_eye) {
+  using namespace dm::map;
+  for (const Theme t : {Theme::Day, Theme::Night, Theme::Black, Theme::Sun}) {
+    const RouteLook look = routeLook(t);
+    for (int eye = 0; eye < 4; ++eye) {
+      const Colour route = seenBy(eye, look.line), slow = seenBy(eye, look.slow), stopped = seenBy(eye, look.stopped);
+      for (int b = kFirstRoad; b < kFirstRoad + kRoadClasses; ++b) {
+        const Colour road = seenBy(eye, paint(static_cast<Bucket>(b), t, 16).color);
+        const std::string where = "theme " + std::to_string(static_cast<int>(t)) + " eye " + std::to_string(eye) + " road " + std::to_string(b - kFirstRoad);
+        if (std::getenv("DM_COLOURS")) std::printf("%s: route %.0f apart, contrast %.1f; slow %.0f %.1f; stopped %.0f %.1f\n", where.c_str(), apart(route, road), contrast(route, road), apart(slow, road), contrast(slow, road), apart(stopped, road), contrast(stopped, road));
+        CHECK(apart(route, road) >= 40);
+        CHECK(contrast(route, road) >= 2.0);
+        const bool edged = contrast(seenBy(eye, look.troubleEdge), road) >= 3 && contrast(seenBy(eye, look.roadEdge), road) >= 3;
+        CHECK(apart(slow, road) >= 20 || edged);
+        CHECK(apart(stopped, road) >= 20 || edged);
+      }
+      // Slow from stopped, and both from the route they are drawn on.
+      if (std::getenv("DM_COLOURS")) std::printf("theme %d eye %d: slow-stopped %.0f, slow-route %.0f, stopped-route %.0f\n", static_cast<int>(t), eye, apart(slow, stopped), apart(slow, route), apart(stopped, route));
+      CHECK(apart(slow, stopped) >= 20);
+      CHECK(apart(slow, route) >= 40 && apart(stopped, route) >= 40);
+      // The arrows on the lanes to use, and the line against the land.
+      CHECK(contrast(seenBy(eye, look.laneInk), seenBy(eye, look.lane)) >= 4.5);
+      CHECK(contrast(route, seenBy(eye, background(t))) >= 4.5);
+    }
+  }
+}
+
+// Bright sun: the roads' edges stand out by a fifth more than on an ordinary day.
+TEST(sun_edges_are_stronger) {
+  using namespace dm::map;
+  for (int k = 0; k < kRoadClasses; ++k) {
+    const auto edge = [&](Theme t) {
+      const auto road = seenBy(0, paint(static_cast<Bucket>(kFirstRoad + k), t, 16).color), side = seenBy(0, paint(static_cast<Bucket>(kFirstCasing + k), t, 16).color);
+      return contrast(road, side);
+    };
+    CHECK(edge(Theme::Sun) >= 1.2 * edge(Theme::Day));
+  }
+}
+
+// Arrow heads on the route: the same places however far the car is, pointing along it, none on a corner.
+TEST(chevrons_stay_put_and_point_the_way) {
+  std::vector<dm::LatLon> route;
+  for (int i = 0; i <= 5; ++i) route.push_back(dm::destination({54.5, -1.5}, 0, i * 40.0));
+  for (int i = 1; i <= 5; ++i) route.push_back(dm::destination(route[5], 90, i * 40.0));
+  std::vector<double> cum(route.size(), 0.0);
+  for (size_t i = 1; i < route.size(); ++i) cum[i] = cum[i - 1] + dm::distanceM(route[i - 1], route[i]);
+  const auto a = dm::map::chevronsAhead(route, cum, 13, 100, 10), b = dm::map::chevronsAhead(route, cum, 17, 100, 10);
+  CHECK_NEAR(a.front().alongM, 20, 1e-9);
+  CHECK_EQ(a.size(), b.size());
+  for (const auto& c : a) {
+    CHECK(std::fabs(c.alongM - 200) > 3.9);
+    CHECK_NEAR(c.bearingDeg, c.alongM < 200 ? 0 : 90, 0.5);
+  }
+  CHECK(a.back().alongM < 400);
+  // Twice as far apart: every other one of the same.
+  for (const auto& c : dm::map::chevronsAhead(route, cum, 13, 100, 20)) CHECK(std::any_of(a.begin(), a.end(), [&](const auto& d) { return d.alongM == c.alongM; }));
+  CHECK(dm::map::chevronsAhead({}, {}, 0, 5, 10).empty());
+}
+
 // Further out and lower on faster roads; no bobbing in stop-and-go traffic; never past where it is going.
 TEST(camera_settles_without_overshoot_and_waits_before_going_out) {
-  CHECK(dm::map::pitchForSpeed(31) > dm::map::pitchForSpeed(9) + 15);
+  CHECK(dm::map::pitchForSpeed(31) > dm::map::pitchForSpeed(9) + 8);
+  // Driving along: 45 to 55 degrees (Redesign Guide 3.3). Below 20 mph the view rises as the car slows.
+  for (double mph = 20; mph <= 80; mph += 5) CHECK(dm::map::pitchForSpeed(mph / 2.236936, 30) >= 45 && dm::map::pitchForSpeed(mph / 2.236936, 70) <= 55);
+  for (double mph = 2; mph <= 20; mph += 2) CHECK(dm::map::pitchForSpeed(mph / 2.236936, 30) > dm::map::pitchForSpeed((mph - 2) / 2.236936, 30));
+  CHECK(dm::map::pitchForSpeed(0, 30) < 40);
   CHECK(zoomForSpeed(5, 70) < zoomForSpeed(5, 20) - 1);  // a queue on a motorway is not a side street
   FollowCamera f;
   FollowInput in;
@@ -674,6 +851,25 @@ TEST(follow_turns_the_short_way_round) {
   CHECK(p.bearingDeg < 15 || p.bearingDeg > 345);
 }
 
+// The route preview: both ends inside what the cards leave free, on a phone held upright and on one held sideways with its card on the left.
+TEST(map_shows_a_box_clear_of_the_cards) {
+  struct Room { int w, h; double top, bottom, left, right; };
+  for (const Room r : {Room{1080, 2400, 368, 735, 126, 126}, Room{2400, 1080, 120, 84, 1226, 126}}) {
+    for (const double span : {0.004, 0.08, 2.0}) {  // a village, a town, half the country
+      Camera cam;
+      cam.width = r.w;
+      cam.height = r.h;
+      dm::map::fitBox(cam, 54.0, -3.2, 54.0 + span / 3, -3.2 + span, r.top, r.bottom, r.left, r.right);
+      cam.update();
+      for (const auto& p : {dm::LatLon{54.0, -3.2}, dm::LatLon{54.0 + span / 3, -3.2 + span}}) {
+        double x, y;
+        CHECK(cam.project(Camera::mercX(p.lon) * cam.worldSize, Camera::mercY(p.lat) * cam.worldSize, &x, &y));
+        CHECK(x > r.left - 1 && x < r.w - r.right + 1 && y > r.top - 1 && y < r.h - r.bottom + 1);
+      }
+    }
+  }
+}
+
 TEST(map_pinch_preserves_the_ground_anchor) {
   Camera cam;
   cam.bearingDeg = 42;
@@ -797,4 +993,28 @@ TEST(lane_decks_survive_the_way_to_the_map) {
   }
   CHECK(dm::map::readDecks("").empty());
   CHECK(dm::map::readDecks("5\t9\tleft\nrubbish\n\t\t\n").empty());
+}
+
+// A slim tile draws the same with less in it: unread layers and properties go, and what looks alike is held together.
+TEST(slim_tile_draws_the_same) {
+  std::string extra;
+  bytesField(extra, 1, "addresses");
+  field(extra, 15, 0);
+  varint(extra, 2);
+  std::string full = testTile() + testTile();  // two of each layer
+  bytesField(full, 3, extra);
+  const std::string slim = dm::map::slimTile(full);
+  CHECK(slim.size() < full.size());
+  const Tile a = decodeTile(full), b = decodeTile(slim);
+  CHECK(a.layer("addresses") != nullptr && b.layer("addresses") == nullptr);
+  const TileGeometry g = buildTile(a, 14), h = buildTile(b, 14);
+  CHECK_EQ(g.fillIdx.size(), h.fillIdx.size());
+  CHECK_EQ(g.lineIdx.size(), h.lineIdx.size());
+  for (int k = 0; k < dm::map::kBucketCount; ++k) CHECK_EQ(g.ranges[k].count, h.ranges[k].count);
+  // The hole in the water is still a hole.
+  const auto* water = b.layer("water_polygons");
+  CHECK(water && !water->features.empty() && water->features[0].polygons.size() == 1 && water->features[0].polygons[0].size() == 2);
+  CHECK(b.layer("streets")->features.size() == 2);  // the slip road is drawn narrower: held apart
+  CHECK(dm::map::slimTile(slim) == slim);
+  CHECK(dm::map::slimTile("").empty());
 }

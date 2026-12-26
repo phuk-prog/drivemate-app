@@ -203,7 +203,7 @@ bool transformView(Camera& cam, double x, double y, double dx, double dy, double
   return true;
 }
 
-std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double farLimit) {
+void groundFootprint(const Camera& cam, double farLimit, CoverWork& work) {
   // Walk the screen edge (corners and points along the sides); where a ray
   // misses the ground or reaches past the limit, clip it to the limit.
   const double maxDist = cam.cameraDistance * farLimit;
@@ -215,7 +215,8 @@ std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double far
     dirX = std::sin(cam.bearingDeg * kPi / 180);
     dirY = -std::cos(cam.bearingDeg * kPi / 180);
   }
-  std::vector<std::array<double, 2>> pts;
+  std::vector<std::array<double, 2>>& pts = work.edge;
+  pts.clear();
   const int steps = 8;
   auto sample = [&](double sx, double sy) {
     double wx, wy;
@@ -240,7 +241,8 @@ std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double far
   for (int i = 0; i < steps; ++i) sample(0, h - h * i / steps);
   // Convex hull (monotone chain), so the separating-axis test holds.
   std::sort(pts.begin(), pts.end());
-  std::vector<std::array<double, 2>> hull;
+  std::vector<std::array<double, 2>>& hull = work.area;
+  hull.clear();
   auto cross = [](const std::array<double, 2>& o, const std::array<double, 2>& a, const std::array<double, 2>& b) {
     return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   };
@@ -253,20 +255,20 @@ std::vector<std::array<double, 2>> groundFootprint(const Camera& cam, double far
     }
     hull.pop_back();
   }
-  return hull;
 }
 
 void fitBox(Camera& cam, double south, double west, double north, double east, double topPx, double bottomPx,
-            double sidePx) {
+            double leftPx, double rightPx) {
   const double x0 = Camera::mercX(west), x1 = Camera::mercX(east);
   const double y0 = Camera::mercY(north), y1 = Camera::mercY(south);
-  const double availW = std::max(cam.width - 2 * sidePx, 50.0), availH = std::max(cam.height - topPx - bottomPx, 50.0);
+  const double availW = std::max(cam.width - leftPx - rightPx, 50.0), availH = std::max(cam.height - topPx - bottomPx, 50.0);
   const double spanX = std::max(x1 - x0, 1e-9) * 512, spanY = std::max(y1 - y0, 1e-9) * 512;
   cam.zoom = std::clamp(std::log2(std::min(availW / spanX, availH / spanY)), 2.0, 17.0);
   cam.lon = Camera::lonOf((x0 + x1) / 2);
   cam.lat = Camera::latOf((y0 + y1) / 2);
   cam.bearingDeg = 0;
   cam.pitchDeg = 0;
+  cam.centerX = (leftPx + (cam.width - rightPx)) / 2.0 / cam.width;
   cam.centerY = (topPx + (cam.height - bottomPx)) / 2.0 / cam.height;
 }
 
