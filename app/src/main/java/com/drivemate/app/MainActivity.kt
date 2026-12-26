@@ -99,6 +99,12 @@ class MainActivity : ComponentActivity() {
                 allowed = hasLocation()
             }
             val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) app.control.tap() }
+            // "Where to?" said aloud on Home: into the search, for the driver to pick from.
+            var said by remember { mutableStateOf("") }
+            var screen by remember { mutableStateOf(Screen.Home) }
+            val ear = remember { com.drivemate.app.voice.Listener(this) { heard -> said = heard.first(); if (screen == Screen.Home) screen = Screen.Search } }
+            androidx.compose.runtime.DisposableEffect(ear) { onDispose { ear.stop() } }
+            val askEar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) ear.listen() }
             LaunchedEffect(allowed) { if (allowed) app.startGpsIfAllowed() }
             val gpsState by gps.state.collectAsState()
             val coreState by routing.core.state.collectAsState()
@@ -106,7 +112,6 @@ class MainActivity : ComponentActivity() {
             val preview by routing.preview.collectAsState()
             val drive by routing.drive.collectAsState()
             val v by settings.values.collectAsState()
-            var screen by remember { mutableStateOf(Screen.Home) }
             var startError by remember { mutableStateOf<String?>(null) }
             var nearbyAt by remember { mutableStateOf<NearbyAt?>(null) }
             val dataReady = coreState is com.drivemate.app.routing.CoreDownloader.State.Ready &&
@@ -166,7 +171,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (fixed.any { it.area.isNotBlank() } && fixed != v.recents) settings.update { it.copy(recents = fixed) }
             }
-            // Home looks around (flat, zoomed out, zoom buttons); everything else follows the car.
+            // Home looks around (flat, zoomed out); everything else follows the car.
             var homeZoom by remember { mutableStateOf(15.8) }
 
             fun goHome() {
@@ -364,11 +369,15 @@ class MainActivity : ComponentActivity() {
                 when (screen) {
                     Screen.Home -> HomeScreen(
                         map = { m, keep -> mapView(m.pointerInput(app.phoneMap) {
-                            detectTapGestures(onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
+                            // Two taps come closer at that place, as everywhere; pinching does the rest.
+                            detectTapGestures(onDoubleTap = { p -> app.phoneMap.gesture(p.x, p.y, 0f, 0f, 2f) }, onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
                         }, 0.48f, keep) },
                         home = v.home, work = v.work, recents = v.recents, times = times, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
-                        whereLine = roadHere, roughLine = roughWords(gpsState),
+                        whereLine = roadHere, roughLine = roughWords(gpsState), roughOld = gpsState.rough?.old == true, moved = app.phoneMap.moved.collectAsState().value,
+                        mic = if (!ear.available) null else com.drivemate.app.ui.Mic(ear.state.collectAsState().value == com.drivemate.app.voice.Listener.State.Listening) {
+                            if (ear.allowed) { app.voice.cancel(); ear.listen() } else askEar.launch(Manifest.permission.RECORD_AUDIO)
+                        },
                         parked = v.parked?.takeIf { p -> gpsState.estimate?.let { com.drivemate.app.ui.near(it.lat, it.lon, p.lat, p.lon) in 60.0..5_000.0 } == true &&
                             System.currentTimeMillis() - v.parkedMs < 48 * 3_600_000L },
                         // Our own map has no footpaths yet: the phone's walking map shows the way.
@@ -379,7 +388,7 @@ class MainActivity : ComponentActivity() {
                         onAllowLocation = {
                             ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
                         },
-                        onSearch = { screen = Screen.Search },
+                        onSearch = { said = ""; screen = Screen.Search },
                         onSetHome = { screen = Screen.SetHome },
                         onSetWork = { screen = Screen.SetWork },
                         onGo = ::preview,
@@ -402,7 +411,7 @@ class MainActivity : ComponentActivity() {
                         val mode = screen
                         SearchScreen(
                             title = when (mode) { Screen.SetHome -> "Search for your home"; Screen.SetWork -> "Search for work"; else -> "Where to?" },
-                            recents = v.recents,
+                            recents = v.recents, start = if (mode == Screen.Search) said else "",
                             online = if (online.canSearch) { q ->
                                 val e = gps.state.value.here
                                 online.search(q, e?.lat, e?.lon)

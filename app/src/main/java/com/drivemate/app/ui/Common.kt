@@ -4,7 +4,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,16 +41,25 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.engine.Engine
 import com.drivemate.app.routing.CoreDownloader
 import com.drivemate.app.search.SearchData
+import com.drivemate.app.ui.theme.Brand
 import com.drivemate.app.ui.theme.LocalDmColors
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -67,7 +81,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog }
 
 @Composable
 fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
@@ -95,11 +109,17 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                     drawCircle(color, radius = w * 0.1f, center = Offset(w * knob, w * y))
                 }
             }
+            Glyph.Cog -> {
+                // Solid, with square teeth: thin ones read as a sun.
+                for (k in 0 until 8) rotate(k * 45f, Offset(w / 2, w / 2)) {
+                    drawRoundRect(color, Offset(w * 0.41f, w * 0.08f), androidx.compose.ui.geometry.Size(w * 0.18f, w * 0.22f), androidx.compose.ui.geometry.CornerRadius(w * 0.04f))
+                }
+                drawCircle(color, radius = w * 0.24f, center = Offset(w / 2, w / 2), style = Stroke(width = w * 0.17f))
+            }
             Glyph.Plus -> {
                 drawLine(color, Offset(w * 0.5f, w * 0.18f), Offset(w * 0.5f, w * 0.82f), st.width * 1.3f, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.18f, w * 0.5f), Offset(w * 0.82f, w * 0.5f), st.width * 1.3f, StrokeCap.Round)
             }
-            Glyph.Minus -> drawLine(color, Offset(w * 0.18f, w * 0.5f), Offset(w * 0.82f, w * 0.5f), st.width * 1.3f, StrokeCap.Round)
             Glyph.Fuel -> {
                 drawRoundRect(color, Offset(w * 0.16f, w * 0.14f), androidx.compose.ui.geometry.Size(w * 0.42f, w * 0.72f),
                     androidx.compose.ui.geometry.CornerRadius(w * 0.06f), style = st)
@@ -204,10 +224,10 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
 
 /** A round button with an icon, at least 48 dp for gloves and bumps. */
 @Composable
-fun RoundButton(g: Glyph, description: String, size: Dp = 52.dp, onClick: () -> Unit) {
+fun RoundButton(g: Glyph, description: String, size: Dp = 52.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = LocalDmColors.current
     Box(
-        Modifier.size(size).clip(CircleShape).background(c.surface).border(1.5.dp, c.surfaceLine, CircleShape).clickable(onClick = onClick)
+        modifier.size(size).clip(CircleShape).background(c.surface).border(1.5.dp, c.surfaceLine, CircleShape).clickable(onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) { GlyphIcon(g, c.text) }
@@ -226,6 +246,63 @@ fun DockedSheet(modifier: Modifier = Modifier, spacing: Dp = 8.dp, content: @Com
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(spacing), content = content,
     )
+}
+
+/** The bar at the top of a docked sheet, to pull or tap. [label]: what a tap does. */
+@Composable
+fun ColumnScope.SheetHandle(label: String, onTap: () -> Unit) {
+    val c = LocalDmColors.current
+    Box(Modifier.align(Alignment.CenterHorizontally).size(112.dp, 20.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onTap).semantics { contentDescription = label },
+        contentAlignment = Alignment.TopCenter) { Box(Modifier.padding(top = 2.dp).size(36.dp, 4.dp).background(c.textMuted.copy(alpha = 0.55f), CircleShape)) }
+}
+
+/** A pull up or down on a sheet, wherever it is taken hold of; once for each pull. What scrolls inside it scrolls first. */
+@Composable
+fun sheetPull(onUp: () -> Unit, onDown: () -> Unit): Modifier {
+    val up by rememberUpdatedState(onUp)
+    val down by rememberUpdatedState(onDown)
+    val far = with(LocalDensity.current) { 36.dp.toPx() }
+    val pull = remember(far) {
+        object : NestedScrollConnection {
+            var y = 0f
+            var done = false
+            fun reset() { y = 0f; done = false }
+            fun by(dy: Float) {
+                if (done) return
+                y += dy
+                if (y < -far) { done = true; up() } else if (y > far) { done = true; down() }
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y != 0f) y = 0f
+                if (source == NestedScrollSource.UserInput) by(available.y)
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity { reset(); return Velocity.Zero }
+        }
+    }
+    return Modifier.nestedScroll(pull).draggable(rememberDraggableState(pull::by), Orientation.Vertical, onDragStarted = { pull.reset() }, onDragStopped = { pull.reset() })
+}
+
+/**
+ * A pill with a coloured edge: [edge] is the exact colour of its kind, [ink] the shade of it that can be read. 40 dp to look at, 48 to press.
+ * [on]: it is a switch, and full of its colour when on; null: a button.
+ */
+@Composable
+fun ColourPill(g: Glyph, label: String, edge: Color, ink: Color, modifier: Modifier = Modifier, on: Boolean? = null, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    val words = if (on == true) Brand.Slate else ink
+    Box(
+        modifier.heightIn(min = 48.dp).clip(shape).then(if (on == null) Modifier.clickable(onClick = onClick) else Modifier.toggleable(on, role = Role.Switch) { onClick() }),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp).background(if (on == true) edge else edge.copy(alpha = 0.1f), shape).border(1.5.dp, edge, shape).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            GlyphIcon(g, words, 18.dp)
+            Text(label, color = words, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 /** The offline data (routing core + search) and its download button. */
