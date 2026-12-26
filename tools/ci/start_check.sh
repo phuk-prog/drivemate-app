@@ -26,6 +26,18 @@ adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
 adb shell am start -W -n "$PKG/.MainActivity"
 sleep 5
+# Looks until the words are on the screen: a slow machine takes its time. Says what was there instead when they never come.
+see() { # file, words, tries
+  local k
+  for k in $(seq 1 "$3"); do
+    adb shell uiautomator dump /sdcard/see.xml > /dev/null 2>&1 || true
+    adb shell cat /sdcard/see.xml > "$1" 2>/dev/null || true
+    grep -q "$2" "$1" && return 0
+    sleep 4
+  done
+  echo "Not on the screen: $2. There was:"; grep -o 'package="[^"]*"' "$1" | sort | uniq -c; grep -o 'text="[^"]\+"' "$1" | head -30
+  return 1
+}
 tap() { # tap the centre of the element whose content-desc or text is $1
   local b
   b=$(grep -o "content-desc=\"$1\"[^>]*bounds=\"[^\"]*\"\|text=\"$1\"[^>]*bounds=\"[^\"]*\"" "$2" | head -1 | sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/')
@@ -33,9 +45,7 @@ tap() { # tap the centre of the element whose content-desc or text is $1
   read -r x0 y0 x1 y1 <<< "$b"
   adb shell input tap $(((x0 + x1) / 2)) $(((y0 + y1) / 2))
 }
-adb shell uiautomator dump /sdcard/setup.xml
-adb shell cat /sdcard/setup.xml > setup.xml
-grep -q "Set up DriveMate" setup.xml
+see setup.xml "Set up DriveMate" 10
 tap "Continue" setup.xml
 sleep 2
 # Drive west along a Bristol street: 8 fixes, one a second.
@@ -52,8 +62,7 @@ if grep -E "FATAL EXCEPTION|UnsatisfiedLinkError|Fatal signal" logcat.txt; then
   echo "App crashed"; exit 1
 fi
 adb shell pidof "$PKG" > /dev/null || { echo "App is not running"; exit 1; }
-adb shell uiautomator dump /sdcard/ui.xml > /dev/null
-adb shell cat /sdcard/ui.xml > ui.xml
+see ui.xml "Offline routing and search" 5
 # Home: the map, "Where to?" (waiting for the offline data here) and the download card.
 grep -q "Download first\|Where to?" ui.xml || { echo "Search bar not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
 grep -q "Offline routing and search" ui.xml || { echo "Offline data card not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }

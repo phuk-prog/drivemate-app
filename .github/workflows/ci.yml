@@ -225,3 +225,5 @@ jobs:
           path: |
             map-screen.png
             logcat.txt
+            setup.xml
+            ui.xml
