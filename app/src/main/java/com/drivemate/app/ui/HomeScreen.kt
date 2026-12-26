@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -81,6 +83,7 @@ internal fun recentsToShow(home: SavedPlace?, work: SavedPlace?, recents: List<S
  * charging, Home and Work with how long each takes now, then recent places. Pulled up it shows more places, pulled down more map. Until
  * the offline data is on the phone, a card to download it. Sideways or on a wide screen the sheet sits on the left.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     /** Gets the boxes the cards cover, so no map label hides under them. */
@@ -158,8 +161,8 @@ fun HomeScreen(
                 }
                 SearchBar(dataReady, onSearch, mic)
                 if (!dataReady) offlineCard()
-                // Equal widths, so all three are always whole on the screen.
-                if (dataReady) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Side by side, all three always whole on the screen; very large text takes a second line.
+                if (dataReady) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (k in NearbyKind.entries) when (k) {
                         NearbyKind.Fuel -> ColourPill(Glyph.Fuel, k.label, Brand.Amber, c.caution, Modifier.weight(1f)) { onNearby(k) }
                         NearbyKind.Parking -> ColourPill(Glyph.Parking, k.label, Brand.Violet, c.violet, Modifier.weight(1f)) { onNearby(k) }
@@ -215,7 +218,7 @@ private const val MOST_RECENTS = 10
 private val HOME = Brush.horizontalGradient(listOf(Brand.Sapphire, Brand.Cobalt))
 private val WORK = Brush.horizontalGradient(listOf(Color(0xFF312E81), Brand.Violet))
 
-/** One at each end and one in the middle; the middle one gives way where the three do not fit side by side. */
+/** One at each end and one in the middle, or as near to it as there is room; the middle one gives way where the three do not fit side by side. */
 @Composable
 private fun TopRow(modifier: Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { all, room ->
     val free = room.copy(minWidth = 0, minHeight = 0)
@@ -226,13 +229,14 @@ private fun TopRow(modifier: Modifier, content: @Composable () -> Unit) = Layout
     layout(room.maxWidth, tall) {
         start.place(0, (tall - start.height) / 2)
         end.place(room.maxWidth - end.width, (tall - end.height) / 2)
-        val x = (room.maxWidth - mid.width) / 2
         val gap = 8.dp.roundToPx()
-        if (x >= start.width + gap && x + mid.width + gap <= room.maxWidth - end.width) mid.place(x, (tall - mid.height) / 2)
+        val first = start.width + gap
+        val last = room.maxWidth - end.width - gap - mid.width
+        if (first <= last) mid.place(((room.maxWidth - mid.width) / 2).coerceIn(first, last), (tall - mid.height) / 2)
     }
 }
 
-private enum class Gps(val words: String) { Ready("GPS ready"), Finding("Finding GPS"), Old("Last place, finding GPS"), Off("Location is off") }
+private enum class Gps(val words: String) { Ready("GPS Ready"), Finding("Finding GPS"), Old("Last place, finding GPS"), Off("Location is off") }
 
 /** Whether the position can be relied on. [more] is for TalkBack: the road, or what a rough position is worth. */
 @Composable
@@ -276,7 +280,8 @@ private fun PlaceTile(g: Glyph, name: String, place: SavedPlace?, time: TripTime
             .semantics { contentDescription = if (place == null) "Set $name" else "Drive to $name" }.padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        GlyphIcon(g, Color.White, 26.dp)
+        // Very large text needs the width more than the picture does.
+        if (LocalDensity.current.fontScale < 1.6f) GlyphIcon(g, Color.White, 26.dp)
         Column {
             Text(name, color = Color(0xFFE0E7FF), fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             val big = when {

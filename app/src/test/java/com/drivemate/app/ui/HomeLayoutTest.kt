@@ -103,7 +103,7 @@ class HomeLayoutTest {
 
     @Test fun black() { show(night = true, black = true, shot = "home-b"); check("black") }
     @Test fun sun() { show(sunny = true, shot = "home-s"); check("sun") }
-    @Test @Config(qualifiers = "w412dp-h915dp-420dpi", fontScale = 2f) fun largest_text() { show(shot = "home-t"); rule.assertNoSidewaysOverflow("2x"); rule.badButtons(scrolls = true).let { assertTrue("$it", it.isEmpty()) } }
+    @Test @Config(qualifiers = "w412dp-h915dp-420dpi", fontScale = 2f) fun largest_text() { show(shot = "home-t"); rule.assertNoSidewaysOverflow("2x"); for (t in listOf("Fuel", "Parking", "Charging")) assertFalse(t, rule.cutTexts(scrolls = true).any { t in it }); rule.badButtons(scrolls = true).let { assertTrue("$it", it.isEmpty()) } }
 
     @Test fun the_way_back_shows_only_once_the_map_is_moved() { show(moved = false); rule.onNodeWithContentDescription("Back to where I am").assertDoesNotExist() }
 
@@ -117,9 +117,9 @@ class HomeLayoutTest {
     }
 
     @Test fun gps_says_how_it_is() {
-        show(); rule.onNodeWithText("GPS ready").assertIsDisplayed(); rule.onNodeWithText("DriveMate").assertIsDisplayed()
+        show(); rule.onNodeWithText("GPS Ready").assertIsDisplayed(); rule.onNodeWithText("DriveMate").assertIsDisplayed()
     }
-    @Test fun gps_searching() { show(at = null, shot = "home-g"); rule.onNodeWithText("Finding GPS").assertIsDisplayed() }
+    @Test fun gps_searching() { show(at = null, shot = "home-g"); rule.onNodeWithText("Finding GPS").assertIsDisplayed(); rule.onNodeWithText("DriveMate").assertIsDisplayed() }
     @Test fun gps_old() { show(at = null, old = true); rule.onNodeWithText("Last place, finding GPS").assertIsDisplayed() }
     @Test fun gps_off() { show(at = null, allowed = false); rule.onNodeWithText("Location is off").assertIsDisplayed(); rule.onNodeWithText("Allow location").assertIsDisplayed() }
 
