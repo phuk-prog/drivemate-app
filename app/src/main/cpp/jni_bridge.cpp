@@ -881,8 +881,9 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeClearStop(
   holder(navH)->nav.clearStop();
 }
 
-JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends) {
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends, jboolean cameras) {
   holder(navH)->nav.setSpeech(leadS, sayBends);
+  holder(navH)->nav.setCameraWarnings(cameras);
 }
 
 // ---------------------------------------------------------------- search

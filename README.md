@@ -6,7 +6,7 @@ A UK driving navigation app, rebuilt from scratch. Everything runs offline on th
 - **Engine:** C++ that the app calls (and an iPhone version could reuse later). It handles GPS, routing, guidance and UK-style directions ("In 300 yards…").
 
 ## Test builds
-Each pull request builds a test APK. Open the CI run, go to Artifacts, and download `drivemate-test-apk`. It installs next to the old DriveMate (`com.drivemate.app` vs `com.drivemate.android`), and every test build has the same signature, so it installs over the previous one.
+Each pull request builds a test APK. Open the CI run, go to Artifacts, and download `drivemate-phone-apk` (small, for phones; `drivemate-test-apk` is the larger one the emulator tests use). It installs next to the old DriveMate (`com.drivemate.app` vs `com.drivemate.android`), and every test build has the same signature, so it installs over the previous one.
 
 ## Build
 ```

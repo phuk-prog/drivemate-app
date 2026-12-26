@@ -97,7 +97,7 @@ fun NearbyScreen(
             if (places.isEmpty()) {
                 item {
                     Text(
-                        if (loading) "Looking…" else "None found nearby on the map." + if (online == null) " A TomTom or HERE key in Settings can find more." else "",
+                        if (loading) "Looking…" else "None found nearby on the map." + if (online == null) " A TomTom or HERE key in Settings, under Advanced, can find more." else "",
                         color = c.textMuted, fontSize = 15.sp, modifier = Modifier.padding(20.dp),
                     )
                 }

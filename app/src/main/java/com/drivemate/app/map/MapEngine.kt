@@ -81,6 +81,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
             s = minOf(s, r[2 * i]); n = maxOf(n, r[2 * i])
             w = minOf(w, r[2 * i + 1]); e = maxOf(e, r[2 * i + 1])
         }
+        _moved.value = false
         if (s <= n) nativeShowBox(handle, s, w, n, e, topFrac, bottomFrac, leftFrac)
     }
 
@@ -93,14 +94,21 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** Troubled roads round about ([com.drivemate.app.online.RoadTraffic]), under the route; empty clears. */
     fun setRoadTraffic(roads: DoubleArray) = nativeSetRoadTraffic(handle, roads)
 
+    private val _moved = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** The map has been moved by hand and is not back yet. */
+    val moved: kotlinx.coroutines.flow.StateFlow<Boolean> = _moved
+
     /** Back to following the car. */
+    /** Where places (lat, lon, ...) are on the screen now: x, y, ... in pixels; null before the first picture. */
+    fun screenAt(latLon: DoubleArray): FloatArray? = nativeScreenAt(handle, latLon)
     fun pointAt(x: Float, y: Float) = nativePointAt(handle, x, y)
     fun gesture(x: Float, y: Float, dx: Float, dy: Float, scale: Float) {
+        _moved.value = true
         touchedAt = android.os.SystemClock.uptimeMillis()
         nativeGesture(handle, x, y, dx, dy, scale)
     }
-    fun recentre() = nativeRecentre(handle)
-    fun follow() = nativeFollow(handle)
+    fun recentre() { _moved.value = false; nativeRecentre(handle) }
+    fun follow() { _moved.value = false; nativeFollow(handle) }
 
     /** Looking around (Home): flatter, at [zoom]. Off: the driving view, zoom by speed. */
     fun setBrowse(on: Boolean, zoom: Double = 15.8) = nativeSetBrowse(handle, on, zoom)
@@ -207,6 +215,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)
         @JvmStatic private external fun nativeShowBox(h: Long, s: Double, w: Double, n: Double, e: Double, top: Float, bottom: Float, left: Float)
         @JvmStatic private external fun nativePointAt(h: Long, x: Float, y: Float): DoubleArray?
+        @JvmStatic private external fun nativeScreenAt(h: Long, latLon: DoubleArray): FloatArray?
         @JvmStatic private external fun nativeGesture(h: Long, x: Float, y: Float, dx: Float, dy: Float, scale: Float)
         @JvmStatic private external fun nativeRecentre(h: Long)
         @JvmStatic private external fun nativeFollow(h: Long)
