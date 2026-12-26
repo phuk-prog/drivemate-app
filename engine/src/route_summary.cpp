@@ -7,12 +7,13 @@
 
 namespace dm {
 
-RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripConditions& conditions) {
+RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripConditions& conditions, const Vehicle& vehicle) {
   RouteSummary s;
   s.metres = r.metres;
   s.seconds = s.quietSeconds = r.seconds;
   if (r.points.size() >= 2 && r.nodeIds.size() == r.points.size() && r.elapsedS.size() == r.points.size()) {
-    const auto g = buildGuidance(r, tags, r.points.back());
+    auto g = buildGuidance(r, tags, r.points.back());
+    useVehicle(r, g, vehicle);
     s.seconds = driveTiming(r, g, conditions).back();
     s.quietSeconds = driveTiming(r, g, {kQuietRoads, conditions.pace}).back();
     if (g.steps.size() >= 3 && g.steps[1].atM <= 30.0) s.firstAction = g.steps[1].text;

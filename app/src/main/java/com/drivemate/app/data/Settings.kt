@@ -63,6 +63,7 @@ class Settings(context: Context) {
         /** Hairpins said aloud; on the screen they always are. */
         val sayBends: Boolean = true,
         val hudMirrored: Boolean = false,
+        val vehicle: Vehicle = Vehicle(),
         /** Where the car was left, and when; null once it is driven again. */
         val parked: SavedPlace? = null, val parkedMs: Long = 0,
     ) {
@@ -102,6 +103,7 @@ class Settings(context: Context) {
             driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
             cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
             blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
+            vehicle = prefs.getString("vehicle", null)?.let { runCatching { Vehicle.fromJson(JSONObject(it)) }.getOrNull() } ?: Vehicle(),
             parked = prefs.getString("parked", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }, parkedMs = prefs.getLong("parkedMs", 0),
             inCalls = runCatching { InCalls.valueOf(prefs.getString("inCalls", "Silent")!!) }.getOrDefault(InCalls.Silent),
             tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
@@ -141,6 +143,7 @@ class Settings(context: Context) {
             .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).put("right", s.phoneOnRight).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
             .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
             .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("hudMirrored", v.hudMirrored)
+            .putString("vehicle", v.vehicle.toJson().toString())
             .putString("parked", v.parked?.toJson()?.toString()).putLong("parkedMs", v.parkedMs)
             .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))
             .putString("hereKey", sealed("hereKey", v.hereKey, was.hereKey))

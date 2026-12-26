@@ -31,6 +31,8 @@ class DriveController(
     data class Ui(
         /** Stops still to be made, the next first. */
         val stops: List<SavedPlace> = emptyList(),
+        /** A limit on the way that this vehicle is over, in words. */
+        val limitText: String? = null,
         val state: Navigation.State? = null,
         val plannedS: Double = 0.0,
         val actualS: Double? = null,
@@ -75,6 +77,18 @@ class DriveController(
     /** Live trouble has been told to the engine: reroutes go round it. */
     fun useLive() = navigation.useLive()
 
+    private var limitSaid: String? = null
+
+    /** A new route is on: to the map, and a word if it goes through a limit that this vehicle is over (there was no other way). */
+    private fun newRoute() {
+        onRoute(navigation.routePoints(), navigation.routeMarkers())
+        val over = navigation.limitsOver().firstOrNull()?.text
+        limitText = over
+        if (over != null && over != limitSaid) voice.say("Careful. $over on this route")
+        limitSaid = over
+    }
+    private var limitText: String? = null
+
     fun offer(f: FasterWay, nowMs: Long) {
         askedAt = nowMs
         _ui.value = _ui.value.copy(faster = f)
@@ -106,7 +120,7 @@ class DriveController(
         if (done) {
             voice.cancel()
             trafficAt = 0L
-            onRoute(navigation.routePoints(), navigation.routeMarkers())
+            newRoute()
         }
         _ui.value = _ui.value.copy(faster = null, steps = navigation.steps, passes = navigation.passes, routeChanged = _ui.value.routeChanged || done, trafficDelayS = if (done) null else _ui.value.trafficDelayS)
     }
@@ -130,7 +144,7 @@ class DriveController(
         if (error == null) {
             voice.cancel()
             trafficAt = 0L
-            onRoute(navigation.routePoints(), navigation.routeMarkers())
+            newRoute()
             _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes, routeChanged = true, stops = stops, faster = null, trafficDelayS = null)
         }
         return error
@@ -185,7 +199,7 @@ class DriveController(
 
     init {
         if (initialTraffic != null) setTraffic(navigation.routePoints(), initialTraffic, 0.0, android.os.SystemClock.elapsedRealtime())
-        onRoute(navigation.routePoints(), navigation.routeMarkers())
+        newRoute()
     }
 
     fun onEstimate(e: GpsFilter.Estimate, nowMs: Long) {
@@ -198,7 +212,7 @@ class DriveController(
         if (s.rerouted) {
             voice.cancel() // what was still to be said was for the old route
             trafficAt = 0L // so was the traffic
-            onRoute(navigation.routePoints(), navigation.routeMarkers())
+            newRoute()
         }
         s.say.forEach(voice::say)
         if (s.differences > differences) {
@@ -231,7 +245,7 @@ class DriveController(
             gpsLost = e.coasting,
             trafficDelayS = s.liveDelayS,
             faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
-            toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft),
+            toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText,
         )
     }
 

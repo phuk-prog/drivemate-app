@@ -24,6 +24,7 @@
 #include "dm/guidance.hpp"
 #include "dm/route_matcher.hpp"
 #include "dm/provider.hpp"
+#include "dm/road_rules.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/traffic.hpp"
 #include "dm/way_tags.hpp"
@@ -124,6 +125,8 @@ class Navigator {
   void setDelays(std::optional<RouteDelays> d) { delays_ = std::move(d); }
   // Live trouble to go round when a new route is planned (reroutes, stops, replan).
   void setLive(std::shared_ptr<const LiveRoads> live) { live_ = std::move(live); }
+  // What is driven: its legal speeds, from the next route on. (Its limits come with setLive.)
+  void setVehicle(const Vehicle& v) { vehicle_ = v; }
   // The driver took the faster way offered: plans again from the car, with the live trouble.
   bool replan(LatLon from, double headingDeg);
   // What the driver has said about the roads; for this and later routes.
@@ -170,6 +173,7 @@ class Navigator {
   std::optional<RouteDelays> delays_;
   NavigatorConfig cfg_;
   LatLon to_;
+  Vehicle vehicle_;
   std::vector<LatLon> stops_;  // still to be made, the next one first
   SavedSection saved_;
   SectionAverage section_;

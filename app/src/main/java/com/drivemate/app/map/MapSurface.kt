@@ -180,6 +180,8 @@ object FrameStats {
 
     @Synchronized
     fun frame(nowNs: Long) {
+        // The map was not on the screen for a while: that is not a slow picture. Counting starts again.
+        if (last != 0L && nowNs - last > 2_000_000_000L) { last = nowNs; windowStart = nowNs; frames = 0; worst = 0.0; return }
         if (last != 0L) worst = maxOf(worst, (nowNs - last) / 1e6)
         last = nowNs
         if (windowStart == 0L) windowStart = nowNs

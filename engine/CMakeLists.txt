@@ -29,6 +29,7 @@ add_library(dm_engine STATIC
   src/provider.cpp
   src/bends.cpp
   src/stops.cpp
+  src/road_rules.cpp
   src/sun.cpp
   src/map/pmtiles.cpp
   src/map/mvt.cpp
@@ -88,7 +89,7 @@ if(DM_BUILD_TESTS)
   enable_testing()
   add_executable(dm_engine_tests
     tests/test_main.cpp
-    tests/test_geo.cpp
+    tests/test_geo.cpp tests/test_road_rules.cpp
     tests/test_uk_distance.cpp
     tests/test_gps.cpp
     tests/test_routing.cpp
@@ -146,6 +147,8 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   # What a driver is warned of, second by second; judged by tools/warnings/score.py.
   add_executable(dm_roads_near tools/roads_near.cpp)
   target_link_libraries(dm_roads_near PRIVATE dm_engine)
+  add_executable(dm_rules_eval tools/rules_eval.cpp)
+  target_link_libraries(dm_rules_eval PRIVATE dm_engine)
   add_executable(dm_warn_eval tools/warn_eval.cpp)
   target_link_libraries(dm_warn_eval PRIVATE dm_engine)
   add_executable(dm_screen_eval tools/screen_eval.cpp)

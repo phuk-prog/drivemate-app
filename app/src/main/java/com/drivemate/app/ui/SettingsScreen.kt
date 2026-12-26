@@ -133,6 +133,7 @@ fun SettingsScreen(
                     TextButton(onClick = onAllowMusic) { Text("Allow it", color = c.route) }
                 }
             }
+            VehicleSection(v.vehicle) { x -> onChange { it.copy(vehicle = x) } }
             Section("Routes") {
                 Toggle("Avoid motorways", v.avoidMotorways) { on -> onChange { it.copy(avoidMotorways = on) } }
                 Toggle("Avoid tolls", v.avoidTolls) { on -> onChange { it.copy(avoidTolls = on) } }
@@ -370,4 +371,41 @@ private fun shareFile(context: Context, file: File, mime: String, title: String)
     val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, title))
+}
+
+/** What is driven, with its size where that matters. */
+@Composable
+internal fun VehicleSection(v: com.drivemate.app.data.Vehicle, onChange: (com.drivemate.app.data.Vehicle) -> Unit) = Section("Your vehicle") {
+    val c = LocalDmColors.current
+    Choice(com.drivemate.app.data.VehicleKind.entries.map { it to it.label }, v.kind) { k -> if (k != v.kind) onChange(com.drivemate.app.data.Vehicle(k, clean = v.clean, avoidZones = v.avoidZones)) }
+    if (v.kind.sized) {
+        val text = com.drivemate.app.data.Vehicle.Companion
+        Size("Height", text.metresText(v.heightM), { onChange(v.copy(heightM = step(v.heightM, -0.05, 1.5, 5.5))) }) { onChange(v.copy(heightM = step(v.heightM, 0.05, 1.5, 5.5))) }
+        Size("Width", text.metresText(v.widthM), { onChange(v.copy(widthM = step(v.widthM, -0.05, 1.5, 3.5))) }) { onChange(v.copy(widthM = step(v.widthM, 0.05, 1.5, 3.5))) }
+        Size("Length", text.metresText(v.lengthM), { onChange(v.copy(lengthM = step(v.lengthM, -0.5, 3.0, 25.0))) }) { onChange(v.copy(lengthM = step(v.lengthM, 0.5, 3.0, 25.0))) }
+        Size("Weight, fully loaded", text.tonnesText(v.weightT), { onChange(v.copy(weightT = step(v.weightT, -0.5, 1.0, 44.0))) }) { onChange(v.copy(weightT = step(v.weightT, 0.5, 1.0, 44.0))) }
+        Text("Routes keep off roads with a lower limit, and the speed limits shown are the ones for this vehicle. The map does not know every sign: the signs on the road come first.",
+            color = c.textMuted, fontSize = 13.sp)
+    }
+    if (v.kind != com.drivemate.app.data.VehicleKind.Electric) {
+        Toggle("Meets the clean air standard", v.clean) { on -> onChange(v.copy(clean = on)) }
+        Text("Most petrol from 2006 and diesel from late 2015. Check yours on GOV.UK.", color = c.textMuted, fontSize = 13.sp)
+    }
+    Toggle("Keep out of paid zones", v.avoidZones) { on -> onChange(v.copy(avoidZones = on)) }
+    Text("Prices looked up on 26 December 2026. Bradford's and Portsmouth's zones are not on our map yet.", color = c.textMuted, fontSize = 13.sp)
+}
+
+private fun step(now: Double, by: Double, least: Double, most: Double): Double = (Math.round((now + by) * 100) / 100.0).coerceIn(least, most)
+
+@Composable
+private fun Size(label: String, value: String, less: () -> Unit, more: () -> Unit) {
+    val c = LocalDmColors.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = c.text, fontSize = 16.sp)
+            Text(value, color = c.textMuted, fontSize = 14.sp)
+        }
+        TextButton(onClick = less) { Text("Less", color = c.route) }
+        TextButton(onClick = more) { Text("More", color = c.route) }
+    }
 }

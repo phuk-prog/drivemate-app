@@ -32,14 +32,21 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         val quietSeconds: Double = seconds,
         /** It uses a road that is closed now: there was no other way, or this is not the one to take. */
         val closed: Boolean = false,
+        /** What it costs in zones and at tolls, and the limits on it that this vehicle is over. */
+        val charges: List<com.drivemate.app.data.RouteCharge> = emptyList(),
+        val limits: List<com.drivemate.app.data.RouteLimit> = emptyList(),
     ) {
         /** The journey time: with the live delay when there is one, else with the usual delay for the time of day. */
         fun secondsWith(liveDelayS: Double?): Double = if (liveDelayS == null) seconds else quietSeconds + liveDelayS
     }
 
+    private val at = java.time.LocalDateTime.now()
+    private fun rules(i: Int) = nativeRules(handle, i, RoadRules.minute(at), RoadRules.day(at))
+
     val options: List<Option> = (0 until nativeCount(handle)).map { i ->
         val v = nativeInfo(handle, i)
-        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i), v[5], v[6] != 0.0)
+        Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i), v[5], v[6] != 0.0,
+            RoadRules.charges(rules(i)), RoadRules.limits(rules(i)))
     }
 
     override fun close() {
@@ -59,7 +66,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
             stopLat: Double = Double.NaN, stopLon: Double = Double.NaN,
         ): Planner = Planner(
             nativePlan(core.nativeHandle, ways.nativeHandle, fromLat, fromLon, toLat, toLon, headingDeg, avoid,
-                conditions.busyness, conditions.pace, stopLat, stopLon), toLat, toLon,
+                conditions.busyness, conditions.pace, stopLat, stopLon, RoadRules.minute(java.time.LocalDateTime.now())), toLat, toLon,
         )
 
         /** [order]: the stops' places in the quickest order; driving time in the order given and in that one. */
@@ -74,8 +81,9 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         @JvmStatic private external fun nativeBestOrder(core: Long, fromLat: Double, fromLon: Double, stops: DoubleArray, toLat: Double, toLon: Double, avoid: Int): DoubleArray
         @JvmStatic private external fun nativePlan(
             core: Long, ways: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double, avoid: Int,
-            busyness: Double, pace: Double, stopLat: Double, stopLon: Double,
+            busyness: Double, pace: Double, stopLat: Double, stopLon: Double, minute: Int,
         ): Long
+        @JvmStatic private external fun nativeRules(h: Long, i: Int, minute: Int, day: Int): Array<String>
         @JvmStatic private external fun nativeFree(h: Long)
         @JvmStatic private external fun nativeCount(h: Long): Int
         @JvmStatic private external fun nativeInfo(h: Long, i: Int): DoubleArray

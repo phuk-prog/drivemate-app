@@ -72,6 +72,19 @@ class RoutingController(
         return if (o.wasS - o.nowS < 30) null else o.order.map { u.stops[it] } to o.wasS - o.nowS
     }
 
+    /** What is driven. Set by the app. */
+    var vehicle: () -> com.drivemate.app.data.Vehicle = { com.drivemate.app.data.Vehicle() }
+
+    /** Limits, bans and zones for the vehicle, about here and now. Call off the main thread, before planning. */
+    internal fun useRules(lat: Double, lon: Double) {
+        runCatching { com.drivemate.app.engine.RoadRules.use(openRouting().first, core.coreFile.parentFile!!, vehicle(), lat, lon) }
+    }
+
+    /** Finds the rules' roads in the map, once for each edition: seconds, so ahead of time. */
+    fun bindRules() {
+        runCatching { com.drivemate.app.engine.RoadRules.bind(openRouting().first, core.coreFile.parentFile!!) }
+    }
+
     /** What the driver has blocked, as closed roads. Set by the app. */
     var blocked: () -> List<com.drivemate.app.online.OnlineIncident> = { emptyList() }
 
@@ -94,10 +107,11 @@ class RoutingController(
         now: com.drivemate.app.online.TrafficResult?, closedAhead: Boolean, nowMs: Long): DriveController.FasterWay? {
         val best = runCatching {
             val (c, w) = openRouting()
+            useRules(e.lat, e.lon)
             Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid, conditions(),
                 stop?.get(0) ?: Double.NaN, stop?.get(1) ?: Double.NaN).use { it.options.first() }
         }.getOrNull() ?: return null
-        if (best.closed || com.drivemate.app.online.TrafficLayer.newRoadM(rest, best.points) < 300) return null
+        if (best.closed || best.limits.any { !it.endsThere } || com.drivemate.app.online.TrafficLayer.newRoadM(rest, best.points) < 300) return null
         val saves = now?.let { n -> online.traffic(best.points)?.let { n.travelS - it.travelS } }
         val until = nowMs + 30_000
         if (closedAhead) return DriveController.FasterWay(saves?.takeIf { it >= 60 }, true, until)
@@ -218,6 +232,7 @@ class RoutingController(
             val result = withContext(Dispatchers.Default) {
                 try {
                     val (c, w) = openRouting()
+                    useRules(fromLat, fromLon)
                     Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions()), planning = false)
                 } catch (e: IOException) {
                     Preview(to, error = e.message ?: "No route", planning = false)
@@ -279,8 +294,8 @@ class RoutingController(
             val nav = Navigation(c, w)
             if (sectionFrom != null && sectionTo != null)
                 nav.setSection(sectionFrom.lat, sectionFrom.lon, sectionTo.lat, sectionTo.lon)
+            nav.useLive() // first: the route is timed for the vehicle
             nav.startWith(plan, p.selected, avoid)
-            nav.useLive()
             _drive.value?.close()
             val live = p.traffic[p.selected]
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
@@ -299,13 +314,14 @@ class RoutingController(
         val made = withContext(Dispatchers.Default) {
             runCatching {
                 val (c, w) = openRouting()
+                useRules(lat, lon)
                 val nav = Navigation(c, w)
                 if (sectionFrom != null && sectionTo != null) nav.setSection(sectionFrom.lat, sectionFrom.lon, sectionTo.lat, sectionTo.lon)
+                nav.useLive()
                 val seconds = Planner.plan(c, w, lat, lon, t.to.lat, t.to.lon, headingDeg, t.avoid, conditions()).use { p ->
                     nav.startWith(p, 0, t.avoid)
                     p.options.first().seconds
                 }
-                nav.useLive()
                 if (t.stops.isNotEmpty() && nav.setStops(t.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), lat, lon, headingDeg) == null) kept = t.stops
                 nav to seconds
             }.getOrNull()

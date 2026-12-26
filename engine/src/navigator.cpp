@@ -167,6 +167,7 @@ bool Navigator::pastFirstTurn(LatLon from, const RouteOptions& o, double speedMp
 void Navigator::use(Route r) {
   Guidance g = buildGuidance(r, tags_, to_, junctions_, roadside_);
   useAnswers(r, g, answers_);
+  useVehicle(r, g, vehicle_);
   etaElapsedS_ = driveTiming(r, g, conditions_);
   section_ = {};
   saved_.match(r, g);

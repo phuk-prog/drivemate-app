@@ -85,6 +85,8 @@ class DriveMateApp : Application() {
         control = com.drivemate.app.voice.VoiceControl(this, scope)
         blocks = com.drivemate.app.routing.RoadBlocks(this)
         routing.blocked = blocks::incidents
+        routing.vehicle = { settings.values.value.vehicle }
+        scope.launch(Dispatchers.IO) { com.drivemate.app.engine.RoadRules.load(assets); while (!routing.core.installed()) delay(5_000); routing.bindRules() }
         com.drivemate.app.map.Heat.watch(this)
         // The building driven to stands out; not for a postcode, which is many houses.
         scope.launch {

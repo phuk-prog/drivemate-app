@@ -30,6 +30,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -59,8 +60,10 @@ struct LiveLine {
 struct LiveRoads {
   std::unordered_map<int32_t, int32_t> extraMs;
   std::unordered_set<int32_t> closed;
+  // What this vehicle's rules add (road_rules.hpp): counted in the choice of the way, never told as a delay.
+  std::unordered_map<int32_t, int32_t> ruleMs;
   const void* core = nullptr;
-  bool empty() const { return extraMs.empty(); }
+  bool empty() const { return extraMs.empty() && ruleMs.empty(); }
 };
 
 struct RouteOptions {
@@ -157,6 +160,16 @@ class RoutingCore {
     std::vector<LatLon> points;
   };
   bool segment(int32_t i, SegmentInfo* out) const;
+
+  // For the rules beside the map. A piece of road is a segment; its directions are piece * 2 (as drawn) and piece * 2 + 1.
+  int32_t pieces() const { return segmentCount_; }
+  uint64_t stamp() const;        // differs between editions of the map
+  const void* identity() const;  // as in LiveRoads::core
+  // Every piece of the ways asked for (sorted). Goes through the whole map: once, and then keep it.
+  void piecesOf(const std::vector<int64_t>& ways, const std::function<void(int32_t piece, int64_t way)>& found) const;
+  std::vector<int32_t> piecesNear(const std::vector<LatLon>& line) const;  // in the cells the line goes through
+  std::pair<LatLon, LatLon> endsOf(int32_t piece) const;
+  std::pair<int32_t, LatLon> pieceInfo(int32_t piece) const;  // its driving time in ms, and where it starts
 
  private:
   struct Impl;
