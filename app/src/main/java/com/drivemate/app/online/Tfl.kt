@@ -54,18 +54,14 @@ class Tfl(private val now: () -> Long = System::currentTimeMillis, private val g
                 if (s.optString("closure") != "Closed") continue
                 val said = s.optString("directions").lowercase()
                 val both = said.startsWith("both") || said.startsWith("all")
-                val way = COMPASS.entries.firstOrNull { said.startsWith(it.key) }?.value
+                val way = Compass.of(said)
                 val parts = s.optJSONArray("segments") ?: continue
                 for (j in 0 until parts.length()) {
                     val line = line(parts.getJSONObject(j).optString("lineString"))
                     if (line.size < 4) continue
                     val back = DoubleArray(line.size) { line[line.size - 2 - it / 2 * 2 + it % 2] }
                     // How far the line, as drawn, is from the way that is shut: near 0 it is that way, near 180 it is the other.
-                    val turn = if (way == null) 90.0 else {
-                        val n = line.size
-                        val along = Math.toDegrees(Math.atan2((line[n - 1] - line[1]) * Math.cos(Math.toRadians(line[0])), line[n - 2] - line[0]))
-                        Math.abs(Math.IEEEremainder(along - way, 360.0))
-                    }
+                    val turn = if (way == null) 90.0 else Compass.apart(line, way)
                     if (both || turn <= SURE_DEG) out += OnlineIncident(line, CLOSED, 0.0)
                     if (both || turn >= 180 - SURE_DEG) out += OnlineIncident(back, CLOSED, 0.0)
                     if (!both && turn > SURE_DEG && turn < 180 - SURE_DEG) for (x in listOf(line, back)) out += OnlineIncident(x, LANE_CLOSED, 0.0)
@@ -112,8 +108,6 @@ class Tfl(private val now: () -> Long = System::currentTimeMillis, private val g
             if (at < 0) null else OnlineIncident(route.copyOfRange(2 * at, 2 * at + 4), i.category, i.delayS)
         }
 
-        private val COMPASS = mapOf("northbound" to 0.0, "eastbound" to 90.0, "southbound" to 180.0, "westbound" to 270.0,
-            "north east" to 45.0, "south east" to 135.0, "south west" to 225.0, "north west" to 315.0)
         private const val SURE_DEG = 60.0
 
         // The live traffic's numbers, as TomTom gives them.

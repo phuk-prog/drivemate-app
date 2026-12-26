@@ -51,6 +51,8 @@ class Settings(context: Context) {
         /** Online extras: the driver's own keys, kept on this phone only. Empty: offline only. */
         val tomtomKey: String = "",
         val hereKey: String = "",
+        /** National Highways: closed motorways and A roads in England. */
+        val highwaysKey: String = "",
         /** Sound: how each car likes its directions, by its Bluetooth name; "" is the phone by itself. */
         val cars: Map<String, CarSound> = emptyMap(),
         val pausePodcasts: Boolean = true,
@@ -113,6 +115,7 @@ class Settings(context: Context) {
             parked = prefs.getString("parked", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }, parkedMs = prefs.getLong("parkedMs", 0),
             inCalls = runCatching { InCalls.valueOf(prefs.getString("inCalls", "Silent")!!) }.getOrDefault(InCalls.Silent),
             tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
+            highwaysKey = SecretBox.open(prefs.getString("highwaysKey", "")!!),
         )
     }
 
@@ -155,6 +158,7 @@ class Settings(context: Context) {
             .putString("parked", v.parked?.toJson()?.toString()).putLong("parkedMs", v.parkedMs)
             .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))
             .putString("hereKey", sealed("hereKey", v.hereKey, was.hereKey))
+            .putString("highwaysKey", sealed("highwaysKey", v.highwaysKey, was.highwaysKey))
             .apply()
     }
 

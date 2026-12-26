@@ -76,7 +76,7 @@ class DriveMateApp : Application() {
         val used = getSharedPreferences("key-use", MODE_PRIVATE)
         online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey },
             use = com.drivemate.app.online.KeyUse(load = { used.getString("month", null) }, save = { used.edit().putString("month", it).apply() }),
-            london = { settings.values.value.londonNews })
+            london = { settings.values.value.londonNews }, highwaysKey = { settings.values.value.highwaysKey })
         routing = RoutingController(this, scope, online, pace = { settings.values.value.pace },
             onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } }, onArrived = { d -> scope.launch(Dispatchers.IO) { arrivals.add(d) } })
         voice = Voice(this, carSound = { settings.values.value.sound(it) }, pauseSpeech = { settings.values.value.pausePodcasts }, inCalls = { settings.values.value.inCalls })
