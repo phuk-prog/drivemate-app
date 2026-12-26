@@ -556,8 +556,19 @@ NavState Navigator::update(const GpsEstimate& raw) {
   if (s.speedLimitMph > 0) {
     s.lowerLimitMph = lowerLimitAhead(guidance_, piece, along, s.lowerLimitInM);
   }
-  s.sectionMph = section_.sample((saved_.start >= 0 ? saved_.contains(along) : s.road.averageZone) && m.onRoute && !m.coasting && !s.offRoute, along, est.t);
-  s.sectionActive = section_.active;
+  {
+    SectionSpan z;
+    if (saved_.start >= 0 && saved_.contains(along)) z = {saved_.start, saved_.end, steadyLimitMph(guidance_, saved_.start, saved_.end)};
+    else z = sectionAt(guidance_, along);
+    s.sectionMph = section_.sample(z.start >= 0 && !s.offRoute && !s.rerouted && (m.onRoute || m.coasting), along, est.t, m.onRoute && !m.coasting, z.start);
+    s.sectionActive = section_.active;
+    if (s.sectionActive) {
+      s.sectionLeftM = std::max(0.0, z.end - along);
+      s.sectionLimitMph = z.limitMph;
+      s.sectionWhole = section_.whole;
+      s.sectionWaiting = section_.waiting;
+    }
+  }
   s.remainingM = std::max(0.0, line_->lengthM() - along);
   s.remainingS = std::max(0.0, etaElapsedS_.back() - elapsedAt(along));
   if (delays_) s.liveDelayS = delays_->aheadS(along, line_->lengthM());
