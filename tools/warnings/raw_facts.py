@@ -38,3 +38,7 @@ def main():
             a = f["nodes"].get(i) or f["at"][i]
             o.write(f"{i}\t{a[0]:.7f}\t{a[1]:.7f}\n")
     pickle.dump(f, open(out, "wb"))
+
+
+if __name__ == "__main__":
+    main()
