@@ -129,6 +129,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val bendKind: Int = 0,
         val bendRight: Boolean = false,
         val bendInM: Double = -1.0,
+        /** Stops still to be made, and how far and how long (without live delays) to the next, or -1. */
+        val stopsLeft: Int = 0,
+        val toStopM: Double = -1.0,
+        val toStopS: Double = -1.0,
     ) {
         fun showLanes(lost: Boolean) = active && !lost && !turnRound && onRoute && !offRoute && !arrived &&
             toStepM > 0.0 && toStepM <= laneRangeM
@@ -188,7 +192,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nextHumpM = v.getOrElse(26) { -1.0 }, humpsAhead = v.getOrElse(27) { 0.0 }.toInt(),
             trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED, differences = v[31].toInt(),
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
-            bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40],
+            bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
         )
     }
 
@@ -226,7 +230,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         nativeReplan(handle, lat, lon, headingDeg).also { if (it) steps = readSteps() }
 
     /** The stop still to come (lat, lon), or null. */
-    fun stop(): DoubleArray? = nativeStop(handle).takeIf { it.size == 2 }
+    fun stop(): DoubleArray? = nativeStop(handle).takeIf { it.size >= 2 }?.copyOf(2)
+
+    /** All the stops still to be made: lat, lon, ... Null when there is a way through them, else why not (the old ones stay). */
+    fun setStops(stops: DoubleArray, fromLat: Double, fromLon: Double, headingDeg: Double = Double.NaN): String? {
+        val error = nativeSetStops(handle, stops, fromLat, fromLon, headingDeg)
+        if (error == null) steps = readSteps()
+        return error
+    }
 
     fun differences(): List<Difference> = nativeDifferences(handle).map { line ->
         val f = line.split('\t')
@@ -341,6 +352,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeUseLive(handle: Long)
     private external fun nativeReplan(handle: Long, lat: Double, lon: Double, heading: Double): Boolean
     private external fun nativeStop(handle: Long): DoubleArray
+    private external fun nativeSetStops(handle: Long, stops: DoubleArray, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeSetProvider(handle: Long, limits: DoubleArray, laneAt: DoubleArray, lanes: Array<String>)
     private external fun nativeDifferences(handle: Long): Array<String>
     private external fun nativeSetIncidents(handle: Long, laid: DoubleArray)

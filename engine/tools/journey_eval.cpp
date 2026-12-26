@@ -352,7 +352,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
       car = dm::destination(car, 40 * exitLeft, 15);
       heading = std::fmod(40 * exitLeft + 270, 360);
     }
-    if (nav.hasStop() && stopWait <= 0 && !stopVisited && onRoute && dm::distanceM(car, stopAt) < 60) {
+    if (!nav.stops().empty() && stopWait <= 0 && !stopVisited && onRoute && dm::distanceM(car, stopAt) < 60) {
       stopVisited = true;
       stopWait = 60;
     }
@@ -510,7 +510,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
           ++sc.storms;
           say("t=" + std::to_string(int(t)) + " STORM: six new routes in a minute");
         }
-        if (stopVisited && nav.hasStop()) {
+        if (stopVisited && !nav.stops().empty()) {
           ++sc.backToStop;
           say("t=" + std::to_string(int(t)) + " BACK TO THE STOP already visited");
         }

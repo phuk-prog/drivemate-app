@@ -60,6 +60,18 @@ class RoutingController(
         return list
     }
 
+    /** The stops of [d] in the quickest order, with what that saves in seconds; null when the order is as good as it gets. */
+    suspend fun bestOrder(d: DriveController): Pair<List<SavedPlace>, Double>? {
+        val e = d.place ?: return null
+        val u = d.ui.value
+        val o = withContext(Dispatchers.Default) {
+            runCatching {
+                com.drivemate.app.engine.Planner.bestOrder(openRouting().first, e.lat, e.lon, u.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), u.toLat, u.toLon, d.avoid)
+            }.getOrNull()
+        } ?: return null
+        return if (o.wasS - o.nowS < 30) null else o.order.map { u.stops[it] } to o.wasS - o.nowS
+    }
+
     /** What the driver has blocked, as closed roads. Set by the app. */
     var blocked: () -> List<com.drivemate.app.online.OnlineIncident> = { emptyList() }
 
@@ -283,6 +295,7 @@ class RoutingController(
     /** Carries on with a drive that was cut off, from where the car is now. True when it is under way. */
     suspend fun resume(t: TripKeeper.Trip, lat: Double, lon: Double, headingDeg: Double, voice: Voice, sectionFrom: SavedPlace?, sectionTo: SavedPlace?,
         onRoute: (DoubleArray, DoubleArray) -> Unit): Boolean {
+        var kept = emptyList<SavedPlace>()
         val made = withContext(Dispatchers.Default) {
             runCatching {
                 val (c, w) = openRouting()
@@ -293,7 +306,7 @@ class RoutingController(
                     p.options.first().seconds
                 }
                 nav.useLive()
-                t.stop?.let { nav.addStop(it.lat, it.lon, lat, lon, headingDeg) }
+                if (t.stops.isNotEmpty() && nav.setStops(t.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), lat, lon, headingDeg) == null) kept = t.stops
                 nav to seconds
             }.getOrNull()
         } ?: return false
@@ -301,7 +314,7 @@ class RoutingController(
             made.first.close()
             return false
         }
-        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, t.avoid)
+        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, t.avoid, kept)
         return true
     }
 

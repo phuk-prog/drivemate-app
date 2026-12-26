@@ -82,15 +82,33 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
   o.liveEffort = liveEffort;  // a reroute must be quick: a longer look comes with the next live check
   try {
     // A stop the car has reached is done.
-    if (stop_ && distanceM(from, *stop_) < 50.0) stop_.reset();
-    stopAtM_ = -1.0;
-    if (stop_) {
-      // Car to the stop, then the stop to the destination, as one route.
-      const Route first = core_.routes(from, *stop_, o).front();
-      use(joinRoutes(first, core_.routes(*stop_, to_, o).front()));
-      stopAtM_ = RouteLine(first.points).lengthM();
-      stopEnd_ = first.points.back();
+    std::vector<LatLon> stops = stops_;
+    if (!stops.empty() && distanceM(from, stops.front()) < 50.0) stops.erase(stops.begin());
+    if (!stops.empty()) {
+      // Car to the first stop, on to the next, and so to the destination, as one route.
+      Route whole;
+      std::vector<double> atM;
+      std::vector<LatLon> ends;
+      LatLon at = from;
+      double done = 0.0;
+      for (const LatLon& stop : stops) {
+        const Route leg = core_.routes(at, stop, o).front();
+        done += RouteLine(leg.points).lengthM();
+        atM.push_back(done);
+        ends.push_back(leg.points.back());
+        whole = joinRoutes(whole, leg);
+        at = stop;
+        o.headingDeg = std::nan("");  // it may leave a stop either way
+        o.liveEffort = std::min(o.liveEffort, 60'000);
+      }
+      use(joinRoutes(whole, core_.routes(at, to_, o).front()));
+      stopAtM_ = std::move(atM);
+      stopEnd_ = std::move(ends);
+      stops_ = std::move(stops);
     } else {
+      stops_.clear();
+      stopAtM_.clear();
+      stopEnd_.clear();
       Route on = core_.routes(from, to_, o).front();
       if (std::optional<Route> back = mayTurn ? turningRound(from, o, on) : std::nullopt) {
         use(std::move(*back));
@@ -195,21 +213,28 @@ void Navigator::startWith(Route route, LatLon to) {
   reroutes_ = 0;
   joined_ = false;  // it may set off from a car park
   misses_ = 0;
-  stop_.reset();
+  stops_.clear();
+  stopAtM_.clear();
+  stopEnd_.clear();
   firstT_ = -1.0;
   use(std::move(route));
   active_ = true;
 }
 
 bool Navigator::addStop(LatLon stop, LatLon from, double headingDeg, std::string* error) {
+  std::vector<LatLon> all = stops_;
+  all.insert(all.begin(), stop);
+  return setStops(std::move(all), from, headingDeg, error);
+}
+
+bool Navigator::setStops(std::vector<LatLon> stops, LatLon from, double headingDeg, std::string* error) {
   if (!active_) {
     if (error) *error = "not driving";
     return false;
   }
-  const std::optional<LatLon> before = stop_;
-  stop_ = stop;
+  std::swap(stops_, stops);
   if (!plan(from, headingDeg, error)) {
-    stop_ = before;  // keep the old route if the stop cannot be reached
+    stops_ = std::move(stops);  // keep the old route if a stop cannot be reached
     return false;
   }
   return true;
@@ -217,7 +242,7 @@ bool Navigator::addStop(LatLon stop, LatLon from, double headingDeg, std::string
 
 bool Navigator::start(LatLon from, LatLon to, double headingDeg, std::string* error) {
   to_ = to;
-  stop_.reset();
+  stops_.clear();
   arrived_ = false;
   departSaid_ = false;
   reroutes_ = 0;
@@ -608,13 +633,20 @@ NavState Navigator::update(const GpsEstimate& raw) {
   const double standingFor = std::max(stoppedFor, est.t - anchorT_);
   // The stop on the way: reached when the car stands beside it, or has gone by it. Later routes leave it out.
   // Beside it: the place asked for, or where the road to it ends (round a services car park the two can be far apart).
-  const double toStop = !stop_ ? 1e9 : std::min(distanceM(est.pos, *stop_), stopAtM_ >= 0.0 ? distanceM(est.pos, stopEnd_) : 1e9);
-  if (stop_ && !m.coasting &&
+  const double stopM = !stops_.empty() && stopAtM_.size() == stops_.size() ? stopAtM_.front() : -1.0;
+  const double toStop = stops_.empty() ? 1e9 : std::min(distanceM(est.pos, stops_.front()), stopM >= 0.0 ? distanceM(est.pos, stopEnd_.front()) : 1e9);
+  if (!stops_.empty() && !m.coasting &&
       ((stoppedFor >= 5.0 && toStop < 70.0) ||
        (standingFor >= cfg_.parkedS && toStop < cfg_.parkedWithinM) ||
-       (m.onRoute && stopAtM_ >= 0.0 && ((stoppedFor >= 5.0 && std::fabs(along - stopAtM_) < 60.0) || along > stopAtM_ + 30.0)))) {
-    stop_.reset();  // at once: a wrong turn in the next seconds must not lead back to it
+       (m.onRoute && stopM >= 0.0 && ((stoppedFor >= 5.0 && std::fabs(along - stopM) < 60.0) || along > stopM + 30.0)))) {
+    stops_.erase(stops_.begin());
+    if (stopM >= 0.0) stopAtM_.erase(stopAtM_.begin()), stopEnd_.erase(stopEnd_.begin());  // at once: a wrong turn in the next seconds must not lead back to it
     sayStop_ = est.t;
+  }
+  s.stopsLeft = static_cast<int>(stops_.size());
+  if (!stopAtM_.empty() && stopAtM_.size() == stops_.size() && stopAtM_.front() >= along) {
+    s.toStopM = stopAtM_.front() - along;
+    s.toStopS = std::max(0.0, elapsedAt(stopAtM_.front()) - elapsedAt(along));
   }
   if (sayStop_ >= 0.0 && est.t - lastPromptT_ >= cfg_.minPromptGapS) {
     const bool fresh = est.t - sayStop_ < 20.0;
@@ -637,7 +669,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
                       std::min(toPlace, distanceM(est.pos, route_.points.back())) <= std::clamp(2.5 * est.accuracyM, 20.0, 40.0);
   // Or in the street close by, for long enough that it is no queue: people park where they can.
   const bool parkedNear = !m.coasting && standingFor >= (s.nextSignalM >= 0.0 && s.nextSignalM < 80.0 ? cfg_.parkedAtLightsS : cfg_.parkedS) &&
-                          !stop_ && (s.remainingM <= cfg_.parkedWithinM || toPlace <= cfg_.parkedWithinM * 0.8);
+                          stops_.empty() && (s.remainingM <= cfg_.parkedWithinM || toPlace <= cfg_.parkedWithinM * 0.8);
   const bool alternateEntrance = parked || parkedNear || (!m.coasting && est.speedMps <= 9.0 && toPlace <= 20.0 &&
                                             s.remainingM < 200.0 && (stoppedFor >= 3.0 || !m.onRoute));
   const bool atPlace = alternateEntrance ||

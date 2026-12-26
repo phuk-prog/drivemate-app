@@ -28,6 +28,7 @@ add_library(dm_engine STATIC
   src/traffic.cpp
   src/provider.cpp
   src/bends.cpp
+  src/stops.cpp
   src/sun.cpp
   src/map/pmtiles.cpp
   src/map/mvt.cpp

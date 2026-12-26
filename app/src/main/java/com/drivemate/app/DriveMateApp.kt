@@ -170,17 +170,17 @@ class DriveMateApp : Application() {
     /** Keeps the drive on the phone, so that it can carry on after a crash: every ten seconds, and at once when a stop is added or made. */
     private suspend fun keepLoop(d: com.drivemate.app.routing.DriveController, startMs: Long) {
         val to = SavedPlace(d.destinationName, "", d.ui.value.toLat, d.ui.value.toLon)
-        var stopWas: List<Double>? = null
+        var stopWas: List<SavedPlace>? = null
         var saved = 0L
         while (true) {
             val s = d.ui.value.state
             if (s?.arrived == true) return withContext(Dispatchers.IO) { trips.forget() }
-            val stop = d.stop()?.toList()
+            val stop = d.ui.value.stops
             val now = System.currentTimeMillis()
             if (s != null && (stop != stopWas || now - saved >= 10_000)) {
                 stopWas = stop
                 saved = now
-                val t = TripKeeper.Trip(to, stop?.let { SavedPlace("Stop", "", it[0], it[1]) }, d.avoid, startMs, now, s.snappedLat, s.snappedLon, s.sectionActive)
+                val t = TripKeeper.Trip(to, stop, d.avoid, startMs, now, s.snappedLat, s.snappedLon, s.sectionActive)
                 withContext(Dispatchers.IO) { trips.save(t) }
             }
             delay(1_000)
@@ -211,6 +211,15 @@ class DriveMateApp : Application() {
         d.useLive()
         d.replanNow()
         return "Going round".also(d::tell)
+    }
+
+    /** Puts the stops in the quickest order; what came of it, in words. */
+    suspend fun bestOrder(): String {
+        val d = routing.drive.value ?: return ""
+        val was = d.ui.value.stops
+        val (stops, savesS) = routing.bestOrder(d) ?: return "This is the quickest order"
+        if (routing.drive.value !== d || d.ui.value.stops != was) return ""
+        return d.setStops(stops) ?: "Saves about ${maxOf(1, (savesS / 60).toInt())} min"
     }
 
     /** Takes the last block back. The route stays as it is: it is a good one still, and the old one is offered if it saves time. */

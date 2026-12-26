@@ -18,7 +18,7 @@ class TripKeeperTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private var now = 1_000_000_000L
     private val keeper get() = TripKeeper(context) { now }
-    private val trip = TripKeeper.Trip(SavedPlace("Home", "Leeds", 53.8, -1.5), SavedPlace("Stop", "", 53.7, -1.4), 3, now - 60_000, now, 53.6, -1.3, true)
+    private val trip = TripKeeper.Trip(SavedPlace("Home", "Leeds", 53.8, -1.5), listOf(SavedPlace("Tesco", "Leeds", 53.7, -1.4), SavedPlace("Stop", "", 53.6, -1.4)), 3, now - 60_000, now, 53.6, -1.3, true)
 
     @Test fun it_comes_back_whole_and_goes_when_the_drive_ends() {
         assertNull(keeper.left())

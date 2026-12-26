@@ -72,7 +72,7 @@ class HundredDrivesTest {
                     d.onEstimate(e, System.currentTimeMillis())
                     at += 8.0
                 }
-                if (tried % 7 == 0 && !added && i == pts.size / 6 && d.addStop(lat(), lon()) == null) { added = true; ++stops; pts = d.routePoints(); i = 0 }
+                if (tried % 7 == 0 && !added && i == pts.size / 6 && d.addStop(com.drivemate.app.data.SavedPlace("Stop", "", lat(), lon())) == null) { added = true; ++stops; pts = d.routePoints(); i = 0 }
                 if (giveUp && i > pts.size / 4) done = true
                 ++i
             }

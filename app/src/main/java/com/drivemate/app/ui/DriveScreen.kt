@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.Engine
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.map.DriveMap
@@ -117,6 +118,8 @@ fun DriveScreen(
     onParking: (() -> Unit)? = null,
     searchStops: (String) -> List<Search.Result> = { emptyList() },
     onAddStop: (Search.Result) -> String? = { null },
+    /** The stops still to be made, changed by the driver; and put in the quickest order. */
+    onStops: (List<SavedPlace>) -> String? = { null }, onBestOrder: suspend () -> String = { "" },
     onFaster: (Boolean) -> Unit = {},
     music: (@Composable () -> Unit)? = null,
     /** "This road is blocked", for so many metres: what was done, in words. Null: not offered. */
@@ -129,7 +132,7 @@ fun DriveScreen(
     DriveLayout(
         ui, destinationName, nowMs, onEnd, voiceOn, toggleVoice, onParking, searchStops, onAddStop,
         follow = { map.follow() },
-        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock,
+        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock, onStops = onStops, onBestOrder = onBestOrder,
     ) { keep -> DriveMap(map, look = look, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
 }
 
@@ -144,6 +147,7 @@ internal fun DriveLayout(
     searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
     follow: () -> Unit, showRoute: () -> Unit, onFaster: (Boolean) -> Unit = {}, /** What is playing, with its buttons; null: nothing, or not wanted. */ music: (@Composable () -> Unit)? = null,
     onBlock: (suspend (Double) -> String)? = null, onUnblock: (() -> Unit)? = null,
+    onStops: (List<SavedPlace>) -> String? = { null }, onBestOrder: suspend () -> String = { "" },
     map: @Composable (FloatArray) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -198,7 +202,7 @@ internal fun DriveLayout(
             onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
         if (tripSheet) CompositionLocalProvider(LocalDensity provides density) {
-            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock)
+            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock, ui.stops, onStops, onBestOrder)
         }
         LaunchedEffect(overview, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview) {
@@ -807,6 +811,11 @@ private fun TripBar(
                 Text(arrivalText(secs), color = c.text, fontSize = 18.sp * k, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
                 Text(far, color = c.text, fontSize = 18.sp * k, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
             }
+            if (s != null && !s.arrived && ui.stops.isNotEmpty() && s.toStopM >= 0) {
+                val stopMins = maxOf(1, (s.toStopS / 60).roundToInt())
+                Text("Next stop $stopMins min · ${ui.stops.first().name}", color = c.text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                return@Column
+            }
             // No traffic key: say so, rather than a made-up delay (rule B4).
             val delay = ui.trafficDelayS
             if (delay == null) {
@@ -836,6 +845,7 @@ private fun TripSheet(
     destinationName: String, onEnd: () -> Unit, onDismiss: () -> Unit,
     startSearching: Boolean, startEnding: Boolean, searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
     onBlock: (suspend (Double) -> String)?, onUnblock: (() -> Unit)?,
+    stops: List<SavedPlace>, onStops: (List<SavedPlace>) -> String?, onBestOrder: suspend () -> String,
 ) {
     val c = LocalDmColors.current
     var blocking by remember { mutableStateOf(false) }
@@ -911,6 +921,7 @@ private fun TripSheet(
                     onClick = { searching = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Add a stop", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (stops.isNotEmpty()) StopList(stops, onStops, onBestOrder)
                 Button(
                     onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = Color.White),
@@ -926,6 +937,41 @@ private fun TripSheet(
             }
         }
     }
+}
+
+/** The stops still to be made: earlier, later or out, and the quickest order. */
+@Composable
+private fun StopList(stops: List<SavedPlace>, onStops: (List<SavedPlace>) -> String?, onBestOrder: suspend () -> String) {
+    val c = LocalDmColors.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var working by remember { mutableStateOf(false) }
+    var said by remember { mutableStateOf("") }
+    fun change(to: List<SavedPlace>) { said = onStops(to).orEmpty() }
+    Text(if (stops.size == 1) "1 stop on the way" else "${stops.size} stops on the way", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(stops.size) { i ->
+            val p = stops[i]
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${i + 1}  ${p.name}", color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (i > 0) SmallKey("↑", "${p.name} earlier", !working) { change(stops.toMutableList().apply { add(i - 1, removeAt(i)) }) }
+                if (i < stops.size - 1) SmallKey("↓", "${p.name} later", !working) { change(stops.toMutableList().apply { add(i + 1, removeAt(i)) }) }
+                SmallKey("×", "Leave out ${p.name}", !working) { change(stops.filterIndexed { k, _ -> k != i }) }
+            }
+        }
+    }
+    if (stops.size > 1) Button(
+        enabled = !working,
+        onClick = { working = true; said = ""; scope.launch { said = onBestOrder(); working = false } }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+    ) { Text(if (working) "Working out the order…" else "Quickest order", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+    if (said.isNotEmpty()) Text(said, color = c.text, fontSize = 15.sp)
+}
+
+@Composable
+private fun SmallKey(sign: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = LocalDmColors.current
+    Box(Modifier.size(48.dp).clip(CircleShape).background(c.surfaceLine).clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = description },
+        contentAlignment = Alignment.Center) { Text(sign, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
 }
 
 /** False when two arms leave in the same direction: a drawing could not tell them apart. */
