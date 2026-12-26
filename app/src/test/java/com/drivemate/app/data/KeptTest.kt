@@ -65,6 +65,7 @@ class KeptTest {
         val hosts = src.walkTopDown().filter { it.extension == "kt" }.flatMap { Regex("https?://([a-z0-9.-]+)").findAll(it.readText()).map { m -> m.groupValues[1] } }.toSortedSet()
         println("HOSTS\t$hosts")
         val fine = setOf("api.tomtom.com", "github.com", "discover.search.hereapi.com", "browse.search.hereapi.com", "autosuggest.search.hereapi.com", "www.openstreetmap.org",
+            "api.tfl.gov.uk", // London's news: only when the driver turns it on
             "api.open-meteo.com") // the weather on the way: only when the driver turns it on
         assertFalse("off until then", Settings.Values().weather)
         assertTrue("${hosts - fine}", (hosts - fine).isEmpty())

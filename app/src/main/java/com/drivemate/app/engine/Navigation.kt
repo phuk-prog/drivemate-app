@@ -262,7 +262,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     fun correctLimit(mph: Int): Difference? = nativeCorrectLimit(handle, mph)?.let(::readDifference)
 
     /** What the arrival time allows for, from the next [update] on. */
-    fun setConditions(c: TripConditions) = nativeSetConditions(handle, c.busyness, c.pace)
+    fun setConditions(c: TripConditions) = nativeSetConditions(handle, c.busyness, c.pace, c.minute)
 
     /** Cameras, lights, bumps and the destination on the route: map marker kind and metres along it, in pairs. */
     fun routeMarkers(): DoubleArray = nativeRouteMarkers(handle)
@@ -366,7 +366,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeSteps(handle: Long): Array<String>
     private external fun nativePasses(handle: Long): Array<String>
     private external fun nativeRoutePoints(handle: Long): DoubleArray
-    private external fun nativeSetConditions(handle: Long, busyness: Double, pace: Double)
+    private external fun nativeSetConditions(handle: Long, busyness: Double, pace: Double, minute: Double)
     private external fun nativeUseLive(handle: Long)
     private external fun nativeReplan(handle: Long, lat: Double, lon: Double, heading: Double): Boolean
     private external fun nativeStop(handle: Long): DoubleArray

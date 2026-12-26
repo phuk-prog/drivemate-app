@@ -286,7 +286,10 @@ void Navigator::setConditions(const TripConditions& c) {
   if (c == conditions_) return;
   conditions_ = c;
   if (route_.points.empty()) return;
-  etaElapsedS_ = driveTiming(route_, guidance_, c);
+  // The time given is now, and the car is some way along: at the start of the route it was earlier.
+  TripConditions atStart = c;
+  if (c.minute >= 0.0 && matcher_) atStart.minute = std::fmod(c.minute - elapsedAt(matcher_->last().alongM) / 60.0 + 7 * 1440.0, 7 * 1440.0);
+  etaElapsedS_ = driveTiming(route_, guidance_, atStart);
   matcher_->setTiming(guidance_.pointAtM, etaElapsedS_);
 }
 

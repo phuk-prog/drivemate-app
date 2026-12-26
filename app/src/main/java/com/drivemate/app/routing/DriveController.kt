@@ -24,6 +24,8 @@ class DriveController(
     private val pace: Double = 1.0,
     /** At the end of a drive that kept to its route: its real time over ours at pace 1. */
     private val onLearned: (Double) -> Unit = {},
+    /** At the end of every drive: the time said and the time it took. */
+    private val onArrived: (com.drivemate.app.data.ArrivalLog.Drive) -> Unit = {},
     /** What the driver wants to keep off (the engine's flags), for a drive carried on later. */
     val avoid: Int = 0,
     stops: List<SavedPlace> = emptyList(),
@@ -63,6 +65,8 @@ class DriveController(
     /** Another way that is quicker now ([savesS] seconds, or null when not known), or gets round a closed road. */
     data class FasterWay(val savesS: Double?, val closed: Boolean, val untilMs: Long)
 
+    private val liveAtStart = initialTraffic != null
+    private var plannedM = 0.0
     private var askedAt = -1e12.toLong()
     private var last: GpsFilter.Estimate? = null
 
@@ -218,7 +222,7 @@ class DriveController(
     fun onEstimate(e: GpsFilter.Estimate, nowMs: Long) {
         // With live traffic its delay is added to clear roads; without, the usual delay for the time is in the time.
         val now = com.drivemate.app.engine.TripConditions.now(pace)
-        navigation.setConditions(if (trafficAt == 0L) now else now.copy(busyness = com.drivemate.app.engine.TripConditions.QUIET))
+        navigation.setConditions(if (trafficAt == 0L) now else com.drivemate.app.engine.TripConditions.quiet(pace))
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
         navigation.setSpeech(voice.leadS, voice.sayBends)
         val s = navigation.update(e)
@@ -238,12 +242,14 @@ class DriveController(
         if (over && !wasOver) voice.chime()
         wasOver = over
         last = e
+        if (plannedM == 0.0) plannedM = s.remainingM
         val prev = _ui.value
         if (s.arrived && !learned) {
             learned = true
             // Only a whole drive on one route says how good our time was. Not one with a stop added or a new route.
             val took = (android.os.SystemClock.elapsedRealtime() - movingSince) / 1000.0
             if (movingSince > 0 && !prev.routeChanged && !s.rerouted && plannedSeconds >= 180.0) onLearned(took / (plannedSeconds / pace))
+            if (movingSince > 0) onArrived(com.drivemate.app.data.ArrivalLog.Drive(nowMs, plannedSeconds, took, plannedM, liveAtStart, !prev.routeChanged && !s.rerouted))
         }
         _ui.value = Ui(
             state = s,

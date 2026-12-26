@@ -25,6 +25,9 @@ jobs:
           cmake -S engine -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
           cmake --build build/asan
           ctest --test-dir build/asan --output-on-failure
+      - name: London's live road news, still in the shape the app reads (never stops a merge)
+        continue-on-error: true
+        run: curl -sS --max-time 60 https://api.tfl.gov.uk/Road/all/Disruption | python3 tools/online/tfl_shape.py
 
   routing:
     name: Routing and guidance on the UK core
@@ -42,7 +45,7 @@ jobs:
       - run: python3 tools/routing/fetch_core.py core
       - run: |
           cmake -S engine -B build/engine -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_eta_eval dm_map_snapshot dm_search_eval dm_journey_eval dm_guidance_dump dm_screen_eval dm_track_eval dm_reroute_eval dm_beside_eval dm_steady_eval dm_gps_check
+          cmake --build build/engine --target dm_route_eval dm_guide_eval dm_drive_eval dm_eta_eval dm_map_snapshot dm_search_eval dm_journey_eval dm_guidance_dump dm_screen_eval dm_track_eval dm_reroute_eval dm_beside_eval dm_section_eval dm_steady_eval dm_gps_check
       - name: 1,000 journeys, same routes as the previous app
         run: |
           build/engine/dm_route_eval core/uk.dmcore route tools/routing/reference/journeys.tsv routes.tsv
@@ -64,17 +67,18 @@ jobs:
       - name: Lanes against photos of the road (117 junctions read by eye)
         run: |
           build/engine/dm_guidance_dump core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/road-key-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv road-key.jsonl
-          python3 tools/guidance/road_key.py road-key.jsonl --check
+          python3 tools/guidance/road_key.py road-key.jsonl --check > roadkey.log || { cat roadkey.log; exit 1; }
+          cat roadkey.log
       - name: The driving screen, second by second, over 300 long, city and rural drives
         run: build/engine/dm_screen_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv
       - name: The same drives with 16 kinds of GPS - the arrow against the car, and the guidance the same each time
         run: build/engine/dm_track_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --max-km 40
       - name: The right road, the speed, and the real UK tunnels (30 drives; make it longer with --drives)
-        run: build/engine/dm_gps_check core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --drives 30 --max-km 40 --tunnels tools/guidance/reference/tunnels.tsv
+        run: set -o pipefail; build/engine/dm_gps_check core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --drives 30 --max-km 40 --tunnels tools/guidance/reference/tunnels.tsv | tee gpscheck.log
       - name: Wrong turns (about 780) - is the new route a good one
-        run: build/engine/dm_reroute_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --max-km 40
+        run: set -o pipefail; build/engine/dm_reroute_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --max-km 40 | tee reroute.log
       - name: Two roads side by side (on the right one?)
-        run: build/engine/dm_beside_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv --size 150
+        run: set -o pipefail; build/engine/dm_beside_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv app/src/main/assets/roadside/uk-cameras.tsv --size 150 | tee beside.log
       - name: Routes hold still when the start or the end moves a few metres (300 journeys)
         run: build/engine/dm_steady_eval core/uk.dmcore core/uk.dmcore.ways tools/guidance/reference/big-journeys.tsv
       - name: Report explicit average-speed tags available in this routing release
@@ -106,6 +110,13 @@ jobs:
           build/engine/dm_search_eval uk.dmsearch tools/search/checks.tsv core/uk.dmcore | tee search.log
       - name: Whole journeys, search to arrival, with 36 kinds of trouble on the way (GPS, wrong turns, queues, closures)
         run: set -o pipefail; build/engine/dm_journey_eval core/uk.dmcore core/uk.dmcore.ways uk.dmsearch tools/guidance/reference/journeys.tsv --max-km 60 --roadside app/src/main/assets/roadside/uk-cameras.tsv,app/src/main/assets/roadside/uk-lanes.tsv,app/src/main/assets/roadside/uk-lanes-checked.tsv --log journeys.log | tee journeys.out
+      - name: Average-speed sections - how right the average is (39 in the UK)
+        run: set -o pipefail; build/engine/dm_section_eval core/uk.dmcore core/uk.dmcore.ways app/src/main/assets/roadside/uk-cameras.tsv | tee section.log
+      - name: Scoreboard - the 28 targets, met, missed or not tested
+        run: |
+          curl -sSL --max-time 60 -o packs.json https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-latest/map-packs.json || true
+          python3 tools/ci/scoreboard.py . packs.json | tee scoreboard.md >> "$GITHUB_STEP_SUMMARY"
+          cat scoreboard.md
       - name: UK overview map (as built into the app), cached
         uses: actions/cache@v4
         with:
@@ -131,6 +142,7 @@ jobs:
           name: routing-report
           path: |
             routing-report.md
+            scoreboard.md
             steps.tsv
             drives.log
             traces.log

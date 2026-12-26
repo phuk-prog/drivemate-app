@@ -387,6 +387,25 @@ TEST(speed_limits_uk) {
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"highway", "residential"}})), 0);
 }
 
+TEST(arrival_time_follows_the_clock) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"maxspeed", "40 mph"}});
+  // Forty miles of the same road, some two hours.
+  std::vector<dm::LatLon> pts;
+  std::vector<int64_t> ways;
+  for (int i = 0; i <= 40; ++i) pts.push_back(at(0, 1609.344 * i));
+  ways.assign(40, 1);
+  const auto r = route(pts, ways);
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  const auto took = [&](double minute) { return dm::driveTiming(r, g, {dm::typicalBusyness(0, minute / 60.0), 1.0, minute}).back(); };
+  const auto held = [&](double minute) { return dm::driveTiming(r, g, {dm::typicalBusyness(0, minute / 60.0), 1.0}).back(); };
+  CHECK(took(17.3 * 60) < held(17.3 * 60) - 120.0);  // out of the rush hour on the way
+  CHECK(took(6.0 * 60) > held(6.0 * 60) + 120.0);    // into it
+  CHECK_NEAR(took(2.0 * 60), held(2.0 * 60), 5.0);   // the same all night
+  // Sunday night into Monday: the week goes round.
+  CHECK(std::isfinite(dm::driveTiming(r, g, {1.0, 1.0, 7 * 1440.0 - 10.0}).back()));
+}
+
 TEST(flat_json) {
   std::vector<std::pair<std::string, std::string>> kv;
   CHECK(dm::parseFlatJson(R"({"name":"Caf\u00e9 \"Row\"","ref":"A1"})", &kv));

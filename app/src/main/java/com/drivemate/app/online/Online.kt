@@ -49,12 +49,16 @@ enum class NearbyKind(val label: String, val offlineKinds: List<String>, val tom
 class Online(
     private val tomtomKey: () -> String, private val hereKey: () -> String, private val tomtom: (String) -> TomTom = { TomTom(it) },
     val use: KeyUse = KeyUse(),
+    /** Whether the driver wants the free news for London, which needs no key. */
+    private val london: () -> Boolean = { false }, private val tfl: Tfl = Tfl(),
 ) {
     private fun tomtom() = tomtomKey().takeIf { it.isNotBlank() }?.let { tomtom(it.trim()) }
     private fun here() = hereKey().takeIf { it.isNotBlank() }?.let { Here(it.trim()) }
 
     val canSearch: Boolean get() = tomtom() != null || here() != null
     val canTraffic: Boolean get() = tomtom() != null
+    /** Crashes and closures can be had, with a key or without. */
+    val canTrouble: Boolean get() = canTraffic || london()
 
     /** Online search (call off the main thread); empty when no key or no signal. */
     fun search(q: String, lat: Double?, lon: Double?): List<OnlinePlace> =
@@ -70,7 +74,8 @@ class Online(
 
     /** What is wrong on the roads in a box (at most 10,000 square km), or null when it cannot be had. */
     fun incidents(south: Double, west: Double, north: Double, east: Double): List<OnlineIncident>? =
-        runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Incidents) { t.incidents(south, west, north, east) } } }.getOrNull()
+        if (tomtom() != null) runCatching { tomtom()?.let { t -> use.ask(KeyUse.Service.Incidents) { t.incidents(south, west, north, east) } } }.getOrNull()
+        else if (london()) tfl.incidents(TrafficLayer.Box(south, west, north, east)) else null // never both: one thing would be told twice
 
     /** Marks TomTom's lanes and ours at real junctions. [say]: how far it has got. */
     suspend fun compareLanes(junctions: String, say: (String) -> Unit): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

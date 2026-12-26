@@ -34,6 +34,7 @@ class RoutingController(
     /** The driver's own pace, learned from their drives, and where a finished drive's result goes. */
     private val pace: () -> Double = { 1.0 },
     private val onLearned: (Double) -> Unit = {},
+    private val onArrived: (com.drivemate.app.data.ArrivalLog.Drive) -> Unit = {},
 ) {
     private fun conditions() = com.drivemate.app.engine.TripConditions.now(pace())
 
@@ -57,9 +58,9 @@ class RoutingController(
 
     /** Fetches the trouble on [route] and has plans and reroutes go round it. Null when there was no answer. Call off the main thread. */
     fun learnTrouble(route: DoubleArray, whole: Boolean): List<com.drivemate.app.online.OnlineIncident>? {
-        val list = trouble.refresh(route, whole)
+        val list = trouble.refresh(route, whole)?.let { com.drivemate.app.online.Tfl.onRoute(it, route) }
         // With no signal the last news still counts, until it is old.
-        goRound(list ?: trouble.current())
+        goRound((list ?: trouble.current()).filter { it.points.size >= 4 })
         return list
     }
 
@@ -286,7 +287,7 @@ class RoutingController(
                 val cur = _preview.value
                 if (w != null && cur?.to == to) _preview.value = cur.copy(weather = w)
             }
-            if (!online.canTraffic) {
+            if (!online.canTrouble) {
                 withContext(Dispatchers.Default) { goRound(emptyList()) }
                 return@launch
             }
@@ -303,6 +304,7 @@ class RoutingController(
                     plan = live
                 }
             }
+            if (!online.canTraffic) return@launch // closures only: no times
             for (o in plan.options) {
                 val t = withContext(Dispatchers.IO) { online.traffic(o.points) } ?: continue
                 val cur = _preview.value ?: return@launch
@@ -341,7 +343,7 @@ class RoutingController(
             _drive.value?.close()
             val live = p.traffic[p.selected]
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
-                plan.options[p.selected].secondsWith(live?.delayS), live, pace(), onLearned, avoid)
+                plan.options[p.selected].secondsWith(live?.delayS), live, pace(), onLearned, onArrived, avoid)
             closePreview()
             null
         } catch (e: IOException) {
@@ -372,7 +374,7 @@ class RoutingController(
             made.first.close()
             return false
         }
-        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, t.avoid, kept)
+        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, {}, t.avoid, kept)
         return true
     }
 

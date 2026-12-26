@@ -473,6 +473,7 @@ class MainActivity : ComponentActivity() {
                     }
                     Screen.Settings -> SettingsScreen(
                         onReplay = { screen = Screen.Replay },
+                        arrivals = remember { com.drivemate.app.data.ArrivalLog.lines(app.arrivals.read()) },
                         v = v, onChange = settings::update, offlineCard = offline,
                         mapsCard = {
                             val packs by mapPacks.ui.collectAsState()

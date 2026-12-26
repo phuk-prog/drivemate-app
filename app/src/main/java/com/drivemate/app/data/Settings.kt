@@ -66,6 +66,8 @@ class Settings(context: Context) {
         val vehicle: Vehicle = Vehicle(),
         /** Weather warnings for the route: online, so only when asked for. */
         val weather: Boolean = false,
+        /** Crashes and closures in London from TfL: online, so only when asked for. */
+        val londonNews: Boolean = false,
         /** Where the car was left, and when; null once it is driven again. */
         val parked: SavedPlace? = null, val parkedMs: Long = 0,
     ) {
@@ -106,6 +108,7 @@ class Settings(context: Context) {
             cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
             blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
             weather = prefs.getBoolean("weather", false),
+            londonNews = prefs.getBoolean("londonNews", false),
             vehicle = prefs.getString("vehicle", null)?.let { runCatching { Vehicle.fromJson(JSONObject(it)) }.getOrNull() } ?: Vehicle(),
             parked = prefs.getString("parked", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }, parkedMs = prefs.getLong("parkedMs", 0),
             inCalls = runCatching { InCalls.valueOf(prefs.getString("inCalls", "Silent")!!) }.getOrDefault(InCalls.Silent),
@@ -147,6 +150,7 @@ class Settings(context: Context) {
             .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
             .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("hudMirrored", v.hudMirrored)
             .putBoolean("weather", v.weather)
+            .putBoolean("londonNews", v.londonNews)
             .putString("vehicle", v.vehicle.toJson().toString())
             .putString("parked", v.parked?.toJson()?.toString()).putLong("parkedMs", v.parkedMs)
             .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))

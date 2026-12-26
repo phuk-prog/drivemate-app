@@ -91,6 +91,9 @@ struct Step {
 struct TripConditions {
   double busyness = 1.0;  // the usual delay for the time of day, against the all-day average
   double pace = 1.0;      // this driver's own times against ours, learned on the phone
+  // The minute of the week at the start of the route (Monday 00:00 is 0), or below 0: then `busyness` holds all the way. A long drive
+  // that sets off in the rush hour is out of it after a while, and one that sets off before it gets into it.
+  double minute = -1.0;
   bool operator==(const TripConditions&) const = default;
 };
 

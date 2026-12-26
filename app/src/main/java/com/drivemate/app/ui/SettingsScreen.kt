@@ -71,6 +71,8 @@ fun SettingsScreen(
     onAllowMusic: () -> Unit = {},
     onTrySound: () -> Unit = {},
     onReplay: () -> Unit = {},
+    /** How right the arrival times were, in words. */
+    arrivals: List<String> = emptyList(),
     onBack: () -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -154,6 +156,7 @@ fun SettingsScreen(
                     } + " Kept on this phone only.",
                     color = c.textMuted, fontSize = 14.sp,
                 )
+                for (line in arrivals) Text(line, color = c.text, fontSize = 14.sp)
                 if (n > 0) TextButton(onClick = { onChange { it.copy(driveRatios = emptyList()) } }) { Text("Start learning again", color = c.route) }
             }
             Section("Places") {
@@ -183,6 +186,11 @@ fun SettingsScreen(
                 Toggle("Warn about ice, snow, wind, rain and fog", v.weather) { on -> onChange { it.copy(weather = on) } }
                 Text("Needs a signal. Places along your route are sent to Open-Meteo, rounded to about two miles, and nothing about you. It is a forecast, not the state of the road.", color = c.textMuted, fontSize = 13.sp)
                 if (v.weather) Text("Weather data by Open-Meteo.com, CC BY 4.0", color = c.textMuted, fontSize = 13.sp)
+            }
+            Section("Free traffic news: London") {
+                Toggle("Crashes and closed roads in London", v.londonNews) { on -> onChange { it.copy(londonNews = on) } }
+                Text("No key needed. The list for all of London is fetched, so nobody learns where you go. With a TomTom key, TomTom's news is used instead.", color = c.textMuted, fontSize = 13.sp)
+                if (v.londonNews) Text("Powered by TfL Open Data. Contains OS data © Crown copyright and database rights.", color = c.textMuted, fontSize = 13.sp)
             }
             Section("Online extras") {
                 Text(
