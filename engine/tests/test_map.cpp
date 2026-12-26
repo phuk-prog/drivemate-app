@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <array>
+#include <cstdlib>
 #include <cstring>
 
 #include <cstdio>
@@ -513,9 +515,103 @@ TEST(driving_tilt_comes_back_after_browsing) {
   CHECK(std::fabs(p.pitchDeg - dm::map::pitchForSpeed(0)) < 0.5);
 }
 
+// How a colour looks to an eye without red cones (1), without green ones (2) or without blue ones (3), and how far apart two are.
+namespace {
+using Colour = std::array<double, 3>;
+double linear(double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); }
+Colour seenBy(int eye, const dm::map::Rgba& c) {
+  const Colour l = {linear(c.r), linear(c.g), linear(c.b)};
+  // Machado, Oliveira and Fernandes 2009, whole loss of one kind of cone.
+  static const double m[4][3][3] = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+                                    {{0.152286, 1.052583, -0.204868}, {0.114503, 0.786281, 0.099216}, {-0.003882, -0.048116, 1.051998}},
+                                    {{0.367322, 0.860646, -0.227968}, {0.280085, 0.672501, 0.047413}, {-0.011820, 0.042940, 0.968881}},
+                                    {{1.255528, -0.076749, -0.178779}, {-0.078411, 0.930809, 0.147602}, {0.004733, 0.691367, 0.303900}}};
+  Colour o{};
+  for (size_t i = 0; i < 3; ++i)
+    for (size_t k = 0; k < 3; ++k) o[i] += m[eye][i][k] * l[k];
+  for (double& v : o) v = std::clamp(v, 0.0, 1.0);
+  return o;
+}
+double brightness(const Colour& c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+double contrast(const Colour& a, const Colour& b) { return (std::max(brightness(a), brightness(b)) + 0.05) / (std::min(brightness(a), brightness(b)) + 0.05); }
+// CIE Lab distance: 2 can just be told apart side by side, 20 at a glance.
+double apart(const Colour& a, const Colour& b) {
+  const auto lab = [](const Colour& c) {
+    const auto f = [](double t) { return t > 0.008856 ? std::cbrt(t) : 7.787 * t + 16.0 / 116; };
+    const double x = f((0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.9505), y = f(brightness(c)), z = f((0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.089);
+    return Colour{116 * y - 16, 500 * (x - y), 200 * (y - z)};
+  };
+  const Colour p = lab(a), q = lab(b);
+  return std::sqrt((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]));
+}
+}  // namespace
+
+TEST(route_and_trouble_stand_out_from_every_road_to_every_eye) {
+  using namespace dm::map;
+  for (const Theme t : {Theme::Day, Theme::Night, Theme::Black, Theme::Sun}) {
+    const RouteLook look = routeLook(t);
+    for (int eye = 0; eye < 4; ++eye) {
+      const Colour route = seenBy(eye, look.line), slow = seenBy(eye, look.slow), stopped = seenBy(eye, look.stopped);
+      for (int b = kFirstRoad; b < kFirstRoad + kRoadClasses; ++b) {
+        const Colour road = seenBy(eye, paint(static_cast<Bucket>(b), t, 16).color);
+        const std::string where = "theme " + std::to_string(static_cast<int>(t)) + " eye " + std::to_string(eye) + " road " + std::to_string(b - kFirstRoad);
+        if (std::getenv("DM_COLOURS")) std::printf("%s: route %.0f apart, contrast %.1f; slow %.0f %.1f; stopped %.0f %.1f\n", where.c_str(), apart(route, road), contrast(route, road), apart(slow, road), contrast(slow, road), apart(stopped, road), contrast(stopped, road));
+        CHECK(apart(route, road) >= 40);
+        CHECK(contrast(route, road) >= 2.0);
+        const bool edged = contrast(seenBy(eye, look.troubleEdge), road) >= 3 && contrast(seenBy(eye, look.roadEdge), road) >= 3;
+        CHECK(apart(slow, road) >= 20 || edged);
+        CHECK(apart(stopped, road) >= 20 || edged);
+      }
+      // Slow from stopped, and both from the route they are drawn on.
+      if (std::getenv("DM_COLOURS")) std::printf("theme %d eye %d: slow-stopped %.0f, slow-route %.0f, stopped-route %.0f\n", static_cast<int>(t), eye, apart(slow, stopped), apart(slow, route), apart(stopped, route));
+      CHECK(apart(slow, stopped) >= 20);
+      CHECK(apart(slow, route) >= 40 && apart(stopped, route) >= 40);
+      // The arrows on the lanes to use, and the line against the land.
+      CHECK(contrast(seenBy(eye, look.laneInk), seenBy(eye, look.lane)) >= 4.5);
+      CHECK(contrast(route, seenBy(eye, background(t))) >= 4.5);
+    }
+  }
+}
+
+// Bright sun: the roads' edges stand out by a fifth more than on an ordinary day.
+TEST(sun_edges_are_stronger) {
+  using namespace dm::map;
+  for (int k = 0; k < kRoadClasses; ++k) {
+    const auto edge = [&](Theme t) {
+      const auto road = seenBy(0, paint(static_cast<Bucket>(kFirstRoad + k), t, 16).color), side = seenBy(0, paint(static_cast<Bucket>(kFirstCasing + k), t, 16).color);
+      return contrast(road, side);
+    };
+    CHECK(edge(Theme::Sun) >= 1.2 * edge(Theme::Day));
+  }
+}
+
+// Arrow heads on the route: the same places however far the car is, pointing along it, none on a corner.
+TEST(chevrons_stay_put_and_point_the_way) {
+  std::vector<dm::LatLon> route;
+  for (int i = 0; i <= 5; ++i) route.push_back(dm::destination({54.5, -1.5}, 0, i * 40.0));
+  for (int i = 1; i <= 5; ++i) route.push_back(dm::destination(route[5], 90, i * 40.0));
+  std::vector<double> cum(route.size(), 0.0);
+  for (size_t i = 1; i < route.size(); ++i) cum[i] = cum[i - 1] + dm::distanceM(route[i - 1], route[i]);
+  const auto a = dm::map::chevronsAhead(route, cum, 13, 100, 10), b = dm::map::chevronsAhead(route, cum, 17, 100, 10);
+  CHECK_NEAR(a.front().alongM, 20, 1e-9);
+  CHECK_EQ(a.size(), b.size());
+  for (const auto& c : a) {
+    CHECK(std::fabs(c.alongM - 200) > 3.9);
+    CHECK_NEAR(c.bearingDeg, c.alongM < 200 ? 0 : 90, 0.5);
+  }
+  CHECK(a.back().alongM < 400);
+  // Twice as far apart: every other one of the same.
+  for (const auto& c : dm::map::chevronsAhead(route, cum, 13, 100, 20)) CHECK(std::any_of(a.begin(), a.end(), [&](const auto& d) { return d.alongM == c.alongM; }));
+  CHECK(dm::map::chevronsAhead({}, {}, 0, 5, 10).empty());
+}
+
 // Further out and lower on faster roads; no bobbing in stop-and-go traffic; never past where it is going.
 TEST(camera_settles_without_overshoot_and_waits_before_going_out) {
-  CHECK(dm::map::pitchForSpeed(31) > dm::map::pitchForSpeed(9) + 15);
+  CHECK(dm::map::pitchForSpeed(31) > dm::map::pitchForSpeed(9) + 8);
+  // Driving along: 45 to 55 degrees (Redesign Guide 3.3). Below 20 mph the view rises as the car slows.
+  for (double mph = 20; mph <= 80; mph += 5) CHECK(dm::map::pitchForSpeed(mph / 2.236936, 30) >= 45 && dm::map::pitchForSpeed(mph / 2.236936, 70) <= 55);
+  for (double mph = 2; mph <= 20; mph += 2) CHECK(dm::map::pitchForSpeed(mph / 2.236936, 30) > dm::map::pitchForSpeed((mph - 2) / 2.236936, 30));
+  CHECK(dm::map::pitchForSpeed(0, 30) < 40);
   CHECK(zoomForSpeed(5, 70) < zoomForSpeed(5, 20) - 1);  // a queue on a motorway is not a side street
   FollowCamera f;
   FollowInput in;

@@ -49,7 +49,7 @@ double zoomForSpeed(double v, int limitMph) {
 }
 
 double pitchForSpeed(double v, int limitMph) {
-  static constexpr double kTable[][2] = {{0, 35}, {20, 36}, {35, 42}, {50, 50}, {70, 58}};
+  static constexpr double kTable[][2] = {{0, 34}, {12, 38}, {22, 46}, {40, 50}, {60, 54}, {70, 55}};
   return byMph(kTable, roadMph(v, limitMph));
 }
 

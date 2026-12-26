@@ -25,9 +25,9 @@ schema, the world outline Protomaps; `style.cpp` reads both.
 | Style | `style.cpp` | Draw order buckets, Day / Night Blue colours, widths by zoom |
 | Tile build | `tile_geometry.cpp` | One tile → triangles per bucket + label candidates (background thread) |
 | Camera | `camera.cpp` | Web Mercator, 3D heading-up, car low on screen, tile cover (near tiles detailed, far tiles coarse) |
-| Renderer | `map_view.cpp` | GL buffers, stencil clipping per tile, parent tile stands in while loading, route line (driven part greyed), car arrow, horizon haze |
+| Renderer | `map_view.cpp` | GL buffers, stencil clipping per tile, parent tile stands in while loading, route line (cobalt with a light edge by day; cyan with a glow and arrow heads by night; driven part greyed; amber where slow, coral where stopped), car arrow with a cyan halo, horizon haze |
 | Labels | `labels.cpp` | Picks road names, road numbers and places without overlaps; the app draws the text (Android fonts) |
-| Follow | `follow.cpp` | Glides the car along the route between GPS fixes; zoom by speed, closer in as a turn comes up (from 300 m, or ~14 s at speed); on the route the arrow points along the road even when stopped, off it the car's own direction; eases corrections, never lags |
+| Follow | `follow.cpp` | Glides the car along the route between GPS fixes; zoom and tilt by speed (45 to 55 degrees driving along, rising to 34 to 39 as the car slows below 20 mph and at turns), closer in as a turn comes up (from 300 m, or ~14 s at speed); on the route the arrow points along the road even when stopped, off it the car's own direction; eases corrections, never lags |
 | Turn arrow | `map_view.cpp` | The next turn drawn on the route in white (30 m before to 22 m after it), from 1 km out |
 
 Choosing a file for a tile: the deepest data wins (region z14, else UK overview
