@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.data.Settings
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.location.GpsSource
@@ -18,6 +19,7 @@ import com.drivemate.app.update.MapUpdates
 import com.drivemate.app.online.Online
 import com.drivemate.app.online.TrafficLayer
 import com.drivemate.app.routing.RoutingController
+import com.drivemate.app.routing.TripKeeper
 import com.drivemate.app.voice.Voice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +41,10 @@ class DriveMateApp : Application() {
     lateinit var online: Online
     lateinit var routing: RoutingController
     lateinit var voice: Voice
+    lateinit var music: com.drivemate.app.voice.Music
+        private set
+    lateinit var trips: TripKeeper
+        private set
     lateinit var mistakes: com.drivemate.app.data.MapMistakes
         private set
     lateinit var reviews: com.drivemate.app.data.RoadReviews
@@ -49,6 +55,8 @@ class DriveMateApp : Application() {
     val feed = MapFeed()
     lateinit var phoneMap: MapEngine
     private var trafficJob: Job? = null
+    private var keepJob: Job? = null
+    private var resumed = false
     /** DriveMate is on the phone's screen: only then, or on a drive, is traffic fetched. */
     val onScreen = kotlinx.coroutines.flow.MutableStateFlow(false)
 
@@ -64,7 +72,9 @@ class DriveMateApp : Application() {
             use = com.drivemate.app.online.KeyUse(load = { used.getString("month", null) }, save = { used.edit().putString("month", it).apply() }))
         routing = RoutingController(this, scope, online, pace = { settings.values.value.pace },
             onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } })
-        voice = Voice(this)
+        voice = Voice(this, carSound = { settings.values.value.sound(it) }, pauseSpeech = { settings.values.value.pausePodcasts }, inCalls = { settings.values.value.inCalls })
+        music = com.drivemate.app.voice.Music(this)
+        trips = TripKeeper(this)
         phoneMap = MapEngine(this)
         feed.add(phoneMap)
         mapPacks = MapPacks(this, scope) { reloadMaps() }
@@ -124,7 +134,9 @@ class DriveMateApp : Application() {
         scope.launch {
             routing.drive.collect { d ->
                 trafficJob?.cancel()
+                keepJob?.cancel()
                 if (d == null) {
+                    music.stop()
                     stopService(Intent(this@DriveMateApp, NavigationService::class.java))
                     return@collect
                 }
@@ -132,6 +144,62 @@ class DriveMateApp : Application() {
                 val startMs = System.currentTimeMillis()
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
                 trafficJob = scope.launch { trafficLoop(d) }
+                keepJob = scope.launch { keepLoop(d, startMs) }
+                if (settings.values.value.musicStrip) music.start()
+            }
+        }
+    }
+
+    /** Keeps the drive on the phone, so that it can carry on after a crash: every ten seconds, and at once when a stop is added or made. */
+    private suspend fun keepLoop(d: com.drivemate.app.routing.DriveController, startMs: Long) {
+        val to = SavedPlace(d.destinationName, "", d.ui.value.toLat, d.ui.value.toLon)
+        var stopWas: List<Double>? = null
+        var saved = 0L
+        while (true) {
+            val s = d.ui.value.state
+            if (s?.arrived == true) return withContext(Dispatchers.IO) { trips.forget() }
+            val stop = d.stop()?.toList()
+            val now = System.currentTimeMillis()
+            if (s != null && (stop != stopWas || now - saved >= 10_000)) {
+                stopWas = stop
+                saved = now
+                val t = TripKeeper.Trip(to, stop?.let { SavedPlace("Stop", "", it[0], it[1]) }, d.avoid, startMs, now, s.snappedLat, s.snappedLon, s.sectionActive)
+                withContext(Dispatchers.IO) { trips.save(t) }
+            }
+            delay(1_000)
+        }
+    }
+
+    /** The driver ended it (or it was given up): nothing to carry on with. */
+    fun endDrive() {
+        routing.endDrive()
+        trips.forget()
+    }
+
+    /**
+     * Carries on with a drive that was cut off by a crash or a restart. Called when the app is opened on the phone or in the car, never
+     * from the background, and once. Nothing is said about it: the screen shows the way on.
+     */
+    fun resumeTrip() {
+        if (resumed || routing.drive.value != null) return
+        resumed = true
+        scope.launch {
+            val t = withContext(Dispatchers.IO) { trips.left() } ?: return@launch
+            // A fix and the offline files; a drive the driver starts meanwhile wins.
+            val e = kotlinx.coroutines.withTimeoutOrNull(90_000) {
+                while (gps.state.value.estimate == null || !routing.core.installed()) delay(200)
+                gps.state.value.estimate
+            } ?: return@launch
+            if (routing.drive.value != null || routing.preview.value != null) return@launch
+            // There already, or somewhere else altogether by now.
+            val left = com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, t.to.lat, t.to.lon)
+            val moved = com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, t.lat, t.lon)
+            if (left < 80 || moved > 60_000) return@launch trips.forget()
+            val v = settings.values.value
+            val on = routing.resume(t, e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, voice, v.sectionFrom, v.sectionTo) { pts, marks -> feed.setRoute(pts, marks) }
+            if (on) {
+                feed.setAlternatives(null)
+                feed.follow()
             }
         }
     }

@@ -21,6 +21,8 @@ import com.drivemate.app.data.Settings
 import com.drivemate.app.location.TraceRecorder
 import com.drivemate.app.ui.theme.DriveMateTheme
 import com.drivemate.app.ui.theme.ThemeChoice
+import com.drivemate.app.voice.CarSound
+import com.drivemate.app.voice.InCalls
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -88,13 +90,22 @@ class EverySettingTest(private val name: String) {
         }
         for ((label, set) in listOf<Pair<String, (Settings.Values, Boolean) -> Settings.Values>>(
             "Spoken directions" to { x, on -> x.copy(voice = on) }, "Avoid motorways" to { x, on -> x.copy(avoidMotorways = on) }, "Avoid tolls" to { x, on -> x.copy(avoidTolls = on) },
-            "Avoid ferries" to { x, on -> x.copy(avoidFerries = on) }, "Record GPS while the app runs" to { x, on -> x.copy(recordDrives = on) }))
+            "Avoid ferries" to { x, on -> x.copy(avoidFerries = on) }, "Record GPS while the app runs" to { x, on -> x.copy(recordDrives = on) },
+            "Pause podcasts while speaking" to { x, on -> x.copy(pausePodcasts = on) }, "Music buttons while driving" to { x, on -> x.copy(musicStrip = on) }))
             score("$name: Settings: $label") {
                 val was = v
                 val on = set(was, true) == was
                 press(label); assertEquals(set(was, !on), v)
                 press(label); assertEquals(was, v)
             }
+        score("$name: Settings: Sound: output, wait, calls") {
+            val was = v
+            press("Bluetooth, like a phone call"); assertEquals(900, v.sound(null).lead)
+            press("More"); assertEquals(1000, v.sound(null).lead)
+            press("Automatic"); assertEquals(CarSound(), v.sound(null))
+            press("Show and vibrate"); assertEquals(InCalls.Vibrate, v.inCalls)
+            press("Show only"); assertEquals(was.copy(cars = v.cars), v)
+        }
         score("$name: Settings: Start learning again") { val was = v; press("Start learning again"); assertEquals(was.copy(driveRatios = emptyList()), v) }
         // Clear: Home, Work, the address and the section, in that order down the page.
         score("$name: Settings: Clear Home, Work, address, section, recents") {

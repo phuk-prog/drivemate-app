@@ -59,7 +59,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note }
 
 @Composable
 fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
@@ -139,6 +139,21 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                     cubicTo(w * 0.12f, w * 0.5f, w * 0.12f, w * 0.2f, w * 0.38f, w * 0.2f); lineTo(w * 0.64f, w * 0.2f)
                 }
                 drawPath(p, color, style = st)
+            }
+            Glyph.Play -> drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(w * 0.28f, w * 0.16f); lineTo(w * 0.84f, w * 0.5f); lineTo(w * 0.28f, w * 0.84f); close() }, color)
+            Glyph.Pause -> {
+                drawLine(color, Offset(w * 0.34f, w * 0.2f), Offset(w * 0.34f, w * 0.8f), w * 0.16f, StrokeCap.Butt)
+                drawLine(color, Offset(w * 0.66f, w * 0.2f), Offset(w * 0.66f, w * 0.8f), w * 0.16f, StrokeCap.Butt)
+            }
+            Glyph.Next, Glyph.Previous -> {
+                fun x(f: Float) = if (g == Glyph.Next) w * f else w * (1 - f)
+                drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(x(0.18f), w * 0.2f); lineTo(x(0.7f), w * 0.5f); lineTo(x(0.18f), w * 0.8f); close() }, color)
+                drawLine(color, Offset(x(0.8f), w * 0.2f), Offset(x(0.8f), w * 0.8f), w * 0.11f, StrokeCap.Butt)
+            }
+            Glyph.Note -> {
+                drawCircle(color, radius = w * 0.14f, center = Offset(w * 0.32f, w * 0.76f))
+                drawLine(color, Offset(w * 0.45f, w * 0.76f), Offset(w * 0.45f, w * 0.16f), st.width, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.45f, w * 0.16f), Offset(w * 0.76f, w * 0.32f), st.width, StrokeCap.Round)
             }
             Glyph.Recentre -> {
                 val p = androidx.compose.ui.graphics.Path().apply {

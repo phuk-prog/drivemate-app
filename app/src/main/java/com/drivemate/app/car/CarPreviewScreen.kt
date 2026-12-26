@@ -2,8 +2,12 @@ package com.drivemate.app.car
 
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
+import android.text.SpannableString
+import android.text.Spanned
 import androidx.car.app.model.Action
+import androidx.car.app.model.DurationSpan
 import androidx.car.app.model.ItemList
+import androidx.car.app.model.MessageTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.RoutePreviewNavigationTemplate
@@ -13,7 +17,6 @@ import androidx.lifecycle.lifecycleScope
 import com.drivemate.app.DriveMateApp
 import com.drivemate.app.ui.arrivalText
 import com.drivemate.app.ui.distanceText
-import com.drivemate.app.ui.durationText
 import com.drivemate.app.ui.reason
 import kotlinx.coroutines.launch
 
@@ -58,7 +61,8 @@ class CarPreviewScreen(car: CarContext) : Screen(car) {
         val plan = p?.plan
         if (p == null || p.planning) return b.setLoading(true).build()
         if (plan == null) {
-            return b.setItemList(ItemList.Builder().setNoItemsMessage(p.error ?: "No route").build()).build()
+            // (The route list may not be empty: the car would refuse it.)
+            return MessageTemplate.Builder(p.error ?: "No route").setHeaderAction(Action.BACK).setTitle(p.to.name.ifBlank { "Route" }).build()
         }
         val list = ItemList.Builder()
             .setOnSelectedListener { i -> app.routing.select(i) }
@@ -66,10 +70,13 @@ class CarPreviewScreen(car: CarContext) : Screen(car) {
         for (o in plan.options) {
             val live = p.traffic[o.index]?.delayS
             val delay = live ?: 0.0
-            val row = Row.Builder().setTitle("${durationText(o.secondsWith(live))} · arrive ${arrivalText(o.secondsWith(live))}")
+            // The car writes the time itself, in its own words; without one it refuses the list.
+            val secs = o.secondsWith(live)
+            fun timed(rest: String) = SpannableString("  · $rest").apply { setSpan(DurationSpan.create(secs.toLong()), 0, 1, Spanned.SPAN_INCLUSIVE_EXCLUSIVE) }
+            val row = Row.Builder().setTitle(timed("arrive ${arrivalText(secs)}"))
             row.addText(distanceText(o.metres) + if (o.via.isNotEmpty()) " · via ${o.via.joinToString(", ")}" else "")
             row.addText(if (o.firstAction.isNotEmpty()) "At the start · ${o.firstAction}" else reason(o, plan.options) + if (delay >= 60) " · traffic +${(delay / 60).toInt()} min" else "")
-            if (o.closed) row.setTitle("Road closed on this way · ${durationText(o.secondsWith(live))}")
+            if (o.closed) row.setTitle(timed("road closed on this way"))
             list.addItem(row.build())
         }
         return b.setItemList(list.build())

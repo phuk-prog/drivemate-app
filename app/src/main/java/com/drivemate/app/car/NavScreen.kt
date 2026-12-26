@@ -45,7 +45,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
     init {
         nav.setNavigationManagerCallback(object : NavigationManagerCallback {
             override fun onStopNavigation() {
-                app.routing.endDrive()
+                app.endDrive()
             }
         })
         lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -104,7 +104,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             )
         } else {
             if (drive.ui.value.faster != null) strip.addAction(Action.Builder().setTitle("Faster way").setOnClickListener { drive.takeFaster() }.build())
-            strip.addAction(Action.Builder().setTitle("End").setOnClickListener { app.routing.endDrive() }.build())
+            strip.addAction(Action.Builder().setTitle("End").setOnClickListener { app.endDrive() }.build())
         }
         val b = NavigationTemplate.Builder()
             .setActionStrip(strip.build())

@@ -116,13 +116,14 @@ fun DriveScreen(
     searchStops: (String) -> List<Search.Result> = { emptyList() },
     onAddStop: (Search.Result) -> String? = { null },
     onFaster: (Boolean) -> Unit = {},
+    music: (@Composable () -> Unit)? = null,
 ) {
     val night = LocalDmColors.current == NightBlue
     DisposableEffect(map) { onDispose { map.follow() } }
     DriveLayout(
         ui, destinationName, nowMs, onEnd, voiceOn, toggleVoice, onParking, searchStops, onAddStop,
         follow = { map.follow() },
-        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster,
+        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music,
     ) { keep -> DriveMap(map, night = night, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
 }
 
@@ -135,7 +136,7 @@ internal fun DriveLayout(
     ui: DriveController.Ui, destinationName: String, nowMs: Long, onEnd: () -> Unit,
     voiceOn: Boolean, toggleVoice: () -> Unit, onParking: (() -> Unit)?,
     searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
-    follow: () -> Unit, showRoute: () -> Unit, onFaster: (Boolean) -> Unit = {},
+    follow: () -> Unit, showRoute: () -> Unit, onFaster: (Boolean) -> Unit = {}, /** What is playing, with its buttons; null: nothing, or not wanted. */ music: (@Composable () -> Unit)? = null,
     map: @Composable (FloatArray) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -170,7 +171,7 @@ internal fun DriveLayout(
                     val dial = boxes["speed"]?.takeIf { it.top < y + h && it.bottom > y }
                     val x = maxOf((maxWidth.toPx() - w) / 2, (dial?.right ?: 0f) + gap)
                     val me = Rect(x, y, x + w, y + h)
-                    me.takeIf { maxHeight >= 560.dp && me.right < maxWidth.toPx() - gap && listOf("warning", "arrival").none { k -> boxes[k]?.overlaps(me) == true } }
+                    me.takeIf { maxHeight >= 560.dp && me.right < maxWidth.toPx() - gap && listOf("warning", "arrival", "music").none { k -> boxes[k]?.overlaps(me) == true } }
                 }
                 if (at == null) DisposableEffect(Unit) { boxes.remove("road"); onDispose {} }
                 else Box(
@@ -187,7 +188,7 @@ internal fun DriveLayout(
             follow = { overview = false; follow() },
             onTrip = { stopSearch = false; ending = false; tripSheet = true },
             onSearch = { stopSearch = true; ending = false; tripSheet = true },
-            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster,
+            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
         if (tripSheet) CompositionLocalProvider(LocalDensity provides density) {
             TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop)
@@ -245,6 +246,7 @@ private fun DriveCards(
     onEnd: () -> Unit,
     onDone: () -> Unit,
     onFaster: (Boolean) -> Unit,
+    music: (@Composable () -> Unit)?,
     report: (String, Rect?) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -288,6 +290,13 @@ private fun DriveCards(
     val dial: @Composable () -> Unit = { SpeedDial(ui, s, Modifier.reportBox("speed", report)) }
     val bar: @Composable () -> Unit = { TripBar(ui, s, onTrip, onSearch, onEnd, Modifier.reportBox("arrival", report)) }
 
+    // The music is out of the way well before anything has to be done.
+    val calm = s != null && (s.arrived || (!s.offRoute && !s.turnRound && s.toStepM > maxOf(300.0, ui.speedMph * 0.447 * 15)))
+    val strip: @Composable (Boolean) -> Unit = { room ->
+        if (music != null && calm && room && !overview) Box(Modifier.fillMaxWidth().reportBox("music", report)) { music() }
+        else DisposableEffect(Unit) { report("music", null); onDispose {} }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp)) {
         if (maxWidth > maxHeight) {
             // A phone on its side, or a wide screen: what to do on the left, the map to its right.
@@ -299,6 +308,7 @@ private fun DriveCards(
                 panel()
                 if (!low) messages(Modifier.fillMaxWidth())
                 Spacer(Modifier.weight(1f))
+                strip(!low)
                 bar()
             }
             Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -322,6 +332,7 @@ private fun DriveCards(
                 dial()
                 pill()
             }
+            strip(this@BoxWithConstraints.maxHeight >= 620.dp)
             bar()
         }
     }

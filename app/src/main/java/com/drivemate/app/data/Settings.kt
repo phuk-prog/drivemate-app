@@ -2,6 +2,9 @@ package com.drivemate.app.data
 
 import android.content.Context
 import com.drivemate.app.ui.theme.ThemeChoice
+import com.drivemate.app.voice.CarSound
+import com.drivemate.app.voice.InCalls
+import com.drivemate.app.voice.Output
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,7 +51,15 @@ class Settings(context: Context) {
         /** Online extras: the driver's own keys, kept on this phone only. Empty: offline only. */
         val tomtomKey: String = "",
         val hereKey: String = "",
+        /** Sound: how each car likes its directions, by its Bluetooth name; "" is the phone by itself. */
+        val cars: Map<String, CarSound> = emptyMap(),
+        val pausePodcasts: Boolean = true,
+        val inCalls: InCalls = InCalls.Silent,
+        /** The strip with the music's name and buttons on the driving screen. */
+        val musicStrip: Boolean = false,
     ) {
+        fun sound(car: String?): CarSound = cars[car.orEmpty()] ?: CarSound()
+
         /** Avoid flags for the engine: 1 motorways, 2 tolls, 4 ferries. */
         val pace: Double get() = if (driveRatios.isEmpty()) 1.0 else com.drivemate.app.engine.Engine.learnedPace(driveRatios)
         val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0)
@@ -81,8 +92,17 @@ class Settings(context: Context) {
             sectionFrom = place("sectionFrom"), sectionTo = place("sectionTo"),
             home = place("home"), work = place("work"), recents = recents,
             driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
+            cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
+            inCalls = runCatching { InCalls.valueOf(prefs.getString("inCalls", "Silent")!!) }.getOrDefault(InCalls.Silent),
             tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
         )
+    }
+
+    private fun cars(): Map<String, CarSound> {
+        val o = runCatching { JSONObject(prefs.getString("cars", null) ?: "{}") }.getOrNull() ?: return emptyMap()
+        return o.keys().asSequence().mapNotNull { k ->
+            runCatching { o.getJSONObject(k).let { k to CarSound(Output.valueOf(it.getString("output")), if (it.has("lead")) it.getInt("lead") else null) } }.getOrNull()
+        }.toMap()
     }
 
     fun update(change: (Values) -> Values) {
@@ -108,6 +128,8 @@ class Settings(context: Context) {
             .putString("work", v.work?.toJson()?.toString())
             .putString("driveRatios", v.driveRatios.joinToString(","))
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
+            .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
+            .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
             .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))
             .putString("hereKey", sealed("hereKey", v.hereKey, was.hereKey))
             .apply()

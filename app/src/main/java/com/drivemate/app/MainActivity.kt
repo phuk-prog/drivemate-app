@@ -76,7 +76,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        (application as DriveMateApp).onScreen.value = true
+        app.onScreen.value = true
+        app.resumeTrip()
+        // Back from Android's settings, where the driver may have allowed the music.
+        if (settings.values.value.musicStrip && routing.drive.value != null) app.music.start()
     }
 
     override fun onStop() {
@@ -220,6 +223,7 @@ class MainActivity : ComponentActivity() {
                 val d = drive
                 if (d != null) {
                     val ui by d.ui.collectAsState()
+                    val track by app.music.track.collectAsState()
                     DriveScreen(
                         ui, d.destinationName, System.currentTimeMillis(), app.phoneMap,
                         voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
@@ -227,14 +231,15 @@ class MainActivity : ComponentActivity() {
                         searchStops = { text -> routing.searchStops(text, ui.state?.snappedLat, ui.state?.snappedLon) },
                         onAddStop = { r -> d.addStop(r.lat, r.lon) },
                         onFaster = { yes -> if (yes) d.takeFaster() else d.stay() },
+                        music = track?.takeIf { v.musicStrip }?.let { t -> { com.drivemate.app.ui.MusicStrip(t, app.music::previous, app.music::toggle, app.music::next) } },
                         onEnd = {
-                            routing.endDrive()
+                            app.endDrive()
                             goHome()
                             // Stopped, and the maps disagreed on the way: ask now, while it is fresh.
                             if ((gps.state.value.estimate?.speedMps ?: 0.0) < 2.0 && app.reviews.waiting.isNotEmpty()) screen = Screen.Review
                         },
                         onParking = {
-                            routing.endDrive()
+                            app.endDrive()
                             goHome()
                             nearbyAt = NearbyAt(NearbyKind.Parking, ui.toLat, ui.toLon, "Near ${d.destinationName}")
                             screen = Screen.Nearby
@@ -450,6 +455,9 @@ class MainActivity : ComponentActivity() {
                         compareLanes = { say -> online.compareLanes(app.assets.open("roadside/lane-compare.tsv").bufferedReader().use { it.readText() }, say) },
                         keyUse = online.use.summary(),
                         testHere = { k -> Here(k).test() },
+                        car = app.voice.car.collectAsState().value, musicAllowed = app.music.allowed(),
+                        onAllowMusic = { runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
+                        onTrySound = { app.voice.say("In 200 yards, turn left onto the High Street") },
                         onBack = { goHome() },
                     )
                 }

@@ -23,6 +23,8 @@ class DriveController(
     private val pace: Double = 1.0,
     /** At the end of a drive that kept to its route: its real time over ours at pace 1. */
     private val onLearned: (Double) -> Unit = {},
+    /** What the driver wants to keep off (the engine's flags), for a drive carried on later. */
+    val avoid: Int = 0,
 ) {
     data class Ui(
         val state: Navigation.State? = null,
@@ -84,6 +86,7 @@ class DriveController(
         val e = last
         val done = e != null && navigation.replan(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN)
         if (done) {
+            voice.cancel()
             trafficAt = 0L
             onRoute(navigation.routePoints(), navigation.routeMarkers())
         }
@@ -166,7 +169,8 @@ class DriveController(
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
         val s = navigation.update(e)
         if (s.rerouted) {
-            trafficAt = 0L // it was for the old route
+            voice.cancel() // what was still to be said was for the old route
+            trafficAt = 0L // so was the traffic
             onRoute(navigation.routePoints(), navigation.routeMarkers())
         }
         s.say.forEach(voice::say)
@@ -211,7 +215,10 @@ class DriveController(
         _ui.value = cur.copy(gpsOff = !providerOn, gpsDenied = !permitted)
     }
 
-    fun close() = navigation.close()
+    fun close() {
+        voice.cancel()
+        navigation.close()
+    }
 
     private companion object {
         /** After asking, whatever the answer, it is left alone for a while. */

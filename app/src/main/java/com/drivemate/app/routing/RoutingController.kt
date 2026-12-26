@@ -262,12 +262,37 @@ class RoutingController(
             _drive.value?.close()
             val live = p.traffic[p.selected]
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
-                plan.options[p.selected].secondsWith(live?.delayS), live, pace(), onLearned)
+                plan.options[p.selected].secondsWith(live?.delayS), live, pace(), onLearned, avoid)
             closePreview()
             null
         } catch (e: IOException) {
             e.message ?: "Could not start"
         }
+    }
+
+    /** Carries on with a drive that was cut off, from where the car is now. True when it is under way. */
+    suspend fun resume(t: TripKeeper.Trip, lat: Double, lon: Double, headingDeg: Double, voice: Voice, sectionFrom: SavedPlace?, sectionTo: SavedPlace?,
+        onRoute: (DoubleArray, DoubleArray) -> Unit): Boolean {
+        val made = withContext(Dispatchers.Default) {
+            runCatching {
+                val (c, w) = openRouting()
+                val nav = Navigation(c, w)
+                if (sectionFrom != null && sectionTo != null) nav.setSection(sectionFrom.lat, sectionFrom.lon, sectionTo.lat, sectionTo.lon)
+                val seconds = Planner.plan(c, w, lat, lon, t.to.lat, t.to.lon, headingDeg, t.avoid, conditions()).use { p ->
+                    nav.startWith(p, 0, t.avoid)
+                    p.options.first().seconds
+                }
+                nav.useLive()
+                t.stop?.let { nav.addStop(it.lat, it.lon, lat, lon, headingDeg) }
+                nav to seconds
+            }.getOrNull()
+        } ?: return false
+        if (_drive.value != null || _preview.value != null) {
+            made.first.close()
+            return false
+        }
+        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, t.avoid)
+        return true
     }
 
     fun endDrive() {

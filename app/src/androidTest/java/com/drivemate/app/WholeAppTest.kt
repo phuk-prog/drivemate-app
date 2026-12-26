@@ -191,6 +191,8 @@ class WholeAppTest {
             tap("Mute"); assertTrue(!app.settings.values.value.voice && app.voice.muted); tap("Unmute"); assertTrue(app.settings.values.value.voice && !app.voice.muted)
         }
         screenshot("drive-day")
+        // Standing: a moving car is drawn a second or so ahead of its last position.
+        all[19].let { p -> repeat(6) { place(p[0], p[1], p[2]) } }
         val size = rule.onRoot().fetchSemanticsNode().size
         val x = size.width / 2f
         val y = size.height * 0.72f
@@ -270,7 +272,7 @@ class WholeAppTest {
     @Test fun the_car_shows_what_the_phone_shows() {
         startDrive()
         val car = main { TestCarContext.createCarContext(app) }
-        val session = CarSession()
+        val session = main { CarSession() }
         val control = main { SessionController(session, car, android.content.Intent()).moveToState(Lifecycle.State.RESUMED) }
         val screens = car.getCarService(TestScreenManager::class.java)
         val nav = main { screens.top as NavScreen }
@@ -388,7 +390,7 @@ class WholeAppTest {
         score("Car: no route says so") {
             main { app.routing.showPreview(SavedPlace("Far away", "", 57.0, -4.0), 53.517, -2.105, null, 0) }
             wait("the answer") { app.routing.preview.value?.planning == false }
-            main { CarPreviewScreen(car).onGetTemplate() as RoutePreviewNavigationTemplate }
+            main { CarPreviewScreen(car).onGetTemplate() as androidx.car.app.model.MessageTemplate }
         }
     }
 
