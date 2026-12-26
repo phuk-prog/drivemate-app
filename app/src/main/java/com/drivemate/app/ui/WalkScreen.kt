@@ -73,7 +73,7 @@ fun WalkScreen(
                     Text("${distanceText(at?.leftM ?: way.metres)} · ${maxOf(1, Math.round((at?.leftS ?: way.seconds) / 60))} min", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text("Walk to ${if (to.name == "Your car") "your car" else to.name}", color = c.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                RoundButton(Glyph.Recentre, "Show where I am", 52.dp, onRecentre)
+                RoundButton(Glyph.Recentre, "Show where I am", 52.dp, onClick = onRecentre)
                 Button(onClick = onEnd, modifier = Modifier.heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) {
                     Text(if (at?.arrived == true) "Done" else "End", fontSize = 17.sp)
                 }

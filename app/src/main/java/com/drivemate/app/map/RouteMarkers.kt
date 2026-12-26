@@ -20,9 +20,9 @@ object RouteMarkers {
     const val NEXT_ROAD = 14
 
     private const val NAVY = 0xFF0B1B33.toInt()
-    private const val AMBER = 0xFFFFB020.toInt()
+    private const val AMBER = 0xFFF59E0B.toInt()
     private const val RED = 0xFFD7261E.toInt()
-    private const val BLUE = 0xFF2F7BFF.toInt()
+    private const val BLUE = 0xFF1D4ED8.toInt()
 
     /** Draws [kind] with its anchor at (x, y): the centre, or the point touching the road for a pin or a plate. */
     fun draw(canvas: Canvas, p: Paint, kind: Int, text: String, x: Float, y: Float, size: Float, alpha: Int, night: Boolean) {

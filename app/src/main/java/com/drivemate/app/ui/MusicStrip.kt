@@ -41,7 +41,7 @@ fun MusicStrip(t: Music.Track, onPrevious: () -> Unit, onToggle: () -> Unit, onN
     var folded by rememberSaveable { mutableStateOf(false) }
     if (folded) {
         Box(
-            Modifier.size(48.dp).clip(CircleShape).background(c.surface).border(1.dp, c.surfaceLine, CircleShape)
+            Modifier.size(52.dp).clip(CircleShape).background(c.surface).border(1.dp, c.surfaceLine, CircleShape)
                 .clickable { folded = false }.semantics { contentDescription = "Show music" },
             contentAlignment = Alignment.Center,
         ) { GlyphIcon(Glyph.Note, c.text, 24.dp) }
@@ -67,6 +67,6 @@ fun MusicStrip(t: Music.Track, onPrevious: () -> Unit, onToggle: () -> Unit, onN
 @Composable
 private fun MusicButton(g: Glyph, what: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = what }, contentAlignment = Alignment.Center,
+        Modifier.size(52.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = what }, contentAlignment = Alignment.Center,
     ) { GlyphIcon(g, LocalDmColors.current.text, 24.dp) }
 }

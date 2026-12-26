@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private val feed get() = app.feed
 
     /** Which screen shows when not driving. */
-    private enum class Screen { Home, Search, SetHome, SetWork, Preview, Settings, Nearby, Review, Replay, Walk }
+    private enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, Settings, Nearby, Review, Replay, Walk }
 
     /** Where to look for fuel, parking or charging, and what first. */
     private data class NearbyAt(val kind: NearbyKind, val lat: Double, val lon: Double, val title: String)
@@ -99,6 +99,14 @@ class MainActivity : ComponentActivity() {
                 allowed = hasLocation()
             }
             val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) app.control.tap() }
+            // "Where to?" said aloud on Home: into the search, for the driver to pick from.
+            var said by remember { mutableStateOf("") }
+            // Settings opens again on the page it was left from.
+            var rare by remember { mutableStateOf(false) }
+            var screen by remember { mutableStateOf(Screen.Home) }
+            val ear = remember { com.drivemate.app.voice.Listener(this) { heard -> said = heard.first(); if (screen == Screen.Home) screen = Screen.Search } }
+            androidx.compose.runtime.DisposableEffect(ear) { onDispose { ear.stop() } }
+            val askEar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) ear.listen() }
             LaunchedEffect(allowed) { if (allowed) app.startGpsIfAllowed() }
             val gpsState by gps.state.collectAsState()
             val coreState by routing.core.state.collectAsState()
@@ -106,7 +114,6 @@ class MainActivity : ComponentActivity() {
             val preview by routing.preview.collectAsState()
             val drive by routing.drive.collectAsState()
             val v by settings.values.collectAsState()
-            var screen by remember { mutableStateOf(Screen.Home) }
             var startError by remember { mutableStateOf<String?>(null) }
             var nearbyAt by remember { mutableStateOf<NearbyAt?>(null) }
             val dataReady = coreState is com.drivemate.app.routing.CoreDownloader.State.Ready &&
@@ -166,7 +173,7 @@ class MainActivity : ComponentActivity() {
                 }
                 if (fixed.any { it.area.isNotBlank() } && fixed != v.recents) settings.update { it.copy(recents = fixed) }
             }
-            // Home looks around (flat, zoomed out, zoom buttons); everything else follows the car.
+            // Home looks around (flat, zoomed out); everything else follows the car.
             var homeZoom by remember { mutableStateOf(15.8) }
 
             // On foot: where to, and the way there once it is found.
@@ -188,6 +195,8 @@ class MainActivity : ComponentActivity() {
             var wanted by remember { mutableStateOf<SavedPlace?>(null) }
             var plannedFrom by remember { mutableStateOf<com.drivemate.app.engine.GpsFilter.Estimate?>(null) }
 
+            var stop by remember { mutableStateOf<SavedPlace?>(null) }
+
             fun plan(p: SavedPlace) {
                 val e = gps.state.value.here
                 plannedFrom = e
@@ -195,7 +204,7 @@ class MainActivity : ComponentActivity() {
                 if (e == null) {
                     routing.closePreview()
                     startError = WAITING
-                } else routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, v.avoid)
+                } else routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, settings.values.value.avoid, stop)
             }
 
             /** By our own footpaths; without them, or where they do not lead there, the phone's walking map shows the way. */
@@ -218,6 +227,7 @@ class MainActivity : ComponentActivity() {
             }
 
             fun preview(p: SavedPlace) {
+                stop = null
                 wanted = p
                 screen = Screen.Preview
                 plan(p)
@@ -230,14 +240,16 @@ class MainActivity : ComponentActivity() {
                 if (from == null || Engine.distanceM(from.lat, from.lon, e.lat, e.lon) > 100.0) plan(p)
             }
 
+            // What the preview's cards leave free: top, bottom and left.
+            var room by remember { mutableStateOf(Triple(0.14f, 0.4f, 0f)) }
             // The preview's routes on the map: the selected one blue, the others grey, all in view.
-            LaunchedEffect(preview?.plan, preview?.selected) {
+            LaunchedEffect(preview?.plan, preview?.selected, room) {
                 val p = preview ?: return@LaunchedEffect
                 val plan = p.plan ?: return@LaunchedEffect
                 val sel = plan.options.getOrNull(p.selected) ?: return@LaunchedEffect
                 feed.setRoute(sel.points)
                 feed.setAlternatives(plan.options.filter { it.index != p.selected }.map { it.points })
-                feed.showRoutes(plan.options.map { it.points }, topFrac = 0.14f, bottomFrac = 0.52f)
+                feed.showRoutes(plan.options.map { it.points }, topFrac = room.first, bottomFrac = room.second, leftFrac = room.third)
             }
             LaunchedEffect(preview?.plan, preview?.selected, preview?.traffic) {
                 val p = preview ?: return@LaunchedEffect
@@ -323,7 +335,7 @@ class MainActivity : ComponentActivity() {
                         title = { androidx.compose.material3.Text("Set up DriveMate") },
                         text = {
                             androidx.compose.foundation.layout.Column {
-                                androidx.compose.material3.Text("Choose voice guidance. Allow location on Home, then download the UK routing and search files. Detailed maps are in Settings. Online keys are optional.")
+                                androidx.compose.material3.Text("Choose voice guidance. Allow location on Home, then download the UK routing and search files. Detailed maps are in Settings, under Advanced. Online keys are optional.")
                                 androidx.compose.material3.TextButton(onClick = { settings.update { it.copy(voice = !it.voice) } }) {
                                     androidx.compose.material3.Text(if (v.voice) "Spoken directions on" else "Spoken directions off")
                                 }
@@ -383,15 +395,19 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                BackHandler(enabled = screen != Screen.Home) { goHome() }
+                BackHandler(enabled = screen != Screen.Home) { if (screen == Screen.AddStop) screen = Screen.Preview else goHome() }
                 when (screen) {
                     Screen.Home -> HomeScreen(
                         map = { m, keep -> mapView(m.pointerInput(app.phoneMap) {
-                            detectTapGestures(onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
+                            // Two taps come closer at that place, as everywhere; pinching does the rest.
+                            detectTapGestures(onDoubleTap = { p -> app.phoneMap.gesture(p.x, p.y, 0f, 0f, 2f) }, onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
                         }, 0.48f, keep) },
                         home = v.home, work = v.work, recents = v.recents, times = times, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
-                        whereLine = roadHere, roughLine = roughWords(gpsState),
+                        whereLine = roadHere, roughLine = roughWords(gpsState), roughOld = gpsState.rough?.old == true, moved = app.phoneMap.moved.collectAsState().value,
+                        mic = if (!ear.available) null else com.drivemate.app.ui.Mic(ear.state.collectAsState().value == com.drivemate.app.voice.Listener.State.Listening) {
+                            if (ear.allowed) { app.voice.cancel(); ear.listen() } else askEar.launch(Manifest.permission.RECORD_AUDIO)
+                        },
                         parked = v.parked?.takeIf { p -> gpsState.estimate?.let { com.drivemate.app.ui.near(it.lat, it.lon, p.lat, p.lon) in 60.0..5_000.0 } == true &&
                             System.currentTimeMillis() - v.parkedMs < 48 * 3_600_000L },
                         onWalk = { v.parked?.let { p -> walkTo(p.copy(name = "Your car")) } },
@@ -405,11 +421,11 @@ class MainActivity : ComponentActivity() {
                         onAllowLocation = {
                             ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS))
                         },
-                        onSearch = { screen = Screen.Search },
+                        onSearch = { said = ""; screen = Screen.Search },
                         onSetHome = { screen = Screen.SetHome },
                         onSetWork = { screen = Screen.SetWork },
                         onGo = ::preview,
-                        onSettings = { screen = Screen.Settings },
+                        onSettings = { rare = false; screen = Screen.Settings },
                         onNearby = { k ->
                             val e = gpsState.here
                             if (e == null) {
@@ -424,11 +440,11 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                     )
-                    Screen.Search, Screen.SetHome, Screen.SetWork -> {
+                    Screen.Search, Screen.SetHome, Screen.SetWork, Screen.AddStop -> {
                         val mode = screen
                         SearchScreen(
-                            title = when (mode) { Screen.SetHome -> "Search for your home"; Screen.SetWork -> "Search for work"; else -> "Where to?" },
-                            recents = v.recents,
+                            title = when (mode) { Screen.SetHome -> "Search for your home"; Screen.SetWork -> "Search for work"; Screen.AddStop -> "Stop on the way"; else -> "Where to?" },
+                            recents = v.recents, start = if (mode == Screen.Search) said else "",
                             online = if (online.canSearch) { q ->
                                 val e = gps.state.value.here
                                 online.search(q, e?.lat, e?.lon)
@@ -437,9 +453,10 @@ class MainActivity : ComponentActivity() {
                                 val e = gps.state.value.here
                                 routing.search(q, e?.lat, e?.lon, v.addresses)
                             },
-                            onBack = { goHome() },
+                            onBack = { if (mode == Screen.AddStop) screen = Screen.Preview else goHome() },
                             onPick = { p ->
                                 when (mode) {
+                                    Screen.AddStop -> { stop = p; screen = Screen.Preview; wanted?.let(::plan) }
                                     Screen.SetHome -> { settings.update { it.copy(home = p) }; goHome() }
                                     Screen.SetWork -> { settings.update { it.copy(work = p) }; goHome() }
                                     else -> preview(p)
@@ -472,7 +489,20 @@ class MainActivity : ComponentActivity() {
                     Screen.Preview -> {
                         val p = preview
                         PreviewScreen(
-                            map = { m -> mapView(m, 0.5f, FloatArray(0)) },
+                            map = { m, keep -> mapView(m, 0.5f, keep) }, onRoom = { top, bottom, left -> room = Triple(top, bottom, left) },
+                            placeOf = { app.phoneMap.screenAt(it) }, moved = app.phoneMap.moved.collectAsState().value, onWhole = app.phoneMap::recentre,
+                            turns = { withContext(Dispatchers.Default) { routing.turns(v.avoid) } },
+                            // Each one plans again at once, and is the same setting as in Settings.
+                            choices = wanted?.let { to ->
+                                fun choice(label: String, on: Boolean, change: (Settings.Values) -> Settings.Values) = com.drivemate.app.ui.RouteChoice(label, on) { settings.update(change); plan(to) }
+                                listOf(
+                                    choice("Avoid tolls", v.avoidTolls) { it.copy(avoidTolls = !it.avoidTolls) },
+                                    choice("Avoid motorways", v.avoidMotorways) { it.copy(avoidMotorways = !it.avoidMotorways) },
+                                    choice("Avoid ferries", v.avoidFerries) { it.copy(avoidFerries = !it.avoidFerries) },
+                                    choice("Keep out of paid zones", v.vehicle.avoidZones) { it.copy(vehicle = it.vehicle.copy(avoidZones = !it.vehicle.avoidZones)) },
+                                )
+                            }.orEmpty(),
+                            onAddStop = { screen = Screen.AddStop }, onRemoveStop = { stop = null; wanted?.let(::plan) },
                             preview = p ?: RoutingController.Preview(wanted ?: SavedPlace("Places near you", "", 0.0, 0.0), planning = false, error = startError),
                             fromWhere = roughWords(gpsState),
                             startError = startError,
@@ -510,7 +540,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Screen.Settings -> SettingsScreen(
-                        onReplay = { screen = Screen.Replay },
+                        onReplay = { rare = true; screen = Screen.Replay }, startAdvanced = rare,
                         arrivals = remember { com.drivemate.app.data.ArrivalLog.lines(app.arrivals.read()) },
                         v = v, onChange = settings::update, offlineCard = offline,
                         mapsCard = {

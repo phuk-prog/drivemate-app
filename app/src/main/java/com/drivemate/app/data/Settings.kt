@@ -64,6 +64,8 @@ class Settings(context: Context) {
         val sunTheme: Boolean = true,
         /** Hairpins said aloud; on the screen they always are. */
         val sayBends: Boolean = true,
+        /** Speed cameras ahead, on the screen and aloud. */
+        val cameraWarnings: Boolean = true,
         val hudMirrored: Boolean = false,
         val vehicle: Vehicle = Vehicle(),
         /** Weather warnings for the route: online, so only when asked for. */
@@ -110,7 +112,7 @@ class Settings(context: Context) {
             home = place("home"), work = place("work"), recents = recents,
             driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
             cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
-            blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
+            blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), cameraWarnings = prefs.getBoolean("cameraWarnings", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
             weather = prefs.getBoolean("weather", false),
             londonNews = prefs.getBoolean("londonNews", false),
             vehicle = prefs.getString("vehicle", null)?.let { runCatching { Vehicle.fromJson(JSONObject(it)) }.getOrNull() } ?: Vehicle(),
@@ -154,7 +156,7 @@ class Settings(context: Context) {
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
             .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).put("right", s.phoneOnRight).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
             .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
-            .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("hudMirrored", v.hudMirrored)
+            .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("cameraWarnings", v.cameraWarnings).putBoolean("hudMirrored", v.hudMirrored)
             .putBoolean("weather", v.weather)
             .putBoolean("londonNews", v.londonNews)
             .putString("vehicle", v.vehicle.toJson().toString())

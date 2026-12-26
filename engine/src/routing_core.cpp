@@ -1357,8 +1357,9 @@ struct RoutingCore::Impl {
       size_t best = 0;
       double off = 400.0;
       // (There are a few dozen in the country.)
-      for (size_t k = 0; k < usual.points.size(); k += 5)
-        if (const double d = dist(usual.points[k], x.place); d < off) off = d, best = k;
+      for (size_t k = 0; k < usual.points.size(); ++k)
+        if (std::fabs(usual.points[k].lat - x.place.lat) > 0.0037) continue;  // 400 m: nearly all of them, without the sum
+        else if (const double d = dist(usual.points[k], x.place); d < off) off = d, best = k;
       if (off >= 400.0 || !openFor(x.hours, o, usual.elapsedS[best], usual.elapsedS[best])) continue;
       Hop h;
       h.turn = static_cast<int32_t>(i);

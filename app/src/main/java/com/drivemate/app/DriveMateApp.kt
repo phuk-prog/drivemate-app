@@ -116,7 +116,7 @@ class DriveMateApp : Application() {
             reviews.all.collect { Navigation.setAnswers(reviews.answers()) }
         }
         scope.launch { updates.watch() }
-        scope.launch { settings.values.collect { voice.muted = !it.voice; voice.sayBends = it.sayBends } }
+        scope.launch { settings.values.collect { voice.muted = !it.voice; voice.sayBends = it.sayBends; voice.cameras = it.cameraWarnings } }
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
         var gpsOffSaid = false
@@ -264,7 +264,7 @@ class DriveMateApp : Application() {
         val e = gps.state.value.estimate ?: return "Waiting for your position"
         val road = routing.drive.value?.ui?.value?.state?.roadName.orEmpty()
         mistakes.add(com.drivemate.app.data.MapMistakes.Mistake(kind, road, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 1.5 && !it.isNaN() }, System.currentTimeMillis(), routing.core.mapDate))
-        return "Marked. It is in Settings when you are parked"
+        return "Marked. It is in Settings, under Advanced, when you are parked"
     }
 
     /** Puts the stops in the quickest order; what came of it, in words. */

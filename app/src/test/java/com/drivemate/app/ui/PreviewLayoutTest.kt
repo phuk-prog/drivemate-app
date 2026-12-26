@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.routing.RoutingController
 import com.drivemate.app.ui.theme.DriveMateTheme
+import androidx.compose.ui.test.assertIsOn
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,12 +41,12 @@ class PreviewLayoutTest {
     }
 
     private fun assertNoGoButton() =
-        assertTrue("Go must not show without a route", rule.onAllNodesWithText("Go").fetchSemanticsNodes().isEmpty())
+        assertTrue("Go must not show without a route", rule.onAllNodesWithText("GO").fetchSemanticsNodes().isEmpty())
 
     @Composable
     private fun preview(planning: Boolean, error: String?) =
         PreviewScreen(
-            map = { Box(it) },
+            map = { m, _ -> Box(m) },
             preview = RoutingController.Preview(to = to, plan = null, planning = planning, error = error),
             startError = null,
             onSelect = {},
@@ -77,11 +79,28 @@ class PreviewLayoutTest {
         rule.assertNoSidewaysOverflow("preview no route ${w}x$h")
     }
 
+    /** No way without a ferry: the switch that says so must still be there to take back. */
+    @Test fun noRoute_canStillBeChanged() {
+        var tolls = 0
+        var stop = 0
+        setScreen(360, 640) {
+            PreviewScreen(map = { m, _ -> Box(m) }, preview = RoutingController.Preview(to = to, error = "No route", planning = false), startError = null, onSelect = {}, onGo = {}, onBack = {},
+                choices = listOf(RouteChoice("Avoid tolls", true) { tolls++ }, RouteChoice("Avoid ferries", true) {}), onAddStop = { stop++ })
+        }
+        rule.onNodeWithText("Avoid tolls").assertIsOn().performClick()
+        rule.onNodeWithText("Add stop").performClick()
+        assertEquals(1 to 1, tolls to stop)
+        rule.onNodeWithText("Avoid ferries").assertDoesNotExist()
+        rule.onNodeWithText("Options").performClick()
+        rule.onNodeWithText("Avoid ferries").assertIsDisplayed()
+        assertNoGoButton()
+    }
+
     @Test fun back_callsOnBack() {
         var back = 0
         setScreen(360, 800) {
             PreviewScreen(
-                map = { Box(it) },
+                map = { m, _ -> Box(m) },
                 preview = RoutingController.Preview(to = to, plan = null, planning = true),
                 startError = null, onSelect = {}, onGo = {}, onBack = { back++ },
             )

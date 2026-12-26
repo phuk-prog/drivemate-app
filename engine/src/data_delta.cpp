@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "dm/gzip_same.hpp"
+#include "dm/map/slim.hpp"
 #include "dm/map/pmtiles.hpp"
 #include "dm/routing_core.hpp"  // RoutingError
 
@@ -1442,13 +1443,13 @@ std::vector<uint8_t> directory(const std::vector<std::array<uint64_t, 4>>& rows)
 
 }  // namespace
 
-void rewritePack(const std::string& from, const std::string& to) {
+void rewritePack(const std::string& from, const std::string& to, bool slim) {
   const Mapped f(from);
   const Pack p = readPack(f);
   std::vector<uint64_t> tileAt(p.pieces.size()), tileSize(p.pieces.size());
   std::vector<uint8_t> tiles;
   for (size_t i = 0; i < p.pieces.size(); ++i) {
-    const std::string t = content(f, p, i);
+    const std::string t = slim ? map::slimTile(content(f, p, i)) : content(f, p, i);
     const auto z = gzipSame(raw(t), t.size());
     tileAt[i] = tiles.size();
     tileSize[i] = z.size();

@@ -52,14 +52,14 @@ std::string walkFile(const std::string& path, const std::vector<Path>& paths, co
 // A grid of streets 400 m apart; a park in the middle square with a path across it, and a motorway along the south.
 std::unique_ptr<dm::RoutingCore> streets() {
   std::vector<dmtest::TinyNode> nodes;
-  for (int r = 0; r < 6; ++r)
-    for (int c = 0; c < 6; ++c) nodes.push_back({r * 10 + c + 1, 51.5 + r * 0.0036, -1.0 + c * 0.0058});
+  for (int r = 0; r < 7; ++r)
+    for (int c = 0; c < 7; ++c) nodes.push_back({r * 10 + c + 1, 51.5 + r * 0.0036, -1.0 + c * 0.0058});
   std::vector<dmtest::TinyRoad> roads;
   int64_t way = 100;
-  for (int r = 0; r < 6; ++r)
-    for (int c = 0; c < 6; ++c) {
-      if (c < 5) roads.push_back({way++, {r * 10 + c + 1, r * 10 + c + 2}, r == 0, 48, r == 0 ? 1 : 0});
-      if (r < 5) roads.push_back({way++, {r * 10 + c + 1, r * 10 + c + 11}});
+  for (int r = 0; r < 7; ++r)
+    for (int c = 0; c < 7; ++c) {
+      if (c < 6) roads.push_back({way++, {r * 10 + c + 1, r * 10 + c + 2}, r == 0, 48, r == 0 ? 1 : 0});
+      if (r < 6) roads.push_back({way++, {r * 10 + c + 1, r * 10 + c + 11}});
     }
   return dm::RoutingCore::open(dmtest::tinyCore("/tmp/dm_test_streets.dmcore", nodes, roads));
 }

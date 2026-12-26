@@ -71,7 +71,7 @@ fun MapMistakesCard(road: String?, moving: Boolean, saved: Int, onSave: (String)
             Text("$saved saved. Sending shares each place and time with whoever you choose.", color = c.textMuted, fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = onSend, modifier = Modifier.heightIn(min = 48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) { Text("Send") }
+                    colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction)) { Text("Send") }
                 TextButton(onClick = { if (armed) { onClear(); last = null }; armed = !armed }) { Text(if (armed) "Tap again to clear" else "Clear", color = c.route) }
             }
         }

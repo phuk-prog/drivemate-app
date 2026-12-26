@@ -17,7 +17,7 @@ class MapFeed {
     private var alternatives: List<DoubleArray>? = null
     private var traffic = DoubleArray(0)
     private var roadTraffic = DoubleArray(0)
-    private var overview: Triple<List<DoubleArray>, Float, Float>? = null
+    private var overview: Pair<List<DoubleArray>, FloatArray>? = null
     private var car: (MapEngine) -> Unit = {}
 
     @Synchronized
@@ -33,7 +33,7 @@ class MapFeed {
         m.setAlternatives(alternatives)
         m.setTraffic(traffic)
         m.setRoadTraffic(roadTraffic)
-        overview?.let { (r, t, b) -> m.showRoutes(r, t, b) } ?: m.follow()
+        overview?.let { (r, f) -> m.showRoutes(r, f[0], f[1], f[2]) } ?: m.follow()
         car(m)
     }
 
@@ -110,9 +110,9 @@ class MapFeed {
     }
 
     @Synchronized
-    fun showRoutes(routes: List<DoubleArray>, topFrac: Float, bottomFrac: Float) {
-        overview = Triple(routes, topFrac, bottomFrac)
-        maps.forEach { it.showRoutes(routes, topFrac, bottomFrac) }
+    fun showRoutes(routes: List<DoubleArray>, topFrac: Float, bottomFrac: Float, leftFrac: Float = 0f) {
+        overview = routes to floatArrayOf(topFrac, bottomFrac, leftFrac)
+        maps.forEach { it.showRoutes(routes, topFrac, bottomFrac, leftFrac) }
     }
 
     @Synchronized

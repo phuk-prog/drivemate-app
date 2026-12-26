@@ -44,7 +44,7 @@ def read_png(path):
 
 
 w, h, bpp, rows = read_png(sys.argv[1])
-land = [(0xF1, 0xEE, 0xE8), (0x0E, 0x1A, 0x2B)]
+land = [(0xF1, 0xF4, 0xF8), (0x0B, 0x13, 0x2B)]
 hits = total = 0
 colours = set()
 for y in range(0, h, 4):
