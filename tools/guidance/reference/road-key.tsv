@@ -4,8 +4,9 @@
 # Every junction the app missed was looked at again, larger. Nine first readings were wrong or against the rules and
 # were put right: 1, 11, 28, 73, 90, 95, 210, 240, 251. The ones the app had right were not looked at again.
 # Lines 201 on were read after the app was fixed for the first set.
+# Lines 1, 52 and 238: since the map of 24 Dec 2026 their long journeys go another way, so each has a short one of its own.
 # n	kind	road	lat	lon	journey	total	ours	need	photo day	photos
-1	stay: lane leaves or opens	M3	51.353453	-0.686715	23-long-portsmouth-milton-keynes-22	5	R3	yes	2025-07-05	2617970409,2617970329,2617970361
+1	stay: lane leaves or opens	M3	51.353453	-0.686715	key-m3-j3	5	R3	yes	2025-07-05	2617970409,2617970329,2617970361
 2	stay: lane leaves or opens	A1(M)	54.303889	-1.569900	3-long-sheffield-glasgow-2	3	R2	yes	2025-05-30	2572662489,2572662441,2572662393
 3	stay: lane leaves or opens	M20	51.092641	1.092786	266-rural-45	5	R3	yes	2019-04-19	1293570421,1293570293,1293570097
 5	stay: lane leaves or opens	M2	51.379969	0.471325	1101-rural-20	4	R3	yes	2025-05-21	2569231513,2569231529,2569231417
@@ -51,7 +52,7 @@
 49	stay: simple exit	M60	53.430030	-2.297825	21-long-manchester-reading-20	?	?	no	2022-08-20	1578667993,1578667961,1578667897
 50	stay: simple exit	M62	53.709175	-1.401632	893-long-bolton-lincoln-32	?	?	no	2025-05-11	2567172313,2567172281,2567172217
 51	stay: simple exit	M2	51.341846	0.612637	1101-rural-20	?	?	no	2025-05-21	2569500345,2569500313,2569500201
-52	stay: simple exit	M11	51.746838	0.140649	576-long-york-brighton-15	?	?	no	2025-05-19	2568811417,2568811385,2568811353
+52	stay: simple exit	M11	51.746838	0.140649	key-m11-j7	?	?	no	2025-05-19	2568811417,2568811385,2568811353
 53	take the exit	M25	51.682864	0.109672	827-rural-46	4	L1	yes	2025-07-07	2618639097,2618639049,2618638953
 55	take the exit	M8	55.848891	-4.304779	79-city-glasgow-2	?	L1	either	2022-05-30	1504318729,1504318681,1504318601
 56	take the exit	M25	51.405452	-0.539558	296-rural-75	?	L2	yes	2022-06-23	1538178745,1538178393,1538178217
@@ -110,7 +111,7 @@
 235	take the exit	M6	53.426214	-2.556627	60-long-swansea-bolton-59	?	L1	yes	2026-05-26	2629826963,2629826961,2629826956
 236	take the exit	M6	52.830853	-2.144379	461-fresh-160	?	L1	yes	2025-06-07	2574844713,2574844681,2574844617
 237	take the exit	M6	53.309792	-2.410835	25-long-bristol-manchester-24	4	L1	yes	2025-07-17	2620459689,2620459691,2620459682
-238	take the exit	M25	51.378979	-0.511662	16-long-leeds-brighton-15	5	L2	yes	2025-07-05	2617979289,2617979193,2617979209
+238	take the exit	M25	51.378979	-0.511662	key-m25-j11	5	L2	yes	2025-07-05	2617979289,2617979193,2617979209
 239	take the exit	M80	55.940448	-4.019887	823-rural-42	?	L1	either	2022-05-02	1484588025,1484587945
 240	take the exit	M1	52.704220	-1.291966	17-long-inverness-leicester-16	4	L1	either	2021-12-14	1396581309,1396581273,1396581261
 242	take the exit	M62	53.698753	-1.275375	893-long-bolton-lincoln-32	?	L1	either	2025-05-11	2567177577,2567177545,2567177481

@@ -621,7 +621,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   if (route.points.size() < 2 || route.ways.size() + 1 != route.points.size() ||
       route.nodeIds.size() != route.points.size())
     throw RoutingError("Route is incomplete");
-  Ctx c{route, tags, {}, {}};
+  Ctx c{route, tags, {}, {}, nullptr, {}, {}};
   c.roadside = roadside;
   const size_t n = route.points.size();
   c.d.assign(n, 0.0);
