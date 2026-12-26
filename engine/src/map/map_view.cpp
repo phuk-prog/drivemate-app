@@ -6,6 +6,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <deque>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -237,6 +238,9 @@ struct MapView::Impl {
   GLuint arrowVao = 0, arrowVbo = 0, arrowIbo = 0;
   GLsizei arrowCount = 0;
   bool arrowDirty = false;
+  GLuint deckVao = 0, deckVbo = 0, deckIbo = 0;
+  DeckMesh deck;  // under stateMutex
+  bool deckDirty = false;
   // Live traffic on the route: [0] slow (orange), [1] stopped (dark red).
   GLuint trafficVao[kLevels] = {}, trafficVbo[kLevels] = {}, trafficIbo[kLevels] = {};
   GLsizei trafficCount[kLevels] = {};
@@ -295,12 +299,12 @@ struct MapView::Impl {
       glDeleteProgram(line.id);
       glDeleteProgram(route.id);
       glDeleteProgram(haze.id);
-      GLuint vaos[] = {quadVao, carVao, routeVao, altVao, arrowVao, trafficVao[0], trafficVao[1], trafficVao[2], roadsVao[0], roadsVao[1], roadsVao[2]};
-      glDeleteVertexArrays(9, vaos);
-      GLuint bufs[] = {quadVbo, carVbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo,
+      GLuint vaos[] = {quadVao, carVao, routeVao, altVao, arrowVao, deckVao, trafficVao[0], trafficVao[1], trafficVao[2], roadsVao[0], roadsVao[1], roadsVao[2]};
+      glDeleteVertexArrays(static_cast<GLsizei>(std::size(vaos)), vaos);
+      GLuint bufs[] = {quadVbo, carVbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo, deckVbo, deckIbo,
                        trafficVbo[0], trafficVbo[1], trafficVbo[2], trafficIbo[0], trafficIbo[1], trafficIbo[2],
                        roadsVbo[0], roadsVbo[1], roadsVbo[2], roadsIbo[0], roadsIbo[1], roadsIbo[2]};
-      glDeleteBuffers(16, bufs);
+      glDeleteBuffers(static_cast<GLsizei>(std::size(bufs)), bufs);
     }
   }
 
@@ -420,6 +424,9 @@ struct MapView::Impl {
     glGenVertexArrays(1, &arrowVao);
     glGenBuffers(1, &arrowVbo);
     glGenBuffers(1, &arrowIbo);
+    glGenVertexArrays(1, &deckVao);
+    glGenBuffers(1, &deckVbo);
+    glGenBuffers(1, &deckIbo);
     glBindVertexArray(0);
     glReady = true;
   }
@@ -492,7 +499,21 @@ struct MapView::Impl {
       for (int k = 0; k < kLevels; ++k) trafficCount[k] = uploadLine(trafficVao[k], trafficVbo[k], trafficIbo[k], trafficVerts[k], trafficIdx[k]);
     if (roadsDirty)
       for (int k = 0; k < kLevels; ++k) roadsCount[k] = uploadLine(roadsVao[k], roadsVbo[k], roadsIbo[k], roadsVerts[k], roadsIdx[k]);
-    routeDirty = altDirty = arrowDirty = trafficDirty = roadsDirty = false;
+    if (deckDirty) {
+      std::vector<uint32_t> all;
+      for (const auto& part : deck.idx) all.insert(all.end(), part.begin(), part.end());
+      glBindVertexArray(deckVao);
+      glBindBuffer(GL_ARRAY_BUFFER, deckVbo);
+      glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(deck.verts.size() * sizeof(DeckVertex)), deck.verts.data(), GL_STATIC_DRAW);
+      glEnableVertexAttribArray(0);
+      glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(DeckVertex), nullptr);
+      glEnableVertexAttribArray(1);
+      glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(DeckVertex), reinterpret_cast<void*>(2 * sizeof(float)));
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, deckIbo);
+      glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(all.size() * 4), all.data(), GL_STATIC_DRAW);
+      glBindVertexArray(0);
+    }
+    routeDirty = altDirty = arrowDirty = deckDirty = trafficDirty = roadsDirty = false;
   }
 
   // The building driven to: looked for once, when it is near enough to see.
@@ -575,7 +596,7 @@ struct MapView::Impl {
     bool dirty;
     {
       std::lock_guard<std::mutex> l(stateMutex);
-      dirty = routeDirty || altDirty || arrowDirty || trafficDirty || roadsDirty;
+      dirty = routeDirty || altDirty || arrowDirty || deckDirty || trafficDirty || roadsDirty;
     }
     if (dirty) uploadRoutes();
     lookForTarget(cam, srcs);
@@ -767,6 +788,28 @@ struct MapView::Impl {
     }
   }
 
+  // The road before the junction lane by lane, over the route's line: a lane is as wide as it is, but never too narrow to see its arrow.
+  void drawDeck(const Camera& cam, bool day) {
+    std::lock_guard<std::mutex> l(stateMutex);
+    const float alpha = static_cast<float>(std::clamp((cam.zoom - kDeckZoom) / 0.5, 0.0, 1.0));
+    if (deck.verts.empty() || alpha <= 0) return;
+    const double perM = cam.worldSize / (40075016.7 * std::cos(deck.origin.lat * kPi / 180));
+    Mat4 m = multiply(cam.matrix, translateMatrix(Camera::mercX(deck.origin.lon) * cam.worldSize, Camera::mercY(deck.origin.lat) * cam.worldSize, 0));
+    m = multiply(m, scaleMatrix(perM, perM, 1));
+    glUseProgram(line.id);
+    setMatrix(line.matrix, m);
+    glUniform1f(line.half, static_cast<float>(std::max(3.4, 13.0 * density / perM)));
+    glBindVertexArray(deckVao);
+    const Rgba colours[DeckMesh::kParts] = {rgb(day ? 0x5B6675 : 0x34415A), rgb(day ? 0x2F7BFF : 0x3D8BFF), rgb(0xFFFFFF),
+                                            rgb(day ? 0xE4EAF2 : 0xB9C6DA), rgb(0xFFFFFF)};
+    size_t first = 0;
+    for (int k = 0; k < DeckMesh::kParts; ++k) {
+      setColor(line.color, colours[k], alpha);
+      glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(deck.idx[k].size()), GL_UNSIGNED_INT, reinterpret_cast<void*>(first * 4));
+      first += deck.idx[k].size();
+    }
+  }
+
   void drawRoute(const Camera& cam, Theme th) {
     double ox, oy, ax, ay, tx, ty, prog;
     {
@@ -798,6 +841,7 @@ struct MapView::Impl {
       drawLine(cam, trafficVao[k], trafficCount[k], ox, oy, prog, fillPx, rgb(day ? 0x1546B8 : 0x0A2E7A), f,
                rgb(day ? 0x8E99A8 : 0x2A3A55), rgb(day ? 0xB7C0CC : 0x4A5A78), k == kClosed);
     }
+    drawDeck(cam, day);
     if (arrowCount) {
       // White with a near-black navy edge, on top of the route: clear on white roads too.
       const Rgba edge = rgb(0x0B1B33), white = rgb(0xFFFFFF);
@@ -1072,6 +1116,12 @@ void MapView::setTurnArrow(const std::vector<LatLon>& pts) {
   d_->arrowDirty = true;
 }
 
+void MapView::setLaneDeck(const DeckMesh& deck) {
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->deck = deck;
+  d_->deckDirty = true;
+}
+
 void MapView::setTraffic(const std::vector<TrafficLine>& lines) {
   std::vector<RouteVertex> verts[kLevels];
   std::vector<uint32_t> idx[kLevels];
@@ -1150,6 +1200,7 @@ void MapView::contextLost() {
   d.routeDirty = true;
   d.altDirty = true;
   d.arrowDirty = true;
+  d.deckDirty = true;
   d.trafficDirty = true;
   d.roadsDirty = true;
 }

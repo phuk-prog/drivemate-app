@@ -69,7 +69,7 @@ class WholeDriveTest {
             while (System.currentTimeMillis() < end && r.preview.value.let { it?.plan == null || it.traffic.size < it.plan.options.size }) Thread.sleep(20)
             val p = r.preview.value!!
             assertEquals("traffic on every route offered", p.plan!!.options.size, p.traffic.size)
-            assertNull(r.startDrive(Voice(app), 0) { _, _ -> })
+            assertNull(r.startDrive(Voice(app), 0) { _, _, _ -> })
             val d: DriveController = r.drive.value!!
 
             val pts = d.routePoints()

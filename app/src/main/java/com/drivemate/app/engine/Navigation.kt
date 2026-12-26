@@ -267,6 +267,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** Cameras, lights, bumps and the destination on the route: map marker kind and metres along it, in pairs. */
     fun routeMarkers(): DoubleArray = nativeRouteMarkers(handle)
 
+    /** The lanes to draw on the road before its junctions, for [com.drivemate.app.map.MapFeed.setRoute]. */
+    fun routeLanes(): ByteArray = nativeRouteLanes(handle)
+
     // Two fields from the engine: the arrows, and "0", "1through" (will do) or "2through" (best) for each lane.
     private fun readLanes(arrows: String, use: String): Lanes {
         if (arrows.isEmpty()) return Lanes(emptyList(), emptyList())
@@ -378,6 +381,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeSetIncidents(handle: Long, laid: DoubleArray)
     private external fun nativeSetDelays(handle: Long, theirs: DoubleArray, starts: IntArray, ends: IntArray, delays: DoubleArray, total: Double, along: Double)
     private external fun nativeRouteMarkers(handle: Long): DoubleArray
+    private external fun nativeRouteLanes(handle: Long): ByteArray
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)

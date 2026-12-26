@@ -107,7 +107,7 @@ class LiveRoutingTest {
         while (r.preview.value?.planning != false && System.currentTimeMillis() < until) Thread.sleep(10)
         assertNotNull("a route", r.preview.value?.plan)
         Thread.sleep(500) // the questions online have their answer, or none
-        assertNull(r.startDrive(Voice(app), 0) { _, _ -> })
+        assertNull(r.startDrive(Voice(app), 0) { _, _, _ -> })
         val d = r.drive.value!!
         val pts = d.routePoints()
         val heading = Math.toDegrees(Math.atan2((pts[3] - pts[1]) * Math.cos(Math.toRadians(pts[0])), pts[2] - pts[0]))

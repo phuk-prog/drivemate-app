@@ -12,6 +12,7 @@ class MapFeed {
     private var files: List<File> = emptyList()
     private var route: DoubleArray? = null
     private var markers = DESTINATION_ONLY
+    private var lanes = ByteArray(0)
     private var nextRoad = ""
     private var alternatives: List<DoubleArray>? = null
     private var traffic = DoubleArray(0)
@@ -25,6 +26,7 @@ class MapFeed {
         m.loadFiles(files)
         m.setRoute(route)
         m.setMarkers(if (route == null) DoubleArray(0) else markers)
+        m.setLanes(lanes)
         m.setNextRoad(nextRoad)
         m.setTarget(target.first, target.second)
         m.setAlternatives(alternatives)
@@ -46,14 +48,16 @@ class MapFeed {
     }
 
     @Synchronized
-    fun setRoute(latLon: DoubleArray?, marks: DoubleArray = DESTINATION_ONLY) {
+    fun setRoute(latLon: DoubleArray?, marks: DoubleArray = DESTINATION_ONLY, lanesOnRoad: ByteArray = ByteArray(0)) {
         route = latLon
+        lanes = lanesOnRoad
         markers = marks
         nextRoad = ""
         traffic = DoubleArray(0)
         maps.forEach {
             it.setRoute(latLon)
             it.setMarkers(if (latLon == null) DoubleArray(0) else marks)
+            it.setLanes(lanes)
         }
     }
 

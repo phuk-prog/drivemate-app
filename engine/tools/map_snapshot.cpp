@@ -262,6 +262,14 @@ int main(int argc, char** argv) {
           if (!slip && turn->leaveAtM > turn->atM) in.nextTurnEndM = turn->leaveAtM;
           in.closeUp = slip;
         }
+        double deckEnd = -1;
+        for (const auto& d : g.decks) {
+          std::printf("lanes drawn %.0f to %.0f m: %zu\n", d.fromM, d.toM, d.lanes.arrows.size());
+          if (deckEnd < 0 && d.toM > drive && d.fromM - drive < 400) {
+            view.setLaneDeck(dm::map::buildDeck(follow.routeSlice(d.fromM, d.toM), d.lanes));
+            deckEnd = d.toM;
+          }
+        }
         dm::map::FollowPose pose;
         for (int k = 0; k < 200; ++k) {  // let the easing settle, standing still in time
           in.t = k * 0.1;
@@ -282,7 +290,8 @@ int main(int argc, char** argv) {
         if (turn && turn->atM - drive < 500) {
           const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
           const double end = std::max(turn->atM, turn->leaveAtM);
-          arrow = follow.routeSlice(turn->atM - 30 * scale, end + 22 * scale);
+          const bool lanes = deckEnd > 0 && cam.zoom > dm::map::MapView::kDeckZoom + 0.25 && deckEnd < turn->atM + 5;  // as map_bridge.cpp
+          arrow = follow.routeSlice(lanes ? std::max(turn->atM - 30 * scale, deckEnd - 3) : turn->atM - 30 * scale, end + 22 * scale);
           view.setTurnArrow(arrow);
           add(dm::map::MarkerKind::NextRoad, end + 70 * scale, turn->road);
         }

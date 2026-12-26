@@ -62,6 +62,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
         nativeSetMarkers(handle, IntArray(n) { pairs[2 * it].toInt() }, DoubleArray(n) { pairs[2 * it + 1] })
     }
 
+    /** The lanes to draw on the road before the junctions of the route just set ([com.drivemate.app.engine.Navigation.routeLanes]). */
+    fun setLanes(lanes: ByteArray) = nativeSetLanes(handle, lanes)
+
     /** The road after the next turn, shown on a plate there; "" for none. */
     fun setNextRoad(name: String) = nativeSetNextRoad(handle, name.toByteArray(Charsets.UTF_8))
 
@@ -194,6 +197,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
     @JvmStatic private external fun nativeSetTheme(h: Long, theme: Int)
         @JvmStatic private external fun nativeSetRoute(h: Long, latLon: DoubleArray?)
         @JvmStatic private external fun nativeSetMarkers(h: Long, kinds: IntArray, along: DoubleArray)
+        @JvmStatic private external fun nativeSetLanes(h: Long, utf8: ByteArray)
         @JvmStatic private external fun nativeSetNextRoad(h: Long, utf8: ByteArray)
         @JvmStatic private external fun nativeUpdateCar(
             h: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, onRoute: Boolean, along: Double,

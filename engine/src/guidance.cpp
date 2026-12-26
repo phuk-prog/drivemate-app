@@ -649,6 +649,29 @@ std::string ordinal(int n) {
   return std::to_string(n) + suffix;
 }
 
+namespace {
+void addDeck(const Ctx& c, Guidance& g, size_t point, const LaneHint& lanes) {
+  constexpr double kMost = 140.0, kLeast = 30.0;
+  const size_t n = lanes.arrows.size();
+  if (point == 0 || n < 2 || lanes.use.size() != n) return;
+  if (std::count(lanes.use.begin(), lanes.use.end(), true) == 0) return;
+  const auto painted = c.paintedUpTo(point);
+  if (painted.lanes.empty() || static_cast<size_t>(std::count(painted.lanes.begin(), painted.lanes.end(), '|')) + 1 != n) return;
+  const double end = c.d[painted.until];
+  if (c.d[point] - end > 25.0) return;  // painted for something before the junction
+  size_t from = painted.until;
+  while (from > 0 && end - c.d[from] < kMost) {
+    const Tags& t = *c.piece[from - 1];
+    if (!isOneway(t) || isRoundabout(t) || c.lanesOn(from - 1) != painted.lanes || t.get("lanes") != std::to_string(n)) break;
+    --from;
+  }
+  const double start = std::max(c.d[from], end - kMost);
+  if (end - start < kLeast) return;
+  if (!g.decks.empty() && std::fabs(g.decks.back().toM - end) < 1.0) return;
+  g.decks.push_back({start, end, lanes});
+}
+}  // namespace
+
 Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destination,
                        const JunctionSource* junctions, const Roadside* roadside) {
   if (route.points.size() < 2 || route.ways.size() + 1 != route.points.size() ||
@@ -1463,6 +1486,10 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   std::vector<Span> turns;
   for (const Step& st : g.steps) turns.push_back({st.atM, std::max(st.atM, st.leaveAtM)});
   g.bends = bendsOn(route.points, g.pointAtM, turns);
+  for (const Step& s : g.steps) addDeck(c, g, static_cast<size_t>(std::max(0, s.point)), s.lanes);
+  for (const LanePass& p : g.passes)
+    if (p.ring == 0) addDeck(c, g, static_cast<size_t>(p.point), p.lanes);
+  std::sort(g.decks.begin(), g.decks.end(), [](const LaneDeck& a, const LaneDeck& b) { return a.toM < b.toM; });
   return g;
 }
 
