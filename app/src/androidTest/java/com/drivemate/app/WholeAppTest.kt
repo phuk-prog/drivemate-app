@@ -19,7 +19,7 @@ import androidx.car.app.testing.TestScreenManager
 import androidx.car.app.testing.navigation.TestNavigationManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -74,6 +74,8 @@ class WholeAppTest {
                 tools.uiAutomation.grantRuntimePermission(app.packageName, "android.permission.$p")
         }
     }
+    // v2: work that ends in the background comes back through the test's clock, as it comes back to the main thread in the real app. The
+    // older rule went on where it ended, and now and then laid out the screen on a background thread.
     @get:Rule(order = 1) val rule = createAndroidComposeRule<MainActivity>()
 
     private fun <T> main(what: () -> T): T {
@@ -248,10 +250,10 @@ class WholeAppTest {
         rule.waitForIdle()
         score("App: Fuel with no position yet says why nothing happens") {
             rule.onNodeWithText("Fuel").performClick(); rule.waitForIdle()
-            wait("why") { shows("Waiting for your position") }
+            wait("why") { shows("Finding your position. Go near a window, or turn on Wi-Fi.") }
             tap("Back"); wait("Home again") { has("Drive to Home") }
         }
-        score("App: Drive to Home with no position yet says why") { tap("Drive to Home"); wait("why") { shows("Waiting for your position") } }
+        score("App: Drive to Home with no position yet says why") { tap("Drive to Home"); wait("why") { shows("Finding your position. Go near a window, or turn on Wi-Fi.") } }
     }
 
     // --- The car's screen.
