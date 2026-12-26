@@ -117,6 +117,29 @@ class LiveRoutingTest {
         return d to e
     }
 
+    @Test fun a_queue_is_on_the_line_of_the_drive_only_with_live_traffic() {
+        val app = installed()
+        val r = RoutingController(app, CoroutineScope(Dispatchers.Unconfined), Online({ "" }, { "" }))
+        try {
+            val (d, e) = drive(r, app)
+            val quiet = d.ui.value.rail!!
+            assertTrue("the car has only just left: ${quiet.car}", quiet.car in 0.0..0.2)
+            assertTrue("no traffic known, none shown", quiet.marks.all { it.camera })
+            val pts = d.routePoints()
+            val n = pts.size / 2
+            d.setTraffic(pts, TrafficResult(600.0, 120.0, 300.0, pts, intArrayOf(n / 2), intArrayOf(n * 3 / 4), intArrayOf(2), doubleArrayOf(300.0)), 0.0, 2000)
+            d.onEstimate(e.copy(tSeconds = 3.0), 2000)
+            val queue = d.ui.value.rail!!.marks.single { !it.camera }
+            assertEquals(5, queue.minutes)
+            assertTrue("where it is: $queue", queue.from > 0.2 && queue.to > queue.from && queue.to < 1.0)
+            d.clearTraffic()
+            d.onEstimate(e.copy(tSeconds = 4.0), 3000)
+            assertTrue(d.ui.value.rail!!.marks.all { it.camera })
+        } finally {
+            r.close()
+        }
+    }
+
     @Test fun round_a_closed_road_only_on_a_yes() = score("Live traffic: closed road ahead, a way round is taken only on a yes") {
         val app = installed()
         val r = RoutingController(app, CoroutineScope(Dispatchers.Unconfined), Online({ "" }, { "" }))

@@ -330,6 +330,16 @@ private fun DriveCards(
     val dial: @Composable () -> Unit = { SpeedDial(ui, s, Modifier.reportBox("speed", report)) }
     val bar: @Composable (Shape, PaddingValues, Boolean) -> Unit = { shape, room, low -> TripBar(ui, s, onTrip, onSearch, onEnd, Modifier.reportBox("arrival", report), shape, room, low) }
 
+    // The whole drive on one line under the map buttons, on their side: only where it has room, and never over anything else.
+    val rail: @Composable (Modifier) -> Unit = { m ->
+        BoxWithConstraints(m, contentAlignment = if (phoneOnRight) Alignment.BottomStart else Alignment.BottomEnd) {
+            val r = ui.rail
+            if (r != null && s != null && s.onRoute && !s.arrived && !s.offRoute && !overview && maxHeight >= RAIL_LEAST)
+                RouteRail(r, Modifier.height(minOf(maxHeight, 380.dp)).reportBox("rail", report))
+            else DisposableEffect(Unit) { report("rail", null); onDispose {} }
+        }
+    }
+
     // The music is out of the way well before anything has to be done.
     val calm = s != null && (s.arrived || (!s.offRoute && !s.turnRound && s.toStepM > maxOf(300.0, ui.speedMph * 0.447 * 15)))
     val strip: @Composable (Boolean) -> Unit = { room ->
@@ -364,6 +374,12 @@ private fun DriveCards(
                 bar(if (phoneOnRight) RoundedCornerShape(topStart = 22.dp) else RoundedCornerShape(topEnd = 22.dp),
                     if (phoneOnRight) PaddingValues(bottom = bottom, end = rightIn) else PaddingValues(bottom = bottom, start = leftIn), low)
             }
+            // Side by side where a message goes under them: the line then has their height too, but no room beside an offer or a message.
+            val keys = if (mic == null) 2 else 3
+            val said = low && (ui.faster != null || ui.gpsOff || ui.gpsDenied || ui.gpsLost || ui.limitText != null || ui.weather.isNotEmpty() || nowMs < ui.newRouteUntil || mic?.listening == true)
+            val large = LocalDensity.current.fontScale
+            if (!said) rail(Modifier.align(near).then(clear).padding(top = 52.dp * (if (low) 1 else keys) + 10.dp * (if (low) 1 else keys), bottom = 58.dp * maxOf(1f, large) + 16.dp).fillMaxHeight())
+            else DisposableEffect(Unit) { report("rail", null); onDispose {} }
             Row(Modifier.align(near).then(clear), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 compass()
                 tools(low) // side by side where a message goes under them
@@ -381,7 +397,7 @@ private fun DriveCards(
                 messages(Modifier.weight(1f))
                 if (phoneOnRight) compass() else tools(false)
             }
-            Spacer(Modifier.weight(1f))
+            rail(sides.weight(1f))
             Row(sides, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 dial()
                 pill()

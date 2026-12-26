@@ -115,6 +115,31 @@ class NewFeaturesTest {
         assertEquals(listOf("Mum, Tesco, Post office", "Mum, Post office"), done)
     }
 
+    private val line = Navigation.Rail(0.12, listOf(Navigation.RailMark(true, 0.3, 0.3, 0.3, 0, 1), Navigation.RailMark(false, 0.5, 0.48, 0.6, 12, 1), Navigation.RailMark(true, 0.75, 0.75, 0.75, 0, 3)))
+    private fun drives(right: Boolean, night: Boolean) = show(ui().copy(rail = line), 412, 915, "rail-${if (right) "left" else "right"}-${if (night) "night" else "day"}", night, right)
+
+    @Test fun the_line_of_the_drive_on_the_right() {
+        drives(false, true)
+        val b = box(railWords(line))
+        assertTrue(b.width / rule.density.density <= 28.5f)
+        assertTrue("on the right", b.left > rule.onRoot().fetchSemanticsNode().boundsInRoot.width * 0.85f)
+        assertTrue("under the buttons", b.top >= box("Overview").bottom)
+    }
+    @Test fun the_line_of_the_drive_on_the_left_when_the_phone_is_on_the_right() {
+        drives(true, false)
+        assertTrue("on the left", box(railWords(line)).right < rule.onRoot().fetchSemanticsNode().boundsInRoot.width * 0.15f)
+        assertTrue("under the buttons", box(railWords(line)).top >= box("Overview").bottom)
+    }
+    @Test fun no_line_where_it_would_be_too_short_or_the_drive_is_over() {
+        show(ui().copy(rail = line), 360, 480, "rail-none")
+        assertEquals(0, rule.onAllNodesWithContentDescription(railWords(line)).fetchSemanticsNodes().size)
+    }
+    @Test fun the_line_in_words() {
+        assertEquals("12% of the way, 4 speed cameras to come, 12 min of delays", railWords(line))
+        assertEquals("50% of the way", railWords(Navigation.Rail(0.5, emptyList())))
+        assertEquals("0% of the way, 1 speed camera to come", railWords(Navigation.Rail(0.0, line.marks.take(1))))
+    }
+
     @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun head_up() {
         val mirrored = mutableListOf<Boolean>()
         rule.setContent { Box(Modifier.size(915.dp, 412.dp)) { HudScreen(ui(state.copy(toStepM = 420.0)), false, { mirrored += it }) { done += "closed" } } }
