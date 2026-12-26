@@ -85,6 +85,7 @@ class DriveMateApp : Application() {
         control = com.drivemate.app.voice.VoiceControl(this, scope)
         blocks = com.drivemate.app.routing.RoadBlocks(this)
         routing.blocked = blocks::incidents
+        routing.wantsWeather = { settings.values.value.weather }
         routing.vehicle = { settings.values.value.vehicle }
         scope.launch(Dispatchers.IO) { com.drivemate.app.engine.RoadRules.load(assets); while (!routing.core.installed()) delay(5_000); routing.bindRules() }
         com.drivemate.app.map.Heat.watch(this)
@@ -167,6 +168,7 @@ class DriveMateApp : Application() {
             routing.drive.collect { d ->
                 trafficJob?.cancel()
                 keepJob?.cancel()
+                weatherJob?.cancel()
                 if (d == null) {
                     music.stop()
                     stopService(Intent(this@DriveMateApp, NavigationService::class.java))
@@ -178,6 +180,8 @@ class DriveMateApp : Application() {
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
                 trafficJob = scope.launch { trafficLoop(d) }
                 keepJob = scope.launch { keepLoop(d, startMs) }
+                weatherJob?.cancel()
+                weatherJob = scope.launch { weatherLoop(d) }
                 if (settings.values.value.musicStrip) music.start()
             }
         }
@@ -398,6 +402,27 @@ class DriveMateApp : Application() {
                 feed.setTraffic(DoubleArray(0))
             }
             delay(5_000)
+        }
+    }
+
+    private var weatherJob: Job? = null
+
+    /** The weather ahead: at the start, every half hour, and for a new route that goes somewhere else. */
+    private suspend fun weatherLoop(d: com.drivemate.app.routing.DriveController) {
+        var askedFor: DoubleArray? = null
+        var asked = 0L
+        while (true) {
+            val s = d.ui.value.state
+            val now = SystemClock.elapsedRealtime()
+            val pts = d.routePoints()
+            val other = askedFor?.let { !it.contentEquals(pts) && TrafficLayer.newRoadM(it, pts) > 10_000 } ?: true
+            if (settings.values.value.weather && s != null && !s.arrived && s.remainingM > 3_000 && (asked == 0L || now - asked > 30 * 60_000 || (other && now - asked > 60_000))) {
+                asked = now
+                askedFor = pts
+                val w = routing.weather(pts, d.alongM(), s.remainingS)
+                if (routing.drive.value === d) d.setWeather(w)
+            } else if (!settings.values.value.weather) d.setWeather(null)
+            delay(10_000)
         }
     }
 

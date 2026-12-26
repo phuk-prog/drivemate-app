@@ -47,6 +47,8 @@ class RoutingController(
         val traffic: Map<Int, com.drivemate.app.online.TrafficResult> = emptyMap(),
         /** The driver has picked one: leave it picked. */
         val picked: Boolean = false,
+        /** Weather to know about on the way that is picked; null: not known. */
+        val weather: List<com.drivemate.app.online.Weather.Warning>? = null,
     )
 
     /** Crashes, closures and queues on the trip's roads. */
@@ -70,6 +72,18 @@ class RoutingController(
             }.getOrNull()
         } ?: return null
         return if (o.wasS - o.nowS < 30) null else o.order.map { u.stops[it] } to o.wasS - o.nowS
+    }
+
+    /** Whether the driver wants the weather on the way. Set by the app. */
+    var wantsWeather: () -> Boolean = { false }
+
+    /** The weather for the rest of a route from [fromM] on, with place names; null when it is not wanted or not to be had. */
+    suspend fun weather(route: DoubleArray, fromM: Double, seconds: Double): List<com.drivemate.app.online.Weather.Warning>? {
+        if (!wantsWeather()) return null
+        return withContext(Dispatchers.IO) {
+            val stops = com.drivemate.app.online.Weather.stops(route, fromM, seconds, System.currentTimeMillis() / 1000)
+            com.drivemate.app.online.Weather.ask(stops, vehicle().kind)?.map { it.copy(near = placeName(it.lat, it.lon)) }
+        }
     }
 
     /** What is driven. Set by the app. */
@@ -244,6 +258,12 @@ class RoutingController(
             }
             // Live traffic for each route, if the driver gave a TomTom key.
             var plan = result.plan ?: return@launch
+            launch {
+                val o = plan.options.first()
+                val w = weather(o.points, 0.0, o.seconds)
+                val cur = _preview.value
+                if (w != null && cur?.to == to) _preview.value = cur.copy(weather = w)
+            }
             if (!online.canTraffic) {
                 withContext(Dispatchers.Default) { goRound(emptyList()) }
                 return@launch

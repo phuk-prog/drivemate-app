@@ -30,7 +30,7 @@ import kotlin.concurrent.thread
  * Android Auto gives us, on its own GL thread, with road names and the speed
  * drawn on top. It has its own map (sharing the route and car through the app's feed).
  */
-class CarMap(private val car: CarContext) : SurfaceCallback {
+class CarMap(private val car: CarContext, /** Behind the steering wheel: the map and nothing on it, as Google's rules for cars ask. */ private val bare: Boolean = false) : SurfaceCallback {
     private val app = car.applicationContext as DriveMateApp
     private val engine = MapEngine(car.applicationContext)
     @Volatile private var surface: Surface? = null
@@ -38,6 +38,7 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
     @Volatile private var height = 0
     @Volatile private var dpi = 160
     @Volatile private var visible = Rect()
+    @Volatile private var stable = Rect()
     @Volatile private var running = false
     private var worker: Thread? = null
     /** Speed and limit for the corner of the car map (set from the screen). */
@@ -82,6 +83,24 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
     override fun onVisibleAreaChanged(r: Rect) {
         visible = Rect(r)
     }
+
+    /** What no button or bar of the car's will ever cover, for what must stay put. */
+    override fun onStableAreaChanged(r: Rect) {
+        stable = Rect(r)
+    }
+
+    /** Where the speed goes: inside both, so that it neither jumps nor is covered; the visible part alone when they do not agree. */
+    internal fun safe(): Rect {
+        val v = Rect(visible)
+        val both = Rect(v)
+        return if (!stable.isEmpty && both.intersect(stable) && both.width() > 150 && both.height() > 100) both else v
+    }
+
+    // The free part of the screen as it is drawn: it glides to where it now is, so that the map does not jump.
+    private var midX = Float.NaN
+    private var midY = Float.NaN
+
+    private fun glide(now: Float, to: Float) = if (now.isNaN() || Math.abs(to - now) < 0.0005f) to else now + (to - now) * 0.12f
 
     fun close() {
         stop()
@@ -128,18 +147,26 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
             engine.setLook(if (car.isDarkMode) MapEngine.Look.Night else MapEngine.Look.Day)
             val v = visible
             // The car sits low in the part of the screen the car's own controls leave free.
-            val centerY = if (v.height() > 0) (v.top + v.height() * 0.72f) / height else 0.7f
+            midY = glide(midY, if (v.height() > 0) (v.top + v.height() * 0.72f) / height else 0.7f)
+            midX = glide(midX, if (v.width() > 0) v.exactCenterX() / width else 0.5f)
+            val centerY = midY
             val r = 48 * density
-            val cx = if (v.width() > 0) v.exactCenterX() else width / 2f
+            val cx = midX * width
             val labels = engine.render(
                 this, SystemClock.elapsedRealtimeNanos() / 1e9, width, height, density, centerY,
-                floatArrayOf(cx - r, centerY * height - r, cx + r, centerY * height + r),
+                // No names under the car, nor under the car's own cards and bars.
+                if (v.isEmpty) floatArrayOf(cx - r, centerY * height - r, cx + r, centerY * height + r)
+                else floatArrayOf(cx - r, centerY * height - r, cx + r, centerY * height + r,
+                    0f, 0f, v.left.toFloat(), height.toFloat(), v.right.toFloat(), 0f, width.toFloat(), height.toFloat(),
+                    0f, 0f, width.toFloat(), v.top.toFloat(), 0f, v.bottom.toFloat(), width.toFloat(), height.toFloat()),
+                midX,
             )
-            if (labels != null) overlay.draw(labels, v, density)
+            if (labels != null) overlay.draw(labels, safe(), density)
             EGL14.eglSwapBuffers(dpy, win)
-            // About 30 frames a second is smooth in a car and kinder to the phone.
+            // About 30 frames a second is smooth in a car and kinder to the phone; fewer when it is hot or nothing moves.
+            val each = 1000L / com.drivemate.app.map.Heat.fps(engine.pace, engine.touched).coerceIn(5, 30)
             val spent = SystemClock.elapsedRealtime() - t0
-            if (spent < 33) Thread.sleep(33 - spent)
+            if (spent < each) Thread.sleep(each - spent)
         }
         overlay.release()
         EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
@@ -152,6 +179,7 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
     private inner class Overlay {
         private var bitmap: Bitmap? = null
         private var tex = 0
+        private var texFor: Bitmap? = null
         private var program = 0
         private val quad = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
             .put(floatArrayOf(-1f, -1f, 0f, 1f, 1f, -1f, 1f, 1f, -1f, 1f, 0f, 0f, 1f, 1f, 1f, 0f)).also { it.position(0) }
@@ -202,7 +230,7 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
                 c.restore()
             }
             // Speed (and the limit) in the free area's bottom-left corner.
-            if (speedMph >= 0) {
+            if (speedMph >= 0 && !bare) {
                 val x0 = (if (v.width() > 0) v.left else 0) + 12 * density
                 val y1 = (if (v.height() > 0) v.bottom else height) - 12 * density
                 val r = 26 * density
@@ -241,7 +269,8 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
         private fun upload(b: Bitmap) {
             if (program == 0) build()
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
-            GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, b, 0)
+            // The same room on the graphics chip each time: making it anew thirty times a second is what heats a phone.
+            if (texFor !== b) { GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, b, 0); texFor = b } else GLUtils.texSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, b)
             GLES30.glViewport(0, 0, width, height)
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA) // bitmaps are premultiplied

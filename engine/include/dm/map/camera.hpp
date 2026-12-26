@@ -28,6 +28,7 @@ struct Camera {
   double bearingDeg = 0;  // direction at the top of the screen, clockwise from north
   double pitchDeg = 55;   // 0 = looking straight down
   int width = 1080, height = 2400;  // pixels
+  double centerX = 0.50;  // and of the width
   double centerY = 0.70;  // where `lat, lon` appears, as a fraction of the height
   double fovDeg = 36.87;
 

@@ -76,6 +76,7 @@ fun PreviewScreen(
                         plan.options.getOrNull(preview.selected)?.firstAction?.takeIf { it.isNotBlank() }?.let {
                             Text("At the start · $it", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
+                        for (w in preview.weather.orEmpty().take(3)) Text(w.text, color = c.trafficSlow, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (fromWhere.isNotEmpty()) Text(fromWhere, color = c.textMuted, fontSize = 14.sp)
                         startError?.let { Text(it, color = c.danger, fontSize = 14.sp) }
                         Button(

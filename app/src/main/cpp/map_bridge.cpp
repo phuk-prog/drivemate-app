@@ -294,7 +294,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeContextLost(JN
 // (the caller shows a placeholder).
 JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNIEnv* env, jclass, jlong h, jdouble t,
                                                                             jint width, jint height, jfloat density,
-                                                                            jfloat centerY, jfloatArray keepClear) {
+                                                                            jfloat centerY, jfloatArray keepClear, jfloat centerX) {
   MapHolder* m = holder(h);
   dm::map::FollowPose pose;
   {
@@ -305,6 +305,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
   cam.width = width;
   cam.height = height;
   cam.centerY = centerY;
+  cam.centerX = centerX;
   if (pose.valid) {
     cam.lat = pose.pos.lat;
     cam.lon = pose.pos.lon;
