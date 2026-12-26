@@ -24,6 +24,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import com.drivemate.app.ui.theme.Brand
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.engine.Navigation.Maneuver
 import com.drivemate.app.map.RouteMarkers
@@ -347,6 +353,73 @@ class DriveLayoutTest {
         rule.onNodeWithContentDescription("Mute").performClick()
         assertEquals(1, followed)
         assertEquals(1, muted)
+    }
+
+    /** Clock, camera hole and the phone's keys, as on a real phone; the map is pink, to see where it shows. */
+    private fun edges(w: Int, h: Int, right: Boolean = false): Bitmap {
+        rule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(androidx.core.view.WindowInsetsCompat.Builder()
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, 105, 0, 0))
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), androidx.core.graphics.Insets.of(0, 0, 0, 126)).build())) {
+                DriveMateTheme(ThemeChoice.Day) { Box(Modifier.size(w.dp, h.dp)) {
+                    DriveLayout(approach, "2 Yew Street", 0L, { ended++ }, true, { muted++ }, null, { emptyList() }, { null }, follow = {}, showRoute = {}, phoneOnRight = right) {
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Magenta))
+                    }
+                } }
+            }
+        }
+        rule.waitForIdle()
+        return rule.onRoot().captureToImage().asAndroidBitmap().also { b ->
+            System.getenv("DM_SHOTS")?.let { d -> File(d, "edges-$w-$right.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        }
+    }
+    private fun pink(b: Bitmap, x: Int, y: Int) = b.getPixel(x, y) and 0xFFFFFF == 0xFF00FF
+
+    @Test fun no_strip_of_map_above_the_turn_or_under_the_trip_bar() {
+        val b = edges(412, 915)
+        val distance = rule.onNodeWithText("150 yds").fetchSemanticsNode().boundsInRoot
+        assertTrue("the words are clear of the clock", distance.top >= 105f)
+        for (x in listOf(0, 3, b.width / 2, b.width - 4, b.width - 1)) for (y in 0..distance.bottom.toInt()) assertFalse("map shows at $x, $y", pink(b, x, y))
+        val end = bounds("End drive")
+        assertTrue("the buttons are clear of the phone's keys", end.bottom <= b.height - 126)
+        for (x in listOf(0, b.width / 2, b.width - 1)) for (y in end.bottom.toInt() until b.height) assertFalse("map shows at $x, $y", pink(b, x, y))
+    }
+    @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun no_strip_of_map_sideways_on_either_side() {
+        val b = edges(915, 412, right = true)
+        val distance = rule.onNodeWithText("150 yds").fetchSemanticsNode().boundsInRoot
+        assertTrue(distance.top >= 105f)
+        for (y in 0 until b.height) if (y < distance.bottom || y > bounds("End drive").top) assertFalse("map shows at the edge, $y", pink(b, b.width - 1, y))
+        for (d in listOf("Mute", "Compass")) assertTrue("$d is clear of the clock", bounds(d).top >= 105f)
+    }
+
+    @Test fun words_and_signs_are_readable_on_the_dark_cards() {
+        fun light(c: androidx.compose.ui.graphics.Color) = c.luminance() + 0.05f
+        fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color) = maxOf(light(a), light(b)) / minOf(light(a), light(b))
+        for (m in com.drivemate.app.map.MapEngine.Look.entries) {
+            val look = DriveLook.of(m)
+            for (ground in look.card + look.strip + look.bar) for (ink in listOf(look.ink, look.quiet)) assertTrue("$m: ${contrast(ink, ground)}", contrast(ink, ground) >= 4.5f)
+            for (ink in listOf(Brand.Emerald, Brand.Amber)) assertTrue("$m: ${contrast(ink, look.bar)}", contrast(ink, look.bar) >= 4.5f)
+            for (ground in look.card + look.strip) assertTrue("$m: ${contrast(look.glow, ground)}", contrast(look.glow, ground) >= 3f)
+        }
+        // The crosses and glasses in the round buttons.
+        for (b in listOf(Brand.Cobalt, Brand.Coral)) assertTrue(contrast(androidx.compose.ui.graphics.Color.White, b) >= 3f)
+    }
+
+    @Test fun the_trip_opens_from_the_middle_of_the_bar_and_by_a_pull_up() {
+        show(approach)
+        rule.onNodeWithText("Traffic unavailable").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Trip to 2 Yew Street").assertIsDisplayed()
+    }
+    @Test fun the_trip_opens_by_a_pull_up() {
+        show(approach)
+        rule.onNodeWithText("Traffic unavailable").performTouchInput { swipeUp(centerY, centerY - 300f) }; rule.waitForIdle()
+        rule.onNodeWithText("Trip to 2 Yew Street").assertIsDisplayed()
+    }
+    @Test fun everything_to_press_is_big_enough_for_a_moving_car() {
+        show(approach)
+        for (d in listOf("Compass", "Mute", "Overview", "End drive", "Add a stop")) bounds(d).let {
+            assertTrue("$d: ${it.width} by ${it.height}", minOf(it.width, it.height) / rule.density.density >= 51.9f)
+        }
     }
 
     @Test fun one_warning_the_most_important() {
