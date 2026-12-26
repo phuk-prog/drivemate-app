@@ -16,6 +16,7 @@ add_library(dm_engine STATIC
   src/gps_filter.cpp
   src/motion_sensors.cpp
   src/route_matcher.cpp
+  src/blind_tracker.cpp
   src/road_tracker.cpp
   src/routing_core.cpp
   src/way_tags.cpp
@@ -92,7 +93,7 @@ if(DM_BUILD_TESTS)
   enable_testing()
   add_executable(dm_engine_tests
     tests/test_main.cpp
-    tests/test_geo.cpp tests/test_road_rules.cpp
+    tests/test_blind_tracker.cpp tests/test_geo.cpp tests/test_road_rules.cpp
     tests/test_uk_distance.cpp
     tests/test_gps.cpp
     tests/test_routing.cpp

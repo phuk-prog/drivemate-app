@@ -35,6 +35,9 @@ struct GpsEstimate {
   // Without GPS, on a phone whose motion sensors can tell: the speed they give and about how far off it may be. Else NaN.
   double sensedMps = kNoValue;
   double sensedSigma = kNoValue;
+  // And how far the car has turned to the right since the last fix, with how far off that may go each second (degrees).
+  double turnedDeg = kNoValue;
+  double turnedDoubt = kNoValue;
 };
 
 struct GpsFilterConfig {
@@ -105,6 +108,7 @@ class GpsFilter {
   int rejectedTotal_ = 0;
   bool started_ = false;
   MotionSensors motion_;
+  std::optional<MotionSensors::Turned> turnedAtFix_;
   double darkFromMps_ = kNoValue;  // the speed as the signal was lost
   GpsEstimate est_;
 };
