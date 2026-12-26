@@ -53,19 +53,29 @@ std::array<float, 4> markerBox(const ScreenMarker& m) {
 
 std::vector<ScreenMarker> placeMarkers(const Camera& cam, const std::vector<RouteMarker>& markers,
                                        const MarkerOptions& opt) {
-  std::vector<const RouteMarker*> order;
+  MarkerWork work;
+  placeMarkers(cam, markers, opt, work);
+  return std::move(work.out);
+}
+
+void placeMarkers(const Camera& cam, const std::vector<RouteMarker>& markers, const MarkerOptions& opt, MarkerWork& work) {
+  std::vector<const RouteMarker*>& order = work.order;
+  order.clear();
   for (const RouteMarker& m : markers) {
     const double ahead = m.alongM - opt.carAlongM;
     // The destination and the road plate stay until the car is there.
     if (ahead < (m.kind == MarkerKind::Destination ? -1e9 : 3.0) || ahead > rangeM(m.kind)) continue;
     order.push_back(&m);
   }
-  std::stable_sort(order.begin(), order.end(), [](const RouteMarker* a, const RouteMarker* b) {
+  // (The last of it, their place in the list, does what a stable sort would, without its borrowed memory.)
+  std::sort(order.begin(), order.end(), [](const RouteMarker* a, const RouteMarker* b) {
     const int pa = priority(a->kind), pb = priority(b->kind);
-    return pa != pb ? pa < pb : a->alongM < b->alongM;
+    return pa != pb ? pa < pb : a->alongM != b->alongM ? a->alongM < b->alongM : a < b;
   });
-  std::vector<ScreenMarker> out;
-  std::vector<std::array<float, 4>> taken = opt.keepClear;
+  std::vector<ScreenMarker>& out = work.out;  // written over the last frame's
+  size_t n = 0;
+  std::vector<std::array<float, 4>>& taken = work.taken;
+  taken = opt.keepClear;
   const float w = static_cast<float>(cam.width), h = static_cast<float>(cam.height);
   for (const RouteMarker* m : order) {
     const double wx = Camera::mercX(m->pos.lon) * cam.worldSize, wy = Camera::mercY(m->pos.lat) * cam.worldSize;
@@ -76,17 +86,22 @@ std::vector<ScreenMarker> placeMarkers(const Camera& cam, const std::vector<Rout
     if (dist > 4.5) continue;
     // A little smaller far away, never too small to read.
     const float shrink = static_cast<float>(std::clamp(1.3 - 0.3 * dist, 0.7, 1.0));
-    ScreenMarker s{m->kind, m->text, static_cast<float>(sx), static_cast<float>(sy),
-                   sizeDp(m->kind) * opt.density * shrink,
-                   static_cast<float>(std::clamp((4.5 - dist) / 1.0, 0.0, 1.0))};
+    if (n == out.size()) out.emplace_back();
+    ScreenMarker& s = out[n];
+    s.kind = m->kind;
+    s.text = m->text;
+    s.x = static_cast<float>(sx);
+    s.y = static_cast<float>(sy);
+    s.size = sizeDp(m->kind) * opt.density * shrink;
+    s.alpha = static_cast<float>(std::clamp((4.5 - dist) / 1.0, 0.0, 1.0));
     const auto box = markerBox(s);
     // Wholly on screen, and clear of the cards and of what is already there.
     if (box[0] < 0 || box[1] < 0 || box[2] > w || box[3] > h) continue;
     if (std::any_of(taken.begin(), taken.end(), [&](const auto& t) { return hits(box, t); })) continue;
     taken.push_back(box);
-    out.push_back(std::move(s));
+    ++n;
   }
-  return out;
+  out.resize(n);
 }
 
 std::vector<Chevron> chevronsAhead(const std::vector<LatLon>& route, const std::vector<double>& cumM, double fromM, int count, double stepM) {

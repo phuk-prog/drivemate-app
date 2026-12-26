@@ -1,5 +1,6 @@
 package com.drivemate.app.diagnostics
 
+import com.drivemate.app.map.Tidying
 import com.drivemate.app.routing.DriveController
 import org.json.JSONObject
 import java.io.File
@@ -16,16 +17,23 @@ class DriveLog(private val dir: File, private val nowMs: () -> Long = System::cu
         val t: Double, val lat: Double, val lon: Double, val shownLat: Double, val shownLon: Double, val accuracyM: Double, val mph: Int, val limitMph: Int,
         val onRoute: Boolean, val noSignal: Boolean, val alongM: Double, val remainingM: Double, val remainingS: Double, val delayS: Double,
         val toTurnM: Double, val lanes: Int, val fps: Double, val slowestMs: Double, val heat: Int, val battery: Int, val events: List<String>,
+        val tidied: Int = 0, val heldUpMs: Int = 0, val madeKb: Int = 0, val answerMs: Double = 0.0,
     )
 
-    /** What the phone itself is doing. */
-    data class Phone(val fps: Double, val slowestMs: Double, val heat: Int, val battery: Int)
+    /** What the phone itself is doing. [memory]: its tidying so far; the log has what was new in each second. */
+    data class Phone(
+        val fps: Double, val slowestMs: Double, val heat: Int, val battery: Int, val answerMs: Double = 0.0, val memory: Tidying.Count? = null,
+    )
 
     private var out: Writer? = null
     private var startMs = 0L
     private var lastS = -1L
     private val events = ArrayList<String>()
     private var was: DriveController.Ui? = null
+    private var memoryWas: Tidying.Count? = null
+
+    /** Whether it is writing. */
+    val on @Synchronized get() = out != null
 
     fun start() {
         stop()
@@ -34,6 +42,7 @@ class DriveLog(private val dir: File, private val nowMs: () -> Long = System::cu
         startMs = nowMs()
         lastS = -1
         was = null
+        memoryWas = null
         events.clear()
         out = File(dir, "$PREFIX$startMs$ENDING").bufferedWriter()
     }
@@ -66,7 +75,15 @@ class DriveLog(private val dir: File, private val nowMs: () -> Long = System::cu
         num("al", s.alongM, 0); num("rm", s.remainingM, 0); num("rs", s.remainingS, 0); num("del", ui.trafficDelayS ?: Double.NaN, 0); num("turn", s.toStepM, 0)
         o.put("lanes", s.laneStage)
         num("fps", phone.fps, 0); num("slow", phone.slowestMs, 0)
+        num("ans", phone.answerMs, 0)
         o.put("heat", phone.heat).put("bat", phone.battery)
+        val m = phone.memory
+        val mw = memoryWas
+        if (m != null && mw != null) {
+            if (m.runs > mw.runs) o.put("gc", m.runs - mw.runs).put("gcms", m.heldUpMs - mw.heldUpMs)
+            o.put("kb", (m.madeBytes - mw.madeBytes) / 1024)
+        }
+        memoryWas = m
         if (events.isNotEmpty()) o.put("ev", org.json.JSONArray(events))
         events.clear()
         runCatching { w.write(o.toString()); w.write("\n"); if (second % 10 == 0L) w.flush() }.onFailure { stop() } // a full phone: the drive goes on, the log does not
@@ -102,6 +119,7 @@ class DriveLog(private val dir: File, private val nowMs: () -> Long = System::cu
                         o.optDouble("acc"), o.optInt("mph"), o.optInt("lim"), o.optBoolean("on"), o.optBoolean("dark"), o.optDouble("al"), o.optDouble("rm"),
                         o.optDouble("rs"), o.optDouble("del"), o.optDouble("turn"), o.optInt("lanes"), o.optDouble("fps"), o.optDouble("slow"), o.optInt("heat"),
                         o.optInt("bat", -1), (0 until (ev?.length() ?: 0)).map { ev!!.getString(it) },
+                        o.optInt("gc"), o.optInt("gcms"), o.optInt("kb"), o.optDouble("ans", 0.0),
                     )
                 }.getOrNull()
             }.toList()

@@ -72,7 +72,7 @@ row(18, "No adverts or trackers", 0, 0, float(len(bad)), True, "{:.0f} found", "
 untested(19, "99.8% of drives without a crash", "", "Not tested: needs many real drives")
 rows.append((20, "Online cost a user near nothing", MET, "$0", "No service of ours is asked; keys are the driver's own"))
 untested(21, "New map format in 70% of the time", "", "Not built: it must first show a gain")
-untested(22, "Under 2 pauses a minute from tidying memory")
+untested(22, "Under 2 pauses a minute from tidying memory", "The app counts it itself: in Settings, and in the drive log")
 untested(23, "City GPS within 3.5 m")
 row(24, "On the wrong road under 1% of the time", 1.0, 0.1, find("gpscheck.log", r"usual phone.*?on the wrong road, % of the time\s+([\d.]+)"), True, "{:.2f}%",
     "Simulated whole drives" + (lambda x: "" if x is None else f"; {x:.1f}% in the half mile round a slip road, half of those drives taking it by mistake")(find("beside.log", r"on the wrong road ([\d.]+)% of the time")), ", simulated")
