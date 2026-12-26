@@ -404,7 +404,7 @@ private fun GuidancePanel(
             val to = if (pass != null) s.toPassM else s.toStepM
             if (!ui.gpsLost && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
             if (pass != null) {
-                if (step.type != Navigation.Maneuver.Arrive) ThenRow(step, s.toStepM - s.toPassM)
+                if (step.type != Navigation.Maneuver.Arrive && pass.ring == 0) ThenRow(step, s.toStepM - s.toPassM)
                 return@Column
             }
         } else {
@@ -472,6 +472,7 @@ private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Naviga
         // What does not fit beside the distance goes under it, whole.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
             val ring = step.type == Navigation.Maneuver.Roundabout
+            if (pass != null && pass.ring > 0 && step.roundaboutExit > 0) RoundaboutIcon(step, c.onBrand, 52.dp)
             if (pass == null) when {
                 ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, c.onBrand, 52.dp)
                 gantry || !lanesShowTurn(lanes, step) -> ManeuverIcon(step.type, step.turnDeg, c.onBrand, 40.dp, step.text, step.ringArmsDeg, step.ringExitDeg)

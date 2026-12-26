@@ -645,7 +645,7 @@ std::string stageFields(const std::vector<dm::LaneStage>& stages) {
 // The lanes at junctions the route goes straight through (Guidance::passes): road, then the two lane fields.
 JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativePasses(JNIEnv* env, jobject, jlong h) {
   std::vector<std::string> v;
-  for (const dm::LanePass& p : holder(h)->nav.guidance().passes) v.push_back(p.road + "\t" + laneFields(p.lanes) + "\t" + stageFields(p.stages));
+  for (const dm::LanePass& p : holder(h)->nav.guidance().passes) v.push_back(p.road + "\t" + laneFields(p.lanes) + "\t" + stageFields(p.stages) + "\t" + std::to_string(p.ring));
   return strings(env, v);
 }
 

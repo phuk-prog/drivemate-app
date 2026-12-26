@@ -121,6 +121,7 @@ struct LanePass {
   bool say = false;
   double fromM = 0.0;  // not on the screen before here: the lanes that leave have only just begun
   std::string road;  // the road carried on along: "the A34", "Coronation Road" or ""
+  int ring = 0;      // on a roundabout, at one of its ways out: 1 stay on it, 2 leave here
 };
 
 // The lanes to show at `alongM`: those of the stage it is in, all of them when there are no stages, and null before the

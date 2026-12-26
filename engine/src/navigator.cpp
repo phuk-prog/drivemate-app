@@ -664,6 +664,11 @@ NavState Navigator::update(const GpsEstimate& raw) {
     // They take the place of the next turn on the screen, so only when they are the next thing to know.
     // Its lanes have not begun: nor does a later one's show yet.
     if (along < guidance_.passes[k].fromM) break;
+    // On the roundabout its own lanes are all there is to know.
+    if (guidance_.passes[k].ring > 0) {
+      s.passIndex = k, s.toPassM = to;
+      break;
+    }
     // Someone has to move over: as early as for a turn.
     const double share = guidance_.passes[k].say && s.road.motorway ? 1.0 : 0.5;
     if ((to <= share * laneRangeM(s.road, s.speedLimitMph) * (newStep ? 1.3 : 1.0) || passNow_ == k) && (s.stepIndex < 0 || to < s.toStepM) && !stepNear) s.passIndex = k, s.toPassM = to;

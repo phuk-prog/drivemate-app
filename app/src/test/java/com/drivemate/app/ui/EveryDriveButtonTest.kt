@@ -169,6 +169,12 @@ class EveryDriveButtonTest(private val name: String) {
 
     @Test fun looks_turn() { show(ui(state, turn)); looks("turn") }
     @Test fun looks_turn_then_camera() { show(full); looks("turn-then-camera") }
+    @Test fun looks_on_ring() {
+        val here = Navigation.Pass("", Navigation.Lanes(listOf("through", "through;right", "right"), listOf(false, true, true), listOf("", "right", "right"), listOf(false, true, true)), ring = 1)
+        show(ui(state.copy(toStepM = 0.0, passIndex = 0, toPassM = 60.0), ring).copy(passes = listOf(here)))
+        rule.onNodeWithText("Stay on the roundabout").assertIsDisplayed()
+        looks("on-ring")
+    }
     @Test fun looks_ring() { show(ui(state, ring)); looks("ring") }
     @Test fun looks_lanes() { show(ui(state, laned)); looks("lanes") }
     @Test fun looks_lanes_then() { show(ui(state.copy(thenIndex = 2, thenGapM = 100.0), laned, left)); looks("lanes-then") }

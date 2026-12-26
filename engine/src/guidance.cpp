@@ -932,6 +932,28 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         else if (!s.road.empty()) s.text += " onto " + (s.road == s.ref ? "the " + s.ref : s.road);
       }
       g.steps.push_back(s);
+      // The lanes painted on the roundabout itself: at each way out, which stay on it and which leave. Only where the map has them for
+      // that very stretch; the way round is not worked out from the lanes at the entry, because a lane may be added or lost on it.
+      for (size_t p = i + 1; p <= leave && p < n - 1; ++p) {
+        if (p == leave ? !leaves : c.choicesAt(p) <= 1) continue;
+        const auto painted = c.paintedUpTo(p);
+        if (painted.lanes.empty() || painted.until <= i || !isRoundabout(*c.piece[painted.until - 1])) continue;
+        if (const std::string beyond = c.lanesOn(p); p != leave && beyond == painted.lanes) continue;  // about a later way out
+        LanePass r;
+        r.lanes = c.lanesOut(p, norm180(c.outBearing(p) - c.inBearing(p)));
+        const auto& use = r.lanes.use;
+        if (use.empty()) continue;
+        // Round a roundabout here the way out is always on the left: the lanes that leave are the left ones and those that stay the
+        // right ones, with no exception. Arrows that come out otherwise are about something else: then nothing is shown.
+        const bool leaving = p == leave;
+        const auto split = std::find(use.begin(), use.end(), !leaving);
+        if (split == use.begin() || split == use.end() || std::find(split, use.end(), leaving) != use.end()) continue;
+        r.atM = c.d[p];
+        r.point = static_cast<int>(p);
+        r.ring = p == leave ? 2 : 1;
+        r.fromM = std::max(c.d[i] + 1.0, c.d[p] - 150.0);
+        g.passes.push_back(r);
+      }
       if (leaves) i = leave;  // the loop's ++ moves past the leaving point
       continue;
     }
