@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "dm/guidance.hpp"
+#include "dm/road_rules.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/way_tags.hpp"
 
@@ -20,6 +21,6 @@ struct RouteSummary {
   bool toll = false, ferry = false;
 };
 
-RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripConditions& conditions = {});
+RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripConditions& conditions = {}, const Vehicle& vehicle = {});
 
 }  // namespace dm

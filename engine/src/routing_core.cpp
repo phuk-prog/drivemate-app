@@ -816,8 +816,15 @@ struct RoutingCore::Impl {
   // ---------------------------------------------------------------- live trouble
   // What a road costs more than usual now, on entering it.
   int32_t extraMs(const LiveRoads& live, int32_t state) const {
+    return liveMs(live, state) + (live.ruleMs.empty() ? 0 : ruleMs(live, state));
+  }
+  int32_t liveMs(const LiveRoads& live, int32_t state) const {
     const auto it = live.extraMs.find(base(state));
     return it == live.extraMs.end() ? 0 : it->second;
+  }
+  int32_t ruleMs(const LiveRoads& live, int32_t state) const {
+    const auto it = live.ruleMs.find(base(state));
+    return it == live.ruleMs.end() ? 0 : it->second;
   }
 
   // The usual cost from the end of a state to the destination, from the hierarchy:
@@ -993,7 +1000,7 @@ struct RoutingCore::Impl {
   void priceLive(Route& r, const std::vector<int32_t>& states, const LiveRoads& live) const {
     for (size_t i = 1; i < states.size(); ++i) {
       if (live.closed.count(base(states[i]))) r.closed = true;
-      else r.liveDelayS += extraMs(live, states[i]) / 1000.0;
+      else r.liveDelayS += liveMs(live, states[i]) / 1000.0;
     }
   }
 
@@ -1328,6 +1335,69 @@ std::vector<Route> RoutingCore::routes(LatLon from, LatLon to, const RouteOption
 
 std::shared_ptr<const LiveRoads> RoutingCore::liveRoads(const std::vector<LiveLine>& lines) const {
   return impl_->liveRoads(lines);
+}
+
+uint64_t RoutingCore::stamp() const {
+  const Impl& m = *impl_;
+  uint64_t h = m.size * 1'099'511'628'211ULL;
+  for (const int32_t v : {m.segmentCount, m.pointCount, m.wayCount, m.upCount, m.downCount, m.cellEntries}) h = (h ^ static_cast<uint32_t>(v)) * 1'099'511'628'211ULL;
+  // Some of the contents too: two editions could have the same counts.
+  for (int64_t i = 0; i < 64; ++i) h = (h ^ static_cast<uint64_t>(load<int64_t>(m.wayIds + m.wayCount * i / 64 * 8))) * 1'099'511'628'211ULL;
+  return h;
+}
+
+const void* RoutingCore::identity() const { return impl_.get(); }
+
+void RoutingCore::piecesOf(const std::vector<int64_t>& ways, const std::function<void(int32_t, int64_t)>& found) const {
+  const Impl& m = *impl_;
+  // First which of the map's own way numbers are meant: then the roads can be gone through without looking anything up.
+  std::vector<bool> wanted(static_cast<size_t>(m.wayCount));
+  bool any = false;
+  for (int32_t i = 0; i < m.wayCount; ++i)
+    if (std::binary_search(ways.begin(), ways.end(), load<int64_t>(m.wayIds + int64_t(i) * 8))) wanted[static_cast<size_t>(i)] = any = true;
+  if (!any) return;
+  for (int32_t s = 0; s < m.segmentCount; ++s) {
+    const int32_t w = load<int32_t>(m.segments + int64_t(s) * kSegmentBytes + 4);
+    if (w >= 0 && w < m.wayCount && wanted[static_cast<size_t>(w)]) found(s, load<int64_t>(m.wayIds + int64_t(w) * 8));
+  }
+}
+
+std::vector<int32_t> RoutingCore::piecesNear(const std::vector<LatLon>& line) const {
+  const Impl& m = *impl_;
+  std::unordered_set<int64_t> cells;
+  std::vector<int32_t> out;
+  auto look = [&](LatLon p) {
+    const int64_t y = (javaRound(p.lat * 1e6) + 90'000'000LL) / m.cellSize, x = (javaRound(p.lon * 1e6) + 180'000'000LL) / m.cellSize;
+    for (int64_t cy = y - 1; cy <= y + 1; ++cy)
+      for (int64_t cx = x - 1; cx <= x + 1; ++cx) {
+        const int64_t key = cy << 32 | cx;
+        if (!cells.insert(key).second) continue;
+        const int32_t c = m.cell(key);
+        if (c < 0) continue;
+        for (int32_t i = m.i32(m.cellFirst, c), end = m.i32(m.cellFirst, int64_t(c) + 1); i < end; ++i) out.push_back(m.i32(m.cellSegments, i));
+      }
+  };
+  for (size_t i = 0; i + 1 < line.size(); ++i) {
+    const double d = distanceM(line[i], line[i + 1]);
+    const int n = std::max(1, static_cast<int>(d / 60.0));
+    for (int k = 0; k <= n; ++k) {
+      const double f = static_cast<double>(k) / n;
+      look({line[i].lat + (line[i + 1].lat - line[i].lat) * f, line[i].lon + (line[i + 1].lon - line[i].lon) * f});
+    }
+  }
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
+std::pair<LatLon, LatLon> RoutingCore::endsOf(int32_t piece) const {
+  const Impl& m = *impl_;
+  const int32_t first = m.firstPoint(piece);
+  return {m.point(first), m.point(first + m.length(piece) - 1)};
+}
+
+std::pair<int32_t, LatLon> RoutingCore::pieceInfo(int32_t piece) const {
+  return {impl_->realMs(piece), impl_->point(impl_->firstPoint(piece))};
 }
 
 RoutingCore::LiveCheck RoutingCore::checkLive(LatLon from, LatLon to, const RouteOptions& o) const {

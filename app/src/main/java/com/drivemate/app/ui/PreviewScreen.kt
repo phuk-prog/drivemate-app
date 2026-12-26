@@ -112,7 +112,11 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, selected: Bo
                 delayS >= 60 -> "Traffic +${(delayS / 60).roundToInt()} min"
                 else -> "Delay under 1 min"
             }
-            val notes = listOfNotNull("Road closed on this way".takeIf { o.closed }, reason(o, all).takeIf { !o.closed }, traffic, "Toll".takeIf { o.toll }, "Ferry".takeIf { o.ferry })
+            val notes = listOfNotNull("Road closed on this way".takeIf { o.closed }, reason(o, all).takeIf { !o.closed }, traffic, "Toll".takeIf { o.toll && o.charges.isEmpty() }, "Ferry".takeIf { o.ferry })
+            val over = o.limits.filter { !it.endsThere }
+            for (l in over.take(2)) Text(l.text + " on this way", color = c.danger, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (over.isEmpty()) o.limits.firstOrNull()?.let { Text(it.text, color = c.textMuted, fontSize = 14.sp) }
+            for (x in o.charges) Text(x.text, color = if (x.banned) c.danger else c.trafficSlow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(notes.joinToString(" · "), color = if (o.closed) c.danger else if (o.index == 0) c.ok else c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         Column(horizontalAlignment = Alignment.End) {

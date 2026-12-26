@@ -20,6 +20,7 @@
 #include "dm/map/junctions.hpp"
 #include "dm/map/route_markers.hpp"
 #include "dm/navigator.hpp"
+#include "dm/road_rules.hpp"
 #include "dm/stops.hpp"
 #include "dm/route_summary.hpp"
 #include "dm/data_delta.hpp"
@@ -288,9 +289,21 @@ std::vector<std::string> fromJava(JNIEnv* env, jobjectArray a) {
 // Live trouble on the roads, for plans and drives from now on; null when none is known.
 std::mutex liveMutex;
 std::shared_ptr<const dm::LiveRoads> liveNow;
+// What is driven, and the roads its rules keep it off; live trouble and rules together, worked out when either changes.
+std::shared_ptr<dm::RoadRules> rules;
+std::shared_ptr<const dm::LiveRoads> rulesNow, bothNow;
+dm::Vehicle vehicleNow;
 std::shared_ptr<const dm::LiveRoads> live() {
   std::lock_guard<std::mutex> l(liveMutex);
-  return liveNow;
+  return bothNow;
+}
+dm::Vehicle vehicle() {
+  std::lock_guard<std::mutex> l(liveMutex);
+  return vehicleNow;
+}
+std::shared_ptr<dm::RoadRules> roadRules() {
+  std::lock_guard<std::mutex> l(liveMutex);
+  return rules;
 }
 
 // The navigator and the state of its last update, so Kotlin can read the texts.
@@ -459,7 +472,10 @@ JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeCorrect
 }
 
 // The live trouble known now, for this drive's reroutes; and planning again from the car with it (true when done).
-JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeUseLive(JNIEnv*, jobject, jlong h) { holder(h)->nav.setLive(live()); }
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeUseLive(JNIEnv*, jobject, jlong h) {
+  holder(h)->nav.setLive(live());
+  holder(h)->nav.setVehicle(vehicle());
+}
 JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_Navigation_nativeReplan(JNIEnv*, jobject, jlong h, jdouble lat, jdouble lon,
                                                                                jdouble heading) {
   try {
@@ -673,7 +689,7 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
                                                                         jdouble fromLat, jdouble fromLon, jdouble toLat,
                                                                         jdouble toLon, jdouble heading, jint avoid,
                                                                         jdouble busyness, jdouble pace,
-                                                                        jdouble stopLat, jdouble stopLon) {
+                                                                        jdouble stopLat, jdouble stopLon, jint minute) {
   auto p = std::make_unique<PlanHolder>();
   p->to = {toLat, toLon};
   dm::RouteOptions o = avoidOptions(avoid);
@@ -692,12 +708,22 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
     const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
     std::vector<std::pair<dm::RouteSummary, dm::Route>> all;
     for (auto& r : p->routes) {
-      auto s = dm::summarizeRoute(r, *tags, {busyness, pace});
+      auto s = dm::summarizeRoute(r, *tags, {busyness, pace}, vehicle());
       all.emplace_back(std::move(s), std::move(r));
     }
     // Quickest first by the time it really takes: lights and busy roads can make the router's favourite slower.
     // With live trouble, by that too; a way that is shut comes last.
-    auto time = [](const auto& x) { return x.first.seconds + x.second.liveDelayS + (x.second.closed ? 1e6 : 0.0); };
+    // So does one with a limit this vehicle is over.
+    const auto r = roadRules();
+    const dm::Vehicle v = vehicle();
+    std::unordered_map<const void*, int> over;
+    for (const auto& x : all)
+      if (r)
+        for (const auto& l : r->passed(x.second, v, minute)) over[x.second.points.data()] += l.endsThere ? 0 : 1;
+    auto time = [&](const auto& x) {
+      const auto o = over.find(x.second.points.data());
+      return x.first.seconds + x.second.liveDelayS + (x.second.closed ? 1e6 : 0.0) + (o == over.end() ? 0.0 : 1e5 * o->second);
+    };
     std::stable_sort(all.begin(), all.end(), [&](const auto& a, const auto& b) { return time(a) < time(b); });
     p->routes.clear();
     for (auto& [s, r] : all) {
@@ -709,6 +735,73 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
     return 0;
   }
   return reinterpret_cast<jlong>(p.release());
+}
+
+namespace {
+// "C name low high banned note" and "L kind value endsThere atM", tab separated.
+std::vector<std::string> ruleLines(const dm::Route& r, int minute, int day) {
+  std::vector<std::string> out;
+  const auto rr = roadRules();
+  if (!rr) return out;
+  const dm::Vehicle v = vehicle();
+  for (const auto& c : rr->charges(r, v, minute, day))
+    out.push_back("C\t" + c.name + "\t" + std::to_string(c.lowPence) + "\t" + std::to_string(c.highPence) + "\t" + (c.banned ? "1" : "0") + "\t" + c.note);
+  for (const auto& l : rr->passed(r, v, minute))
+    out.push_back(std::string("L\t") + l.kind + "\t" + std::to_string(l.value) + "\t" + (l.endsThere ? "1" : "0") + "\t" + std::to_string(l.atM));
+  return out;
+}
+}  // namespace
+
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Planner_nativeRules(JNIEnv* env, jclass, jlong h, jint i, jint minute, jint day) {
+  return strings(env, ruleLines(plan(h)->routes.at(static_cast<size_t>(i)), minute, day));
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRules(JNIEnv* env, jobject, jlong h, jint minute, jint day) {
+  return strings(env, ruleLines(holder(h)->nav.route(), minute, day));
+}
+
+JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_RoadRules_nativeLoad(JNIEnv* env, jclass, jbyteArray text) {
+  std::string s(static_cast<size_t>(env->GetArrayLength(text)), '\0');
+  env->GetByteArrayRegion(text, 0, static_cast<jsize>(s.size()), reinterpret_cast<jbyte*>(s.data()));
+  auto r = dm::RoadRules::read(s);
+  std::lock_guard<std::mutex> l(liveMutex);
+  rules = r;
+  return r != nullptr;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_RoadRules_nativeBound(JNIEnv*, jclass, jlong coreH) {
+  const auto r = roadRules();
+  return r && r->boundTo(*core(coreH));
+}
+
+// Made anew and then put in place: a plan may be reading the old ones.
+JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_RoadRules_nativeBind(JNIEnv* env, jclass, jlong coreH, jstring cache) {
+  auto r = roadRules();
+  if (!r) return false;
+  if (r->boundTo(*core(coreH))) return true;
+  auto fresh = std::make_shared<dm::RoadRules>(*r);
+  const char* c = env->GetStringUTFChars(cache, nullptr);
+  fresh->bind(*core(coreH), c);
+  env->ReleaseStringUTFChars(cache, c);
+  std::lock_guard<std::mutex> l(liveMutex);
+  rules = fresh;
+  return true;
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_RoadRules_nativeUse(JNIEnv*, jclass, jlong coreH, jint kind, jdouble height, jdouble width, jdouble length,
+                                                                        jdouble weight, jboolean clean, jboolean avoid, jdouble lat, jdouble lon, jint minute) {
+  const dm::Vehicle v{static_cast<dm::Vehicle::Class>(kind), height, width, length, weight, clean == JNI_TRUE, avoid == JNI_TRUE};
+  const auto r = roadRules();
+  const auto roads = r && r->boundTo(*core(coreH)) ? r->roads(v, {lat, lon}, minute) : nullptr;
+  std::lock_guard<std::mutex> l(liveMutex);
+  vehicleNow = v;
+  rulesNow = roads;
+  bothNow = dm::together(liveNow, rulesNow);
+}
+
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_RoadRules_nativeDates(JNIEnv* env, jclass) {
+  const auto r = roadRules();
+  return strings(env, r ? std::vector<std::string>{r->pricesDate(), r->mapDate()} : std::vector<std::string>{"", ""});
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Planner_nativeFree(JNIEnv*, jclass, jlong h) { delete plan(h); }
@@ -943,6 +1036,7 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_online_TrafficLayer_nativeSetLive(
   if (coreH) roads = core(coreH)->liveRoads(dm::liveLines(incidents(env, points, counts, categories, delays)));
   std::lock_guard<std::mutex> l(liveMutex);
   liveNow = roads;
+  bothNow = dm::together(liveNow, rulesNow);
   return roads ? static_cast<jint>(roads->extraMs.size()) : 0;
 }
 
