@@ -176,6 +176,7 @@ void Navigator::use(Route r) {
   matcher_.reset();
   line_ = std::make_unique<RouteLine>(route_.points);
   matcher_ = std::make_unique<RouteMatcher>(*line_);
+  tracker_.useRoute(line_.get());
   matcher_->setTiming(guidance_.pointAtM, etaElapsedS_);
   said_.assign(guidance_.steps.size(), 0);
   cameraSaid_.assign(guidance_.camerasAtM.size(), 0);
@@ -477,6 +478,21 @@ NavState Navigator::update(const GpsEstimate& raw) {
     m.onRoute = false;
     m.leftRoute = true;
   }
+  // All the roads around weighed against each other (road_tracker.hpp).
+  const RoadTracker::Verdict which = tracker_.update(raw, m.alongM);
+  // A car leaves a road by steering off it, and that shows in its direction, which walls and trees hardly disturb.
+  bool wentThere = std::fabs(steeredM_) >= 0.55 * std::min(which.apartM, 60.0);
+  if (which.left && !wentThere) {
+    // Or goes a way that the route goes nowhere near here (its own corner may be met a little early or late).
+    const double course = std::isnan(raw.courseDeg) ? raw.headingDeg : raw.courseDeg;
+    wentThere = true;
+    for (double x = -60.0; x <= 60.0 && wentThere; x += 10.0)
+      wentThere = bearingDiffDeg(course, line_->bearingAt(std::clamp(m.alongM + x, 0.0, line_->lengthM()))) > 30.0;
+  }
+  if (which.left && wentThere && m.onRoute && !m.coasting && joined_) {
+    m.onRoute = false;
+    m.leftRoute = true;
+  }
   // Joined: on the route and going its way for a few fixes in a row.
   const bool goingItsWay = m.onRoute && !m.coasting && m.offsetM < 15.0 && (est.speedMps < 3.0 || m.headingDiffDeg < 45.0);
   onIt_ = goingItsWay ? onIt_ + 1 : 0;
@@ -508,6 +524,8 @@ NavState Navigator::update(const GpsEstimate& raw) {
       const double heading = est.speedMps >= 3.0 || est.t - headingT_ < 60.0 ? est.headingDeg : std::nan("");
       biasE_ = biasN_ = 0.0;
       est = raw;
+      // The GPS may be nearer to the old road than to the one the car is on.
+      if (which.left) est.pos = which.place;
       // Asked once: a driver who goes on is not told again at the next corner.
       const bool mayTurn = est.t - turnAskedT_ > 180.0 && est.speedMps >= 3.0;
       turnChosen_ = false;
