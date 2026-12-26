@@ -102,7 +102,7 @@ class DriveMateApp : Application() {
         feed.add(phoneMap)
         mapPacks = MapPacks(this, scope) { reloadMaps() }
         reloadMaps()
-        updates = MapUpdates(scope, routing.core, mapPacks, driving = { routing.drive.value != null }, onWifi = routing.core::onWifi, onNewRouting = {
+        updates = MapUpdates(scope, routing.core, mapPacks, driving = { routing.drive.value != null || moved() }, onWifi = routing.core::onWifi, onNewRouting = {
             routing.reopen()
             loadRoadside()
         })
@@ -406,6 +406,15 @@ class DriveMateApp : Application() {
     }
 
     private var weatherJob: Job? = null
+    @Volatile private var movedAt = 0L
+
+    /** Whether the car moved in the last five minutes: a stop at the lights is not being parked. */
+    private fun moved(): Boolean {
+        val e = gps.state.value.estimate
+        val now = SystemClock.elapsedRealtime()
+        if (e != null && e.speedMps > 3) movedAt = now
+        return movedAt > 0 && now - movedAt < 5 * 60_000
+    }
 
     /** The weather ahead: at the start, every half hour, and for a new route that goes somewhere else. */
     private suspend fun weatherLoop(d: com.drivemate.app.routing.DriveController) {

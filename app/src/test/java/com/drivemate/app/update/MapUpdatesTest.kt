@@ -80,7 +80,7 @@ class MapUpdatesTest {
         assertTrue("the cameras come with the roads", File(core.folder, "uk-cameras.tsv").exists())
         assertEquals(packs.ui.value.packs.single().sha256, core.sha256(packs.file("north-west-england")))
         assertFalse("no whole file", asked.any { it == "uk.dmcore.000.gz" || it.endsWith(".pmtiles") })
-        assertEquals("last week's files are gone", listOf("map-2026-12-22"), File(app.filesDir, "routing").listFiles()!!.filter { it.isDirectory }.map { it.name })
+        assertEquals("last week's stay as the way back", listOf("map-2026-12-14", "map-2026-12-22"), folders())
         assertEquals(1, reopened)
         // It still plans a route.
         RoutingCore.open(core.coreFile.path).use { c ->
@@ -136,6 +136,67 @@ class MapUpdatesTest {
         runBlocking { u.run(whole = false) }
         assertEquals("No connection", u.ui.value.problem)
         assertEquals("2026-12-14", core.mapDate)
+    }
+
+    private fun folders() = File(app.filesDir, "routing").listFiles()!!.filter { it.isDirectory }.map { it.name }.sorted()
+
+    @Test fun a_new_map_that_does_not_work_is_never_used() {
+        core.tryOut = { throw IOException("No route") }
+        val u = updates()
+        runBlocking { u.run(whole = false) }
+        assertTrue(u.ui.value.problem!!, "you keep the one you have" in u.ui.value.problem!!)
+        assertEquals("2026-12-14", core.mapDate)
+        assertEquals(listOf("map-2026-12-14"), folders())
+        asked.clear()
+        runBlocking { u.run(whole = false) }
+        assertFalse("not fetched again", "uk.dmcore.delta" in asked)
+        assertEquals("2026-12-14", CoreDownloader(app).mapDate)
+    }
+
+    @Test fun a_new_map_that_takes_the_app_down_is_left_for_the_one_before() {
+        runBlocking { updates().run(whole = false) }
+        CoreDownloader(app).opening() // and the app dies
+        CoreDownloader(app).opening()
+        assertEquals("twice can be chance", "2026-12-22", CoreDownloader(app).mapDate)
+        CoreDownloader(app).opening()
+        val c = CoreDownloader(app)
+        assertEquals("2026-12-14", c.mapDate)
+        assertTrue(c.installed() && c.isBad("map-2026-12-22"))
+        assertEquals(listOf("map-2026-12-14"), folders())
+    }
+
+    @Test fun a_map_that_has_planned_a_route_stays() {
+        runBlocking { updates().run(whole = false) }
+        val c = CoreDownloader(app)
+        c.opening(); c.works()
+        repeat(5) { CoreDownloader(app).opening() }
+        assertEquals("2026-12-22", CoreDownloader(app).mapDate)
+    }
+
+    @Test fun half_a_map_after_a_power_cut() {
+        runBlocking { updates().run(whole = false) }
+        File(core.folder, "uk.dmcore.ways").delete()
+        assertEquals("2026-12-14", CoreDownloader(app).mapDate)
+    }
+
+    @Test fun the_driver_can_go_back() {
+        val u = updates()
+        assertFalse("nothing to go back to", u.goBack())
+        runBlocking { u.run(whole = false) }
+        assertEquals("2026-12-14", core.previousDate)
+        driving = true
+        assertFalse("not in a drive", u.goBack())
+        driving = false
+        assertTrue(u.goBack())
+        assertEquals("2026-12-14", core.mapDate)
+        assertEquals("", core.previousDate)
+        assertEquals(2, reopened)
+        RoutingCore.open(core.coreFile.path).close()
+    }
+
+    @Test fun a_file_that_is_no_map_is_known() {
+        assertTrue(MapPacks.opens(packs.file("north-west-england")))
+        assertFalse(MapPacks.opens(core.coreFile))
     }
 
     @Test fun steps_join_up_or_are_refused() {

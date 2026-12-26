@@ -474,7 +474,8 @@ class MainActivity : ComponentActivity() {
                             val e = gpsState.estimate
                             val updating by app.updates.ui.collectAsState()
                             if (dataReady || mapPacks.installedIds().isNotEmpty())
-                                MapUpdatesCard(updating, routing.core.mapDate, onCheck = { app.updates.check() }, onWhole = { app.updates.check(whole = true) })
+                                MapUpdatesCard(updating, routing.core.mapDate, onCheck = { app.updates.check() }, onWhole = { app.updates.check(whole = true) },
+                                    previousDate = routing.core.previousDate, onBack = { app.updates.goBack() })
                             val mistakes by app.mistakes.all.collectAsState()
                             val ctx = androidx.compose.ui.platform.LocalContext.current
                             MapMistakesCard(
