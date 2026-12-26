@@ -126,6 +126,13 @@ def main():
                 note("words", j, s)
         for s in j.passes:
             n["straight on"] += 1
+            # Staying on a roundabout past a way out is not compared: Valhalla takes "ahead" for going on, which there would be the left
+            # lanes, and going round clockwise the left lanes are the ones that leave. Leaving it is compared like any other turn.
+            if s.get("ring") == 1:
+                n["ring stay"] += 1
+                last = [x.endswith("*") for x in s["lanes"]]
+                n["ring wrong"] += not last[-1] or last[0]
+                continue
             lanes(j, s, "straight on")
         # Staying on a fast road while a marked lane leaves it: no card, so the lanes must be there. Not for a lane that
         # opens in the last 250 m, for the exit: nobody is in it.
@@ -178,6 +185,7 @@ def main():
     mark(share("sides same", "sides") >= 99.5, f"left and right as the other engine: {share('sides same', 'sides'):.1f}% of {n['sides']} (99.5)")
     mark(share("exits same", "exits") >= 96, f"roundabout exit numbers the same: {share('exits same', 'exits'):.1f}% of {n['exits']} (96)")
     mark(share("lanes same", "lanes") >= 95, f"lanes the same: {share('lanes same', 'lanes'):.1f}% of {n['lanes']} (95)")
+    mark(n["ring wrong"] == 0, f"staying on a roundabout, the right lanes and never the left one: {n['ring stay'] - n['ring wrong']} of {n['ring stay']}")
     mark(share("marked shown", "marked") >= 92, f"lanes shown where the road is marked and it matters: {share('marked shown', 'marked'):.1f}% of {n['marked']} (92)")
     mark(share("nameless", "turns") <= 0.5, f"turns that leave out the road's name: {n['nameless']} of {n['turns']} (0.5%)")
     mark(share("too much to say", "words") <= 0.5, f"instructions too long to take in: {n['too much to say']} of {n['words']} (0.5%)")
