@@ -514,6 +514,7 @@ class MainActivity : ComponentActivity() {
                         compareLanes = { say -> online.compareLanes(app.assets.open("roadside/lane-compare.tsv").bufferedReader().use { it.readText() }, say) },
                         keyUse = online.use.summary(),
                         testHere = { k -> Here(k).test() },
+                        testHighways = { k -> com.drivemate.app.online.NationalHighways(k).test() },
                         car = app.voice.car.collectAsState().value, musicAllowed = app.music.allowed(),
                         onAllowMusic = { runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
                         onTrySound = { app.voice.say("In 200 yards, turn left onto the High Street") },

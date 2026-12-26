@@ -61,6 +61,7 @@ fun SettingsScreen(
     gpsCard: @Composable () -> Unit,
     testTomTom: suspend (String) -> String,
     testHere: suspend (String) -> String,
+    testHighways: suspend (String) -> String = { "" },
     /** What the TomTom key has been asked for this month, or "". */
     keyUse: String = "",
     /** Marks TomTom's lanes and DriveMate's at real junctions, saying how far it has got; null leaves it out. */
@@ -202,6 +203,9 @@ fun SettingsScreen(
                 if (v.tomtomKey.isNotBlank() && keyUse.isNotBlank()) Text("Used this month on this phone: $keyUse.", color = c.textMuted, fontSize = 14.sp)
                 if (v.tomtomKey.isNotBlank() && compareLanes != null) CompareLanes(compareLanes)
                 KeyRow("HERE key (search only)", v.hereKey, { k -> onChange { it.copy(hereKey = k) } }, testHere)
+                KeyRow("National Highways key (closed motorways)", v.highwaysKey, { k -> onChange { it.copy(highwaysKey = k) } }, testHighways)
+                Text("Free, for \"Road and Lane Closures\". Closed motorways and big A roads in England, with or without a TomTom key. Where you go is not sent.", color = c.textMuted, fontSize = 13.sp)
+                if (v.highwaysKey.isNotBlank()) Text("Powered by National Highways' Transport Data Feeds.", color = c.textMuted, fontSize = 13.sp)
             }
             offlineCard()
             mapsCard()
