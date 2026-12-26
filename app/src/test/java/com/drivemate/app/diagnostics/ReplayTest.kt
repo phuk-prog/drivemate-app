@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.drivemate.app.data.Settings
 import com.drivemate.app.engine.Navigation
+import com.drivemate.app.map.Tidying
 import com.drivemate.app.routing.DriveController
 import com.drivemate.app.ui.ScreenTestApp
 import com.drivemate.app.ui.theme.DriveMateTheme
@@ -68,6 +69,27 @@ class ReplayTest {
         // The app died in the middle of a line.
         f.appendText("{\"t\":121,\"lat\":53.")
         assertEquals(121, DriveLog.read(f).size)
+    }
+
+    @Test fun what_tidying_memory_cost_is_kept_second_by_second() {
+        val log = DriveLog(tmp.root) { now }
+        log.start()
+        assertTrue(log.on)
+        val counts = listOf(Tidying.Count(0, 7, 20, 900_000), Tidying.Count(1000, 7, 20, 900_000 + 2048), Tidying.Count(2000, 9, 26, 900_000 + 4096))
+        for (c in counts) {
+            val s = state(1.0)
+            log.put(DriveController.Ui(state = s, speedMph = 29), 53.4, -2.2, 6.0, phone.copy(answerMs = 34.0, memory = c))
+            now += 1000
+        }
+        log.stop()
+        assertTrue(!log.on)
+        val m = DriveLog.read(DriveLog.all(tmp.root).single())
+        assertEquals(listOf(0, 0, 2), m.map { it.tidied })
+        assertEquals(listOf(0, 0, 6), m.map { it.heldUpMs })
+        assertEquals(listOf(0, 2, 2), m.map { it.madeKb })
+        assertEquals(34.0, m[0].answerMs, 0.0)
+        assertEquals("Memory tidied 60.0 times a minute, held up 6 ms, 0.1 MB made a minute (last 2 s)", Tidying.words(counts.first(), counts.last()))
+        assertEquals("", Tidying.words(counts.first(), counts.first()))
     }
 
     @Test fun nothing_is_written_unless_it_was_started() {

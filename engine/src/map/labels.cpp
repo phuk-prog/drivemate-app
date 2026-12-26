@@ -2,23 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <unordered_map>
+#include <functional>
 
 namespace dm::map {
 namespace {
 
 constexpr float kPi = 3.14159265f;
-
-struct Candidate {
-  const TileLabel* label;
-  float x, y, angle, size, alpha;
-  double wx, wy;  // world anchor: a fixed place on the map, for a stable order
-};
-
-struct Box {
-  float x0, y0, x1, y1;
-  bool hits(const Box& o) const { return x0 < o.x1 && o.x0 < x1 && y0 < o.y1 && o.y0 < y1; }
-};
 
 }  // namespace
 
@@ -28,7 +17,12 @@ struct Box {
 // returned. Panning therefore changes nothing except at the margin's edge, and
 // the names are the same when the map is moved back.
 std::vector<ScreenLabel> placeLabels(const Camera& cam, const std::vector<LabelInput>& tiles, const LabelOptions& opt) {
-  std::vector<Candidate> cands;
+  return LabelPlacer().place(cam, tiles, opt);
+}
+
+const std::vector<ScreenLabel>& LabelPlacer::place(const Camera& cam, const std::vector<LabelInput>& tiles, const LabelOptions& opt) {
+  std::vector<Candidate>& cands = cands_;
+  cands.clear();
   const float w = static_cast<float>(cam.width), h = static_cast<float>(cam.height);
   const float mx = w * 0.5f, my = h * 0.5f;  // the margin around the screen
   for (const LabelInput& in : tiles) {
@@ -76,20 +70,23 @@ std::vector<ScreenLabel> placeLabels(const Camera& cam, const std::vector<LabelI
     return a.wy < b.wy;
   });
 
-  std::vector<Box> taken;
+  std::vector<Box>& taken = taken_;
+  taken.clear();
   for (const auto& k : opt.keepClear) taken.push_back({k[0], k[1], k[2], k[3]});
-  std::unordered_map<std::string, std::vector<std::pair<float, float>>> shown;  // text -> places
-  std::vector<ScreenLabel> out;
+  shown_.clear();
+  // Written over the last frame's, whose texts have their room already.
+  std::vector<ScreenLabel>& out = out_;
+  size_t n = 0;
   int places = 0;
   for (const Candidate& c : cands) {
     // A few place names are enough to know where you are; more is clutter.
     if (c.label->kind == TileLabel::Kind::Place && places >= 8) continue;
     // The same name again (a road split into pieces): only if far apart.
     const float repeat = c.label->kind == TileLabel::Kind::Place ? 1e9f : 0.35f * h;
-    auto& seen = shown[c.label->text];
+    const size_t hash = std::hash<std::string>()(c.label->text);
     bool near = false;
-    for (const auto& p : seen)
-      if (std::hypot(p.first - c.x, p.second - c.y) < repeat) near = true;
+    for (const Shown& p : shown_)
+      if (p.hash == hash && *p.text == c.label->text && std::hypot(p.x - c.x, p.y - c.y) < repeat) near = true;
     if (near) continue;
     const float tw = static_cast<float>(c.label->text.size()) * c.size * opt.charWidth + c.size * 0.8f;
     const float th = c.size * 1.5f;
@@ -105,13 +102,22 @@ std::vector<ScreenLabel> placeLabels(const Camera& cam, const std::vector<LabelI
       }
     if (clash) continue;
     taken.push_back(b);
-    seen.push_back({c.x, c.y});
+    shown_.push_back({hash, &c.label->text, c.x, c.y});
     if (c.label->kind == TileLabel::Kind::Place) ++places;
     if (c.x < 0 || c.x > w || c.y < 0 || c.y > h) continue;  // placed, but drawn only on screen
-    out.push_back({c.label->kind, c.label->text, c.x, c.y, c.angle, c.size, c.alpha});
+    if (n == out.size()) out.emplace_back();
+    ScreenLabel& l = out[n++];
+    l.kind = c.label->kind;
+    l.text = c.label->text;
+    l.x = c.x;
+    l.y = c.y;
+    l.angle = c.angle;
+    l.size = c.size;
+    l.alpha = c.alpha;
     // A safety limit only: a full cap would make the names depend on the margin.
-    if (out.size() >= 400) break;
+    if (n >= 400) break;
   }
+  out.resize(n);
   return out;
 }
 

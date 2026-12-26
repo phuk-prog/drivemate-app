@@ -131,8 +131,8 @@ jobs:
           fi
           echo "$(jq -r .overview_map.sha256 data-versions.json)  maps/uk-base.pmtiles" | sha256sum -c
           S=build/engine/dm_map_snapshot
-          # Bristol Temple Meads to Clifton, 600 m in, heading-up 3D, night and day.
-          $S --map maps/uk-base.pmtiles --at 51.4491,-2.5813 --core core/uk.dmcore --to 51.4545,-2.6205 --drive 600 --zoom 15.5 --pitch 55 --theme night --out pictures/bristol-night.png
+          # Bristol Temple Meads to Clifton, 600 m in, heading-up 3D, night and day. Then ten seconds of driving on, which must ask for no memory.
+          $S --map maps/uk-base.pmtiles --at 51.4491,-2.5813 --core core/uk.dmcore --to 51.4545,-2.6205 --drive 600 --zoom 15.5 --pitch 55 --theme night --out pictures/bristol-night.png --frames 300 --most-asked 1
           $S --map maps/uk-base.pmtiles --at 51.4491,-2.5813 --core core/uk.dmcore --to 51.4545,-2.6205 --drive 600 --zoom 15.5 --pitch 55 --theme day --out pictures/bristol-day.png
           # The whole UK, flat.
           $S --map maps/uk-base.pmtiles --at 54.5,-3.0 --zoom 5.8 --pitch 0 --center-y 0.5 --size 1080x1600 --theme night --out pictures/uk.png

@@ -3,7 +3,6 @@ package com.drivemate.app.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Paint
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
@@ -104,7 +103,7 @@ class DriveLayoutTest {
         val b = BitmapFactory.decodeFile(f.path).copy(Bitmap.Config.ARGB_8888, true)
         val marks = JSONArray(File("${f.path}.labels.json").readText())
         for (i in 0 until marks.length()) marks.getJSONObject(i).let {
-            if (it.getInt("kind") >= RouteMarkers.CAMERA) RouteMarkers.draw(Canvas(b), Paint(), it.getInt("kind"), it.getString("text"),
+            if (it.getInt("kind") >= RouteMarkers.CAMERA) RouteMarkers.draw(Canvas(b), RouteMarkers.Brush(), it.getInt("kind"), it.getString("text"),
                 it.getDouble("x").toFloat(), it.getDouble("y").toFloat(), it.getDouble("size").toFloat(), (it.getDouble("alpha") * 255).toInt(), night)
         }
         return b
@@ -479,7 +478,7 @@ class DriveLayoutTest {
     @Test fun every_road_icon_draws() {
         for (kind in RouteMarkers.CAMERA..RouteMarkers.NEXT_ROAD) {
             val b = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
-            RouteMarkers.draw(Canvas(b), Paint(), kind, "Carrs Road", 200f, 150f, 40f, 255, false)
+            RouteMarkers.draw(Canvas(b), RouteMarkers.Brush(), kind, "Carrs Road", 200f, 150f, 40f, 255, false)
             assertTrue("icon $kind is blank", (0 until 400).any { x -> (0 until 200).any { y -> b.getPixel(x, y) != 0 } })
         }
     }

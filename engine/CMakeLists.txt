@@ -44,6 +44,7 @@ add_library(dm_engine STATIC
   src/map/heights.cpp
   src/map/camera.cpp
   src/map/labels.cpp
+  src/map/label_frame.cpp
   src/map/follow.cpp
   src/map/lane_deck.cpp
   src/map/slim.cpp

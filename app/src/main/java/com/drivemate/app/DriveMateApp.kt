@@ -144,7 +144,8 @@ class DriveMateApp : Application() {
                 if (d != null) {
                     d.onEstimate(e, System.currentTimeMillis())
                     driveLog.put(d.ui.value, e.lat, e.lon, st.rawAccuracyM ?: Double.NaN, com.drivemate.app.diagnostics.DriveLog.Phone(
-                        com.drivemate.app.map.FrameStats.fps, com.drivemate.app.map.FrameStats.worstMs, com.drivemate.app.map.Heat.level, battery()))
+                        com.drivemate.app.map.FrameStats.fps, com.drivemate.app.map.FrameStats.worstMs, com.drivemate.app.map.Heat.level, battery(),
+                        com.drivemate.app.map.FrameStats.answerMs, if (driveLog.on) com.drivemate.app.map.Tidying.count() else null))
                     val n = d.ui.value.state
                     if (n != null && n.onRoute && !n.turnRound) {
                         // The step to do next, unless it is just "carry on" or the arrival.

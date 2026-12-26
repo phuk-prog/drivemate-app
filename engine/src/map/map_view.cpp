@@ -286,8 +286,20 @@ struct MapView::Impl {
   uint64_t frame = 0, seenVersion = 0;
   std::shared_ptr<BuiltTile> target;  // the building driven to
   bool targetLooked = false;
-  std::vector<ScreenLabel> labels;
+  LabelPlacer placer;
+  const std::vector<ScreenLabel>* labels = nullptr;  // the placer's
   LabelOptions labelOptions;
+  // A frame's lists, kept so that the next one asks for no memory.
+  struct Item {
+    TileKey clip;
+    const BuiltTile* tile;
+  };
+  std::vector<std::shared_ptr<Source>> srcs;  // empty between frames: a map file taken away is let go
+  CoverWork cover;
+  std::vector<Item> items;
+  std::vector<TileKey> missing;
+  std::vector<Mat4> matrices;
+  std::vector<LabelInput> labelTiles;
   Stats stats;
 
   // --- set from any thread, read on the GL thread
@@ -301,6 +313,9 @@ struct MapView::Impl {
   double routeOx = 0, routeOy = 0;
   std::vector<LatLon> routePts;    // and how far along it each is, for the chevrons
   std::vector<double> routeCum;
+  std::vector<Chevron> chevrons;  // drawing thread only: the room is kept from frame to frame
+  std::vector<RouteVertex> chevVerts;
+  std::vector<uint32_t> chevIdx;
   std::vector<RouteVertex> altVerts;  // other routes (route preview), drawn grey underneath
   std::vector<uint32_t> altIdx;
   double altOx = 0, altOy = 0;
@@ -699,7 +714,6 @@ struct MapView::Impl {
   bool render(const Camera& cam) {
     if (!glReady) initGl();
     ++frame;
-    std::vector<std::shared_ptr<Source>> srcs;
     {
       std::lock_guard<std::mutex> l(mutex);
       srcs = sources;
@@ -729,13 +743,11 @@ struct MapView::Impl {
 
     // Which tiles, and what to draw for each.
     CoverOptions opt;
-    const auto wanted = coverTiles(cam, opt, [&](int z, int x, int y) { return maxZoomAt(srcs, z, x, y); });
-    struct Item {
-      TileKey clip;
-      const BuiltTile* tile;
-    };
-    std::vector<Item> items;
-    std::vector<TileKey> missing;
+    coverTiles(cam, opt, [&](int z, int x, int y) { return maxZoomAt(srcs, z, x, y); }, cover);
+    const std::vector<TileKey>& wanted = cover.tiles;
+    srcs.clear();
+    items.clear();
+    missing.clear();
     bool complete = true;
     int uploads = 0, fallbacks = 0;
     for (const TileKey& k : wanted) {
@@ -820,8 +832,7 @@ struct MapView::Impl {
 
     // Roads and other lines grow with the screen's sharpness, up to twice.
     const double roadScale = std::clamp(density * 0.6, 1.0, 2.0);
-    std::vector<Mat4> matrices;
-    matrices.reserve(items.size());
+    matrices.clear();
     for (const Item& it : items) matrices.push_back(cam.tileMatrix(it.tile->z, it.tile->x, it.tile->y));
 
     for (int b = 0; b < kBucketCount; ++b) {
@@ -860,11 +871,11 @@ struct MapView::Impl {
     glBindVertexArray(0);
 
     // Labels from the tiles drawn (each data tile once).
-    std::vector<LabelInput> li;
-    std::unordered_set<const BuiltTile*> once;
+    labelTiles.clear();
     for (const Item& it : items)
-      if (once.insert(it.tile).second) li.push_back({&it.tile->geo, it.tile->z, it.tile->x, it.tile->y});
-    labels = placeLabels(cam, li, labelOptions);
+      if (std::none_of(labelTiles.begin(), labelTiles.end(), [&](const LabelInput& l) { return l.tile == &it.tile->geo; }))
+        labelTiles.push_back({&it.tile->geo, it.tile->z, it.tile->x, it.tile->y});
+    labels = &placer.place(cam, labelTiles, labelOptions);
 
     evict(wanted);
     stats.tilesWanted = static_cast<int>(wanted.size());
@@ -1004,15 +1015,16 @@ struct MapView::Impl {
     const double mPerPx = 40075016.7 * std::cos(cam.lat * kPi / 180) / cam.worldSize;
     const double want = std::max(3.4 * fillPx * mPerPx, 3.01), step = 6.0 * std::exp2(std::ceil(std::log2(want / 6.0)));
     const float fade = static_cast<float>(std::clamp((step - want) / (0.25 * step), 0.0, 1.0));
-    std::vector<Chevron> all;
     {
       std::lock_guard<std::mutex> l(stateMutex);
-      all = chevronsAhead(routePts, routeCum, prog + 30.0 * density * mPerPx, 48, step);
+      chevronsAhead(routePts, routeCum, prog + 30.0 * density * mPerPx, 48, step, chevrons);
     }
     for (const bool odd : {false, true}) {
-      std::vector<RouteVertex> verts;
-      std::vector<uint32_t> idx;
-      for (const Chevron& c : all) {
+      std::vector<RouteVertex>& verts = chevVerts;
+      std::vector<uint32_t>& idx = chevIdx;
+      verts.clear();
+      idx.clear();
+      for (const Chevron& c : chevrons) {
         if ((std::llround(c.alongM / step) % 2 != 0) != odd) continue;
         const float x = static_cast<float>((Camera::mercX(c.at.lon) - ox) * kRouteUnits), y = static_cast<float>((Camera::mercY(c.at.lat) - oy) * kRouteUnits);
         const float dx = static_cast<float>(std::sin(c.bearingDeg * kPi / 180)), dy = static_cast<float>(-std::cos(c.bearingDeg * kPi / 180));
@@ -1410,7 +1422,10 @@ void MapView::contextLost() {
   d.trafficDirty = true;
   d.roadsDirty = true;
 }
-const std::vector<ScreenLabel>& MapView::labels() const { return d_->labels; }
+const std::vector<ScreenLabel>& MapView::labels() const {
+  static const std::vector<ScreenLabel> none;
+  return d_->labels ? *d_->labels : none;
+}
 void MapView::setLabelOptions(const LabelOptions& o) { d_->labelOptions = o; }
 
 void MapView::waitIdle() {
