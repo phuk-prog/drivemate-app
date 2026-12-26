@@ -17,6 +17,7 @@
 #include "dm/traffic.hpp"
 #include "dm/map/labels.hpp"
 #include "dm/map/route_markers.hpp"
+#include "dm/map/slim.hpp"
 #include "dm/map/mvt.hpp"
 #include "dm/map/pmtiles.hpp"
 #include "dm/map/style.hpp"
@@ -797,4 +798,28 @@ TEST(lane_decks_survive_the_way_to_the_map) {
   }
   CHECK(dm::map::readDecks("").empty());
   CHECK(dm::map::readDecks("5\t9\tleft\nrubbish\n\t\t\n").empty());
+}
+
+// A slim tile draws the same with less in it: unread layers and properties go, and what looks alike is held together.
+TEST(slim_tile_draws_the_same) {
+  std::string extra;
+  bytesField(extra, 1, "addresses");
+  field(extra, 15, 0);
+  varint(extra, 2);
+  std::string full = testTile() + testTile();  // two of each layer
+  bytesField(full, 3, extra);
+  const std::string slim = dm::map::slimTile(full);
+  CHECK(slim.size() < full.size());
+  const Tile a = decodeTile(full), b = decodeTile(slim);
+  CHECK(a.layer("addresses") != nullptr && b.layer("addresses") == nullptr);
+  const TileGeometry g = buildTile(a, 14), h = buildTile(b, 14);
+  CHECK_EQ(g.fillIdx.size(), h.fillIdx.size());
+  CHECK_EQ(g.lineIdx.size(), h.lineIdx.size());
+  for (int k = 0; k < dm::map::kBucketCount; ++k) CHECK_EQ(g.ranges[k].count, h.ranges[k].count);
+  // The hole in the water is still a hole.
+  const auto* water = b.layer("water_polygons");
+  CHECK(water && !water->features.empty() && water->features[0].polygons.size() == 1 && water->features[0].polygons[0].size() == 2);
+  CHECK(b.layer("streets")->features.size() == 2);  // the slip road is drawn narrower: held apart
+  CHECK(dm::map::slimTile(slim) == slim);
+  CHECK(dm::map::slimTile("").empty());
 }
