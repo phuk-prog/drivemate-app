@@ -53,6 +53,7 @@ fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit)
         if (e == null) {
             Text("Finding satellites… (${state.satellitesUsed} of ${state.satellitesSeen} in use)", color = c.text, fontSize = 16.sp)
             Text("Go outside or near a window for the first fix.", color = c.textMuted, fontSize = 14.sp)
+            state.rough?.let { Text(if (it.old) "Until then: where you last were" else "Until then: from Wi-Fi and masts, within ${it.place.accuracyM.roundToInt()} m", color = c.textMuted, fontSize = 14.sp) }
             return@Column
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

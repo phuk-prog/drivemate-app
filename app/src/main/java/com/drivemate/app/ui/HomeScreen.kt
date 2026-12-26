@@ -85,6 +85,8 @@ fun HomeScreen(
     onNearby: (NearbyKind) -> Unit,
     onZoom: (Int) -> Unit,
     onRecentre: () -> Unit = {},
+    /** What a rough position is worth, while there is no GPS yet. */
+    roughLine: String = "",
     /** Where the car was left, when it is a walk away. */
     parked: SavedPlace? = null, onWalk: () -> Unit = {}, onForgetCar: () -> Unit = {},
 ) {
@@ -135,7 +137,7 @@ fun HomeScreen(
                 if (parked != null && estimate != null) CarRow(parked, estimate, onWalk, onForgetCar)
                 val where = when {
                     !hasLocation -> ""
-                    estimate == null -> "Finding your position…"
+                    estimate == null -> roughLine.ifEmpty { "Finding your position…" }
                     whereLine.isNotBlank() -> "You're on $whereLine"
                     else -> ""
                 }

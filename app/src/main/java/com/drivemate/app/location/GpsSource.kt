@@ -25,6 +25,9 @@ import kotlinx.coroutines.flow.asStateFlow
  * Reads the phone's GPS chip directly (LocationManager GPS provider, 1 Hz),
  * not Google's fused location, and runs every fix through DriveMate's own
  * filter. Between fixes it keeps predicting, so tunnels show as "coasting".
+ *
+ * Until the first fix, which indoors may never come, there is [State.rough]: where the phone thinks it is from Wi-Fi and masts, or
+ * where it last was. It is good enough to search, to plan and to show the map; guidance never uses it.
  */
 class GpsSource(context: Context) {
     data class State(
@@ -38,7 +41,15 @@ class GpsSource(context: Context) {
         val providerOn: Boolean = true,
         /** The app still holds fine location permission. */
         val permitted: Boolean = true,
-    )
+        /** About where the phone is, before the first fix. */
+        val rough: Rough? = null,
+    ) {
+        /** The best that is known: the satellites', else the rough one. For planning and looking around, never for guidance. */
+        val here: GpsFilter.Estimate? get() = estimate ?: rough?.place
+    }
+
+    /** [old]: where the phone last was, not where it is now. */
+    data class Rough(val place: GpsFilter.Estimate, val old: Boolean)
 
     private val appContext = context.applicationContext
     private val lm = context.getSystemService(LocationManager::class.java)
@@ -81,14 +92,55 @@ class GpsSource(context: Context) {
             if (loc.hasSpeed()) loc.speed.toDouble() else Double.NaN,
             if (loc.hasBearing()) loc.bearing.toDouble() else Double.NaN,
         )
+        if (lastFixT == null) stopRough()
         lastFixT = t
         lastCameT = now()
+        if (est != null && lastCameT - keptAt > 60) keepPlace(est)
         _state.value = _state.value.copy(
             rawAccuracyM = if (loc.hasAccuracy()) loc.accuracy.toDouble() else null,
             estimate = est,
             secondsSinceFix = 0.0,
         )
     }
+
+    // --- About where the phone is, until the satellites say. All of it is Android's own; without Google's services or a network it just does not come.
+    private val kept = context.getSharedPreferences("place", Context.MODE_PRIVATE)
+    private var keptAt = -1e9
+
+    /** For the next start: the last place, on this phone only. */
+    private fun keepPlace(e: GpsFilter.Estimate) {
+        keptAt = now()
+        kept.edit().putString("lat", e.lat.toString()).putString("lon", e.lon.toString()).apply()
+    }
+
+    private val roughListener = LocationListener { loc: Location -> takeRough(loc) }
+
+    internal fun takeRough(loc: Location) {
+        if (filter == null || lastFixT != null) return
+        val acc = if (loc.hasAccuracy()) loc.accuracy.toDouble() else 1_000.0
+        if (acc > ROUGHEST_M) return
+        val old = now() - loc.elapsedRealtimeNanos / 1e9 > 10 * 60
+        val cur = _state.value.rough
+        // Newer is better, unless it is far vaguer; and where it is beats where it was.
+        if (cur != null && !cur.old && (old || acc > 3 * cur.place.accuracyM + 50)) return
+        _state.value = _state.value.copy(rough = Rough(GpsFilter.Estimate(loc.latitude, loc.longitude, 0.0, Double.NaN, acc, false, now()), old))
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startRough() {
+        val lat = kept.getString("lat", null)?.toDoubleOrNull()
+        val lon = kept.getString("lon", null)?.toDoubleOrNull()
+        if (lat != null && lon != null) _state.value = _state.value.copy(rough = Rough(GpsFilter.Estimate(lat, lon, 0.0, Double.NaN, 1_000.0, false, now()), true))
+        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.FUSED_PROVIDER, LocationManager.NETWORK_PROVIDER)) runCatching {
+            if (p !in lm.allProviders) return@runCatching
+            lm.getLastKnownLocation(p)?.let(::takeRough)
+            if (p != LocationManager.GPS_PROVIDER) lm.requestLocationUpdates(
+                p, LocationRequest.Builder(5_000L).setQuality(LocationRequest.QUALITY_BALANCED_POWER_ACCURACY).build(), ContextCompat.getMainExecutor(appContext), roughListener,
+            )
+        }
+    }
+
+    private fun stopRough() = lm.removeUpdates(roughListener)
 
     private val gnss = object : GnssStatus.Callback() {
         override fun onSatelliteStatusChanged(status: GnssStatus) {
@@ -134,9 +186,11 @@ class GpsSource(context: Context) {
         main.postDelayed(tick, 1000)
         _state.value = State(running = true, providerOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER))
         refreshStatus()
+        startRough()
     }
 
     fun stop() {
+        stopRough()
         main.removeCallbacks(tick)
         lm.removeUpdates(listener)
         lm.unregisterGnssStatusCallback(gnss)
@@ -147,5 +201,10 @@ class GpsSource(context: Context) {
         filter = null
         lastFixT = null
         _state.value = State()
+    }
+
+    private companion object {
+        /** Vaguer than this is a town, not a place to start from. */
+        const val ROUGHEST_M = 2_000.0
     }
 }

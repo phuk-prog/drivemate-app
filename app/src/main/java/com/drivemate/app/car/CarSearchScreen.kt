@@ -52,14 +52,14 @@ class CarSearchScreen(car: CarContext) : Screen(car) {
         job?.cancel()
         job = lifecycleScope.launch {
             delay(wait)
-            val e = app.gps.state.value.estimate
+            val e = app.gps.state.value.here
             results = if (text.trim().length < 2) emptyList() else withContext(Dispatchers.Default) { app.routing.search(text, e?.lat, e?.lon, app.settings.values.value.addresses) }
             invalidate()
         }
     }
 
     private fun pick(p: SavedPlace) {
-        val e = app.gps.state.value.estimate ?: return
+        val e = app.gps.state.value.here ?: return
         app.routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, app.settings.values.value.avoid)
         screenManager.push(CarPreviewScreen(carContext))
     }
