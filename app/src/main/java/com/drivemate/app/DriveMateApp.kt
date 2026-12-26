@@ -166,6 +166,7 @@ class DriveMateApp : Application() {
         // While driving: keep going with the screen off (foreground service), and live traffic.
         scope.launch {
             routing.drive.collect { d ->
+                gps.feelMotion(d != null)
                 trafficJob?.cancel()
                 keepJob?.cancel()
                 weatherJob?.cancel()

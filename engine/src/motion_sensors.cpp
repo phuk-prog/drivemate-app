@@ -7,7 +7,6 @@
 namespace dm {
 namespace {
 
-constexpr double kG = 9.81;
 constexpr double kDeg = std::numbers::pi / 180.0;
 constexpr double kBlockS = 0.2;
 constexpr double kSlowS = 25.0;    // how slowly the learning's own idea of rest follows
