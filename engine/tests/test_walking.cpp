@@ -106,10 +106,10 @@ TEST(never_on_foot_along_a_motorway_or_a_road_that_forbids_it) {
   for (size_t i = 0; i + 1 < r.points.size(); ++i) CHECK(r.points[i].lat > 51.5 + 1e-5);
   // Beside it, with nothing else near, there is no way.
   CHECK(!walk->route(*core, nullptr, dm::destination(part(corner(0, 1), corner(0, 2), 0.5), 180, 100), corner(3, 3), &r));
-  // Way 111 is the street from corner(1,0) to corner(1,1).
+  // Way 113 is the street from corner(1,0) to corner(1,1).
   CHECK(walk->route(*core, nullptr, corner(1, 0), corner(1, 1), &r));
   const double usual = r.metres;
-  const auto closed = WalkPaths::open(walkFile("/tmp/dm_test_c.dmwalk", {}, {5, 111, 900}));
+  const auto closed = WalkPaths::open(walkFile("/tmp/dm_test_c.dmwalk", {}, {5, 113, 900}));
   CHECK(closed->route(*core, nullptr, corner(1, 0), corner(1, 1), &r));
   CHECK(r.metres > usual * 2.5);
 }
