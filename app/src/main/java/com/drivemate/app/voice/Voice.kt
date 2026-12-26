@@ -120,10 +120,14 @@ class Voice(
     }
 
     /** [always]: an answer to the driver, said also when directions are muted, and not a direction to repeat. [then]: once it has been said. */
+    /** Told of every line that is to be said, for the drive log. */
+    var asked: ((String) -> Unit)? = null
+
     fun say(text: String, always: Boolean = false, then: (() -> Unit)? = null) = onMain {
         if ((muted && !always) || closed || text.isBlank()) return@onMain
         if (!always) lastSaid = text
         queue.addLast(Line("dm${count++}", text, SystemClock.elapsedRealtime(), then))
+        asked?.invoke(text)
         next()
     }
 

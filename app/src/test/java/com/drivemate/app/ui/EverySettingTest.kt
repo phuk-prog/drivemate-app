@@ -90,7 +90,7 @@ class EverySettingTest(private val name: String) {
         }
         for ((label, set) in listOf<Pair<String, (Settings.Values, Boolean) -> Settings.Values>>(
             "Spoken directions" to { x, on -> x.copy(voice = on) }, "Avoid motorways" to { x, on -> x.copy(avoidMotorways = on) }, "Avoid tolls" to { x, on -> x.copy(avoidTolls = on) },
-            "Avoid ferries" to { x, on -> x.copy(avoidFerries = on) }, "Record GPS while the app runs" to { x, on -> x.copy(recordDrives = on) },
+            "Avoid ferries" to { x, on -> x.copy(avoidFerries = on) }, "Record drives on this phone" to { x, on -> x.copy(recordDrives = on) },
             "Pause podcasts while speaking" to { x, on -> x.copy(pausePodcasts = on) }, "Music buttons while driving" to { x, on -> x.copy(musicStrip = on) }))
             score("$name: Settings: $label") {
                 val was = v
