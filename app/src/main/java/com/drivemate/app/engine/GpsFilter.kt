@@ -33,6 +33,20 @@ class GpsFilter : AutoCloseable {
     /** Readings of the motion sensors, five numbers each: seconds, 0 (accelerometer, m/s2) or 1 (gyroscope, rad/s), x, y, z. */
     fun motion(readings: DoubleArray, count: Int) = nativeMotion(handle, readings, count)
 
+    /**
+     * The satellites' raw signals of one moment, [SIGNAL] numbers each: system, satellite, carrier Hz, strength dB-Hz, 1 if used in the fix,
+     * reflected (0 not told, 1 yes, 2 no), when it was sent in ns and how far off that may be; NaN for what is not known.
+     * Returns what the phone's accuracy is multiplied by from now: over 1 with signs of reflections, 1 when they say nothing.
+     */
+    fun signals(tSeconds: Double, rows: DoubleArray, count: Int): Double = nativeSignals(handle, tSeconds, rows, count)
+
+    /** Whether the raw signals are worth their power now: 0 no, 1 yes, 2 with full tracking. [batteryPct] -1: not known. */
+    fun tracking(tSeconds: Double, driving: Boolean, heat: Int, saving: Boolean, batteryPct: Int, charging: Boolean): Int =
+        nativeTracking(handle, tSeconds, driving, heat, saving, batteryPct, charging)
+
+    /** The raw signals have come for a while and say nothing about reflections on this phone. */
+    val signalsUseless: Boolean get() = nativeUseless(handle)
+
     override fun close() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -48,5 +62,15 @@ class GpsFilter : AutoCloseable {
         handle: Long, t: Double, lat: Double, lon: Double, acc: Double, speed: Double, bearing: Double,
     ): DoubleArray
     private external fun nativeMotion(handle: Long, readings: DoubleArray, count: Int)
+    private external fun nativeSignals(handle: Long, t: Double, rows: DoubleArray, count: Int): Double
+    private external fun nativeTracking(
+        handle: Long, t: Double, driving: Boolean, heat: Int, saving: Boolean, batteryPct: Int, charging: Boolean,
+    ): Int
+    private external fun nativeUseless(handle: Long): Boolean
     private external fun nativePredict(handle: Long, t: Double): DoubleArray
+
+    companion object {
+        /** Numbers for each signal in [signals]. */
+        const val SIGNAL = 8
+    }
 }

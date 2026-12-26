@@ -179,6 +179,7 @@ class DriveMateApp : Application() {
             routing.drive.collect { d ->
                 gps.feelMotion(d != null)
                 dashcam.drive(d != null)
+                gps.watchSignals(d != null)
                 if (d != null && settings.values.value.recordDrives) driveLog.start() else driveLog.stop()
                 trafficJob?.cancel()
                 keepJob?.cancel()
