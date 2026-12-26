@@ -248,6 +248,8 @@ struct MapView::Impl {
   std::unordered_map<TileKey, Entry, TileKeyHash> entries;
   std::unordered_map<const BuiltTile*, GlTile> gl;
   uint64_t frame = 0, seenVersion = 0;
+  std::shared_ptr<BuiltTile> target;  // the building driven to
+  bool targetLooked = false;
   std::vector<ScreenLabel> labels;
   LabelOptions labelOptions;
   Stats stats;
@@ -256,6 +258,8 @@ struct MapView::Impl {
   std::mutex stateMutex;
   Theme theme = Theme::Night;
   double density = 2.625;
+  double targetLat = std::nan(""), targetLon = std::nan("");
+  bool targetNew = false;
   std::vector<RouteVertex> routeVerts;
   std::vector<uint32_t> routeIdx;
   double routeOx = 0, routeOy = 0;
@@ -491,6 +495,60 @@ struct MapView::Impl {
     routeDirty = altDirty = arrowDirty = trafficDirty = roadsDirty = false;
   }
 
+  // The building driven to: looked for once, when it is near enough to see.
+  void lookForTarget(const Camera& cam, const std::vector<std::shared_ptr<Source>>& srcs) {
+    double lat, lon;
+    {
+      std::lock_guard<std::mutex> l(stateMutex);
+      if (targetNew) {
+        targetNew = targetLooked = false;
+        target.reset();  // (its buffers go with the next eviction)
+      }
+      lat = targetLat;
+      lon = targetLon;
+    }
+    if (targetLooked || std::isnan(lat) || cam.zoom < 15.5 || distanceM({cam.lat, cam.lon}, {lat, lon}) > 700.0) return;
+    targetLooked = true;
+    const double mx = Camera::mercX(lon) * (1 << 14), my = Camera::mercY(lat) * (1 << 14);
+    const TileKey key{14, static_cast<int>(mx), static_cast<int>(my)};
+    for (auto s = srcs.rbegin(); s != srcs.rend(); ++s) {
+      std::string bytes;
+      try {
+        if ((*s)->file->maxZoom() < 14 || !(*s)->file->tile(key, &bytes)) continue;
+        auto t = std::make_shared<BuiltTile>();
+        t->geo = buildingAt(decodeTile(std::move(bytes)), static_cast<float>(mx - key.x), static_cast<float>(my - key.y));
+        t->z = key.z;
+        t->x = key.x;
+        t->y = key.y;
+        if (!t->geo.fillIdx.empty()) {
+          target = t;
+          upload(t);
+        }
+      } catch (const std::exception&) {
+      }
+      return;
+    }
+  }
+
+  void drawTarget(const Camera& cam, Theme th, double roadScale) {
+    if (!target || cam.zoom < 15.5) return;
+    const auto it = gl.find(target.get());
+    if (it == gl.end()) return;
+    const Mat4 m = cam.tileMatrix(target->z, target->x, target->y);
+    const Rgba c = isDay(th) ? Rgba{0.84f, 0.15f, 0.12f, 0.45f} : Rgba{1.0f, 0.42f, 0.36f, 0.45f};
+    glUseProgram(fill.id);
+    setMatrix(fill.matrix, m);
+    setColor(fill.color, c);
+    glBindVertexArray(it->second.vao[0]);
+    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(target->geo.ranges[kBuilding].count), GL_UNSIGNED_INT, nullptr);
+    glUseProgram(line.id);
+    setMatrix(line.matrix, m);
+    setColor(line.color, {c.r, c.g, c.b, 1.0f});
+    glUniform1f(line.half, static_cast<float>(1.5 * roadScale / cam.tilePixels(target->z)));
+    glBindVertexArray(it->second.vao[1]);
+    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(target->geo.ranges[kBuildingEdge].count), GL_UNSIGNED_INT, nullptr);
+  }
+
   bool render(const Camera& cam) {
     if (!glReady) initGl();
     ++frame;
@@ -503,6 +561,7 @@ struct MapView::Impl {
         entries.clear();
         queue.clear();
         results.clear();
+        targetLooked = target != nullptr;  // a new map may have it
         seenVersion = sourcesVersion;
       }
       for (auto& [k, t] : results) entries[k] = Entry{std::move(t), frame};
@@ -519,6 +578,7 @@ struct MapView::Impl {
       dirty = routeDirty || altDirty || arrowDirty || trafficDirty || roadsDirty;
     }
     if (dirty) uploadRoutes();
+    lookForTarget(cam, srcs);
 
     // Which tiles, and what to draw for each.
     CoverOptions opt;
@@ -639,6 +699,7 @@ struct MapView::Impl {
     }
     glDisable(GL_STENCIL_TEST);
 
+    drawTarget(cam, th, roadScale);
     drawRoadTraffic(cam, th);
     drawRoute(cam, th);
     drawHaze(cam, th);
@@ -864,6 +925,14 @@ void MapView::setDensity(float density) {
   d_->density = std::clamp(static_cast<double>(density), 0.75, 5.0);
 }
 
+void MapView::setTarget(double lat, double lon) {
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  if (lat == d_->targetLat && lon == d_->targetLon) return;
+  d_->targetLat = lat;
+  d_->targetLon = lon;
+  d_->targetNew = true;
+}
+
 void MapView::setTheme(Theme t) {
   std::lock_guard<std::mutex> l(d_->stateMutex);
   d_->theme = t;
@@ -1070,6 +1139,8 @@ void MapView::contextLost() {
   Impl& d = *d_;
   d.glReady = false;
   d.gl.clear();
+  d.target.reset();
+  d.targetLooked = false;
   d.entries.clear();  // their triangles were only on the GPU
   {
     std::lock_guard<std::mutex> l(d.cacheMutex);

@@ -83,6 +83,13 @@ class DriveMateApp : Application() {
         blocks = com.drivemate.app.routing.RoadBlocks(this)
         routing.blocked = blocks::incidents
         com.drivemate.app.map.Heat.watch(this)
+        // The building driven to stands out; not for a postcode, which is many houses.
+        scope.launch {
+            routing.drive.collect { d ->
+                val u = d?.ui?.value
+                if (u == null || POSTCODE.matches(d.destinationName.trim())) feed.setTarget(Double.NaN, Double.NaN) else feed.setTarget(u.toLat, u.toLon)
+            }
+        }
         scope.launch { while (true) { com.drivemate.app.map.Heat.look(); delay(10_000) } }
         scope.launch(Dispatchers.Default) { while (!routing.core.installed()) delay(5_000); if (blocks.incidents().isNotEmpty()) routing.goRound(routing.trouble.current()) }
         phoneMap = MapEngine(this)
@@ -132,7 +139,7 @@ class DriveMateApp : Application() {
                         val closeUp = turn != null && (turn.type == Navigation.Maneuver.ExitLeft || turn.type == Navigation.Maneuver.ExitRight ||
                             ((turn.type == Navigation.Maneuver.KeepLeft || turn.type == Navigation.Maneuver.KeepRight) && n.roadRefStyle != Navigation.RefStyle.Other))
                         feed.setNextRoad(turn?.let { it.road.ifBlank { it.ref } }.orEmpty())
-                        feed.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM, turnAt, turnEnd, closeUp, n.speedLimitMph)
+                        feed.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM, turnAt, turnEnd, closeUp, n.speedLimitMph, n.alongM + n.remainingM)
                         return@collect
                     }
                 }
@@ -363,3 +370,5 @@ class DriveMateApp : Application() {
         return DoubleArray(0)
     }
 }
+
+private val POSTCODE = Regex("[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2}", RegexOption.IGNORE_CASE)

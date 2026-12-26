@@ -48,6 +48,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** The map's colours, in the engine's order. */
     enum class Look { Day, Night, Black, Sun }
 
+    /** The place driven to: its building stands out. NaN: none, or it is not known to the house. */
+    fun setTarget(lat: Double, lon: Double) = nativeSetTarget(handle, lat, lon)
+
     fun setLook(look: Look) = nativeSetTheme(handle, look.ordinal)
 
     /** Route points as lat, lon, lat, lon, ...; null clears the route. */
@@ -110,10 +113,12 @@ class MapEngine(private val context: Context) : AutoCloseable {
         closeUp: Boolean = false,
         /** The road's speed limit, 0 when not known. */
         limitMph: Int = 0,
+        /** Where the drive ends along the route, or -1. */
+        arriveAtM: Double = -1.0,
     ) {
         // Below walking pace the GPS heading wanders: keep the last good one.
         if (speedMps > 1.5 && !headingDeg.isNaN()) lastHeading = headingDeg
-        nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp, limitMph)
+        nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp, limitMph, arriveAtM)
         val toTurn = nextTurnAtM - alongM
         pace = when {
             speedMps < 0.5 -> Pace.Still
@@ -184,13 +189,14 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeAddFile(h: Long, path: String): String?
         @JvmStatic private external fun nativeAddFd(h: Long, fd: Int, offset: Long, length: Long): String?
         @JvmStatic private external fun nativeClearFiles(h: Long)
-        @JvmStatic private external fun nativeSetTheme(h: Long, theme: Int)
+        @JvmStatic private external fun nativeSetTarget(h: Long, lat: Double, lon: Double)
+    @JvmStatic private external fun nativeSetTheme(h: Long, theme: Int)
         @JvmStatic private external fun nativeSetRoute(h: Long, latLon: DoubleArray?)
         @JvmStatic private external fun nativeSetMarkers(h: Long, kinds: IntArray, along: DoubleArray)
         @JvmStatic private external fun nativeSetNextRoad(h: Long, utf8: ByteArray)
         @JvmStatic private external fun nativeUpdateCar(
             h: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, onRoute: Boolean, along: Double,
-            nextTurnAt: Double, nextTurnEnd: Double, closeUp: Boolean, limitMph: Int,
+            nextTurnAt: Double, nextTurnEnd: Double, closeUp: Boolean, limitMph: Int, arriveAt: Double,
         )
         @JvmStatic private external fun nativeSetZoom(h: Long, zoom: Double)
         @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)

@@ -390,6 +390,7 @@ private fun GuidancePanel(
             }
         } else {
             TurnRow(ui, s, step, destinationName)
+            if (!ui.gpsLost && hasGantry(s, step)) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { Gantry(s, step, null, 0f) }
             if (!ui.gpsLost && s.onRoute && s.toStepM < countdownFromM(ui.speedMph * 0.447)) CountdownBar(s.stepIndex, s.toStepM, countdownFromM(ui.speedMph * 0.447))
         }
         // C1, C4: arrow and distance only, and not for the arrival.
@@ -445,16 +446,20 @@ private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Naviga
         Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        LaneStrip(lanes, Modifier.fillMaxWidth())
+        val to = if (pass != null) s.toPassM else s.toStepM
+        val near = (1 - to / maxOf(s.laneRangeM, 1.0)).toFloat()
+        val gantry = pass == null && hasGantry(s, step)
+        if (gantry) Gantry(s, step, lanes, near) else LaneStrip(lanes, Modifier.fillMaxWidth(), near)
         // What does not fit beside the distance goes under it, whole.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
             val ring = step.type == Navigation.Maneuver.Roundabout
             if (pass == null) when {
                 ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, c.onBrand, 52.dp)
-                !lanesShowTurn(lanes, step) -> ManeuverIcon(step.type, step.turnDeg, c.onBrand, 40.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+                gantry || !lanesShowTurn(lanes, step) -> ManeuverIcon(step.type, step.turnDeg, c.onBrand, 40.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
             }
             Text(turnDistanceText(if (pass != null) s.toPassM else s.toStepM), color = c.onBrand, fontSize = 34.sp, lineHeight = 38.sp,
                 fontWeight = FontWeight.Bold, maxLines = 1)
+            if (gantry) return@FlowRow // the sign says which road
             if (pass != null) Text(pass.label(s.roadRefStyle == Navigation.RefStyle.Motorway), color = Color(0xFF9CCBFF), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             else {
                 val road = step.road.takeUnless { it == step.ref || it.startsWith("Junction ") }.orEmpty()
@@ -465,6 +470,35 @@ private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Naviga
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+/** Whether a big road sign is due: a slip road or a split of a fast road, near enough, with the places signed there known. */
+internal fun hasGantry(s: Navigation.State, step: Navigation.Step): Boolean =
+    step.towards.isNotBlank() && s.toStepM <= 800 && s.roadRefStyle != Navigation.RefStyle.Other && s.roadRefStyle != Navigation.RefStyle.None &&
+        (step.type == Navigation.Maneuver.ExitLeft || step.type == Navigation.Maneuver.ExitRight ||
+            step.type == Navigation.Maneuver.KeepLeft || step.type == Navigation.Maneuver.KeepRight)
+
+/**
+ * The sign over the road as the driver will see it: blue on a motorway, green on an A road, with the junction's number, the road and
+ * the places it leads to, and the lanes under them. Only what the map says is signed there; nothing is made up.
+ */
+@Composable
+private fun Gantry(s: Navigation.State, step: Navigation.Step, lanes: Navigation.Lanes?, near: Float) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(if (s.roadRefStyle == Navigation.RefStyle.Motorway) RoadSign.motorway else RoadSign.primaryGreen)
+            .border(2.dp, Color.White, shape).padding(horizontal = 10.dp, vertical = 8.dp).semantics { contentDescription = "Road sign" },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
+            if (step.junction.isNotBlank()) Box(Modifier.background(Color(0xFF111111), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                Text(step.junction, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            RoadChip(step.ref, step.refStyle, 18)
+            Text(step.towards, color = Color.White, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (lanes != null) LaneStrip(lanes, Modifier.fillMaxWidth(), near)
     }
 }
 
@@ -517,7 +551,7 @@ private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigatio
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(turnDistanceText(s.toStepM), color = c.onBrand, fontSize = 42.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             if (action.isNotBlank()) Text(action, color = c.onBrand, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!cruise) {
+            if (!cruise && (ui.gpsLost || !hasGantry(s, step))) {
                 val label = when {
                     arrive -> destinationName
                     exit || keep -> road

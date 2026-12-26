@@ -171,6 +171,10 @@ FollowPose FollowCamera::frame(double t) {
   if (in_.onRoute && in_.nextTurnAtM >= 0 && pose_.toTurnM >= -15 - pose_.turnLengthM && pose_.toTurnM < reach)
     near = std::clamp((reach - pose_.toTurnM) / (reach - 60), 0.0, 1.0);
   const double mph = in_.speedMps * 2.236936;
+  // The last 150 m: close enough to pick out the building.
+  const double toEnd = in_.onRoute && in_.arriveAtM >= 0 ? in_.arriveAtM - pose_.alongM : 1e9;
+  const bool arriving = toEnd < 150.0;
+  if (arriving) near = std::max(near, std::clamp((150.0 - toEnd) / 70.0, 0.0, 1.0));
 
   // The open road's zoom: in at once, out only when it is wanted for a while.
   const double road = zoomForSpeed(in_.speedMps, in_.limitMph);
@@ -184,7 +188,7 @@ FollowPose FollowCamera::frame(double t) {
   }
 
   // At the turn: close enough to see its shape. A slip road or fork is seen from further back.
-  const double atTurn = in_.closeUp ? 16.9 : std::clamp(18.8 - (mph - 20.0) * 0.035, 17.2, 18.8);
+  const double atTurn = arriving ? 18.6 : in_.closeUp ? 16.9 : std::clamp(18.8 - (mph - 20.0) * 0.035, 17.2, 18.8);
   double want = cruiseZoom_ + std::max(0.0, atTurn - cruiseZoom_) * near;
   // Far from the turn, zoom less so the turn stays in view: 18.8 when close, 18.3 at 300 m.
   const double farFrac = near > 0 ? std::clamp((pose_.toTurnM - 60.0) / 240.0, 0.0, 1.0) : 0.0;

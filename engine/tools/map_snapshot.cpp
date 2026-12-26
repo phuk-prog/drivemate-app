@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
   bool oneSide = false;
   try {
     std::vector<std::string> maps;
+    dm::LatLon target{std::nan(""), 0};
     std::string out = "map.png", theme = "night", core, ways, roadside;
     double mph = 25, density = 0;
     std::vector<std::array<float, 4>> cards;
@@ -146,7 +147,11 @@ int main(int argc, char** argv) {
         if (std::sscanf(next(), "%lf,%lf,%lf,%lf", &r.a.lat, &r.a.lon, &r.b.lat, &r.b.lon) != 4) fail("--slow needs lat,lon,lat,lon");
         slow.push_back(r);
       } else if (a == "--one-side") oneSide = true;
-      else if (a == "--arrow-at") arrowAt = std::atof(next());
+      else if (a == "--target") {
+        double la, lo;
+        parsePair(next(), &la, &lo);
+        target = {la, lo};
+      } else if (a == "--arrow-at") arrowAt = std::atof(next());
       else if (a == "--arrow-len") arrowLen = std::atof(next());  // round a roundabout: metres from entry to exit
       else if (a == "--out") out = next();
       else fail("Unknown option " + a);
@@ -193,6 +198,7 @@ int main(int argc, char** argv) {
     dm::map::MapView view;
     view.setDensity(static_cast<float>(density));
     for (const auto& m : maps) view.addSource(m);
+    view.setTarget(target.lat, target.lon);
     view.setTheme(theme == "day" ? dm::map::Theme::Day : theme == "black" ? dm::map::Theme::Black : theme == "sun" ? dm::map::Theme::Sun : dm::map::Theme::Night);
 
     if (!core.empty() && !std::isnan(toLat)) {

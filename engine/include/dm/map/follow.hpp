@@ -21,6 +21,7 @@ struct FollowInput {
   double nextTurnAtM = -1;  // where the next turn is along the route, or -1
   double nextTurnEndM = -1; // where it is finished (a roundabout's exit), or -1 = the same place
   bool closeUp = false;     // a slip-road exit or fork on a fast road: zoom in further, like a junction view
+  double arriveAtM = -1;    // where the drive ends along the route, or -1
   int limitMph = 0;         // the road's speed limit, 0 when not known: says what kind of road it is, also in a queue
 };
 

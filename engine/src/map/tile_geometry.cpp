@@ -148,10 +148,10 @@ TileGeometry buildTile(const Tile& tile, int tileZoom) {
           Pending& p = buckets[c.bucket];
           const size_t before = p.line.size();
           extrudeLine(v, p.line, p.lineIdx);
-          if (c.link) {
+          if (c.width != 1.0f) {
             for (size_t i = before; i < p.line.size(); ++i) {
-              p.line[i].nx *= kLinkWidth;
-              p.line[i].ny *= kLinkWidth;
+              p.line[i].nx *= c.width;
+              p.line[i].ny *= c.width;
             }
           }
         }
@@ -187,7 +187,7 @@ TileGeometry buildTile(const Tile& tile, int tileZoom) {
       g.ranges[b].count = static_cast<uint32_t>(p.fillIdx.size());
       g.fill.insert(g.fill.end(), p.fill.begin(), p.fill.end());
       for (uint32_t i : p.fillIdx) g.fillIdx.push_back(base + i);
-    } else if (b < kFirstCasing || b >= kFirstRoad) {
+    } else if (b < kFirstCasing || (b >= kFirstRoad && b < kFirstBridgeCasing) || b >= kFirstBridge) {
       const uint32_t base = static_cast<uint32_t>(g.line.size());
       g.ranges[b].first = static_cast<uint32_t>(g.lineIdx.size());
       g.ranges[b].count = static_cast<uint32_t>(p.lineIdx.size());
@@ -195,7 +195,42 @@ TileGeometry buildTile(const Tile& tile, int tileZoom) {
       for (uint32_t i : p.lineIdx) g.lineIdx.push_back(base + i);
     }
   }
-  for (int cls = 0; cls < kRoadClasses; ++cls) g.ranges[kFirstCasing + cls] = g.ranges[kFirstRoad + cls];
+  for (int cls = 0; cls < kRoadClasses; ++cls) {
+    g.ranges[kFirstCasing + cls] = g.ranges[kFirstRoad + cls];
+    g.ranges[kFirstBridgeCasing + cls] = g.ranges[kFirstBridge + cls];
+  }
+  return g;
+}
+
+TileGeometry buildingAt(const Tile& tile, float x, float y) {
+  TileGeometry g;
+  for (const Layer& layer : tile.layers) {
+    if (layer.name != "buildings") continue;
+    const float scale = 1.0f / static_cast<float>(layer.extent ? layer.extent : 4096);
+    for (const Feature& f : layer.features)
+      for (const auto& polygon : f.polygons) {
+        // Inside its outer ring and outside its holes: crossed an odd number of times in all.
+        bool in = false;
+        std::vector<std::vector<Vec2>> rings;
+        for (const Ring& r : polygon) {
+          rings.push_back(toVec(r, scale, true));
+          const auto& v = rings.back();
+          for (size_t i = 0, j = v.size() - 1; i < v.size(); j = i++)
+            if ((v[i].y > y) != (v[j].y > y) && x < (v[j].x - v[i].x) * (y - v[i].y) / (v[j].y - v[i].y) + v[i].x) in = !in;
+        }
+        if (!in) continue;
+        for (const auto& r : rings) g.fill.insert(g.fill.end(), r.begin(), r.end());
+        triangulate(rings, 0, g.fillIdx);
+        for (auto r : rings) {
+          if (r.size() < 3) continue;
+          r.push_back(r.front());
+          extrudeLine(r, g.line, g.lineIdx);
+        }
+        g.ranges[kBuilding].count = static_cast<uint32_t>(g.fillIdx.size());
+        g.ranges[kBuildingEdge].count = static_cast<uint32_t>(g.lineIdx.size());
+        return g;
+      }
+  }
   return g;
 }
 

@@ -85,6 +85,10 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTheme(JNIEn
   holder(h)->view.setTheme(static_cast<dm::map::Theme>(theme < 0 || theme > 3 ? 1 : theme));  // the order of MapEngine.Look
 }
 
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTarget(JNIEnv*, jclass, jlong h, jdouble lat, jdouble lon) {
+  holder(h)->view.setTarget(lat, lon);
+}
+
 // Route points as lat, lon, lat, lon, ... (empty: no route).
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetRoute(JNIEnv* env, jclass, jlong h, jdoubleArray latLon) {
   std::vector<dm::LatLon> pts;
@@ -136,7 +140,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIE
                                                                            jdouble lon, jdouble speed, jdouble heading,
                                                                            jboolean onRoute, jdouble along,
                                                                            jdouble nextTurnAt, jdouble nextTurnEnd,
-                                                                           jboolean closeUp, jint limitMph) {
+                                                                           jboolean closeUp, jint limitMph, jdouble arriveAt) {
   dm::map::FollowInput in;
   in.t = t;
   in.pos = {lat, lon};
@@ -148,6 +152,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIE
   in.nextTurnEndM = nextTurnEnd;
   in.closeUp = closeUp;
   in.limitMph = limitMph;
+  in.arriveAtM = arriveAt;
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);
   m->follow.update(in);
