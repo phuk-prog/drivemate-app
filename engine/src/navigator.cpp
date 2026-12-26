@@ -481,7 +481,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
   // All the roads around weighed against each other (road_tracker.hpp).
   const RoadTracker::Verdict which = tracker_.update(raw, m.alongM);
   // A car leaves a road by steering off it, and that shows in its direction, which walls and trees hardly disturb.
-  bool wentThere = std::fabs(steeredM_) >= 0.55 * std::min(which.apartM, 60.0);
+  bool wentThere = std::fabs(steeredM_) >= 0.85 * std::min(which.apartM, 60.0);
   if (which.left && !wentThere) {
     // Or goes a way that the route goes nowhere near here (its own corner may be met a little early or late).
     const double course = std::isnan(raw.courseDeg) ? raw.headingDeg : raw.courseDeg;

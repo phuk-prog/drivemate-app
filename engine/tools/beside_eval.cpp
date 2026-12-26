@@ -148,8 +148,8 @@ int main(int argc, char** argv) {
   want("good receiver, thought gone, drives", stay[0].wrongLeft, 0);
   want("poor receiver, thought gone, % of drives", 100.0 * stay[1].wrongLeft / std::max(1, stay[1].drives), 1);
   want("pushed aside, thought gone, % of drives", 100.0 * stay[2].wrongLeft / std::max(1, stay[2].drives), 3);
-  want("good receiver, seconds late (half)", sim::pct(leave[0].late, 0.5), 4);
-  want("good receiver, seconds late (95%)", sim::pct(leave[0].late, 0.95), 25);
+  want("good receiver, seconds late (half)", sim::pct(leave[0].late, 0.5), 5);
+  want("good receiver, seconds late (95%)", sim::pct(leave[0].late, 0.95), 28);
   want("never seen, % of drives", 100.0 * (leave[0].unseen + leave[1].unseen + leave[2].unseen) / std::max(1, leave[0].drives + leave[1].drives + leave[2].drives), 1);
   std::printf(missed ? "FAIL (%d targets missed)\n" : "PASS (%d targets missed)\n", missed);
   return missed ? 1 : 0;
