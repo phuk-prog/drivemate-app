@@ -191,6 +191,7 @@ struct Ctx {
   std::vector<const Tags*> piece;
   const Roadside* roadside = nullptr;
   std::map<int64_t, Tags> recounted;  // roads whose number of lanes on the map is wrong all along
+  std::map<int64_t, std::string> reviewed;  // one-way roads whose arrows a person has put right
   std::deque<Tags> recountedEnds;     // and those where it is only the last metres
 
   LatLon along(double m) const {
@@ -267,11 +268,16 @@ struct Ctx {
     for (size_t at; (at = left.find("bus")) != std::string::npos;) left.erase(at, 3);
     return left.find_first_not_of('|') == std::string::npos ? "" : v;
   }
+  // The arrows of a one-way road for a car where the road details have them wrong. Null when they are right.
+  const std::string* carLanes(int64_t way) const {
+    if (const auto it = reviewed.find(way); it != reviewed.end()) return &it->second;
+    return roadside ? roadside->oneWayLanes(way) : nullptr;
+  }
   // The arrows of piece k as they face a driver on the route, for a car.
   std::string lanesOn(size_t k) const {
     const Tags& t = *piece[k];
     if (!isOneway(t)) return roadside ? painted(roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1])) : "";
-    const std::string* cars = roadside ? roadside->oneWayLanes(r.ways[k]) : nullptr;
+    const std::string* cars = carLanes(r.ways[k]);
     return cars ? painted(*cars) : t.get("turn:lanes");
   }
   Painted paintedUpTo(size_t i) const {
@@ -280,8 +286,8 @@ struct Ctx {
       if (k + 1 == i || r.ways[k] != r.ways[k + 1]) {
         std::string v = isOneway(t) ? t.get("turn:lanes") : "";
         if (v.empty() && isOneway(t)) v = t.get("turn:lanes:forward");
-        if (roadside && isOneway(t))
-          if (const std::string* cars = roadside->oneWayLanes(r.ways[k])) v = *cars;
+        if (isOneway(t))
+          if (const std::string* cars = carLanes(r.ways[k])) v = *cars;
         if (v.empty() && roadside) v = roadside->lanesTowards(r.ways[k], r.nodeIds[k + 1]);
         v = painted(v);
         if (!v.empty()) return {v, k + 1};
@@ -294,7 +300,7 @@ struct Ctx {
   // Which of the `count` lanes of piece k are for buses ("bus||": the first of three).
   std::vector<bool> busLanes(size_t k, int count) const {
     std::vector<bool> out;
-    if (const std::string* v = roadside ? roadside->oneWayLanes(r.ways[k]) : nullptr; v && !v->empty())
+    if (const std::string* v = carLanes(r.ways[k]); v && !v->empty())
       for (size_t at = 0; at != std::string::npos; at = v->find('|', at)) {
         if (!out.empty()) ++at;
         out.push_back(v->compare(at, 3, "bus") == 0);
@@ -378,18 +384,28 @@ struct Ctx {
   static bool wrongCount(const Tags& t, const Roadside::LaneCount& n) {
     return isOneway(t) && t.get("turn:lanes").empty() && std::atoi(t.get("lanes").c_str()) == n.was;
   }
-  static Tags withLaneCount(const Tags& t, int lanes) {
+  static Tags with(const Tags& t, const std::string& key, const std::string& value) {
     auto kv = t.all();
-    for (auto& [key, value] : kv)
-      if (key == "lanes") value = std::to_string(lanes);
+    const auto it = std::find_if(kv.begin(), kv.end(), [&](const auto& tag) { return tag.first == key; });
+    if (it != kv.end()) it->second = value;
+    else kv.emplace_back(key, value);
     return Tags(std::move(kv));
   }
+  static Tags withLaneCount(const Tags& t, int lanes) { return with(t, "lanes", std::to_string(lanes)); }
   void recount() {
     if (!roadside) return;
     const auto whole = [&](int64_t way) {
       const auto* n = roadside->checkedCount(way);
       const Tags* t = n && n->lastM <= 0.0 && !recounted.count(way) ? tags.way(way) : nullptr;
       if (t && wrongCount(*t, *n)) recounted.emplace(way, withLaneCount(*t, n->lanes));
+      const auto* a = roadside->reviewedOneWay(way);
+      if (!a || reviewed.count(way) || !tags.way(way)) return;
+      const Tags& road = wayTags(way);
+      const std::string* cars = roadside->oneWayLanes(way);
+      const std::string& said = cars ? *cars : road.get("turn:lanes").empty() ? road.get("turn:lanes:forward") : road.get("turn:lanes");
+      if (!isOneway(road) || said != a->was) return;  // the map has changed since
+      reviewed[way] = a->now;
+      recounted[way] = with(road, "turn:lanes", a->now);
     };
     for (int64_t way : r.ways) whole(way);
     for (const auto& [point, exits] : r.exits)

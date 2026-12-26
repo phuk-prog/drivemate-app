@@ -1023,6 +1023,31 @@ TEST(guidance_a_bus_lane_with_no_arrows_is_never_one_to_use) {
   CHECK(!anyBusLane(dm::buildGuidance(on, t, on.points.back(), nullptr, &side)));
 }
 
+// Arrows a person has put right are shown; once the map says something else, the map is.
+TEST(guidance_reviewed_lanes_until_the_map_changes) {
+  const std::string who = "\tKartaView 1\t2026-06-28\tP. Smith\t2026-12-27\n";
+  const auto use = [&](const std::string& painted, const std::string& file) {
+    FakeTags t;
+    t.way(1, {{"highway", "primary"}, {"ref", "A6"}, {"oneway", "yes"}, {"lanes", "3"}, {"turn:lanes", painted}});
+    t.way(2, {{"highway", "primary"}, {"ref", "A6"}});
+    t.way(3, {{"highway", "secondary"}, {"name", "Side Road"}});
+    auto r = route({at(180, 900), kC, at(90, 500)}, {1, 3});
+    r.exits[1] = {{2, 0.0}};
+    r.choices[1] = 2;
+    const auto side = dm::Roadside::parse(file);
+    const auto g = dm::buildGuidance(r, t, r.points.back(), nullptr, &side);
+    return g.steps.size() > 1 ? g.steps[1].lanes.use : std::vector<bool>{};
+  };
+  const std::string fix = "A\t1\t10\t11\tone\tthrough|through|right\tthrough|right|right" + who;
+  CHECK(use("through|through|right", "") == std::vector<bool>({false, false, true}));
+  CHECK(use("through|through|right", fix) == std::vector<bool>({false, true, true}));
+  CHECK(use("through|through;right|right", fix) == std::vector<bool>({false, true, true}));  // the map's own
+  CHECK(use("left;through|through|right", fix) == std::vector<bool>({false, false, true}));
+  // Paint that is not there is taken away, and paint the map does not have is added.
+  CHECK(use("through|through|right", "A\t1\t10\t11\tone\tthrough|through|right\t-" + who).empty());
+  CHECK(use("", "A\t1\t10\t11\tone\t-\tthrough|through|right" + who) == std::vector<bool>({false, false, true}));
+}
+
 // A bus lane is there to be counted, never to be used; a road where only it differs has nothing to choose.
 TEST(guidance_bus_lane_is_never_one_to_use) {
   const auto left = dm::lanesTo("bus|left;through|through", -90.0, {0.0});
