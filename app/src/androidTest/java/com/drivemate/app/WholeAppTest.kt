@@ -309,7 +309,24 @@ class WholeAppTest {
             if (map.limitMph > 0) ++withLimit
             differ("next step", u.steps.getOrNull(s.thenIndex).takeIf { pass == null }?.text ?: if (pass != null) step.text else "", info.nextStep?.cue?.toString() ?: "")
         }
-        drive(all.take(all.size - 8)) { compare() }
+        // Where a limit is first known: the same place at speeds about it. A place further on or back would be a new route.
+        var limitsLookedAt = false
+        fun red() {
+            val limit = ui.state!!.speedLimitMph
+            if (limitsLookedAt || limit == 0) return
+            limitsLookedAt = true
+            val here = state.value.estimate!!
+            score("Car: red over the limit when the phone is, from 2 mph over") {
+                for (over in listOf(0, 1, 2, 5)) {
+                    give(here.copy(speedMps = (limit + over + 0.3) / 2.236936))
+                    assertEquals("$limit + $over", "${limit + over} mph, red ${over > 1}", "${map.speedMph} mph, red ${map.overLimit}")
+                    assertEquals(ui.overLimit, map.overLimit)
+                }
+            }
+        }
+        // Well short of the end: near it the drive is over, and there is nothing left to show.
+        drive(all.take(all.size - 45)) { compare(); red() }
+        score("Car: a limit was known somewhere") { assertTrue(limitsLookedAt) }
         note("CAR\t$looked looked at, $withLanes with lanes, $withLimit with a limit")
         score("Car: looked at all along the drive") { assertTrue("$looked of ${all.size}", looked > all.size / 2) }
         for ((what, d) in diff) score("Car: $what as on the phone") { assertTrue("${d.size} of $looked differ, as: ${d.distinct().take(4)}", d.isEmpty()) }
@@ -318,7 +335,7 @@ class WholeAppTest {
         score("Car: a new picture for every position") {
             val trips = car.getCarService(TestNavigationManager::class.java)
             val before = trips.tripsSent.size
-            for (k in 0 until 8) { val p = all[all.size - 30 + k]; place(p[0], p[1], p[2], 8.0); Thread.sleep(if (k % 2 == 0) 960 else 1000) }
+            for (k in 0 until 8) { val p = all[all.size - 45 + k]; place(p[0], p[1], p[2], 8.0); Thread.sleep(if (k % 2 == 0) 960 else 1000) }
             assertTrue("${trips.tripsSent.size - before} of 8", trips.tripsSent.size - before >= 8)
         }
         score("Car: draws its map on the car's screen") {
@@ -336,25 +353,11 @@ class WholeAppTest {
             i.close()
             main { map.onSurfaceDestroyed(SurfaceContainer(reader.surface, 800, 480, 160)) }
         }
-        score("Car: red over the limit when the phone is, from 2 mph over") {
-            val p = all[all.size - 22] // where the car is: a jump would be a new route
-            var limit = 0
-            for (over in listOf(0, 1, 2, 5)) {
-                give(GpsFilter.Estimate(p[0], p[1], (limit + over + 0.3) / 2.236936, p[2], 5.0, false, 0.0))
-                if (limit == 0) {
-                    limit = ui.state!!.speedLimitMph
-                    assertTrue("a limit is known here", limit > 0)
-                    continue
-                }
-                assertEquals("$limit + $over", "${limit + over} mph, red ${over > 1}", "${map.speedMph} mph, red ${map.overLimit}")
-                assertEquals(ui.overLimit, map.overLimit)
-            }
-        }
         score("Car: unplugged in the middle of a drive, the phone goes on") {
             main { control.moveToState(Lifecycle.State.DESTROYED) }
             val was = ui.state!!.alongM
             assertNotNull(app.routing.drive.value)
-            place(all[all.size - 20][0], all[all.size - 20][1], all[all.size - 20][2], 8.0)
+            place(all[all.size - 36][0], all[all.size - 36][1], all[all.size - 36][2], 8.0)
             assertTrue(ui.state!!.alongM >= was - 100)
         }
         score("Car: plugged in again, it shows the drive at once") {
