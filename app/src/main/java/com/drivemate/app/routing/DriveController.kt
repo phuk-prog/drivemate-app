@@ -224,7 +224,7 @@ class DriveController(
         val now = com.drivemate.app.engine.TripConditions.now(pace)
         navigation.setConditions(if (trafficAt == 0L) now else com.drivemate.app.engine.TripConditions.quiet(pace))
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
-        navigation.setSpeech(voice.leadS, voice.sayBends)
+        navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras)
         val s = navigation.update(e)
         if (s.rerouted) {
             voice.cancel() // what was still to be said was for the old route

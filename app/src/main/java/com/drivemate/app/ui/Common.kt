@@ -81,7 +81,14 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron, Sun, Moon, SunMoon, Screen, Car }
+
+/** A moon in a box of side [w]. */
+private fun crescent(w: Float) = androidx.compose.ui.graphics.Path().apply {
+    val whole = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(w * 0.48f, w * 0.52f), w * 0.36f)) }
+    val bite = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(w * 0.66f, w * 0.36f), w * 0.31f)) }
+    op(whole, bite, androidx.compose.ui.graphics.PathOperation.Difference)
+}
 
 @Composable
 fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
@@ -125,6 +132,30 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
             Glyph.Chevron -> {
                 drawLine(color, Offset(w * 0.36f, w * 0.2f), Offset(w * 0.66f, w * 0.5f), st.width * 1.6f, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.66f, w * 0.5f), Offset(w * 0.36f, w * 0.8f), st.width * 1.6f, StrokeCap.Round)
+            }
+            Glyph.Sun -> {
+                drawCircle(color, radius = w * 0.2f, center = Offset(w / 2, w / 2))
+                for (k in 0 until 8) rotate(k * 45f, Offset(w / 2, w / 2)) { drawLine(color, Offset(w / 2, w * 0.06f), Offset(w / 2, w * 0.18f), st.width, StrokeCap.Round) }
+            }
+            Glyph.Moon -> drawPath(crescent(w), color)
+            Glyph.SunMoon -> {
+                // Half a sun, half a moon: by day and by night.
+                drawArc(color, 90f, 180f, true, Offset(w * 0.28f, w * 0.28f), androidx.compose.ui.geometry.Size(w * 0.44f, w * 0.44f))
+                for (k in 4..8) rotate(k * 45f, Offset(w / 2, w / 2)) { drawLine(color, Offset(w / 2, w * 0.06f), Offset(w / 2, w * 0.18f), st.width, StrokeCap.Round) }
+                drawArc(color, -90f, 180f, false, Offset(w * 0.28f, w * 0.28f), androidx.compose.ui.geometry.Size(w * 0.44f, w * 0.44f), style = Stroke(st.width))
+            }
+            Glyph.Screen -> {
+                drawRoundRect(color, Offset(w * 0.1f, w * 0.18f), androidx.compose.ui.geometry.Size(w * 0.8f, w * 0.54f), androidx.compose.ui.geometry.CornerRadius(w * 0.09f), style = st)
+                drawLine(color, Offset(w * 0.34f, w * 0.88f), Offset(w * 0.66f, w * 0.88f), st.width, StrokeCap.Round)
+            }
+            Glyph.Car -> {
+                // From the front: roof, body, lights and wheels.
+                val body = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.1f, w * 0.76f); lineTo(w * 0.1f, w * 0.52f); lineTo(w * 0.24f, w * 0.2f); lineTo(w * 0.76f, w * 0.2f); lineTo(w * 0.9f, w * 0.52f); lineTo(w * 0.9f, w * 0.76f); close()
+                }
+                drawPath(body, color, style = Stroke(width = st.width, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                drawLine(color, Offset(w * 0.12f, w * 0.5f), Offset(w * 0.88f, w * 0.5f), st.width)
+                for (x in listOf(0.28f, 0.72f)) { drawCircle(color, w * 0.055f, Offset(w * x, w * 0.63f)); drawLine(color, Offset(w * x, w * 0.8f), Offset(w * x, w * 0.88f), st.width * 1.6f, StrokeCap.Round) }
             }
             Glyph.Plus -> {
                 drawLine(color, Offset(w * 0.5f, w * 0.18f), Offset(w * 0.5f, w * 0.82f), st.width * 1.3f, StrokeCap.Round)

@@ -101,6 +101,8 @@ class MainActivity : ComponentActivity() {
             val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) app.control.tap() }
             // "Where to?" said aloud on Home: into the search, for the driver to pick from.
             var said by remember { mutableStateOf("") }
+            // Settings opens again on the page it was left from.
+            var rare by remember { mutableStateOf(false) }
             var screen by remember { mutableStateOf(Screen.Home) }
             val ear = remember { com.drivemate.app.voice.Listener(this) { heard -> said = heard.first(); if (screen == Screen.Home) screen = Screen.Search } }
             androidx.compose.runtime.DisposableEffect(ear) { onDispose { ear.stop() } }
@@ -308,7 +310,7 @@ class MainActivity : ComponentActivity() {
                         title = { androidx.compose.material3.Text("Set up DriveMate") },
                         text = {
                             androidx.compose.foundation.layout.Column {
-                                androidx.compose.material3.Text("Choose voice guidance. Allow location on Home, then download the UK routing and search files. Detailed maps are in Settings. Online keys are optional.")
+                                androidx.compose.material3.Text("Choose voice guidance. Allow location on Home, then download the UK routing and search files. Detailed maps are in Settings, under Advanced. Online keys are optional.")
                                 androidx.compose.material3.TextButton(onClick = { settings.update { it.copy(voice = !it.voice) } }) {
                                     androidx.compose.material3.Text(if (v.voice) "Spoken directions on" else "Spoken directions off")
                                 }
@@ -395,7 +397,7 @@ class MainActivity : ComponentActivity() {
                         onSetHome = { screen = Screen.SetHome },
                         onSetWork = { screen = Screen.SetWork },
                         onGo = ::preview,
-                        onSettings = { screen = Screen.Settings },
+                        onSettings = { rare = false; screen = Screen.Settings },
                         onNearby = { k ->
                             val e = gpsState.here
                             if (e == null) {
@@ -500,7 +502,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Screen.Settings -> SettingsScreen(
-                        onReplay = { screen = Screen.Replay },
+                        onReplay = { rare = true; screen = Screen.Replay }, startAdvanced = rare,
                         arrivals = remember { com.drivemate.app.data.ArrivalLog.lines(app.arrivals.read()) },
                         v = v, onChange = settings::update, offlineCard = offline,
                         mapsCard = {

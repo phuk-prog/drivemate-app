@@ -66,7 +66,7 @@ see ui.xml "Offline routing and search" 5
 # Home: the map, "Where to?" (waiting for the offline data here) and the download card.
 grep -q "Download first\|Where to?" ui.xml || { echo "Search bar not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
 grep -q "Offline routing and search" ui.xml || { echo "Offline data card not on screen"; grep -o 'text="[^"]*"' ui.xml; exit 1; }
-# Settings: the GPS check shows a live estimate (speed in mph) further down.
+# Settings, Advanced: the GPS check shows a live estimate (speed in mph) further down.
 # Fixes keep coming while it looks: on a slow machine 8 of them ran out before the page was read.
 (while true; do adb emu geo fix "$(awk -v r="$RANDOM" 'BEGIN { printf "%.5f", -2.5826 - r % 5 * 0.00001 }')" 51.4494 > /dev/null 2>&1 || true; sleep 1; done) &
 FIXES=$!
@@ -74,6 +74,18 @@ trap 'kill $FIXES 2>/dev/null || true; adb logcat -d > logcat.txt 2>/dev/null ||
 tap "Settings" ui.xml
 sleep 2
 read -r W H < <(adb shell wm size | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/')
+# Rare settings, with the GPS check, are a page of their own at the end of the first.
+: > ui1.xml
+for k in $(seq 1 24); do
+  adb shell uiautomator dump /sdcard/ui1.xml > /dev/null
+  adb shell cat /sdcard/ui1.xml > ui1one.xml; cat ui1one.xml >> ui1.xml
+  grep -q 'text="Advanced"' ui1one.xml && break
+  adb shell input swipe $((W / 2)) $((H * 75 / 100)) $((W / 2)) $((H * 40 / 100)) 1000
+  sleep 1
+done
+grep -q "Avoid motorways" ui1.xml || { echo "Settings not shown"; exit 1; }
+tap "Advanced" ui1one.xml
+sleep 2
 : > ui2.xml
 # Small slow steps: a long swipe flies past the line it is looking for once Settings is a long page.
 for k in $(seq 1 24); do
@@ -83,7 +95,6 @@ for k in $(seq 1 24); do
   adb shell input swipe $((W / 2)) $((H * 75 / 100)) $((W / 2)) $((H * 40 / 100)) 1000
   sleep 1
 done
-grep -q "Avoid motorways" ui2.xml || { echo "Settings not shown"; exit 1; }
 grep -q "mph" ui2.xml || { echo "No GPS estimate in Settings"; grep -o 'text="[^"]*"' ui2.xml | tail -30; exit 1; }
 adb shell pidof "$PKG" > /dev/null || { echo "App stopped"; exit 1; }
 # Android Auto: the car service is there for the car to find.
