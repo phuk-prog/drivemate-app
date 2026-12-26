@@ -27,17 +27,17 @@
   "synthetic.lead_median_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 6.98
+    "value": 7.79
   },
   "synthetic.lead_p5_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 5.91
+    "value": 5.97
   },
   "synthetic.limits_announced_pct": {
     "better": "higher",
     "tolerance": 0.5,
-    "value": 88.3
+    "value": 97.21
   },
   "synthetic.routes": {
     "better": "exact",
@@ -57,7 +57,7 @@
   "synthetic.steps": {
     "better": "exact",
     "tolerance": 0,
-    "value": 4141.0
+    "value": 4069.0
   },
   "traces.arrivals": {
     "better": "higher",
@@ -82,7 +82,7 @@
   "traces.lead_median_s": {
     "better": "higher",
     "tolerance": 0.2,
-    "value": 6.0
+    "value": 7.0
   },
   "traces.spoken_before_junction_pct": {
     "better": "higher",
