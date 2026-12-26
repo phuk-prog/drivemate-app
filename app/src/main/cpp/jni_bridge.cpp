@@ -138,6 +138,28 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_GpsFilter_nativeMotion(JNIE
   }
 }
 
+// The satellites' raw signals of one moment, eight numbers each (see GnssSignal). Returns what the phone's accuracy is multiplied by.
+JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_GpsFilter_nativeSignals(JNIEnv* env, jobject, jlong h, jdouble t, jdoubleArray rows, jint count) {
+  std::vector<dm::GnssSignal> all;
+  jdouble v[8];
+  for (jint i = 0; i + 8 <= count; i += 8) {
+    env->GetDoubleArrayRegion(rows, i, 8, v);
+    if (env->ExceptionCheck()) return 1.0;
+    all.push_back({static_cast<int>(v[0]), static_cast<int>(v[1]), v[2], v[3], v[4] != 0.0, static_cast<int>(v[5]), v[6], v[7]});
+  }
+  filter(h)->signals().signals(t, all);
+  return filter(h)->signals().scale(t);
+}
+
+JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_GpsFilter_nativeTracking(JNIEnv*, jobject, jlong h, jdouble t, jboolean driving, jint heat,
+                                                                             jboolean saving, jint batteryPct, jboolean charging) {
+  return static_cast<jint>(filter(h)->signals().tracking(t, {driving == JNI_TRUE, heat, saving == JNI_TRUE, batteryPct, charging == JNI_TRUE}));
+}
+
+JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_GpsFilter_nativeUseless(JNIEnv*, jobject, jlong h) {
+  return filter(h)->signals().useless() ? JNI_TRUE : JNI_FALSE;
+}
+
 // ---- Routing core (one per app; the Kotlin side owns the handle) ----
 
 namespace {

@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "dm/geo.hpp"
+#include "dm/gnss_quality.hpp"
 #include "dm/motion_sensors.hpp"
 
 namespace dm {
@@ -69,6 +70,9 @@ class GpsFilter {
   void accelerometer(double t, const Vec3& mps2) { motion_.accelerometer(t, mps2); }
   void gyroscope(double t, const Vec3& radPerS) { motion_.gyroscope(t, radPerS); }
 
+  // The satellites' raw signals, if the phone gives them (gnss_quality.hpp): only how much a fix weighs, never where it is.
+  GnssQuality& signals() { return signals_; }
+
   const GpsEstimate& last() const { return est_; }
   int rejectedCount() const { return rejectedTotal_; }
 
@@ -78,7 +82,7 @@ class GpsFilter {
 
   void start(const GpsFix& fix);
   void propagate(double t);
-  bool updatePosition(double x, double y, double sigma);
+  bool updatePosition(double x, double y, double sigma, double gateSigma);
   void updateVelocity(double vx, double vy, const std::array<double, 4>& r);
   void recentreIfFar();
   GpsEstimate makeEstimate(double t, bool coasting);
@@ -105,6 +109,7 @@ class GpsFilter {
   int rejectedTotal_ = 0;
   bool started_ = false;
   MotionSensors motion_;
+  GnssQuality signals_;
   double darkFromMps_ = kNoValue;  // the speed as the signal was lost
   GpsEstimate est_;
 };

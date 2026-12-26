@@ -173,6 +173,7 @@ class DriveMateApp : Application() {
         scope.launch {
             routing.drive.collect { d ->
                 gps.feelMotion(d != null)
+                gps.watchSignals(d != null)
                 if (d != null && settings.values.value.recordDrives) driveLog.start() else driveLog.stop()
                 trafficJob?.cancel()
                 keepJob?.cancel()

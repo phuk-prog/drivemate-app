@@ -13,6 +13,7 @@ option(DM_BUILD_TESTS "Build the engine's unit tests" ${PROJECT_IS_TOP_LEVEL})
 add_library(dm_engine STATIC
   src/geo.cpp
   src/uk_distance.cpp
+  src/gnss_quality.cpp
   src/gps_filter.cpp
   src/motion_sensors.cpp
   src/route_matcher.cpp
@@ -100,6 +101,7 @@ if(DM_BUILD_TESTS)
     tests/test_main.cpp
     tests/test_geo.cpp tests/test_road_rules.cpp tests/test_timed_roads.cpp tests/test_walking.cpp tests/test_heights.cpp
     tests/test_uk_distance.cpp
+    tests/test_gnss_quality.cpp
     tests/test_gps.cpp
     tests/test_routing.cpp
     tests/test_guidance.cpp

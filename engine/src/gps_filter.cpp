@@ -89,15 +89,22 @@ void GpsFilter::propagate(double t) {
   t_ = t;
 }
 
-bool GpsFilter::updatePosition(double zx, double zy, double sigma) {
+// [sigma]: how much it weighs. [gateSigma]: how far off it may be to be believed at all.
+bool GpsFilter::updatePosition(double zx, double zy, double sigma, double gateSigma) {
+  const double yx = zx - x_[0], yy = zy - x_[1];
+  {
+    const double r = gateSigma * gateSigma;
+    const double s00 = P_[0] + r, s01 = P_[1], s10 = P_[4], s11 = P_[5] + r;
+    const double det = s00 * s11 - s01 * s10;
+    if (det <= 0.0) return false;
+    const double i00 = s11 / det, i01 = -s01 / det, i10 = -s10 / det, i11 = s00 / det;
+    if (yx * (i00 * yx + i01 * yy) + yy * (i10 * yx + i11 * yy) > cfg_.gateSigma2) return false;
+  }
   const double r = sigma * sigma;
   const double s00 = P_[0] + r, s01 = P_[1], s10 = P_[4], s11 = P_[5] + r;
   const double det = s00 * s11 - s01 * s10;
   if (det <= 0.0) return false;
   const double i00 = s11 / det, i01 = -s01 / det, i10 = -s10 / det, i11 = s00 / det;
-  const double yx = zx - x_[0], yy = zy - x_[1];
-  const double d2 = yx * (i00 * yx + i01 * yy) + yy * (i10 * yx + i11 * yy);
-  if (d2 > cfg_.gateSigma2) return false;
   // K = P[:,0:2] * S^-1
   double K[4][2];
   for (int i = 0; i < 4; ++i) {
@@ -206,7 +213,8 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
     z[1] += x_[3] * (t_ - fix.t);
   }
   const double sigma = std::max(1.0, fix.accuracyM / 1.5);
-  const bool accepted = updatePosition(z[0], z[1], sigma);
+  // Reflections make a fix weigh less, but never make a jump easier to believe: that goes by the phone's own accuracy.
+  const bool accepted = updatePosition(z[0], z[1], std::max(1.0, fix.accuracyM / 1.5 * signals_.scale(fix.t)), sigma);
   if (!accepted) {
     ++rejectedTotal_;
     if (rejectsInRow_ == 0) rejectingSince_ = fix.t;
