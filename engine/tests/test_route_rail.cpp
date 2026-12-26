@@ -27,7 +27,8 @@ TEST(rail_shows_what_is_still_to_come) {
   CHECK_NEAR(r.marks[1].toAt, 0.7, 1e-9);
   CHECK_EQ(r.marks[1].minutes, 5);
   // Half way through a queue, half of it is left.
-  CHECK_EQ(routeRail(10000, 6500, {}, &live, 0.1).marks.at(0).minutes, 3);
+  const auto later = routeRail(10000, 6500, {}, &live, 0.1);
+  CHECK_EQ(later.marks.at(0).minutes, 3);
 }
 
 TEST(rail_makes_no_delay_up) {
