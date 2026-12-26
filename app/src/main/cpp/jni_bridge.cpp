@@ -430,9 +430,8 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetProvide
 
 // Where our map said something else on the roads driven, each as: limit or lanes (0/1), rank, road, OpenStreetMap way,
 // one way (0/1), heading, our mph, our lanes, "lat,lon;..." - tab separated. Never what the provider says.
-JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDifferences(JNIEnv* env, jobject, jlong h) {
-  std::vector<std::string> v;
-  for (const auto& d : holder(h)->nav.differences()) {
+namespace {
+std::string lineOf(const dm::Difference& d) {
     std::string road = d.road;
     std::replace(road.begin(), road.end(), '\t', ' ');
     char b[64];
@@ -443,9 +442,20 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDi
       std::snprintf(b, sizeof b, "%s%.6f,%.6f", i ? ";" : "", d.points[i].lat, d.points[i].lon);
       s += b;
     }
-    v.push_back(std::move(s));
-  }
+    return s;
+}
+}  // namespace
+
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDifferences(JNIEnv* env, jobject, jlong h) {
+  std::vector<std::string> v;
+  for (const auto& d : holder(h)->nav.differences()) v.push_back(lineOf(d));
   return strings(env, v);
+}
+
+// The driver's own limit for the road the car is on; the stretch and what was shown before, or null when it is not on the route.
+JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeCorrectLimit(JNIEnv* env, jobject, jlong h, jint mph) {
+  const auto d = holder(h)->nav.correctLimit(mph);
+  return d ? toJava(env, lineOf(*d)) : nullptr;
 }
 
 // The live trouble known now, for this drive's reroutes; and planning again from the car with it (true when done).

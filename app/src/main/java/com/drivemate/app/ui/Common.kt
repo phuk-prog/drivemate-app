@@ -59,7 +59,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Minus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic }
 
 @Composable
 fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
@@ -98,6 +98,11 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                 drawLine(color, Offset(w * 0.24f, w * 0.36f), Offset(w * 0.5f, w * 0.36f), st.width, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.58f, w * 0.3f), Offset(w * 0.78f, w * 0.44f), st.width, StrokeCap.Round)
                 drawLine(color, Offset(w * 0.78f, w * 0.44f), Offset(w * 0.78f, w * 0.74f), st.width, StrokeCap.Round)
+            }
+            Glyph.Mic -> {
+                drawRoundRect(color, Offset(w * 0.36f, w * 0.1f), androidx.compose.ui.geometry.Size(w * 0.28f, w * 0.48f), androidx.compose.ui.geometry.CornerRadius(w * 0.14f), style = st)
+                drawArc(color, 0f, 180f, false, Offset(w * 0.22f, w * 0.2f), androidx.compose.ui.geometry.Size(w * 0.56f, w * 0.54f), style = st)
+                drawLine(color, Offset(w * 0.5f, w * 0.74f), Offset(w * 0.5f, w * 0.9f), st.width, StrokeCap.Round)
             }
             Glyph.Parking -> {
                 drawRoundRect(color, Offset(w * 0.12f, w * 0.12f), androidx.compose.ui.geometry.Size(w * 0.76f, w * 0.76f),

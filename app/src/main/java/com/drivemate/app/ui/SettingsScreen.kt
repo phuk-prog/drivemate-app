@@ -109,6 +109,8 @@ fun SettingsScreen(
                     color = c.textMuted, fontSize = 14.sp)
                 Choice(listOf(Output.Automatic to "Automatic", Output.PhoneSpeaker to "Phone speaker", Output.BluetoothMedia to "Bluetooth, like music", Output.BluetoothCall to "Bluetooth, like a phone call"),
                     now.output) { set(now.copy(output = it, leadMs = null)) }
+                Toggle("Phone is on my right", now.phoneOnRight) { on -> set(now.copy(phoneOnRight = on)) }
+                Text("Puts its buttons on its left, where your hand is.", color = c.textMuted, fontSize = 13.sp)
                 Text("Like a phone call: for cars that only play directions over the radio that way.", color = c.textMuted, fontSize = 13.sp)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

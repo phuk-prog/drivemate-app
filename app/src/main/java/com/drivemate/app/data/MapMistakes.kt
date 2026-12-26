@@ -17,7 +17,7 @@ class MapMistakes(context: Context) {
     data class Mistake(val kind: String, val road: String, val lat: Double, val lon: Double, val headingDeg: Double?, val timeMs: Long, val mapDate: String)
 
     companion object {
-        val KINDS = listOf("Speed limit", "Lanes", "Turn not allowed", "Road closed or missing", "Camera", "Speed bump", "Name", "Something else")
+        val KINDS = listOf("Speed limit", "Lanes", "Turn not allowed", "Road closed or missing", "Camera", "Speed bump", "Name", "Pothole", "Something else")
         private const val MOST = 100
     }
 

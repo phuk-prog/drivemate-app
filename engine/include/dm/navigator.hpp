@@ -128,6 +128,9 @@ class Navigator {
   bool replan(LatLon from, double headingDeg);
   // What the driver has said about the roads; for this and later routes.
   void setAnswers(std::vector<Answer> a) { answers_ = std::move(a); }
+  // The driver, on the spot: the limit on this road is `mph` (0: not known). Used at once, and on later routes. Returns the stretch, with
+  // what was shown there before; nothing when the car is not on the route.
+  std::optional<Difference> correctLimit(int mph);
   // A provider's limits and lanes for the current route, shown in place of the map's.
   void setProvider(const std::vector<LimitStretch>& limits, const std::vector<LaneStretch>& lanes);
   // Where our map said something else, only on roads this drive has gone along.

@@ -62,6 +62,9 @@ class Settings(context: Context) {
         val sunTheme: Boolean = true,
         /** Hairpins said aloud; on the screen they always are. */
         val sayBends: Boolean = true,
+        val hudMirrored: Boolean = false,
+        /** Where the car was left, and when; null once it is driven again. */
+        val parked: SavedPlace? = null, val parkedMs: Long = 0,
     ) {
         fun sound(car: String?): CarSound = cars[car.orEmpty()] ?: CarSound()
 
@@ -98,7 +101,8 @@ class Settings(context: Context) {
             home = place("home"), work = place("work"), recents = recents,
             driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
             cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
-            blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true),
+            blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
+            parked = prefs.getString("parked", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }, parkedMs = prefs.getLong("parkedMs", 0),
             inCalls = runCatching { InCalls.valueOf(prefs.getString("inCalls", "Silent")!!) }.getOrDefault(InCalls.Silent),
             tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
         )
@@ -107,7 +111,7 @@ class Settings(context: Context) {
     private fun cars(): Map<String, CarSound> {
         val o = runCatching { JSONObject(prefs.getString("cars", null) ?: "{}") }.getOrNull() ?: return emptyMap()
         return o.keys().asSequence().mapNotNull { k ->
-            runCatching { o.getJSONObject(k).let { k to CarSound(Output.valueOf(it.getString("output")), if (it.has("lead")) it.getInt("lead") else null) } }.getOrNull()
+            runCatching { o.getJSONObject(k).let { k to CarSound(Output.valueOf(it.getString("output")), if (it.has("lead")) it.getInt("lead") else null, it.optBoolean("right")) } }.getOrNull()
         }.toMap()
     }
 
@@ -134,9 +138,10 @@ class Settings(context: Context) {
             .putString("work", v.work?.toJson()?.toString())
             .putString("driveRatios", v.driveRatios.joinToString(","))
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
-            .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
+            .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).put("right", s.phoneOnRight).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
             .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
-            .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends)
+            .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("hudMirrored", v.hudMirrored)
+            .putString("parked", v.parked?.toJson()?.toString()).putLong("parkedMs", v.parkedMs)
             .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))
             .putString("hereKey", sealed("hereKey", v.hereKey, was.hereKey))
             .apply()

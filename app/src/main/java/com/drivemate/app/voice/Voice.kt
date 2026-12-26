@@ -28,7 +28,8 @@ enum class Output { Automatic, PhoneSpeaker, BluetoothMedia, BluetoothCall }
 enum class InCalls { Silent, Vibrate, Speak }
 
 /** How one car (or the phone by itself) likes its directions. */
-data class CarSound(val output: Output = Output.Automatic, /** Quiet time before the first word; null: the usual for this output. */ val leadMs: Int? = null) {
+data class CarSound(val output: Output = Output.Automatic, /** Quiet time before the first word; null: the usual for this output. */ val leadMs: Int? = null,
+    /** The phone is to the driver's right: its buttons go to its left edge, within reach. */ val phoneOnRight: Boolean = false) {
     val lead: Int get() = (leadMs ?: if (output == Output.BluetoothCall) 900 else 300).coerceIn(0, MAX_LEAD_MS)
 
     companion object { const val MAX_LEAD_MS = 1500 }
@@ -48,7 +49,7 @@ class Voice(
     private val pauseSpeech: () -> Boolean = { true },
     private val inCalls: () -> InCalls = { InCalls.Silent },
 ) : TextToSpeech.OnInitListener {
-    private class Line(val id: String, val text: String, val atMs: Long)
+    private class Line(val id: String, val text: String, val atMs: Long, val then: (() -> Unit)? = null)
 
     private val app = context.applicationContext
     private val audio = app.getSystemService(AudioManager::class.java)
@@ -118,10 +119,11 @@ class Voice(
         }
     }
 
-    fun say(text: String) = onMain {
-        if (muted || closed || text.isBlank()) return@onMain
-        lastSaid = text
-        queue.addLast(Line("dm${count++}", text, SystemClock.elapsedRealtime()))
+    /** [always]: an answer to the driver, said also when directions are muted, and not a direction to repeat. [then]: once it has been said. */
+    fun say(text: String, always: Boolean = false, then: (() -> Unit)? = null) = onMain {
+        if ((muted && !always) || closed || text.isBlank()) return@onMain
+        if (!always) lastSaid = text
+        queue.addLast(Line("dm${count++}", text, SystemClock.elapsedRealtime(), then))
         next()
     }
 
@@ -200,10 +202,12 @@ class Voice(
     private fun finished(id: String?) {
         if (id == null || current?.id != id) return
         main.removeCallbacks(stuck)
+        val then = current?.then
         current = null
         made = null
         stopPlayer()
         next()
+        then?.invoke()
     }
 
     /** The end of a line was never told: carry on, so that the music is not left quiet for ever. */

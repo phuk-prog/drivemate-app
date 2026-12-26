@@ -239,10 +239,15 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         return error
     }
 
-    fun differences(): List<Difference> = nativeDifferences(handle).map { line ->
+    fun differences(): List<Difference> = nativeDifferences(handle).map(::readDifference)
+
+    private fun readDifference(line: String): Difference {
         val f = line.split('\t')
-        Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8])
+        return Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8])
     }
+
+    /** The driver says what the limit is on the road the car is on (0: none known). In use at once; the stretch, with what was shown before. */
+    fun correctLimit(mph: Int): Difference? = nativeCorrectLimit(handle, mph)?.let(::readDifference)
 
     /** What the arrival time allows for, from the next [update] on. */
     fun setConditions(c: TripConditions) = nativeSetConditions(handle, c.busyness, c.pace)
@@ -354,6 +359,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeStop(handle: Long): DoubleArray
     private external fun nativeSetStops(handle: Long, stops: DoubleArray, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeSetProvider(handle: Long, limits: DoubleArray, laneAt: DoubleArray, lanes: Array<String>)
+    private external fun nativeCorrectLimit(handle: Long, mph: Int): String?
     private external fun nativeDifferences(handle: Long): Array<String>
     private external fun nativeSetIncidents(handle: Long, laid: DoubleArray)
     private external fun nativeSetDelays(handle: Long, theirs: DoubleArray, starts: IntArray, ends: IntArray, delays: DoubleArray, total: Double, along: Double)

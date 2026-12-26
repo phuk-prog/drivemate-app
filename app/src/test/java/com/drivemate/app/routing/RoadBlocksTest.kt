@@ -13,8 +13,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE) // one sandbox for all, so the engine loads once
 @Config(application = ScreenTestApp::class, sdk = [34])
 class RoadBlocksTest {
     private val route = doubleArrayOf(51.50, -0.10, 51.51, -0.10, 51.51, -0.08, 51.52, -0.08) // 1,112 m, 1,384 m, 1,112 m

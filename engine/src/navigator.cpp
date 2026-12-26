@@ -199,6 +199,26 @@ void Navigator::use(Route r) {
   lastSpokenAtM_ = -1e9;
 }
 
+std::optional<Difference> Navigator::correctLimit(int mph) {
+  if (!active_ || !matcher_ || route_.points.size() < 2 || !matcher_->last().onRoute) return std::nullopt;
+  const Difference d = limitStretch(route_, guidance_, matcher_->last().alongM);
+  Answer a;
+  a.points = d.points;
+  a.bothWays = !d.oneWay;
+  a.mph = mph;
+  answers_.push_back(a);
+  // By the pieces themselves: a line laid back onto the route could miss the ends.
+  for (size_t i = 0; i < guidance_.pieces.size(); ++i) {
+    const double mid = (guidance_.pointAtM[i] + guidance_.pointAtM[i + 1]) / 2;
+    if (mid < d.fromM || mid > d.toM) continue;
+    guidance_.pieces[i].speedLimitMph = mph;
+    guidance_.pieces[i].answered = true;
+  }
+  etaElapsedS_ = driveTiming(route_, guidance_, conditions_);
+  matcher_->setTiming(guidance_.pointAtM, etaElapsedS_);
+  return d;
+}
+
 void Navigator::setProvider(const std::vector<LimitStretch>& limits, const std::vector<LaneStretch>& lanes) {
   if (route_.points.empty()) return;
   ahead_ = useProvider(route_, guidance_, limits, lanes);

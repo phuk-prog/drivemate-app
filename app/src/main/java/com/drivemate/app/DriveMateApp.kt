@@ -41,6 +41,8 @@ class DriveMateApp : Application() {
     lateinit var online: Online
     lateinit var routing: RoutingController
     lateinit var voice: Voice
+    lateinit var control: com.drivemate.app.voice.VoiceControl
+        private set
     lateinit var sunlight: com.drivemate.app.ui.theme.Sunlight
         private set
     lateinit var blocks: com.drivemate.app.routing.RoadBlocks
@@ -80,6 +82,7 @@ class DriveMateApp : Application() {
         music = com.drivemate.app.voice.Music(this)
         trips = TripKeeper(this)
         sunlight = com.drivemate.app.ui.theme.Sunlight(this)
+        control = com.drivemate.app.voice.VoiceControl(this, scope)
         blocks = com.drivemate.app.routing.RoadBlocks(this)
         routing.blocked = blocks::incidents
         com.drivemate.app.map.Heat.watch(this)
@@ -159,6 +162,7 @@ class DriveMateApp : Application() {
                 }
                 ContextCompat.startForegroundService(this@DriveMateApp, Intent(this@DriveMateApp, NavigationService::class.java))
                 val startMs = System.currentTimeMillis()
+                if (settings.values.value.parked != null) settings.update { it.copy(parked = null) }
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
                 trafficJob = scope.launch { trafficLoop(d) }
                 keepJob = scope.launch { keepLoop(d, startMs) }
@@ -213,6 +217,33 @@ class DriveMateApp : Application() {
         return "Going round".also(d::tell)
     }
 
+    private var corrected: Navigation.Difference? = null
+
+    /** The driver puts the limit on this road right: used at once and on later drives, kept on this phone. What was done, in words. */
+    fun correctLimit(mph: Int): String {
+        val place = routing.drive.value?.correctLimit(mph) ?: return "Only on the route"
+        reviews.corrected(place, mph, System.currentTimeMillis(), routing.core.mapDate)
+        corrected = place
+        return "$mph mph on ${place.road.ifBlank { "this road" }}, from now on"
+    }
+
+    /** Takes the last correction back. */
+    fun undoLimit(): String {
+        val was = corrected ?: return ""
+        corrected = null
+        reviews.takeBack(was)
+        routing.drive.value?.correctLimit(was.mapMph)
+        return "As it was"
+    }
+
+    /** One tap: the place is kept on this phone, to look at when parked. */
+    fun markHere(kind: String): String {
+        val e = gps.state.value.estimate ?: return "Waiting for your position"
+        val road = routing.drive.value?.ui?.value?.state?.roadName.orEmpty()
+        mistakes.add(com.drivemate.app.data.MapMistakes.Mistake(kind, road, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 1.5 && !it.isNaN() }, System.currentTimeMillis(), routing.core.mapDate))
+        return "Marked. It is in Settings when you are parked"
+    }
+
     /** Puts the stops in the quickest order; what came of it, in words. */
     suspend fun bestOrder(): String {
         val d = routing.drive.value ?: return ""
@@ -233,6 +264,13 @@ class DriveMateApp : Application() {
 
     /** The driver ended it (or it was given up): nothing to carry on with. */
     fun endDrive() {
+        // Stopped at the end of the way: that is where the car is left.
+        val e = gps.state.value.estimate
+        val u = routing.drive.value?.ui?.value
+        if (e != null && u != null && !e.coasting && e.speedMps < 2 && com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, u.toLat, u.toLon) < 1_500) {
+            val road = u.state?.roadName.orEmpty()
+            settings.update { it.copy(parked = SavedPlace(road.ifBlank { "Where you left it" }, "", e.lat, e.lon), parkedMs = System.currentTimeMillis()) }
+        }
         routing.endDrive()
         trips.forget()
     }

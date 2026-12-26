@@ -92,6 +92,8 @@ class DriveController(
         return !was.contentEquals(navigation.routePoints())
     }
 
+    fun correctLimit(mph: Int): Navigation.Difference? = navigation.correctLimit(mph)
+
     fun tell(text: String) = voice.say(text)
 
     fun stay() {

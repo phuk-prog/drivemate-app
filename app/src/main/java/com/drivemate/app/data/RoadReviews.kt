@@ -43,6 +43,15 @@ class RoadReviews(context: Context) {
     @Synchronized
     fun answer(item: Item, mph: Int = 0, lanes: String = "") = replace(item, item.copy(state = State.Answered, mph = mph, lanes = lanes))
 
+    /** The driver put it right on the spot: an answer at once, in place of any other for the same road. */
+    @Synchronized
+    fun corrected(place: Navigation.Difference, mph: Int, nowMs: Long, mapDate: String) =
+        save(_all.value.filterNot { same(it.place, place) } + Item(place, nowMs, mapDate, State.Answered, mph))
+
+    /** Takes [place]'s answer back. */
+    @Synchronized
+    fun takeBack(place: Navigation.Difference) = save(_all.value.filterNot { it.place == place })
+
     @Synchronized
     fun notSure(item: Item) = replace(item, item.copy(state = State.NotSure))
 

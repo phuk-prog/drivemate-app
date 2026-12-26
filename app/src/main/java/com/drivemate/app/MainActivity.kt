@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
                 allowed = hasLocation()
             }
+            val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) app.control.tap() }
             LaunchedEffect(allowed) { if (allowed) app.startGpsIfAllowed() }
             val gpsState by gps.state.collectAsState()
             val coreState by routing.core.state.collectAsState()
@@ -204,6 +205,15 @@ class MainActivity : ComponentActivity() {
                 val t = p.traffic[p.selected]
                 feed.setTraffic(if (t != null) TrafficLayer.lay(sel.points, t) else DoubleArray(0))
             }
+            LaunchedEffect(Unit) {
+                app.control.asks.collect { a ->
+                    app.endDrive()
+                    when (a) {
+                        com.drivemate.app.voice.VoiceControl.Ask.End -> goHome()
+                        is com.drivemate.app.voice.VoiceControl.Ask.GoTo -> preview(a.place)
+                    }
+                }
+            }
             LaunchedEffect(screen, drive, homeZoom) {
                 if (screen == Screen.Home && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
@@ -229,6 +239,13 @@ class MainActivity : ComponentActivity() {
                     val ui by d.ui.collectAsState()
                     val track by app.music.track.collectAsState()
                     val blocked by app.blocks.all.collectAsState()
+                    val listening by app.control.listener.state.collectAsState()
+                    val carName by app.voice.car.collectAsState()
+                    var hud by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                    if (hud) {
+                        com.drivemate.app.ui.HudScreen(ui, v.hudMirrored, { on -> settings.update { it.copy(hudMirrored = on) } }) { hud = false }
+                        return@DriveMateTheme
+                    }
                     DriveScreen(
                         ui, d.destinationName, System.currentTimeMillis(), app.phoneMap,
                         voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
@@ -236,6 +253,11 @@ class MainActivity : ComponentActivity() {
                         searchStops = { text -> routing.searchStops(text, ui.state?.snappedLat, ui.state?.snappedLon) },
                         onAddStop = { r -> d.addStop(SavedPlace(r.name, r.area, r.lat, r.lon)) },
                         onStops = d::setStops, onBestOrder = app::bestOrder,
+                        report = com.drivemate.app.ui.Report(app::correctLimit, app::undoLimit, app::markHere), onHud = { hud = true },
+                        mic = if (!app.control.listener.available) null else com.drivemate.app.ui.Mic(listening == com.drivemate.app.voice.Listener.State.Listening) {
+                            if (app.control.listener.allowed) app.control.tap() else askMic.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        phoneOnRight = v.cars[carName.orEmpty()]?.phoneOnRight == true,
                         onBlock = app::blockAhead,
                         onUnblock = if (blocked.isNotEmpty()) app::undoBlock else null,
                         onFaster = { yes -> if (yes) d.takeFaster() else d.stay() },
@@ -330,6 +352,11 @@ class MainActivity : ComponentActivity() {
                         home = v.home, work = v.work, recents = v.recents, times = times, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
                         whereLine = roadHere,
+                        parked = v.parked?.takeIf { p -> gpsState.estimate?.let { com.drivemate.app.ui.near(it.lat, it.lon, p.lat, p.lon) in 60.0..5_000.0 } == true &&
+                            System.currentTimeMillis() - v.parkedMs < 48 * 3_600_000L },
+                        // Our own map has no footpaths yet: the phone's walking map shows the way.
+                        onWalk = { v.parked?.let { p -> runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(Your car)"))) } } },
+                        onForgetCar = { settings.update { it.copy(parked = null) } },
                         onRecentre = { app.phoneMap.recentre(); homeZoom = 15.8 },
                         onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {

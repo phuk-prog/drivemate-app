@@ -85,6 +85,8 @@ fun HomeScreen(
     onNearby: (NearbyKind) -> Unit,
     onZoom: (Int) -> Unit,
     onRecentre: () -> Unit = {},
+    /** Where the car was left, when it is a walk away. */
+    parked: SavedPlace? = null, onWalk: () -> Unit = {}, onForgetCar: () -> Unit = {},
 ) {
     val c = LocalDmColors.current
     val boxes = remember { mutableStateMapOf<String, Rect>() }
@@ -130,6 +132,7 @@ fun HomeScreen(
                     .border(1.5.dp, c.surfaceLine, RoundedCornerShape(24.dp)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (parked != null && estimate != null) CarRow(parked, estimate, onWalk, onForgetCar)
                 val where = when {
                     !hasLocation -> ""
                     estimate == null -> "Finding your position…"
@@ -199,6 +202,29 @@ private fun PlaceTile(g: Glyph, name: String, place: SavedPlace?, time: TripTime
                 lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
+}
+
+/** The way back to the car, as far as it can be known without footpaths: how far, and which way. */
+@Composable
+private fun CarRow(p: SavedPlace, e: GpsFilter.Estimate, onWalk: () -> Unit, onForget: () -> Unit) {
+    val c = LocalDmColors.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp)).background(c.surfaceLine).clickable(onClick = onWalk)
+            .semantics { contentDescription = "Back to the car" }.padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        GlyphIcon(Glyph.Parking, c.route, 24.dp)
+        Column(Modifier.weight(1f)) {
+            Text("Your car: ${turnDistanceText(near(e.lat, e.lon, p.lat, p.lon).toDouble())} ${pointOfCompass(e.lat, e.lon, p.lat, p.lon)}", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Text(p.name, color = c.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        RoundButton(Glyph.Close, "Forget where the car is", 48.dp, onForget)
+    }
+}
+
+internal fun pointOfCompass(lat: Double, lon: Double, toLat: Double, toLon: Double): String {
+    val deg = Math.toDegrees(kotlin.math.atan2((toLon - lon) * kotlin.math.cos(Math.toRadians(lat)), toLat - lat))
+    return listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")[Math.floorMod(Math.round(deg / 45).toInt(), 8)]
 }
 
 @Composable

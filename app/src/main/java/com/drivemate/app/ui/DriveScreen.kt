@@ -121,6 +121,13 @@ fun DriveScreen(
     /** The stops still to be made, changed by the driver; and put in the quickest order. */
     onStops: (List<SavedPlace>) -> String? = { null }, onBestOrder: suspend () -> String = { "" },
     onFaster: (Boolean) -> Unit = {},
+    /** What the driver can say about the road here. */
+    report: Report = Report(),
+    onHud: (() -> Unit)? = null,
+    /** Voice commands: a tap to talk, and what the microphone is doing. Null: this phone cannot understand speech by itself. */
+    mic: Mic? = null,
+    /** The phone is to the driver's right: the buttons go to its left edge. */
+    phoneOnRight: Boolean = false,
     music: (@Composable () -> Unit)? = null,
     /** "This road is blocked", for so many metres: what was done, in words. Null: not offered. */
     onBlock: (suspend (Double) -> String)? = null,
@@ -132,7 +139,7 @@ fun DriveScreen(
     DriveLayout(
         ui, destinationName, nowMs, onEnd, voiceOn, toggleVoice, onParking, searchStops, onAddStop,
         follow = { map.follow() },
-        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock, onStops = onStops, onBestOrder = onBestOrder,
+        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock, onStops = onStops, onBestOrder = onBestOrder, report = report, onHud = onHud, phoneOnRight = phoneOnRight, mic = mic,
     ) { keep -> DriveMap(map, look = look, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
 }
 
@@ -148,6 +155,7 @@ internal fun DriveLayout(
     follow: () -> Unit, showRoute: () -> Unit, onFaster: (Boolean) -> Unit = {}, /** What is playing, with its buttons; null: nothing, or not wanted. */ music: (@Composable () -> Unit)? = null,
     onBlock: (suspend (Double) -> String)? = null, onUnblock: (() -> Unit)? = null,
     onStops: (List<SavedPlace>) -> String? = { null }, onBestOrder: suspend () -> String = { "" },
+    report: Report = Report(), onHud: (() -> Unit)? = null, phoneOnRight: Boolean = false, mic: Mic? = null,
     map: @Composable (FloatArray) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -199,10 +207,10 @@ internal fun DriveLayout(
             follow = { overview = false; follow() },
             onTrip = { stopSearch = false; ending = false; tripSheet = true },
             onSearch = { stopSearch = true; ending = false; tripSheet = true },
-            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music,
+            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music, phoneOnRight = phoneOnRight, mic = mic,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
         if (tripSheet) CompositionLocalProvider(LocalDensity provides density) {
-            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock, ui.stops, onStops, onBestOrder)
+            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock, ui.stops, onStops, onBestOrder, report, ui.speedMph >= 3, onHud)
         }
         LaunchedEffect(overview, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview) {
@@ -258,6 +266,8 @@ private fun DriveCards(
     onDone: () -> Unit,
     onFaster: (Boolean) -> Unit,
     music: (@Composable () -> Unit)?,
+    phoneOnRight: Boolean,
+    mic: Mic?,
     report: (String, Rect?) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -265,6 +275,7 @@ private fun DriveCards(
     val compass: @Composable () -> Unit = { Compass(ui.headingDeg, Modifier.reportBox("compass", report), follow) }
     val messages: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (mic?.listening == true) StatusLine("Listening…", c.text)
             when {
                 ui.gpsOff -> StatusLine("Location is off: turn it on to keep your place", c.trafficSlow)
                 ui.gpsDenied -> StatusLine("Location permission is off: allow it in Settings", c.trafficSlow)
@@ -289,6 +300,7 @@ private fun DriveCards(
     val tools: @Composable () -> Unit = {
         Column(Modifier.reportBox("tools", report), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             MapButton(if (voiceOn) Glyph.Sound else Glyph.Muted, if (voiceOn) "Mute" else "Unmute", toggleVoice)
+            if (mic != null) MapButton(Glyph.Mic, if (mic.listening) "Listening" else "Talk to DriveMate", mic.tap)
             MapButton(if (overview) Glyph.Recentre else Glyph.Route, if (overview) "Recentre" else "Overview", toggleOverview)
         }
     }
@@ -314,19 +326,20 @@ private fun DriveCards(
             val left = minOf(maxWidth * 0.44f, 420.dp)
             // A phone on its side has no height for a message between the turn and the trip: it goes under the map buttons.
             val low = maxHeight < 440.dp
-            if (low) messages(Modifier.align(Alignment.TopEnd).padding(top = 62.dp).width(minOf(maxWidth - left - 10.dp, 420.dp)))
-            Column(Modifier.width(left).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val near = if (phoneOnRight) Alignment.TopStart else Alignment.TopEnd // the map's side
+            if (low) messages(Modifier.align(near).padding(top = 62.dp).width(minOf(maxWidth - left - 10.dp, 420.dp)))
+            Column(Modifier.align(if (phoneOnRight) Alignment.TopEnd else Alignment.TopStart).width(left).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 panel()
                 if (!low) messages(Modifier.fillMaxWidth())
                 Spacer(Modifier.weight(1f))
                 strip(!low)
                 bar()
             }
-            Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.align(near), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 compass()
                 tools()
             }
-            Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.align(if (phoneOnRight) Alignment.BottomStart else Alignment.BottomEnd), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pill()
                 dial()
             }
@@ -334,9 +347,9 @@ private fun DriveCards(
             panel()
             // Under the panel, never over it: the compass, any message, and the map buttons.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                compass()
+                if (phoneOnRight) tools() else compass()
                 messages(Modifier.weight(1f))
-                tools()
+                if (phoneOnRight) compass() else tools()
             }
             Spacer(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -846,8 +859,10 @@ private fun TripSheet(
     startSearching: Boolean, startEnding: Boolean, searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
     onBlock: (suspend (Double) -> String)?, onUnblock: (() -> Unit)?,
     stops: List<SavedPlace>, onStops: (List<SavedPlace>) -> String?, onBestOrder: suspend () -> String,
+    report: Report, moving: Boolean, onHud: (() -> Unit)?,
 ) {
     val c = LocalDmColors.current
+    var reporting by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<String?>(null) }
@@ -889,6 +904,8 @@ private fun TripSheet(
                     onClick = { searching = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Back", fontSize = 15.sp) }
+            } else if (reporting) {
+                ReportPage(report, moving)
             } else if (blocking && onBlock != null) {
                 Text("How much of the road ahead is blocked?", color = c.text, fontSize = 16.sp)
                 listOf("550 yards" to 503.0, "Half a mile" to 805.0, "1 mile" to 1609.0).forEach { (name, metres) ->
@@ -913,6 +930,14 @@ private fun TripSheet(
                     onClick = { blocking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Road ahead is blocked", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                Button(
+                    onClick = { reporting = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Something wrong here", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (onHud != null) Button(
+                    onClick = { onHud(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Speed and turn only", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 if (onUnblock != null) Button(
                     onClick = { onUnblock(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
@@ -937,6 +962,36 @@ private fun TripSheet(
             }
         }
     }
+}
+
+class Mic(val listening: Boolean, val tap: () -> Unit)
+
+/** What the driver can say about the road the car is on. Each gives back what was done, in words. */
+class Report(val limit: (Int) -> String = { "" }, val undoLimit: () -> String = { "" }, val mark: (String) -> String = { "" })
+
+/** One tap marks the place. The limit can be put right when standing still: it takes a look at the sign and a choice. */
+@Composable
+private fun ReportPage(report: Report, moving: Boolean) {
+    val c = LocalDmColors.current
+    var said by remember { mutableStateOf("") }
+    var undo by remember { mutableStateOf(false) }
+    @Composable fun key(label: String, onClick: () -> Unit) = Button(
+        onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+    ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+    key("Mark this place") { said = report.mark("Marked on a drive"); undo = false }
+    key("Pothole") { said = report.mark("Pothole"); undo = false }
+    if (moving) Text("Stopped, you can put the speed limit right here.", color = c.textMuted, fontSize = 14.sp)
+    else {
+        Text("The speed limit here is", color = c.text, fontSize = 16.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (mph in listOf(10, 20, 30, 40, 50, 60, 70)) Box(
+                Modifier.clip(CircleShape).clickable { said = report.limit(mph); undo = true }.semantics { contentDescription = "$mph miles an hour" },
+            ) { LimitSign(mph, 60) }
+        }
+    }
+    if (said.isNotEmpty()) Text(said, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    if (undo && said.isNotEmpty()) key("Undo") { said = report.undoLimit(); undo = false }
 }
 
 /** The stops still to be made: earlier, later or out, and the quickest order. */
