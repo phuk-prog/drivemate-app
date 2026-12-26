@@ -61,6 +61,7 @@ class MapUpdates(
     private val onWifi: () -> Boolean,
     private val onNewRouting: () -> Unit,
     private val open: (String) -> InputStream = ::openUrl,
+    private val trust: ListTrust = ListTrust(),
 ) {
     data class Ui(
         /** What is being done now, "" when nothing. */
@@ -120,13 +121,22 @@ class MapUpdates(
     /** The newest routing files, for a phone that has none yet; null when they cannot be found out. */
     fun newestRouting(): CoreDownloader.Edition? = runCatching { routing().first }.getOrNull()
 
+    /** A list of maps, checked to be DriveMate's own. */
+    private fun list(url: String): String {
+        val bytes = open(url).use { it.readBytes() }
+        trust.check(bytes, runCatching { open("$url.sig").use { String(it.readBytes()) } }.getOrNull())
+        return String(bytes)
+    }
+
     private fun routing(): Pair<CoreDownloader.Edition, List<Step>> {
-        val o = JSONObject(open(ROUTING).use { String(it.readBytes()) })
+        val o = JSONObject(list(ROUTING))
         if (o.getInt("format") != 1) throw IOException("This app is too old for the newest maps")
         val base = o.getString("base")
         if (!base.startsWith(ALLOWED_PREFIX)) throw IOException("Unexpected map address")
         val version = "map-" + o.getString("date")
         if (!version.matches(CoreDownloader.VERSION)) throw IOException("Unexpected map version")
+        // An old list, signed or not, does not take a phone back to an old map: that is the driver's own choice, on the card.
+        if (core.mapDate.isNotEmpty() && o.getString("date") < core.mapDate) throw IOException("The list of maps is older than your map, so it is not used.")
         val items = core.parse(o.getJSONArray("files"))
         val edition = CoreDownloader.Edition(version, base, items, items.first { it.name == "uk.dmcore" }.sha256,
             // Not among the files, so that an app that does not know them never fetches them.
@@ -205,7 +215,7 @@ class MapUpdates(
     private suspend fun updatePacks(whole: Boolean): Long {
         val installed = packs.installedIds()
         if (installed.isEmpty()) return 0
-        val catalogue = String(open(MapPacks.CATALOGUE).use { it.readBytes() })
+        val catalogue = list(MapPacks.CATALOGUE)
         val steps = Step.list(JSONObject(catalogue).optJSONArray("steps"), "id")
         packs.accept(catalogue)
         var ask = 0L

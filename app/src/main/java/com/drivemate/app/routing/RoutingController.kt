@@ -51,8 +51,10 @@ class RoutingController(
         val picked: Boolean = false,
         /** Weather to know about on the way that is picked; null: not known. */
         val weather: List<com.drivemate.app.online.Weather.Warning>? = null,
-        /** A stop on the way; then there is one route, through it. */
-        val stop: SavedPlace? = null,
+        /** Stops on the way, in order; then there is one route, through them all. */
+        val stops: List<SavedPlace> = emptyList(),
+        /** The limits for this vehicle could be looked up. False for one with limits means that the routes do not keep to them. */
+        val rulesReady: Boolean = true,
         /** Where it was planned from: latitude, longitude, heading (or NaN). */
         val from: DoubleArray = DoubleArray(0),
     )
@@ -96,9 +98,71 @@ class RoutingController(
     var vehicle: () -> com.drivemate.app.data.Vehicle = { com.drivemate.app.data.Vehicle() }
 
     /** Limits, bans and zones for the vehicle, about here and now. Call off the main thread, before planning. */
-    internal fun useRules(lat: Double, lon: Double) {
-        runCatching { com.drivemate.app.engine.RoadRules.use(openRouting().first, core.coreFile.parentFile!!, vehicle(), lat, lon) }
+    internal fun useRules(lat: Double, lon: Double): Boolean =
+        runCatching { com.drivemate.app.engine.RoadRules.use(openRouting().first, core.coreFile.parentFile!!, vehicle(), lat, lon) }.getOrDefault(false)
+
+    private fun List<SavedPlace>.places() = flatMap { listOf(it.lat, it.lon) }.toDoubleArray()
+
+    /** The stops of the preview in the quickest order between where it starts and where it ends; null when they are in it already. */
+    suspend fun bestOrder(p: Preview): List<SavedPlace>? = withContext(Dispatchers.Default) {
+        if (p.stops.size < 2 || p.from.size < 2) return@withContext null
+        val o = runCatching { Planner.bestOrder(openRouting().first, p.from[0], p.from[1], p.stops.places(), p.to.lat, p.to.lon, avoidNow()) }.getOrNull() ?: return@withContext null
+        if (o.wasS - o.nowS < 30) null else o.order.map { p.stops[it] }
     }
+
+    /** What the driver wants to keep off. Set by the app. */
+    var avoidNow: () -> Int = { 0 }
+
+    /** Of the ways found, the shortest is picked first. Set by the app. */
+    var preferShortest: () -> Boolean = { false }
+
+    /**
+     * When to set off to be there at [arrive], by the usual traffic of that time. Worked out twice: how long it takes depends on when it
+     * starts. With no live traffic in it, as nobody knows that in advance. Null when there is no way or no time left.
+     */
+    suspend fun leaveBy(p: Preview, arrive: java.time.LocalDateTime): java.time.LocalDateTime? = withContext(Dispatchers.Default) {
+        if (p.from.size < 2) return@withContext null
+        runCatching {
+            val (c, w) = openRouting()
+            var leave = arrive.minusSeconds((p.plan?.options?.getOrNull(p.selected)?.seconds ?: 3600.0).toLong())
+            repeat(2) {
+                val s = Planner.plan(c, w, p.from[0], p.from[1], p.to.lat, p.to.lon, Double.NaN, avoidNow(), com.drivemate.app.engine.TripConditions.now(pace(), leave), p.stops.places()).use { it.options.first().seconds }
+                leave = arrive.minusSeconds(s.toLong())
+            }
+            leave.takeIf { it.isAfter(java.time.LocalDateTime.now()) }
+        }.getOrNull()
+    }
+
+    /** A place on the way with what stopping there really costs: the drive through it against the drive without it, by our own router. */
+    data class OnTheWay(val place: Search.Result, /** Along the way from here. */ val aheadM: Double, val extraS: Double, val extraM: Double)
+
+    /**
+     * Places of [kinds] along [route] from [fromM] on, the nearest first. First those close to the road, then for the likeliest
+     * the real way there and on: one on the other carriageway of a motorway costs the drive to the next junction and back, and is told so
+     * or left out. Both ways of each pair are worked out from the same place at the same moment. Off the main thread.
+     */
+    suspend fun onTheWay(kinds: List<String>, route: DoubleArray, fromM: Double, from: DoubleArray, to: DoubleArray, stops: DoubleArray, avoid: Int, most: Int = 6): List<OnTheWay> = withContext(Dispatchers.Default) {
+        val near = Corridor.along(route, fromM) { lat, lon, radius -> nearby(kinds, lat, lon, radius, 12) }
+        if (near.isEmpty()) return@withContext emptyList()
+        val (c, w) = runCatching { openRouting() }.getOrNull() ?: return@withContext emptyList()
+        val now = conditions()
+        val heading = from.getOrElse(2) { Double.NaN }
+        fun cost(via: DoubleArray) = runCatching { Planner.plan(c, w, from[0], from[1], to[0], to[1], heading, avoid, now, via).use { p -> p.options.first().let { Triple(it.seconds, it.metres, it.closed) } } }.getOrNull()
+        val plain = cost(stops) ?: return@withContext emptyList()
+        val out = mutableListOf<OnTheWay>()
+        for ((p, at) in near) {
+            kotlinx.coroutines.currentCoroutineContext().let { it[Job]?.let { j -> if (!j.isActive) throw kotlinx.coroutines.CancellationException() } }
+            val by = cost(doubleArrayOf(p.lat, p.lon) + stops) ?: continue
+            if (by.third && !plain.third) continue
+            val extra = maxOf(0.0, by.first - plain.first)
+            if (extra <= MOST_EXTRA_S) out += OnTheWay(p, at, extra, maxOf(0.0, by.second - plain.second))
+            if (out.size >= most) break
+        }
+        out
+    }
+
+    /** Driving with no destination, from now on; null while the offline data is not there. */
+    fun freeDrive(): com.drivemate.app.engine.FreeDrive? = runCatching { val (c, w) = openRouting(); com.drivemate.app.engine.FreeDrive(c, w) }.getOrNull()
 
     /** Finds the rules' roads in the map, once for each edition: seconds, so ahead of time. */
     fun bindRules() {
@@ -113,23 +177,21 @@ class RoutingController(
     }
 
     /** Whether there is a way from here to [to] that does not use a closed road. Call off the main thread. */
-    fun wayRound(e: com.drivemate.app.engine.GpsFilter.Estimate, to: DoubleArray, stop: DoubleArray?, avoid: Int): Boolean = runCatching {
+    fun wayRound(e: com.drivemate.app.engine.GpsFilter.Estimate, to: DoubleArray, stops: DoubleArray, avoid: Int): Boolean = runCatching {
         val (c, w) = openRouting()
-        Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid, conditions(),
-            stop?.get(0) ?: Double.NaN, stop?.get(1) ?: Double.NaN).use { !it.options.first().closed }
+        Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid, conditions(), stops).use { !it.options.first().closed }
     }.getOrDefault(false)
 
     /**
      * Another way from the car that is worth offering, or null. [rest]: the route still to drive, [now] its live traffic.
      * It must save three minutes and a twentieth of the time left, by the same live figures for both, or get round a closed road.
      */
-    fun fasterWay(e: com.drivemate.app.engine.GpsFilter.Estimate, to: DoubleArray, stop: DoubleArray?, avoid: Int, rest: DoubleArray,
+    fun fasterWay(e: com.drivemate.app.engine.GpsFilter.Estimate, to: DoubleArray, stops: DoubleArray, avoid: Int, rest: DoubleArray,
         now: com.drivemate.app.online.TrafficResult?, closedAhead: Boolean, nowMs: Long): DriveController.FasterWay? {
         val best = runCatching {
             val (c, w) = openRouting()
             useRules(e.lat, e.lon)
-            Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid, conditions(),
-                stop?.get(0) ?: Double.NaN, stop?.get(1) ?: Double.NaN).use { it.options.first() }
+            Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid, conditions(), stops).use { it.options.first() }
         }.getOrNull() ?: return null
         if (best.closed || best.limits.any { !it.endsThere } || com.drivemate.app.online.TrafficLayer.newRoadM(rest, best.points) < 300) return null
         val saves = now?.let { n -> online.traffic(best.points)?.let { n.travelS - it.travelS } }
@@ -209,9 +271,9 @@ class RoutingController(
     }
 
     /** Offline places of a kind near a point (call off the main thread). */
-    fun nearby(kinds: List<String>, lat: Double, lon: Double): List<Search.Result> {
+    fun nearby(kinds: List<String>, lat: Double, lon: Double, radiusM: Double = 10_000.0, limit: Int = 20): List<Search.Result> {
         if (search.isEmpty() && searchData.installed()) runCatching { search.add(searchData.file.path) }
-        return search.nearby(kinds, lat, lon)
+        return search.nearby(kinds, lat, lon, radiusM, limit)
     }
 
     /** The town or village a point is in or near, "" if unknown. Call off the main thread. */
@@ -277,24 +339,25 @@ class RoutingController(
     }
 
     /** Plans up to three routes from the car to [to] for the preview. */
-    fun showPreview(to: SavedPlace, fromLat: Double, fromLon: Double, headingDeg: Double?, avoid: Int, stop: SavedPlace? = null) {
+    fun showPreview(to: SavedPlace, fromLat: Double, fromLon: Double, headingDeg: Double?, avoid: Int, stops: List<SavedPlace> = emptyList()) {
         planJob?.cancel()
         _preview.value?.plan?.close()
         val from = doubleArrayOf(fromLat, fromLon, headingDeg ?: Double.NaN)
-        _preview.value = Preview(to, stop = stop, from = from)
-        val stopLat = stop?.lat ?: Double.NaN
-        val stopLon = stop?.lon ?: Double.NaN
+        val asked = Preview(to, stops = stops, from = from)
+        _preview.value = asked
+        val via = stops.places()
         planJob = scope.launch {
             val result = withContext(Dispatchers.Default) {
                 try {
                     val (c, w) = openRouting()
-                    useRules(fromLat, fromLon)
-                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions(), stopLat, stopLon), planning = false, stop = stop, from = from).also { core.works() }
+                    val rules = useRules(fromLat, fromLon) || !vehicle().kind.sized
+                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions(), via), planning = false, stops = stops, from = from, rulesReady = rules).also { core.works() }
                 } catch (e: IOException) {
-                    Preview(to, error = e.message ?: "No route", planning = false, stop = stop, from = from)
+                    Preview(to, error = e.message ?: "No route", planning = false, stops = stops, from = from)
                 }
             }
-            if (_preview.value?.to == to) _preview.value = result else {
+            // An answer to a question that is not asked any more (another place, other stops) is thrown away.
+            if (_preview.value === asked) _preview.value = result.copy(selected = result.plan?.let(::first) ?: 0) else {
                 result.plan?.close()
                 return@launch
             }
@@ -313,12 +376,12 @@ class RoutingController(
             // The trouble on the way, then the routes again, round it.
             val live = withContext(Dispatchers.Default) {
                 if (learnTrouble(plan.options.first().points, whole = true).isNullOrEmpty()) null
-                else runCatching { val (c, w) = openRouting(); Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions(), stopLat, stopLon) }.getOrNull()
+                else runCatching { val (c, w) = openRouting(); Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions(), via) }.getOrNull()
             }
             if (live != null) {
                 val cur = _preview.value
                 if (cur?.plan !== plan || cur.picked) live.close() else {
-                    _preview.value = cur.copy(plan = live, selected = 0)
+                    _preview.value = cur.copy(plan = live, selected = first(live))
                     plan.close()
                     plan = live
                 }
@@ -332,11 +395,15 @@ class RoutingController(
             }
             // The quickest with the traffic now, unless the driver has picked one or it is shut.
             val cur = _preview.value ?: return@launch
-            if (cur.plan !== plan || cur.picked || cur.traffic.size < plan.options.size) return@launch
+            if (cur.plan !== plan || cur.picked || cur.traffic.size < plan.options.size || preferShortest()) return@launch
             val open = plan.options.filter { !it.closed }.ifEmpty { plan.options }
             _preview.value = cur.copy(selected = open.minBy { it.secondsWith(cur.traffic[it.index]?.delayS) }.index)
         }
     }
+
+    /** Which way is picked until the driver picks one: the first, or the shortest that is open to this vehicle. */
+    private fun first(p: Planner): Int = if (!preferShortest()) 0 else
+        p.options.filter { o -> !o.closed && o.limits.none { !it.endsThere } }.minByOrNull { it.metres }?.index ?: 0
 
     fun select(index: Int) {
         _preview.value = _preview.value?.copy(selected = index, picked = true)
@@ -359,6 +426,7 @@ class RoutingController(
     fun startDrive(voice: Voice, avoid: Int, sectionFrom: SavedPlace? = null, sectionTo: SavedPlace? = null, onRoute: (DoubleArray, DoubleArray, ByteArray) -> Unit): String? {
         val p = _preview.value ?: return "No route"
         val plan = p.plan ?: return p.error ?: "Still planning"
+        if (p.planning || p.selected !in plan.options.indices) return "Still planning"
         return try {
             val (c, w) = openRouting()
             val nav = Navigation(c, w)
@@ -366,8 +434,8 @@ class RoutingController(
                 nav.setSection(sectionFrom.lat, sectionFrom.lon, sectionTo.lat, sectionTo.lon)
             nav.useLive() // first: the route is timed for the vehicle
             nav.startWith(plan, p.selected, avoid)
-            // The stop is told to it as on a drive, so that a new route on the way still goes there.
-            if (p.stop != null) nav.setStops(doubleArrayOf(p.stop.lat, p.stop.lon), p.from[0], p.from[1], p.from[2])?.let { why ->
+            // The stops are told to it as on a drive, so that a new route on the way still goes there.
+            if (p.stops.isNotEmpty()) nav.setStops(p.stops.places(), p.from[0], p.from[1], p.from[2])?.let { why ->
                 nav.close()
                 return why
             }
@@ -376,7 +444,7 @@ class RoutingController(
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
                 plan.options[p.selected].secondsWith(live?.delayS), live, pace(),
                 // A drive with a stop in it says nothing about how good the time was.
-                if (p.stop == null) onLearned else { _ -> }, if (p.stop == null) onArrived else { _ -> }, avoid, listOfNotNull(p.stop))
+                if (p.stops.isEmpty()) onLearned else { _ -> }, if (p.stops.isEmpty()) onArrived else { _ -> }, avoid, p.stops)
             closePreview()
             null
         } catch (e: IOException) {
@@ -414,6 +482,11 @@ class RoutingController(
     fun endDrive() {
         _drive.value?.close()
         _drive.value = null
+    }
+
+    private companion object {
+        /** A stop that costs more than this is not on the way. */
+        const val MOST_EXTRA_S = 25 * 60.0
     }
 
     fun close() {

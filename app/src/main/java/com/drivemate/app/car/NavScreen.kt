@@ -53,9 +53,15 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
                 lifecycleScope.launch {
                     app.routing.drive.collectLatest { d -> watch(d) }
                 }
+                lifecycleScope.launch { app.free.collect { invalidate() } }
                 lifecycleScope.launch {
                     app.gps.state.collect { st ->
-                        if (app.routing.drive.value == null) map.speedMph = st.estimate?.let { (it.speedMps * 2.236936).toInt() } ?: -1
+                        if (app.routing.drive.value == null) {
+                            map.speedMph = st.estimate?.let { (it.speedMps * 2.236936).toInt() } ?: -1
+                            val f = app.free.value?.ui?.value
+                            map.limitMph = f?.state?.limitMph ?: 0
+                            map.overLimit = f?.overLimit == true
+                        }
                     }
                 }
             }
@@ -102,6 +108,11 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             strip.addAction(
                 Action.Builder().setTitle("Places").setOnClickListener { screenManager.push(CarPlacesScreen(carContext)) }.build(),
             )
+            // The road's limit and its cameras, with nowhere to go to.
+            strip.addAction(
+                if (app.free.value == null) Action.Builder().setTitle("Just drive").setOnClickListener { app.startFreeDrive() }.build()
+                else Action.Builder().setTitle("Stop").setOnClickListener { app.stopFreeDrive() }.build(),
+            )
         } else {
             if (drive.ui.value.faster != null) strip.addAction(Action.Builder().setTitle("Faster way").setOnClickListener { drive.takeFaster() }.build())
             strip.addAction(Action.Builder().setTitle("End").setOnClickListener { app.endDrive() }.build())
@@ -121,13 +132,13 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             else -> {
                 val step = ui.steps.getOrNull(s.stepIndex)
                 if (step != null) {
-                    val pass = if (ui.gpsLost || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
+                    val pass = if (ui.unsure || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
                     val info = RoutingInfo.Builder()
                     if (pass != null) {
                         // Some lanes leave the road before the next turn: which stay on it, with the turn after.
                         info.setCurrentStep(carStep(passStep(pass, s), true), distance(s.toPassM)).setNextStep(carStep(step))
                     } else {
-                        info.setCurrentStep(carStep(here(step, s), s.showLanes(ui.gpsLost) && step.lanesAt(s.laneStage) != null), distance(s.toStepM))
+                        info.setCurrentStep(carStep(here(step, s), s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null), distance(s.toStepM))
                         ui.steps.getOrNull(s.thenIndex)?.let { info.setNextStep(carStep(it)) }
                     }
                     b.setNavigationInfo(info.build())
@@ -170,7 +181,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         val s = ui.state ?: return null
         val step = ui.steps.getOrNull(s.stepIndex) ?: return null
         val t = Trip.Builder()
-            .addStep(carStep(here(step, s), s.passIndex < 0 && s.showLanes(ui.gpsLost) && step.lanesAt(s.laneStage) != null), estimate(s.toStepM, 0.0))
+            .addStep(carStep(here(step, s), s.passIndex < 0 && s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null), estimate(s.toStepM, 0.0))
             .addDestination(
                 Destination.Builder().setName(ui.let { app.routing.drive.value?.destinationName ?: "" }).build(),
                 estimate(s.remainingM, s.remainingS + (ui.trafficDelayS ?: 0.0)),
@@ -187,14 +198,16 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             .build()
     }
 
-    /** UK distances, the same as the phone's turnDistanceText: miles from half a mile up, yards below that. */
+    /** The same number and unit as on the phone, which the car writes in its own way. */
     private fun distance(m: Double): Distance {
-        val miles = m / 1609.344
-        val tenths = Math.round(miles * 10)
-        return when {
-            miles < 0.5 -> Distance.create(com.drivemate.app.engine.Engine.displayDistance(m).value.toDouble(), Distance.UNIT_YARDS)
-            miles >= 9.95 || tenths % 10 == 0L -> Distance.create(Math.round(miles).toDouble(), Distance.UNIT_MILES)
-            else -> Distance.create(tenths / 10.0, Distance.UNIT_MILES_P1)
-        }
+        val d = com.drivemate.app.engine.Engine.displayDistance(m)
+        val v = d.value.toDouble()
+        val whole = v == Math.floor(v)
+        return Distance.create(v, when (d.unit) {
+            "yds" -> Distance.UNIT_YARDS
+            "m" -> Distance.UNIT_METERS
+            "km" -> if (whole) Distance.UNIT_KILOMETERS else Distance.UNIT_KILOMETERS_P1
+            else -> if (whole) Distance.UNIT_MILES else Distance.UNIT_MILES_P1
+        })
     }
 }

@@ -122,6 +122,10 @@ fun HomeScreen(
     /** The note about the car's place: level, bay. */
     onCarNote: (String) -> Unit = {},
     /** The place driven to, still a walk away from where the car was left. */
+    /** How long ago it was left, and how sure the place is. */
+    parkedNote: String = "",
+    /** Drive with no destination: null while that cannot be done. */
+    onJustDrive: (() -> Unit)? = null,
     walkTo: SavedPlace? = null, onWalkThere: () -> Unit = {}, onForgetWalk: () -> Unit = {},
 ) {
     val c = LocalDmColors.current
@@ -171,14 +175,19 @@ fun HomeScreen(
                         NearbyKind.Fuel -> ColourPill(Glyph.Fuel, k.label, Brand.Amber, c.caution, Modifier.weight(1f)) { onNearby(k) }
                         NearbyKind.Parking -> ColourPill(Glyph.Parking, k.label, Brand.Violet, c.violet, Modifier.weight(1f)) { onNearby(k) }
                         NearbyKind.Charging -> ColourPill(Glyph.Charging, k.label, Brand.Emerald, c.ok, Modifier.weight(1f)) { onNearby(k) }
+                        else -> {} // on the page that these open
                     }
                 }
                 if (dataReady && level > 0) {
                     if (walkTo != null && estimate != null) WalkRow(walkTo, estimate, onWalkThere, onForgetWalk)
-                    if (parked != null && estimate != null) CarRow(parked, estimate, onWalk, onForgetCar, onCarNote)
+                    if (parked != null && estimate != null) CarRow(parked, parkedNote, estimate, onWalk, onForgetCar, onCarNote)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlaceTile(Glyph.Home, "Home", home, home?.let { times[it] }, HOME, Modifier.weight(1f)) { if (home != null) onGo(home) else onSetHome() }
                         PlaceTile(Glyph.Work, "Work", work, work?.let { times[it] }, WORK, Modifier.weight(1f)) { if (work != null) onGo(work) else onSetWork() }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (onJustDrive != null) ColourPill(Glyph.Car, "Just drive", if (c.dark) c.route else Brand.Cobalt, c.route, Modifier.weight(1f), onClick = onJustDrive)
+                        ColourPill(Glyph.Pin, "Food and more", Brand.Violet, c.violet, Modifier.weight(1f)) { onNearby(NearbyKind.Food) }
                     }
                     for (p in if (level == 2) all.take(MOST_RECENTS) else all.take(rows)) RecentRow(p, times[p]) { onGo(p) }
                 }
@@ -320,7 +329,7 @@ private fun WalkRow(p: SavedPlace, e: GpsFilter.Estimate, onWalk: () -> Unit, on
 
 /** The way back to the car: how far, which way, and what the driver noted of the place. */
 @Composable
-private fun CarRow(p: SavedPlace, e: GpsFilter.Estimate, onWalk: () -> Unit, onForget: () -> Unit, onNote: (String) -> Unit) {
+private fun CarRow(p: SavedPlace, since: String, e: GpsFilter.Estimate, onWalk: () -> Unit, onForget: () -> Unit, onNote: (String) -> Unit) {
     val c = LocalDmColors.current
     var asking by remember { androidx.compose.runtime.mutableStateOf(false) }
     if (asking) {
@@ -340,7 +349,7 @@ private fun CarRow(p: SavedPlace, e: GpsFilter.Estimate, onWalk: () -> Unit, onF
         GlyphIcon(Glyph.Parking, c.route, 24.dp)
         Column(Modifier.weight(1f)) {
             Text("Your car: ${turnDistanceText(near(e.lat, e.lon, p.lat, p.lon))} ${pointOfCompass(e.lat, e.lon, p.lat, p.lon)}", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-            Text(listOf(p.area, p.name).filter { it.isNotBlank() }.joinToString(" \u00B7 "), color = c.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOf(p.area, p.name, since).filter { it.isNotBlank() }.joinToString(" \u00B7 "), color = c.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         RoundButton(Glyph.Note, "Note the level or bay", 48.dp) { asking = true }
         RoundButton(Glyph.Close, "Forget where the car is", 48.dp, onClick = onForget)

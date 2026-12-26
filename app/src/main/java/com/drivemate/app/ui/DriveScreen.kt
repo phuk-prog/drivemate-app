@@ -57,6 +57,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import com.drivemate.app.engine.Search
 import kotlinx.coroutines.Dispatchers
@@ -123,6 +126,16 @@ fun LimitSign(mph: Int, size: Int = 70, modifier: Modifier = Modifier) {
     ) { Text("$mph", color = Color(0xFF111111), fontSize = (size * 0.42).sp, fontWeight = FontWeight.Bold) }
 }
 
+/** The limit's sign, or a grey ring where the map does not know the limit: an empty place would look as if there were none. */
+@Composable
+internal fun LimitOrNone(mph: Int, size: Int) {
+    if (mph > 0) return Box(Modifier.background(Color.White, CircleShape).padding(2.dp)) { LimitSign(mph, size) }
+    Box(
+        Modifier.size((size + 4).dp).background(Color.White, CircleShape).border((size / 9).dp, Color(0xFF94A3B8), CircleShape).semantics { contentDescription = "Speed limit not known" },
+        contentAlignment = Alignment.Center,
+    ) { Text("?", color = Color(0xFF475569), fontSize = (size * 0.42).sp, fontWeight = FontWeight.Bold) }
+}
+
 @Composable
 fun DriveScreen(
     ui: DriveController.Ui, destinationName: String, nowMs: Long, map: MapEngine, onEnd: () -> Unit,
@@ -146,6 +159,7 @@ fun DriveScreen(
     /** The driver takes back the last block. Null: there is none. */
     onUnblock: (() -> Unit)? = null,
     dashcam: Dashcam? = null,
+    trip: Trip = Trip(),
 ) {
     val look = LocalDmColors.current.map
     LightBarIcons()
@@ -153,7 +167,7 @@ fun DriveScreen(
     DriveLayout(
         ui, destinationName, nowMs, onEnd, voiceOn, toggleVoice, onParking, searchStops, onAddStop,
         follow = { map.follow() },
-        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock, onStops = onStops, onBestOrder = onBestOrder, report = report, onHud = onHud, phoneOnRight = phoneOnRight, mic = mic, dashcam = dashcam,
+        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock, onStops = onStops, onBestOrder = onBestOrder, report = report, onHud = onHud, phoneOnRight = phoneOnRight, mic = mic, dashcam = dashcam, trip = trip,
     ) { keep -> DriveMap(map, look = look, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
 }
 
@@ -169,7 +183,7 @@ internal fun DriveLayout(
     follow: () -> Unit, showRoute: () -> Unit, onFaster: (Boolean) -> Unit = {}, /** What is playing, with its buttons; null: nothing, or not wanted. */ music: (@Composable () -> Unit)? = null,
     onBlock: (suspend (Double) -> String)? = null, onUnblock: (() -> Unit)? = null,
     onStops: (List<SavedPlace>) -> String? = { null }, onBestOrder: suspend () -> String = { "" },
-    report: Report = Report(), onHud: (() -> Unit)? = null, phoneOnRight: Boolean = false, mic: Mic? = null, dashcam: Dashcam? = null,
+    report: Report = Report(), onHud: (() -> Unit)? = null, phoneOnRight: Boolean = false, mic: Mic? = null, dashcam: Dashcam? = null, trip: Trip = Trip(),
     map: @Composable (FloatArray) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -224,7 +238,7 @@ internal fun DriveLayout(
             onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music, phoneOnRight = phoneOnRight, mic = mic, dashcam = dashcam,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
         if (tripSheet) CompositionLocalProvider(LocalDensity provides density) {
-            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock, ui.stops, onStops, onBestOrder, report, ui.speedMph >= 3, onHud)
+            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock, ui.stops, onStops, onBestOrder, report, ui.speedMph >= 3, onHud, trip)
         }
         LaunchedEffect(overview, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview) {
@@ -294,12 +308,13 @@ private fun DriveCards(
     val messages: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (mic?.listening == true) StatusLine("Listening…", c.text)
-            if (ui.state?.arrived != true && (ui.speedMph < 45 || ui.state?.stepIndex == 0)) ui.weather.firstOrNull()?.let { StatusLine(it.text, c.caution) }
+            if (ui.state?.arrived != true && (ui.speedMph < 45 || ui.state?.stepIndex == 0) && (ui.state?.toStepM ?: 1e9) > 300.0) ui.weather.firstOrNull()?.let { StatusLine(it.text, c.caution) }
             if (ui.limitText != null && ui.state?.arrived != true) StatusLine("${ui.limitText} on this route", c.alarm)
             when {
                 ui.gpsOff -> StatusLine("Location is off: turn it on to keep your place", c.caution)
                 ui.gpsDenied -> StatusLine("Location permission is off: allow it in Settings", c.caution)
-                ui.gpsLost -> StatusLine("No GPS signal: estimating your position", c.caution)
+                ui.gpsLost && ui.track == com.drivemate.app.engine.GpsFilter.Track.Tracked -> StatusLine("No GPS signal: estimating your position", c.caution)
+                ui.track.words.isNotEmpty() -> StatusLine(ui.track.words, c.caution)
                 s != null && nowMs < ui.newRouteUntil -> StatusLine("New route", c.text)
             }
             dashcam?.line?.let { StatusLine(it, c.text) }
@@ -448,8 +463,8 @@ private fun GuidancePanel(
             return@Column
         }
         // A2: the lanes for this turn; before that, those for a junction to go straight through on the way to it. Only where the map knows them.
-        val pass = if (ui.gpsLost || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
-        val painted = pass?.lanesAt(s.laneStage) ?: if (s.showLanes(ui.gpsLost)) step.lanesAt(s.laneStage) else null
+        val pass = if (ui.unsure || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
+        val painted = pass?.lanesAt(s.laneStage) ?: if (s.showLanes(ui.unsure)) step.lanesAt(s.laneStage) else null
         val to = if (pass != null) s.toPassM else s.toStepM
         if (pass != null) PassRow(pass, s, step)
         else {
@@ -478,6 +493,17 @@ private fun CountdownBar(key: Int, toM: Double, start: Double) {
     Box(Modifier.fillMaxWidth().height(6.dp).background(Color(0x40000000))) {
         Box(Modifier.fillMaxWidth(left).fillMaxHeight().background(look.glow))
     }
+}
+
+/** At the turn itself a number of yards is no use any more. */
+private const val NOW_M = 14.0
+
+/** The distance to a turn, which only gets shorter: a position that slips back a little does not make the number jump about. */
+@Composable
+private fun countdownText(key: Int, toM: Double, arrive: Boolean): String {
+    val least = remember(key) { doubleArrayOf(toM) }
+    least[0] = if (toM > least[0] + 40) toM else minOf(least[0], toM)
+    return if (least[0] <= NOW_M && !arrive) "Now" else turnDistanceText(least[0])
 }
 
 /** From how far out the bar shows: some 20 seconds, and never less than lane range in town. */
@@ -646,7 +672,7 @@ private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigatio
                 look.ink, 68.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            OneLine(turnDistanceText(s.toStepM), look.ink, 42, 46, FontWeight.Bold)
+            OneLine(countdownText(s.stepIndex, s.toStepM, arrive), look.ink, 42, 46, FontWeight.Bold)
             if (action.isNotBlank()) Text(action, color = look.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!cruise && (ui.gpsLost || !hasGantry(s, step))) {
                 val label = when {
@@ -792,11 +818,8 @@ private const val TROUBLE_NEAR_M = 804.672 // half a mile
 private const val CAMERA_M = 804.672 // half a mile
 private const val HUMP_M = 183.0     // 200 yards
 
-/** A20: camera distances in feet when close, on Peter's say-so; otherwise as for turns. */
-internal fun cameraDistanceText(metres: Double): String {
-    val feet = metres * 3.28084
-    return if (feet < 1000) "${(feet / 10).roundToInt() * 10} ft" else turnDistanceText(metres)
-}
+/** As for turns: one way of saying how far, everywhere (decision 6 of 26 December 2026; it was in feet when close). */
+internal fun cameraDistanceText(metres: Double): String = turnDistanceText(metres)
 
 @Composable
 private fun WarningPill(w: Warning, modifier: Modifier) {
@@ -902,7 +925,7 @@ private fun SpeedDial(ui: DriveController.Ui, s: Navigation.State?, modifier: Mo
             Text("mph", color = if (ui.overLimit) Color.White else c.textMuted, fontSize = 13.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         // White round the red ring: it would be lost on the red of too fast.
-        if (limit > 0) Box(Modifier.background(Color.White, CircleShape).padding(2.dp)) { LimitSign(limit, 44) }
+        if (limit > 0 || (s != null && s.onRoute && !s.arrived && !ui.gpsLost)) LimitOrNone(limit, 44)
     }
 }
 
@@ -974,8 +997,11 @@ private fun TripSheet(
     startSearching: Boolean, startEnding: Boolean, searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
     onBlock: (suspend (Double) -> String)?, onUnblock: (() -> Unit)?,
     stops: List<SavedPlace>, onStops: (List<SavedPlace>) -> String?, onBestOrder: suspend () -> String,
-    report: Report, moving: Boolean, onHud: (() -> Unit)?,
+    report: Report, moving: Boolean, onHud: (() -> Unit)?, trip: Trip,
 ) {
+    // Typing is for a car that stands still, or for a passenger, who says so once a drive.
+    var passenger by rememberSaveable { mutableStateOf(false) }
+    var onTheWay by remember { mutableStateOf(false) }
     val c = LocalDmColors.current
     var reporting by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf(false) }
@@ -999,7 +1025,13 @@ private fun TripSheet(
             Text("Trip to $destinationName", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             if (searching) {
                 // A18: add a stop. Search while driving is for the passenger; the stop is added when chosen.
-                OutlinedTextField(
+                if (moving && !passenger) {
+                    Text("Typing is for when you stand still.", color = c.text, fontSize = 16.sp)
+                    Button(
+                        onClick = { passenger = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                    ) { Text("I am a passenger", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                } else OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     label = { Text("Add a stop") }, modifier = Modifier.fillMaxWidth(),
                 )
@@ -1019,6 +1051,8 @@ private fun TripSheet(
                     onClick = { searching = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Back", fontSize = 15.sp) }
+            } else if (onTheWay && trip.onTheWay != null) {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { OnTheWayList(trip.onTheWay, onDone = onDismiss) }
             } else if (reporting) {
                 ReportPage(report, moving)
             } else if (blocking && onBlock != null) {
@@ -1041,6 +1075,14 @@ private fun TripSheet(
                 if (working) Text("Looking for a way round…", color = c.textMuted, fontSize = 15.sp)
                 outcome?.takeIf { it.isNotEmpty() }?.let { Text(it, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
             } else if (!confirming) {
+                if (trip.onTheWay != null) Button(
+                    onClick = { onTheWay = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Fuel, food and more on the way", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (trip.onShare != null) Button(
+                    onClick = { trip.onShare.invoke(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Send my arrival time", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 if (onBlock != null) Button(
                     onClick = { blocking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
@@ -1078,6 +1120,9 @@ private fun TripSheet(
         }
     }
 }
+
+/** What else can be done about the trip. [onShare]: sends the arrival time, with no place in it. Null: not offered now. */
+class Trip(val onTheWay: OnTheWay? = null, val onShare: (() -> Unit)? = null)
 
 class Mic(val listening: Boolean, val tap: () -> Unit)
 
@@ -1200,14 +1245,5 @@ private fun StatusLine(text: String, color: Color) {
     }
 }
 
-/**
- * How far, as UK road signs put it: miles from half a mile up (0.5 mi, 1.4 mi, 12 mi), yards below that.
- * Never feet: the card and the voice both use yards for the last stretch.
- */
-internal fun turnDistanceText(metres: Double): String {
-    val miles = metres / 1609.344
-    if (miles >= 9.95) return "${miles.roundToInt()} mi"
-    if (miles >= 0.5) return "%.1f mi".format(java.util.Locale.UK, miles).replace(".0 ", " ")
-    val d = Engine.displayDistance(metres)
-    return "${d.value} ${d.unit}"
-}
+/** How far, by the one formatter there is (dm::displayDistance): 2.4 mi, 0.5 mi, 0.1 mi, and yards below that; or km and m. */
+internal fun turnDistanceText(metres: Double): String = distanceText(metres)

@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private val feed get() = app.feed
 
     /** Which screen shows when not driving. */
-    private enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, Settings, Nearby, Review, Replay, Walk, Dashcam }
+    private enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, Settings, Free, Nearby, Review, Replay, Walk, Dashcam }
 
     /** Where to look for fuel, parking or charging, and what first. */
     private data class NearbyAt(val kind: NearbyKind, val lat: Double, val lon: Double, val title: String)
@@ -81,6 +81,12 @@ class MainActivity : ComponentActivity() {
         app.resumeTrip()
         // Back from Android's settings, where the driver may have allowed the music.
         if (settings.values.value.musicStrip && routing.drive.value != null) app.music.start()
+    }
+
+    /** The arrival time as a line of words, to whom the driver picks. No place is in it. */
+    private fun shareArrival() {
+        val text = app.arrivalWords() ?: return
+        startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), "Send my arrival time"))
     }
 
     override fun onStop() {
@@ -99,6 +105,8 @@ class MainActivity : ComponentActivity() {
                 allowed = hasLocation()
             }
             val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) app.control.tap() }
+            var askingFor by remember { mutableStateOf<String?>(null) }
+            val askNear = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> askingFor?.let { car -> if (ok) settings.update { it.copy(askWhenConnected = it.askWhenConnected + car) } }; askingFor = null }
             var camRefused by remember { mutableStateOf(false) }
             val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> camRefused = !ok; if (ok) settings.update { it.copy(dashcam = true) } }
             val askCamSound = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> camRefused = !ok; if (ok) settings.update { it.copy(dashcamSound = true) } }
@@ -198,7 +206,9 @@ class MainActivity : ComponentActivity() {
             var wanted by remember { mutableStateOf<SavedPlace?>(null) }
             var plannedFrom by remember { mutableStateOf<com.drivemate.app.engine.GpsFilter.Estimate?>(null) }
 
-            var stop by remember { mutableStateOf<SavedPlace?>(null) }
+            var stops by remember { mutableStateOf<List<SavedPlace>>(emptyList()) }
+            var settingsPart by remember { mutableStateOf<com.drivemate.app.ui.SettingsPart?>(null) }
+            val free by app.free.collectAsState()
 
             fun plan(p: SavedPlace) {
                 val e = gps.state.value.here
@@ -207,7 +217,7 @@ class MainActivity : ComponentActivity() {
                 if (e == null) {
                     routing.closePreview()
                     startError = WAITING
-                } else routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, settings.values.value.avoid, stop)
+                } else routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, settings.values.value.avoid, stops)
             }
 
             /** By our own footpaths; without them, or where they do not lead there, the phone's walking map shows the way. */
@@ -230,7 +240,7 @@ class MainActivity : ComponentActivity() {
             }
 
             fun preview(p: SavedPlace) {
-                stop = null
+                stops = emptyList()
                 wanted = p
                 screen = Screen.Preview
                 plan(p)
@@ -269,6 +279,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            // Back in the app with a drive that has no destination still going on.
+            LaunchedEffect(free, screen) { if (free != null && screen == Screen.Home) screen = Screen.Free else if (free == null && screen == Screen.Free) goHome() }
             LaunchedEffect(screen, drive, homeZoom) {
                 if ((screen == Screen.Home || screen == Screen.Walk) && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
@@ -315,6 +327,20 @@ class MainActivity : ComponentActivity() {
                         },
                         phoneOnRight = v.cars[carName.orEmpty()]?.phoneOnRight == true,
                         dashcam = if (cam.on) com.drivemate.app.ui.Dashcam(cam.filming, cam.line, app.dashcam::keep) else null,
+                        trip = remember(d) {
+                            com.drivemate.app.ui.Trip(
+                                com.drivemate.app.ui.OnTheWay(
+                                    find = { kind ->
+                                        val e = d.place
+                                        val u = d.ui.value
+                                        if (e == null) emptyList() else routing.onTheWay(kind.offlineKinds, d.routePoints(), d.alongM(),
+                                            doubleArrayOf(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN), doubleArrayOf(u.toLat, u.toLon), d.stops(), d.avoid)
+                                    },
+                                    pick = { w -> d.addStop(SavedPlace(w.place.name, w.place.area, w.place.lat, w.place.lon)) },
+                                ),
+                                onShare = { shareArrival() },
+                            )
+                        },
                         onBlock = app::blockAhead,
                         onUnblock = if (blocked.isNotEmpty()) app::undoBlock else null,
                         onFaster = { yes -> if (yes) d.takeFaster() else d.stay() },
@@ -340,7 +366,7 @@ class MainActivity : ComponentActivity() {
                         title = { androidx.compose.material3.Text("Set up DriveMate") },
                         text = {
                             androidx.compose.foundation.layout.Column {
-                                androidx.compose.material3.Text("Choose voice guidance. Allow location on Home, then download the UK routing and search files. Detailed maps are in Settings, under Advanced. Online keys are optional.")
+                                androidx.compose.material3.Text("Choose voice guidance. Allow location on Home, then download the UK routing and search files. Detailed maps are in Settings, under Offline Maps & System. Online keys are optional.")
                                 androidx.compose.material3.TextButton(onClick = { settings.update { it.copy(voice = !it.voice) } }) {
                                     androidx.compose.material3.Text(if (v.voice) "Spoken directions on" else "Spoken directions off")
                                 }
@@ -400,7 +426,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                BackHandler(enabled = screen != Screen.Home) { if (screen == Screen.AddStop) screen = Screen.Preview else goHome() }
+                BackHandler(enabled = screen != Screen.Home && screen != Screen.Free) { if (screen == Screen.AddStop) screen = Screen.Preview else goHome() }
                 when (screen) {
                     Screen.Home -> HomeScreen(
                         map = { m, keep -> mapView(m.pointerInput(app.phoneMap) {
@@ -420,7 +446,9 @@ class MainActivity : ComponentActivity() {
                         walkTo = v.walkTo?.takeIf { p -> v.parked != null && System.currentTimeMillis() - v.parkedMs < 3 * 3_600_000L &&
                             gpsState.estimate?.let { com.drivemate.app.ui.near(it.lat, it.lon, p.lat, p.lon) in 40.0..3_000.0 } == true },
                         onWalkThere = { v.walkTo?.let(::walkTo) }, onForgetWalk = { settings.update { it.copy(walkTo = null) } },
-                        onForgetCar = { settings.update { it.copy(parked = null, walkTo = null) } },
+                        onForgetCar = { settings.update { it.copy(parked = null, walkTo = null, carsLeft = it.carsLeft.filterValues { p -> p.place.lat != it.parked?.lat || p.place.lon != it.parked?.lon }) } },
+                        parkedNote = v.pin?.takeIf { it.atMs == v.parkedMs }?.let(::pinWords).orEmpty(),
+                        onJustDrive = if (!dataReady || !allowed) null else app::startFreeDrive,
                         onRecentre = { app.phoneMap.recentre(); homeZoom = 15.8 },
                         onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
@@ -430,7 +458,7 @@ class MainActivity : ComponentActivity() {
                         onSetHome = { screen = Screen.SetHome },
                         onSetWork = { screen = Screen.SetWork },
                         onGo = ::preview,
-                        onSettings = { rare = false; screen = Screen.Settings },
+                        onSettings = { rare = false; settingsPart = null; screen = Screen.Settings },
                         onNearby = { k ->
                             val e = gpsState.here
                             if (e == null) {
@@ -461,7 +489,7 @@ class MainActivity : ComponentActivity() {
                             onBack = { if (mode == Screen.AddStop) screen = Screen.Preview else goHome() },
                             onPick = { p ->
                                 when (mode) {
-                                    Screen.AddStop -> { stop = p; screen = Screen.Preview; wanted?.let(::plan) }
+                                    Screen.AddStop -> { stops = stops + p; screen = Screen.Preview; wanted?.let(::plan) }
                                     Screen.SetHome -> { settings.update { it.copy(home = p) }; goHome() }
                                     Screen.SetWork -> { settings.update { it.copy(work = p) }; goHome() }
                                     else -> preview(p)
@@ -510,7 +538,18 @@ class MainActivity : ComponentActivity() {
                                     choice("Keep out of paid zones", v.vehicle.avoidZones) { it.copy(vehicle = it.vehicle.copy(avoidZones = !it.vehicle.avoidZones)) },
                                 )
                             }.orEmpty(),
-                            onAddStop = { screen = Screen.AddStop }, onRemoveStop = { stop = null; wanted?.let(::plan) },
+                            onAddStop = { screen = Screen.AddStop }, onStops = { stops = it; wanted?.let(::plan) },
+                            onBestOrder = { p?.let { routing.bestOrder(it) }?.let { best -> stops = best; wanted?.let(::plan); "In the quickest order" } ?: "This is the quickest order" },
+                            onTheWay = p?.plan?.options?.getOrNull(p.selected)?.let { way ->
+                                com.drivemate.app.ui.OnTheWay(
+                                    find = { k -> routing.onTheWay(k.offlineKinds, way.points, 0.0, p.from, doubleArrayOf(p.to.lat, p.to.lon), p.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), v.avoid) },
+                                    // Where it comes along the way, among the stops there are already, the quickest order decides if the driver asks.
+                                    pick = { w -> stops = listOf(SavedPlace(w.place.name, w.place.area, w.place.lat, w.place.lon)) + stops; wanted?.let(::plan); null },
+                                )
+                            },
+                            onParkingThere = wanted?.let { to -> { nearbyAt = NearbyAt(NearbyKind.Parking, to.lat, to.lon, "Near ${to.name}"); screen = Screen.Nearby } },
+                            leaveBy = p?.let { now -> { at -> leaveWords(routing.leaveBy(now, nextAt(at)), at) } },
+                            range = v.ev.takeIf { v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric && it.set },
                             preview = p ?: RoutingController.Preview(wanted ?: SavedPlace("Places near you", "", 0.0, 0.0), planning = false, error = startError),
                             fromWhere = roughWords(gpsState),
                             startError = startError,
@@ -541,14 +580,52 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 online = if (online.canSearch) { k -> online.nearby(k, at.lat, at.lon) } else null,
-                                chargingNow = if (online.canTraffic) { id -> online.chargingNow(id) } else null,
+                                plug = v.ev.plug, chargingNow = if (online.canChargers) { id -> online.chargingNow(id) } else null,
                                 onBack = { goHome() },
                                 onPick = ::preview,
                             )
                         }
                     }
+                    Screen.Free -> {
+                        val f = free
+                        if (f == null) goHome() else com.drivemate.app.ui.FreeDriveScreen(
+                            f.ui.collectAsState().value, map = { m, keep -> mapView(m, 0.68f, keep) }, voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
+                            moved = app.phoneMap.moved.collectAsState().value, onRecentre = app.phoneMap::recentre,
+                            onMark = { app.markHere("Marked on a drive").substringBefore(".") }, onSearch = { said = ""; screen = Screen.Search }, onEnd = { app.stopFreeDrive(); goHome() },
+                        )
+                    }
                     Screen.Settings -> SettingsScreen(
-                        onReplay = { rare = true; screen = Screen.Replay }, startAdvanced = rare,
+                        onReplay = { rare = true; settingsPart = com.drivemate.app.ui.SettingsPart.System; screen = Screen.Replay }, startAdvanced = rare, start = settingsPart, onPart = { settingsPart = it; if (it == null) rare = false },
+                        moving = (gpsState.estimate?.speedMps ?: 0.0) > 3.0,
+                        canPlay = app.voice::available, playsAt = app.voice::actual,
+                        onAskWhenConnected = { name, on ->
+                            if (on && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) { askingFor = name; askNear.launch(Manifest.permission.BLUETOOTH_CONNECT) }
+                            else settings.update { it.copy(askWhenConnected = if (on) it.askWhenConnected + name else it.askWhenConnected - name) }
+                        },
+                        privacyCard = {
+                            val traces = java.io.File(filesDir, com.drivemate.app.location.TraceRecorder.DIR)
+                            var changed by remember { mutableStateOf(0) }
+                            val mistakes by app.mistakes.all.collectAsState()
+                            val reviews by app.reviews.all.collectAsState()
+                            fun kept(name: String, amount: String, clear: (() -> Unit)?) = com.drivemate.app.data.PrivacyReport.Kept(name, amount, clear?.let { { it(); changed++ } })
+                            val drives = remember(changed) { com.drivemate.app.data.PrivacyReport.files(traces, ".csv", ".jsonl", ".json", ".gpx") }
+                            val times = remember(changed) { app.arrivals.read().size }
+                            val keys = listOf(v.tomtomKey, v.hereKey, v.highwaysKey).count { it.isNotBlank() }
+                            com.drivemate.app.ui.PrivacyCard(
+                                v, settings::update,
+                                listOf(
+                                    kept("Home, Work, recent and saved places", "${listOfNotNull(v.home, v.work).size + v.recents.size + v.addresses.size} places", { settings.update { it.copy(home = null, work = null, recents = emptyList(), addresses = emptyList(), sectionFrom = null, sectionTo = null) } }),
+                                    kept("Where cars were left", "${maxOf(v.carsLeft.size, if (v.parked != null) 1 else 0)}", { settings.update { it.copy(parked = null, walkTo = null, carsLeft = emptyMap()) } }),
+                                    kept("Recorded drives", if (drives.isEmpty()) "None" else "${drives.size} files, ${maxOf(1, drives.sumOf { it.length() } / 1_000_000)} MB. They hold where you were", if (app.routing.drive.value != null) null else ({ drives.forEach { it.delete() } })),
+                                    kept("Arrival times and your pace", "$times drives, no places", { app.arrivals.clear(); settings.update { it.copy(driveRatios = emptyList()) } }),
+                                    kept("Places you marked", "${mistakes.size}", app.mistakes::clear),
+                                    kept("Your answers about roads", "${reviews.size}", app.reviews::forget),
+                                    kept("Your keys", if (keys == 0) "None" else "$keys, encrypted by Android", { settings.update { it.copy(tomtomKey = "", hereKey = "", highwaysKey = "") } }),
+                                ),
+                                export = { places -> com.drivemate.app.data.PrivacyReport.export(v, traces, times, mistakes.size, reviews.size, places) },
+                                onSend = { text -> com.drivemate.app.ui.shareFile(this@MainActivity, com.drivemate.app.data.PrivacyReport.write(filesDir, text), "text/plain", "Send my data") },
+                            )
+                        },
                         arrivals = remember { com.drivemate.app.data.ArrivalLog.lines(app.arrivals.read()) },
                         v = v, onChange = settings::update, offlineCard = offline,
                         mapsCard = {
@@ -585,7 +662,7 @@ class MainActivity : ComponentActivity() {
                             com.drivemate.app.ui.DashcamCard(
                                 v, settings::update, refused = camRefused || (v.dashcam && !app.dashcam.allowed()),
                                 onTurnOn = { askCamera.launch(Manifest.permission.CAMERA) }, onSound = { askCamSound.launch(Manifest.permission.RECORD_AUDIO) },
-                                onVideos = { rare = true; screen = Screen.Dashcam },
+                                onVideos = { rare = true; settingsPart = com.drivemate.app.ui.SettingsPart.Car; screen = Screen.Dashcam },
                             )
                         },
                         gpsCard = {
@@ -600,13 +677,31 @@ class MainActivity : ComponentActivity() {
                         testHighways = { k -> com.drivemate.app.online.NationalHighways(k).test() },
                         car = app.voice.car.collectAsState().value, musicAllowed = app.music.allowed(),
                         onAllowMusic = { runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
-                        onTrySound = { app.voice.say("In 200 yards, turn left onto the High Street") },
+                        onTrySound = { app.voice.say("In ${Engine.spokenDistance(183.0)}, turn left onto the High Street", always = true) },
                         onBack = { goHome() },
                     )
                 }
             }
         }
     }
+}
+
+/** The next time a clock shows [at]. */
+internal fun nextAt(at: java.time.LocalTime, now: java.time.LocalDateTime = java.time.LocalDateTime.now()): java.time.LocalDateTime =
+    now.toLocalDate().atTime(at).let { if (it.isAfter(now)) it else it.plusDays(1) }
+
+internal fun leaveWords(leave: java.time.LocalDateTime?, at: java.time.LocalTime): String {
+    val said = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+    if (leave == null) return "There is not enough time left to be there at ${at.format(said)}."
+    val day = if (leave.toLocalDate() == java.time.LocalDate.now()) "" else " tomorrow"
+    return "Leave by ${leave.format(said)}$day, by the usual traffic at that time. Give yourself some more."
+}
+
+/** "Left 2 h ago, to within 10 yds". */
+internal fun pinWords(p: com.drivemate.app.data.CarPin, now: Long = System.currentTimeMillis()): String {
+    val min = ((now - p.atMs) / 60_000).coerceAtLeast(0)
+    val ago = if (min < 1) "just now" else if (min < 60) "$min min ago" else "${min / 60} h ago"
+    return "left $ago" + if (p.accuracyM >= 5) ", to within ${com.drivemate.app.ui.distanceText(p.accuracyM)}" else ""
 }
 
 private const val WAITING = "Finding your position. Go near a window, or turn on Wi-Fi."

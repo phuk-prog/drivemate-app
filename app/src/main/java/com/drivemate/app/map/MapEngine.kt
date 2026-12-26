@@ -67,6 +67,15 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** The file with the heights of buildings; null or missing: they are flat. */
     fun setHeights(file: File?) = nativeSetHeights(handle, file?.path.orEmpty())
 
+    /** What the camera is doing, in the engine's order (dm::map::CameraMode). */
+    enum class CameraMode { Idle, Preview, Overview, Cruise, Junction, Manual, Arrival }
+
+    /** In the last picture drawn. */
+    val cameraMode: CameraMode get() = CameraMode.entries[nativeMode(handle)]
+
+    /** One tilt all the way and slower zooming, for those whom a moving map makes ill. */
+    fun setCalm(on: Boolean) = nativeSetCalm(handle, on)
+
     /** Whether buildings may stand up at all now. The engine takes them away near turns and painted lanes by itself. */
     fun setBuildings(on: Boolean) = nativeSetBuildings(handle, on)
 
@@ -257,6 +266,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetBrowse(h: Long, browse: Boolean, zoom: Double)
         @JvmStatic private external fun nativeSetTraffic(h: Long, from: DoubleArray, to: DoubleArray, levels: IntArray)
         @JvmStatic private external fun nativeSetRoadTraffic(h: Long, roads: DoubleArray)
+        @JvmStatic private external fun nativeSetCalm(h: Long, on: Boolean)
+        @JvmStatic private external fun nativeMode(h: Long): Int
         @JvmStatic private external fun nativeContextLost(h: Long)
         @JvmStatic private external fun nativeRender(
             h: Long, t: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray, centerX: Float,

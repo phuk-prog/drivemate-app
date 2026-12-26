@@ -25,6 +25,20 @@ struct FollowInput {
   int limitMph = 0;         // the road's speed limit, 0 when not known: says what kind of road it is, also in a queue
 };
 
+// What the camera is doing, one thing at a time. Which wins when several hold: the driver's own hand, then the whole route when it is
+// asked for, then the end of the drive, then the next junction, then the open road.
+enum class CameraMode {
+  Idle,      // looking around on Home
+  Preview,   // the routes to choose from
+  Overview,  // the whole route, during a drive
+  Cruise,    // following the car, with a route or without
+  Junction,  // held on the next turn until it is done
+  Manual,    // moved by hand
+  Arrival,   // the last 150 metres
+};
+struct FollowPose;
+CameraMode cameraMode(bool byHand, bool wholeRoute, bool browsing, bool driving, const FollowPose& pose);
+
 struct FollowPose {
   bool valid = false;
   LatLon pos;
@@ -34,6 +48,8 @@ struct FollowPose {
   double pitchDeg = 35;
   double alongM = 0;      // route progress, for greying the part driven
   double toTurnM = -1;    // to the next turn, or -1
+  double nearTurn = 0;    // 0 on the open road, 1 at the turn
+  bool arriving = false;  // the last 150 m
   double turnLengthM = 0; // from the turn's start to its end (round a roundabout)
 };
 
@@ -71,6 +87,8 @@ class FollowCamera {
   // Tilt of the view (eased): the driving tilts above, or flat and steady for
   // looking around.
   void setBrowse(bool on) { browse_ = on; }
+  // For those whom a swooping map makes ill: one tilt all the way, and half as quick to zoom. Following the car stays as it is.
+  void setCalm(bool on) { calm_ = on; }
 
  private:
   LatLon routeAt(double alongM, double* headingDeg) const;
@@ -88,6 +106,7 @@ class FollowCamera {
   double offLat_ = 0, offLon_ = 0, offAlong_ = 0;
   double zoomOverride_ = std::nan("");
   bool browse_ = false;
+  bool calm_ = false;
   double zoomV_ = 0, pitchV_ = 0;  // how fast they are changing
   double cruiseZoom_ = -1, outT_ = -1;  // the open road's zoom as held, and since when a wider one is wanted
 };

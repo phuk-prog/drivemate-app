@@ -43,6 +43,14 @@ void spring(double& x, double& v, double to, double w, double dt) {
 
 }  // namespace
 
+CameraMode cameraMode(bool byHand, bool wholeRoute, bool browsing, bool driving, const FollowPose& pose) {
+  if (byHand) return CameraMode::Manual;
+  if (wholeRoute) return driving ? CameraMode::Overview : CameraMode::Preview;
+  if (browsing) return CameraMode::Idle;
+  if (pose.arriving) return CameraMode::Arrival;
+  return pose.nearTurn >= 0.5 ? CameraMode::Junction : CameraMode::Cruise;
+}
+
 double zoomForSpeed(double v, int limitMph) {
   static constexpr double kTable[][2] = {{0, 18.1}, {15, 18.0}, {25, 17.4}, {35, 16.8}, {45, 16.1}, {55, 15.5}, {65, 14.8}, {72, 14.5}};
   return byMph(kTable, roadMph(v, limitMph));
@@ -182,6 +190,9 @@ FollowPose FollowCamera::frame(double t) {
   const bool arriving = toEnd < 150.0;
   if (arriving) near = std::max(near, std::clamp((150.0 - toEnd) / 70.0, 0.0, 1.0));
 
+  pose_.nearTurn = near;
+  pose_.arriving = arriving;
+
   // The open road's zoom: in at once, out only when it is wanted for a while.
   const double road = zoomForSpeed(in_.speedMps, in_.limitMph);
   if (cruiseZoom_ < 0 || road >= cruiseZoom_ - 0.05 || near > 0) {
@@ -208,7 +219,7 @@ FollowPose FollowCamera::frame(double t) {
   const double open = std::isnan(cfg_.pitchDeg) ? pitchForSpeed(in_.speedMps, in_.limitMph) : cfg_.pitchDeg;
   const bool ring = pose_.turnLengthM > 30.0 && !in_.closeUp;
   const double turnPitch = !std::isnan(cfg_.junctionPitchDeg) ? cfg_.junctionPitchDeg : in_.closeUp ? std::max(open, 50.0) : ring ? 27.0 : 34.0;
-  const double wantPitch = browse_ ? 20.0 : open + (turnPitch - open) * near;
+  const double wantPitch = browse_ ? 20.0 : calm_ ? 38.0 : open + (turnPitch - open) * near;
 
   // The road bends before the turn, which would be past the side of the screen: further out, until it is on it.
   if (near > 0 && byRoad && pose_.toTurnM > 0) {
@@ -235,7 +246,7 @@ FollowPose FollowCamera::frame(double t) {
     pose_.zoom += (zoomOverride_ - pose_.zoom) * ease(dt, 0.05);
     zoomV_ = 0;
   } else {
-    spring(pose_.zoom, zoomV_, want, want > pose_.zoom ? cfg_.inPerS : cfg_.outPerS, dt);
+    spring(pose_.zoom, zoomV_, want, (want > pose_.zoom ? cfg_.inPerS : cfg_.outPerS) * (calm_ ? 0.5 : 1.0), dt);
   }
   spring(pose_.pitchDeg, pitchV_, wantPitch, near > 0 ? cfg_.inPerS : cfg_.outPerS, dt);
   return pose_;

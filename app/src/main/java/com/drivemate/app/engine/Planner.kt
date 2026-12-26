@@ -99,11 +99,11 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         fun plan(
             core: RoutingCore, ways: WayDetails, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double,
             headingDeg: Double, avoid: Int, conditions: TripConditions = TripConditions(),
-            /** A stop on the way: then one route, through it. */
-            stopLat: Double = Double.NaN, stopLon: Double = Double.NaN,
+            /** Stops on the way, in this order (lat, lon, ...): then one route, through them all. */
+            stops: DoubleArray = DoubleArray(0),
         ): Planner = Planner(
             nativePlan(core.nativeHandle, ways.nativeHandle, fromLat, fromLon, toLat, toLon, headingDeg, avoid,
-                conditions.busyness, conditions.pace, stopLat, stopLon, RoadRules.minute(java.time.LocalDateTime.now()), conditions.minute), toLat, toLon,
+                conditions.busyness, conditions.pace, stops, RoadRules.minute(java.time.LocalDateTime.now()), conditions.minute), toLat, toLon,
         )
 
         /** [order]: the stops' places in the quickest order; driving time in the order given and in that one. */
@@ -118,7 +118,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         @JvmStatic private external fun nativeBestOrder(core: Long, fromLat: Double, fromLon: Double, stops: DoubleArray, toLat: Double, toLon: Double, avoid: Int): DoubleArray
         @JvmStatic private external fun nativePlan(
             core: Long, ways: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double, avoid: Int,
-            busyness: Double, pace: Double, stopLat: Double, stopLon: Double, minute: Int, weekMinute: Double,
+            busyness: Double, pace: Double, stops: DoubleArray, minute: Int, weekMinute: Double,
         ): Long
         @JvmStatic private external fun nativeRules(h: Long, i: Int, minute: Int, day: Int): Array<String>
         @JvmStatic private external fun nativeFree(h: Long)

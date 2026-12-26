@@ -62,6 +62,7 @@ import com.drivemate.app.ui.theme.Brand
 import com.drivemate.app.ui.theme.LocalDmColors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Why you might pick this route, in a few words. */
 fun reason(o: Planner.Option, all: List<Planner.Option>): String {
@@ -122,7 +123,18 @@ fun PreviewScreen(
     turns: suspend () -> List<Navigation.Step> = { emptyList() },
     /** What routes can keep off, tolls first; each plans again at once. None: there is nothing planned to change. */
     choices: List<RouteChoice> = emptyList(),
-    onAddStop: () -> Unit = {}, onRemoveStop: () -> Unit = {},
+    onAddStop: () -> Unit = {},
+    /** The stops in another order, or fewer of them: planned again at once. */
+    onStops: (List<SavedPlace>) -> Unit = {},
+    /** The stops in the quickest order; what came of it, in words. */
+    onBestOrder: suspend () -> String = { "" },
+    /** Fuel, food and the like along the way picked. Null: not to be had. */
+    onTheWay: OnTheWay? = null,
+    onParkingThere: (() -> Unit)? = null,
+    /** When to set off to be there at a time, in words. */
+    leaveBy: (suspend (java.time.LocalTime) -> String)? = null,
+    /** An electric car's range, as its driver gave it; null for any other vehicle. */
+    range: com.drivemate.app.data.EvRange? = null,
 ) {
     val c = LocalDmColors.current
     var top by remember { mutableStateOf(Rect.Zero) }
@@ -130,11 +142,14 @@ fun PreviewScreen(
     var size by remember { mutableStateOf(IntSize.Zero) }
     var full by rememberSaveable { mutableStateOf(false) }
     var options by rememberSaveable { mutableStateOf(false) }
+    var along by rememberSaveable { mutableStateOf(false) }
+    val picked = preview.plan?.options?.getOrNull(preview.selected)
+    val reach = if (picked == null || range == null) null else rangeWords(range, picked.metres, System.currentTimeMillis())
     val wide = size.width > size.height
     val plan = preview.plan
     // Pulled up it covers most of the map: the routes stay where they were.
-    LaunchedEffect(top, sheet, size, full, options) {
-        if (size.height == 0 || sheet.height == 0f || full || options) return@LaunchedEffect
+    LaunchedEffect(top, sheet, size, full, options, along) {
+        if (size.height == 0 || sheet.height == 0f || full || options || along) return@LaunchedEffect
         if (wide) onRoom(top.bottom / size.height, 0f, sheet.right / size.width) else onRoom(top.bottom / size.height, (size.height - sheet.top) / size.height, 0f)
     }
     var steps by remember(plan, preview.selected) { mutableStateOf<List<Navigation.Step>?>(null) }
@@ -161,7 +176,7 @@ fun PreviewScreen(
         }
     }
     val docked: @Composable (Modifier) -> Unit = { m ->
-        DockedSheet(m.onGloballyPositioned { sheet = it.boundsInRoot() }.then(sheetPull({ if (plan != null) full = true }, { if (options) options = false else full = false }))) {
+        DockedSheet(m.onGloballyPositioned { sheet = it.boundsInRoot() }.then(sheetPull({ if (plan != null) full = true }, { if (options) options = false else if (along) along = false else full = false }))) {
             SheetHandle(if (full) "Hide the turns" else if ((plan?.options?.size ?: 0) > 1) "Show the turns and other ways" else "Show the turns") { full = !full && plan != null }
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
@@ -174,11 +189,19 @@ fun PreviewScreen(
                         }
                         for (w in preview.weather.orEmpty().take(3)) Text(w.text, color = c.caution, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (fromWhere.isNotEmpty()) Text(fromWhere, color = c.textMuted, fontSize = 14.sp)
+                        reach?.let { Text(it.text, color = if (it.short) c.caution else c.textMuted, fontSize = 15.sp, fontWeight = if (it.short) FontWeight.SemiBold else FontWeight.Normal) }
+                        if (!preview.rulesReady) Text("The limits for your vehicle cannot be looked up now, so this way does not allow for them. Go by the signs.", color = c.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         startError?.let { Text(it, color = c.alarm, fontSize = 14.sp) }
                     }
                 }
-                preview.stop?.let { StopRow(it, onRemoveStop) }
-                if (options) for (x in choices) ChoiceRow(x)
+                if (preview.stops.isNotEmpty()) Stops(preview.stops, preview.planning, onStops, onBestOrder)
+                if (options) {
+                    for (x in choices) ChoiceRow(x)
+                    if (plan != null && leaveBy != null) LeaveBy(leaveBy, preview)
+                    if (onParkingThere != null) TextLine(Glyph.Parking, "Parking near ${preview.to.name}", onParkingThere)
+                }
+                if (along && plan != null && onTheWay != null) OnTheWayList(onTheWay, if (reach?.short == true) com.drivemate.app.online.NearbyKind.Charging else com.drivemate.app.online.NearbyKind.Fuel,
+                    if (reach?.short == true) range!!.usableM() else Double.MAX_VALUE) { along = false }
                 if (full && plan != null) {
                     val all = plan.options.filter { it.index != preview.selected }
                     if (all.isNotEmpty()) Text("Other ways", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -189,16 +212,19 @@ fun PreviewScreen(
             }
             if (choices.isNotEmpty()) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ColourPill(Glyph.Gear, "Options", if (c.dark) c.route else Brand.Cobalt, c.route, Modifier.weight(1f)) { options = !options }
-                ColourPill(Glyph.Plus, if (preview.stop == null) "Add stop" else "Change stop", Brand.Violet, c.violet, Modifier.weight(1f), onClick = onAddStop)
+                if (onTheWay != null && plan != null) ColourPill(Glyph.Fuel, if (reach?.short == true) "Charge" else "On the way", if (reach?.short == true) Brand.Amber else Brand.Violet, if (reach?.short == true) c.caution else c.violet, Modifier.weight(1f)) { along = !along; options = false }
+                ColourPill(Glyph.Plus, "Add stop", Brand.Violet, c.violet, Modifier.weight(1f), onClick = onAddStop)
                 choices.first().let { ColourPill(Glyph.Toll, it.label, Brand.Amber, c.caution, Modifier.weight(1f), on = it.on, onClick = it.toggle) }
             }
-            if (plan != null && !preview.planning) Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp)).background(GO).clickable(onClick = onGo, role = Role.Button),
+            // Only for a way that is there and is the one asked for: greyed out until then.
+            val ready = picked != null && !preview.planning
+            if (ready || preview.planning) Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(14.dp)).then(if (ready) Modifier.background(GO) else Modifier.background(c.surfaceLine)).clickable(enabled = ready, onClick = onGo, role = Role.Button),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
                 // Dark on the green: white on it is under 3 to 1.
-                Text("GO", color = Brand.Slate, fontSize = 20.sp, fontWeight = FontWeight.Black)
-                GlyphIcon(Glyph.Chevron, Brand.Slate, 20.dp)
+                Text("GO", color = if (ready) Brand.Slate else c.textMuted, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                GlyphIcon(Glyph.Chevron, if (ready) Brand.Slate else c.textMuted, 20.dp)
             }
         }
     }
@@ -220,7 +246,7 @@ fun PreviewScreen(
                 capsule(Modifier.fillMaxWidth())
                 whole(Modifier.align(Alignment.End))
             }
-            docked(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * if (full || options) 0.82f else 0.68f))
+            docked(Modifier.fillMaxWidth().heightIn(max = this@BoxWithConstraints.maxHeight * if (full || options || along) 0.82f else 0.68f))
         }
     }
 }
@@ -333,15 +359,58 @@ private fun OtherWay(o: Planner.Option, all: List<Planner.Option>, preview: Rout
     }
 }
 
+/** The stops on the way, in order: earlier, later or out, and all of them in the quickest order. */
 @Composable
-private fun StopRow(p: SavedPlace, onRemove: () -> Unit) {
+private fun Stops(stops: List<SavedPlace>, planning: Boolean, onStops: (List<SavedPlace>) -> Unit, onBestOrder: suspend () -> String) {
     val c = LocalDmColors.current
-    Row(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp)).border(1.5.dp, Brand.Violet, RoundedCornerShape(14.dp)).padding(start = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        GlyphIcon(Glyph.Pin, c.violet, 22.dp)
-        Text("By way of ${p.name}", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        IconSpot(Glyph.Close, "Remove the stop", onRemove)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var said by remember(stops) { mutableStateOf("") }
+    var working by remember(stops) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        stops.forEachIndexed { i, p ->
+            Row(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp)).border(1.5.dp, Brand.Violet, RoundedCornerShape(14.dp)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 1}", color = c.violet, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(p.name, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+                if (i > 0) Sign("\u2191", "${p.name} earlier", !planning) { onStops(stops.toMutableList().apply { add(i - 1, removeAt(i)) }) }
+                if (i < stops.size - 1) Sign("\u2193", "${p.name} later", !planning) { onStops(stops.toMutableList().apply { add(i + 1, removeAt(i)) }) }
+                IconSpot(Glyph.Close, "Remove the stop ${p.name}") { onStops(stops.filterIndexed { k, _ -> k != i }) }
+            }
+        }
+        if (stops.size > 1) TextLine(Glyph.Route, if (working) "Working out the order…" else "Quickest order") { if (!working && !planning) { working = true; scope.launch { said = onBestOrder(); working = false } } }
+        if (said.isNotEmpty()) Text(said, color = c.text, fontSize = 15.sp)
     }
+}
+
+@Composable
+private fun Sign(sign: String, what: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = LocalDmColors.current
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = what }, contentAlignment = Alignment.Center) {
+        Text(sign, color = if (enabled) c.text else c.textMuted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun TextLine(g: Glyph, text: String, onClick: () -> Unit) {
+    val c = LocalDmColors.current
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        GlyphIcon(g, c.route, 22.dp)
+        Text(text, color = c.route, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** "I want to be there at": when to set off, by the usual traffic of that time. */
+@Composable
+private fun LeaveBy(leaveBy: suspend (java.time.LocalTime) -> String, preview: RoutingController.Preview) {
+    val c = LocalDmColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var at by remember { mutableStateOf<java.time.LocalTime?>(null) }
+    var said by remember { mutableStateOf("") }
+    LaunchedEffect(at, preview.plan, preview.stops) { at?.let { said = "Working it out…"; said = leaveBy(it) } }
+    TextLine(Glyph.Clock, at?.let { "Be there at %02d:%02d".format(it.hour, it.minute) } ?: "I want to be there at…") {
+        val now = java.time.LocalTime.now().plusHours(1)
+        android.app.TimePickerDialog(context, { _, h, m -> at = java.time.LocalTime.of(h, m) }, now.hour, 0, true).show()
+    }
+    if (said.isNotEmpty()) Text(said, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable

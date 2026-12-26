@@ -15,7 +15,19 @@ class GpsFilter : AutoCloseable {
         /** Without GPS: the speed the motion sensors feel and how far off it may be, or NaN. */
         val sensedMps: Double = Double.NaN,
         val sensedSigma: Double = Double.NaN,
-    )
+        val track: Track = Track.Tracked,
+        /** Seconds since the phone last gave a fix, and since one was believed. */
+        val receivedAgeS: Double = 0.0, val acceptedAgeS: Double = 0.0,
+    ) {
+        /** Good enough to act on: to remember where the car is, or to say it has arrived somewhere. */
+        val sure: Boolean get() = track == Track.Tracked && accuracyM < 35
+    }
+
+    /** What the position is worth, in the engine's order (dm::TrackState). */
+    enum class Track(/** For the driver; "" when there is nothing to know. */ val words: String) {
+        Acquiring("Finding your exact position"), Tracked(""), Estimated("No GPS signal: estimating your position"),
+        Held("No GPS signal for a while: your place is a guess"), Recovering("GPS is back: checking your position"),
+    }
 
     private var handle: Long
 
@@ -54,7 +66,8 @@ class GpsFilter : AutoCloseable {
         }
     }
 
-    private fun toEstimate(v: DoubleArray) = Estimate(v[0], v[1], v[2], v[3], v[4], v[5] != 0.0, v[6], v[7], v[8], v[9])
+    private fun toEstimate(v: DoubleArray) = Estimate(v[0], v[1], v[2], v[3], v[4], v[5] != 0.0, v[6], v[7], v[8], v[9],
+        Track.entries[v[10].toInt()], v[11], v[12])
 
     private external fun nativeCreate(): Long
     private external fun nativeDestroy(handle: Long)

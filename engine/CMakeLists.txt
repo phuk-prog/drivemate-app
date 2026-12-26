@@ -30,6 +30,7 @@ add_library(dm_engine STATIC
   src/roadside.cpp
   src/trip_time.cpp
   src/navigator.cpp
+  src/free_drive.cpp
   src/route_rail.cpp
   src/route_summary.cpp
   src/traffic.cpp

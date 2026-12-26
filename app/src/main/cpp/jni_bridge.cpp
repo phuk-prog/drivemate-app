@@ -28,6 +28,7 @@
 #include "dm/route_summary.hpp"
 #include "dm/data_delta.hpp"
 #include "dm/roadside.hpp"
+#include "dm/free_drive.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/provider.hpp"
 #include "dm/traffic.hpp"
@@ -65,11 +66,20 @@ JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Engine_nativeVersion(JNI
 
 JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Engine_nativeDisplayDistance(JNIEnv* env, jobject,
                                                                                           jdouble metres) {
-  const dm::DisplayDistance d = dm::ukDisplayDistance(metres);
+  const dm::DisplayDistance d = dm::displayDistance(metres);
   jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
   env->SetObjectArrayElement(out, 0, toJava(env, d.value));
   env->SetObjectArrayElement(out, 1, toJava(env, d.unit));
   return out;
+}
+
+JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Engine_nativeSpokenDistance(JNIEnv* env, jobject, jdouble metres) {
+  return toJava(env, dm::spokenDistance(metres));
+}
+
+// Miles and yards, or kilometres and metres, for everything shown and said from now on.
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Engine_nativeSetKilometres(JNIEnv*, jobject, jboolean on) {
+  dm::setDistanceUnits(on == JNI_TRUE ? dm::DistanceUnits::Kilometres : dm::DistanceUnits::Miles);
 }
 
 // [kind (0 normal, 1 sun never sets, 2 never rises), sunrise ms, sunset ms] for the UTC day of `ms`.
@@ -92,9 +102,10 @@ JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Engine_nativeDistanceM(J
 
 namespace {
 jdoubleArray toJava(JNIEnv* env, const dm::GpsEstimate& e) {
-  const jdouble v[10] = {e.pos.lat, e.pos.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting ? 1.0 : 0.0, e.t, e.courseDeg, e.sensedMps, e.sensedSigma};
-  jdoubleArray out = env->NewDoubleArray(10);
-  env->SetDoubleArrayRegion(out, 0, 10, v);
+  const jdouble v[13] = {e.pos.lat, e.pos.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting ? 1.0 : 0.0, e.t, e.courseDeg, e.sensedMps, e.sensedSigma,
+                         static_cast<double>(e.track), e.receivedAgeS, e.acceptedAgeS};
+  jdoubleArray out = env->NewDoubleArray(13);
+  env->SetDoubleArrayRegion(out, 0, 13, v);
   return out;
 }
 dm::GpsFilter* filter(jlong h) { return reinterpret_cast<dm::GpsFilter*>(h); }
@@ -754,7 +765,9 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
                                                                         jdouble fromLat, jdouble fromLon, jdouble toLat,
                                                                         jdouble toLon, jdouble heading, jint avoid,
                                                                         jdouble busyness, jdouble pace,
-                                                                        jdouble stopLat, jdouble stopLon, jint minute, jdouble weekMinute) {
+                                                                        jdoubleArray stopsAt, jint minute, jdouble weekMinute) {
+  std::vector<double> stops(static_cast<size_t>(env->GetArrayLength(stopsAt)));
+  env->GetDoubleArrayRegion(stopsAt, 0, static_cast<jsize>(stops.size()), stops.data());
   auto p = std::make_unique<PlanHolder>();
   p->to = {toLat, toLon};
   dm::RouteOptions o = avoidOptions(avoid);
@@ -763,14 +776,20 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
   o.live = live();
   o.departUtcS = static_cast<int64_t>(std::time(nullptr));
   try {
-    if (std::isnan(stopLat)) {
+    if (stops.size() < 2) {
       p->routes = core(coreH)->routes({fromLat, fromLon}, {toLat, toLon}, o);
     } else {
       o.wanted = 1;
-      const auto first = core(coreH)->routes({fromLat, fromLon}, {stopLat, stopLon}, o);
-      o.headingDeg = std::nan("");
-      o.departUtcS = 0;  // how long the stop takes is not known
-      p->routes = {dm::joinRoutes(first.front(), core(coreH)->routes({stopLat, stopLon}, {toLat, toLon}, o).front())};
+      dm::LatLon at{fromLat, fromLon};
+      dm::Route whole;
+      for (size_t i = 0; i + 1 < stops.size(); i += 2) {
+        const dm::LatLon stop{stops[i], stops[i + 1]};
+        whole = dm::joinRoutes(whole, core(coreH)->routes(at, stop, o).front());
+        at = stop;
+        o.headingDeg = std::nan("");
+        o.departUtcS = 0;  // how long the stop takes is not known
+      }
+      p->routes = {dm::joinRoutes(whole, core(coreH)->routes(at, {toLat, toLon}, o).front())};
     }
     const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
     std::vector<std::pair<dm::RouteSummary, dm::Route>> all;
@@ -924,9 +943,71 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeClearStop(
   holder(navH)->nav.clearStop();
 }
 
-JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends, jboolean cameras) {
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends, jboolean cameras, jboolean brief) {
+  holder(navH)->nav.setBrief(brief == JNI_TRUE);
   holder(navH)->nav.setSpeech(leadS, sayBends);
   holder(navH)->nav.setCameraWarnings(cameras);
+}
+
+// What each line to say from the last update is about: route, step (-1 none) and how far along the route it holds, three numbers each.
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeCues(JNIEnv* env, jobject, jlong h) {
+  std::vector<double> v;
+  for (const std::string& line : holder(h)->last.say) {
+    const dm::Navigator::Cue c = holder(h)->nav.cueOf(line);
+    v.insert(v.end(), {static_cast<double>(c.route), static_cast<double>(c.step), c.untilM});
+  }
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
+  return out;
+}
+
+// ---------------------------------------------------------------- driving with no destination
+namespace {
+struct FreeHolder {
+  dm::FreeDrive drive;
+  dm::FreeDriveState last;
+  FreeHolder(const dm::RoutingCore& c, const dm::TagSource& t) : drive(c, t, roadside()) { drive.setVehicle(vehicle()); }
+};
+FreeHolder* freeHolder(jlong h) { return reinterpret_cast<FreeHolder*>(h); }
+}  // namespace
+
+JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_FreeDrive_nativeCreate(JNIEnv*, jobject, jlong core, jlong ways) {
+  return reinterpret_cast<jlong>(new FreeHolder(*reinterpret_cast<dm::RoutingCore*>(core), *reinterpret_cast<dm::WayTagsFile*>(ways)));
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_FreeDrive_nativeDestroy(JNIEnv*, jobject, jlong h) { delete freeHolder(h); }
+
+// One position: [sure, road number style, limit, place on the road, metres to the next camera or -1, 1 where it begins a section].
+JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_FreeDrive_nativeUpdate(JNIEnv* env, jobject, jlong h, jdouble t, jdouble lat, jdouble lon,
+                                                                                   jdouble speed, jdouble heading, jint track, jdouble leadS, jboolean cameras) {
+  dm::GpsEstimate e;
+  e.t = t;
+  e.pos = {lat, lon};
+  e.speedMps = speed;
+  e.headingDeg = heading;
+  e.track = static_cast<dm::TrackState>(track);
+  e.valid = true;
+  FreeHolder* f = freeHolder(h);
+  f->drive.setSpeech(leadS, cameras == JNI_TRUE);
+  try {
+    f->last = f->drive.update(e);
+  } catch (const std::exception&) {
+    f->last = dm::FreeDriveState{};
+  }
+  const dm::FreeDriveState& s = f->last;
+  const jdouble v[] = {s.sure ? 1.0 : 0.0, double(refStyle(s.refStyle)), double(s.limitMph), s.place.lat, s.place.lon, s.nextCameraM, s.averageCameras ? 1.0 : 0.0};
+  constexpr jsize kCount = sizeof v / sizeof v[0];
+  jdoubleArray out = env->NewDoubleArray(kCount);
+  env->SetDoubleArrayRegion(out, 0, kCount, v);
+  return out;
+}
+
+// [road name, road number, then what to say].
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_FreeDrive_nativeTexts(JNIEnv* env, jobject, jlong h) {
+  const dm::FreeDriveState& s = freeHolder(h)->last;
+  std::vector<std::string> v = {s.name, s.ref};
+  v.insert(v.end(), s.say.begin(), s.say.end());
+  return strings(env, v);
 }
 
 // ---------------------------------------------------------------- search

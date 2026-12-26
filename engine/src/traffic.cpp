@@ -425,7 +425,7 @@ std::string incidentTitle(const RouteIncident& i) {
 
 std::string incidentSpoken(const RouteIncident& i, double inM) {
   // Just under a mile is "1 mile" to a driver, not "1,750 yards".
-  const std::string in = " in " + ukSpokenDistance(inM > 0.9 * kMetresPerMile && inM < kMetresPerMile ? kMetresPerMile : inM);
+  const std::string in = " in " + spokenDistance(inM > 0.9 * kMetresPerMile && inM < kMetresPerMile ? kMetresPerMile : inM);
   std::string s = i.queue && i.kind != IncidentKind::Queue && i.kind != IncidentKind::Closed
                       ? "Queue" + in + ", because of " + because(i.kind)
                       : plainName(i.kind) + in;

@@ -73,6 +73,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val points: String,
     )
 
+    /** What a line to say is about: a direction for [step] of the [route]th route, of no use past [untilM] along it; or a notice (step -1). */
+    data class Cue(val route: Int, val step: Int, val untilM: Double)
+
     data class State(
         val active: Boolean,
         val stepIndex: Int,
@@ -140,6 +143,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val stopsLeft: Int = 0,
         val toStopM: Double = -1.0,
         val toStopS: Double = -1.0,
+        /** What each line of [say] is about, in the same order. */
+        val cues: List<Cue> = emptyList(),
     ) {
         fun showLanes(lost: Boolean) = active && !lost && !turnRound && onRoute && !offRoute && !arrived &&
             toStepM > 0.0 && toStepM <= laneRangeM
@@ -172,12 +177,12 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** Drops the stop; the next reroute goes straight to the destination. */
     fun clearStop() = nativeClearStop(handle)
 
-    private var speech: Triple<Double, Boolean, Boolean>? = null
+    private var speech: List<Any>? = null
 
     /** How many seconds late the car plays the voice, and whether very sharp bends are said and speed cameras are warned of. */
-    fun setSpeech(leadS: Double, sayBends: Boolean, cameras: Boolean = true) {
-        val now = Triple(leadS, sayBends, cameras)
-        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras) }
+    fun setSpeech(leadS: Double, sayBends: Boolean, cameras: Boolean = true, /** Only what has to be heard. */ brief: Boolean = false) {
+        val now = listOf(leadS, sayBends, cameras, brief)
+        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras, brief) }
     }
 
     fun update(e: GpsFilter.Estimate): State {
@@ -185,12 +190,15 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val t = nativeTexts(handle)
         val rerouted = v[9] != 0.0
         if (rerouted) steps = readSteps()
+        val say = t.drop(3)
+        val cues = if (say.isEmpty()) emptyList() else nativeCues(handle).toList().chunked(3) { Cue(it[0].toInt(), it[1].toInt(), it[2]) }
         return State(
+            cues = cues,
             active = v[0] != 0.0, stepIndex = v[1].toInt(), toStepM = v[2], thenIndex = v[3].toInt(),
             roundaboutExitsPassed = v[4].toInt(), speedLimitMph = v[5].toInt(), remainingM = v[6], remainingS = v[7],
             offRoute = v[8] != 0.0, rerouted = rerouted, arrived = v[10] != 0.0,
             roadName = t[0], roadRef = t[1], roadRefStyle = RefStyle.entries[v[13].toInt()],
-            say = t.drop(3),
+            say = say,
             snappedLat = v[11], snappedLon = v[12], alongM = v[15], onRoute = v[16] != 0.0,
             thenGapM = v.getOrElse(17) { 0.0 },
             lowerLimitMph = v[18].toInt(), lowerLimitInM = v[19], sectionMph = v[20], sectionActive = v[21] != 0.0,
@@ -239,6 +247,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
     /** The stop still to come (lat, lon), or null. */
     fun stop(): DoubleArray? = nativeStop(handle).takeIf { it.size >= 2 }?.copyOf(2)
+
+    /** All of them still to come: lat, lon, ... */
+    fun stops(): DoubleArray = nativeStop(handle)
 
     /** All the stops still to be made: lat, lon, ... Null when there is a way through them, else why not (the old ones stay). */
     fun setStops(stops: DoubleArray, fromLat: Double, fromLon: Double, headingDeg: Double = Double.NaN): String? {
@@ -397,5 +408,6 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)
-    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean)
+    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean, brief: Boolean)
+    private external fun nativeCues(handle: Long): DoubleArray
 }

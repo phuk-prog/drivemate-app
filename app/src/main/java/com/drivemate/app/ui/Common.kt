@@ -77,7 +77,7 @@ fun durationText(seconds: Double): String {
 fun arrivalText(seconds: Double): String =
     LocalTime.now().plusMinutes((seconds / 60).roundToInt().coerceAtLeast(if (seconds > 0) 1 else 0).toLong()).format(DateTimeFormatter.ofPattern("HH:mm"))
 
-/** "300 yds", "12 mi" (UK distances, from the engine). */
+/** "150 yds", "0.4 mi", "12 mi", or in km: the one way of showing a distance (dm::displayDistance). */
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */

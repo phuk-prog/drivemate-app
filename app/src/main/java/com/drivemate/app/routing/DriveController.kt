@@ -3,6 +3,7 @@ package com.drivemate.app.routing
 import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.GpsFilter
 import com.drivemate.app.engine.Navigation
+import com.drivemate.app.voice.Priority
 import com.drivemate.app.voice.Voice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +50,8 @@ class DriveController(
         val headingDeg: Double = 0.0,
         val newRouteUntil: Long = 0L,
         val gpsLost: Boolean = false,
+        /** What the position is worth. */
+        val track: GpsFilter.Track = GpsFilter.Track.Tracked,
         /** Location services are off: no GPS at all until the driver turns them on. */
         val gpsOff: Boolean = false,
         /** Location permission was taken away during the drive. */
@@ -62,7 +65,10 @@ class DriveController(
         /** Where the driver was going (for parking near it on arrival). */
         val toLat: Double = 0.0,
         val toLon: Double = 0.0,
-    )
+    ) {
+        /** Too unsure of the place to say which lane: none is shown until it is known again. */
+        val unsure: Boolean get() = gpsLost || track == GpsFilter.Track.Recovering || track == GpsFilter.Track.Held
+    }
 
     /** Another way that is quicker now ([savesS] seconds, or null when not known), or gets round a closed road. */
     data class FasterWay(val savesS: Double?, val closed: Boolean, val untilMs: Long)
@@ -80,7 +86,8 @@ class DriveController(
         return e.takeIf { s.toStepM > maxOf(it.speedMps, 8.0) * 15 }
     }
 
-    fun stop(): DoubleArray? = navigation.stop()
+    /** The stops still to be made: lat, lon, ... */
+    fun stops(): DoubleArray = navigation.stops()
 
     /** Live trouble has been told to the engine: reroutes go round it. */
     fun useLive() = navigation.useLive()
@@ -89,6 +96,7 @@ class DriveController(
 
     /** A new route is on: to the map, and a word if it goes through a limit that this vehicle is over (there was no other way). */
     private fun newRoute() {
+        routeNo++
         onRoute(navigation.routePoints(), navigation.routeMarkers(), navigation.routeLanes())
         val over = navigation.limitsOver().firstOrNull()?.text
         limitText = over
@@ -96,6 +104,18 @@ class DriveController(
         limitSaid = over
     }
     private var limitText: String? = null
+    /** Counts the routes of this drive: what was to be said on the one before is not said on the next. */
+    @Volatile private var routeNo = 0
+    @Volatile private var along = 0.0
+
+    /** A direction holds until its turn is behind the car; a notice for as long as the route it was for. */
+    private fun speak(line: String, cue: Navigation.Cue?) {
+        val mine = routeNo
+        val until = cue?.untilM?.takeIf { cue.step >= 0 && it >= 0 }
+        val urgent = line.startsWith("Speed camera") || line.startsWith("Average speed cameras") || line.startsWith("Road closed")
+        voice.say(line, priority = if (until != null) Priority.Direction else if (urgent) Priority.Urgent else Priority.Notice,
+            holds = { routeNo == mine && (until == null || along <= until) })
+    }
 
     private var weatherSaid = setOf<com.drivemate.app.online.Weather.Kind>()
 
@@ -213,6 +233,7 @@ class DriveController(
     private var differences = 0
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var wasOver = false
+    private var overSince = -1.0
     private var movingSince = 0L
     private var learned = false
 
@@ -226,21 +247,25 @@ class DriveController(
         val now = com.drivemate.app.engine.TripConditions.now(pace)
         navigation.setConditions(if (trafficAt == 0L) now else com.drivemate.app.engine.TripConditions.quiet(pace))
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
-        navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras)
+        navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras, voice.brief)
         val s = navigation.update(e)
         if (s.rerouted) {
             voice.cancel() // what was still to be said was for the old route
             trafficAt = 0L // so was the traffic
             newRoute()
         }
-        s.say.forEach(voice::say)
+        along = s.alongM
+        s.say.forEachIndexed { i, line -> speak(line, s.cues.getOrNull(i)) }
         if (s.differences > differences) {
             differences = s.differences
             onDifferences(navigation.differences())
         }
         val mph = (e.speedMps * 2.236936).toInt()
         // Over the limit: speed shown red, one soft chime when it starts. Allow for speedometer error (+1 mph).
-        val over = s.speedLimitMph > 0 && mph > s.speedLimitMph + 1
+        // Only a speed that can be relied on, and that has lasted: one fix over the line is as likely the GPS as the car.
+        val above = s.speedLimitMph > 0 && mph > s.speedLimitMph + 1 && e.track == GpsFilter.Track.Tracked
+        overSince = if (!above) -1.0 else if (overSince < 0) e.tSeconds else overSince
+        val over = above && (wasOver || e.tSeconds - overSince >= OVER_FOR_S || mph > s.speedLimitMph + 5)
         if (over && !wasOver) voice.chime()
         wasOver = over
         last = e
@@ -263,7 +288,7 @@ class DriveController(
             overLimit = over,
             headingDeg = if (e.speedMps > 1.5 && !e.headingDeg.isNaN()) e.headingDeg else prev.headingDeg,
             newRouteUntil = if (s.rerouted) nowMs + 4000 else prev.newRouteUntil,
-            gpsLost = e.coasting,
+            gpsLost = e.coasting, track = e.track,
             trafficDelayS = s.liveDelayS, rail = if (s.onRoute && !s.arrived) navigation.rail(RAIL_GAP) else null,
             faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
             toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText, weather = prev.weather.filter { it.alongM > s.alongM || s.rerouted },
@@ -284,6 +309,8 @@ class DriveController(
 
     private companion object {
         const val MOST_STOPS = 100
+        /** Over the limit for this long before anything is said of it, unless it is by a lot. */
+        const val OVER_FOR_S = 2.0
         /** Pictures of 25 dp on the shortest line the screen shows (180 dp). */
         const val RAIL_GAP = 0.14
         /** After asking, whatever the answer, it is left alone for a while. */

@@ -22,14 +22,24 @@ import java.io.File
 import java.util.Locale
 
 /** Where the spoken directions come out. */
-enum class Output { Automatic, PhoneSpeaker, BluetoothMedia, BluetoothCall }
+enum class Output(val label: String) {
+    Automatic("Automatic"), PhoneSpeaker("Phone speaker"), CarSpeakers("Car speakers (Android Auto)"),
+    BluetoothMedia("Bluetooth, like music"), BluetoothCall("Bluetooth, like a phone call"),
+}
+
+/** Where they go when the output chosen is not connected. Never to some other device without the driver having said so. */
+enum class Fallback(val label: String) { Automatic("Let Android choose"), PhoneSpeaker("Phone speaker"), ScreenOnly("Screen only, say nothing") }
+
+/** What is said first when several lines wait. */
+enum class Priority { Urgent, Direction, Notice }
 
 /** What directions do during a phone call. The screen always shows them. */
 enum class InCalls { Silent, Vibrate, Speak }
 
 /** How one car (or the phone by itself) likes its directions. */
 data class CarSound(val output: Output = Output.Automatic, /** Quiet time before the first word; null: the usual for this output. */ val leadMs: Int? = null,
-    /** The phone is to the driver's right: its buttons go to its left edge, within reach. */ val phoneOnRight: Boolean = false) {
+    /** The phone is to the driver's right: its buttons go to its left edge, within reach. */ val phoneOnRight: Boolean = false,
+    /** When [output] is not connected. */ val fallback: Fallback = Fallback.Automatic) {
     val lead: Int get() = (leadMs ?: if (output == Output.BluetoothCall) 900 else 300).coerceIn(0, MAX_LEAD_MS)
 
     companion object { const val MAX_LEAD_MS = 1500 }
@@ -48,8 +58,16 @@ class Voice(
     private val carSound: (car: String?) -> CarSound = { CarSound() },
     private val pauseSpeech: () -> Boolean = { true },
     private val inCalls: () -> InCalls = { InCalls.Silent },
+    /** Android Auto is connected: Android then sends directions to the car by itself. */
+    private val projecting: () -> Boolean = { false },
 ) : TextToSpeech.OnInitListener {
-    private class Line(val id: String, val text: String, val atMs: Long, val then: (() -> Unit)? = null)
+    private class Line(val id: String, val text: String, val atMs: Long, val then: (() -> Unit)?, val priority: Priority, /** Asked again just before it is said. */ val holds: () -> Boolean)
+
+    /** What became of a line. [Started]: the phone began to play it, which is as near to "heard" as a phone can tell. */
+    enum class Fate { Started, Finished, CutOff, TooLate, NoSound }
+
+    /** Told of the fate of every line, for the drive log. */
+    var fate: ((String, Fate) -> Unit)? = null
 
     private val app = context.applicationContext
     private val audio = app.getSystemService(AudioManager::class.java)
@@ -78,6 +96,8 @@ class Voice(
     @Volatile var sayBends = true
     /** Speed cameras ahead, on the screen and aloud. */
     @Volatile var cameras = true
+    /** Only what has to be heard. */
+    @Volatile var brief = false
 
     /** How late the first word is heard, in seconds: directions are given that much sooner. */
     val leadS: Double get() = carSound(_car.value).lead / 1000.0
@@ -90,6 +110,43 @@ class Voice(
     init {
         audio.registerAudioDeviceCallback(devices, main)
         findCar()
+    }
+
+    /** Whether an output can be used now. [Output.Automatic] always can. */
+    fun available(o: Output): Boolean = when (o) {
+        Output.Automatic -> true
+        Output.CarSpeakers -> projecting()
+        else -> deviceFor(o) != null
+    }
+
+    /** Where directions come out now, in words: the output chosen, or what stands in for it. */
+    fun actual(): String {
+        val sound = carSound(_car.value)
+        val to = way(sound) ?: return "Nowhere: ${sound.output.label} is not connected, so directions are on the screen only"
+        to.device?.let { return it.words() }
+        if (projecting()) return "The car, through Android Auto"
+        val by = runCatching { audio.getAudioDevicesForAttributes(GUIDANCE).firstOrNull() }.getOrNull()
+        return by?.words() ?: "Wherever Android plays directions"
+    }
+
+    private fun AudioDeviceInfo.words() = when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Phone speaker"
+        in BLUETOOTH -> "${productName.ifBlank { "Bluetooth" }}, like music"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "${productName.ifBlank { "Bluetooth" }}, like a phone call"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET -> "Headphones"
+        else -> productName.toString().ifBlank { "Another speaker" }
+    }
+
+    /** [device] null: Android's own choice. */
+    private class Way(val device: AudioDeviceInfo?, val output: Output)
+
+    /** How to play a line now; null: not at all, the screen has it. */
+    private fun way(s: CarSound): Way? = when {
+        s.output == Output.Automatic || (s.output == Output.CarSpeakers && projecting()) -> Way(null, Output.Automatic)
+        s.output != Output.CarSpeakers && deviceFor(s.output) != null -> Way(deviceFor(s.output), s.output)
+        s.fallback == Fallback.ScreenOnly -> null
+        s.fallback == Fallback.PhoneSpeaker -> Way(deviceFor(Output.PhoneSpeaker), Output.PhoneSpeaker)
+        else -> Way(null, Output.Automatic)
     }
 
     private fun findCar() {
@@ -110,7 +167,9 @@ class Voice(
             if (closed) return@post
             tts.language = Locale.UK
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
+                override fun onStart(utteranceId: String?) {
+                    main.post { current?.let { if (it.id == utteranceId && made == null) fate?.invoke(it.text, Fate.Started) } }
+                }
                 override fun onDone(utteranceId: String?) { main.post { spoken(utteranceId) } }
                 @Deprecated("Android still asks for it") override fun onError(utteranceId: String?) { main.post { finished(utteranceId) } }
                 override fun onError(utteranceId: String?, errorCode: Int) { main.post { finished(utteranceId) } }
@@ -121,14 +180,18 @@ class Voice(
         }
     }
 
-    /** [always]: an answer to the driver, said also when directions are muted, and not a direction to repeat. [then]: once it has been said. */
     /** Told of every line that is to be said, for the drive log. */
     var asked: ((String) -> Unit)? = null
 
-    fun say(text: String, always: Boolean = false, then: (() -> Unit)? = null) = onMain {
+    /**
+     * [always]: an answer to the driver, said also when directions are muted, and not a direction to repeat. [holds]: whether it is still
+     * true, asked when its turn comes: a direction for a corner already passed, or for the route before, is never said. [then]: once it
+     * has been said.
+     */
+    fun say(text: String, always: Boolean = false, priority: Priority = Priority.Notice, holds: () -> Boolean = { true }, then: (() -> Unit)? = null) = onMain {
         if ((muted && !always) || closed || text.isBlank()) return@onMain
         if (!always) lastSaid = text
-        queue.addLast(Line("dm${count++}", text, SystemClock.elapsedRealtime(), then))
+        queue.addLast(Line("dm${count++}", text, SystemClock.elapsedRealtime(), then, priority, holds))
         asked?.invoke(text)
         next()
     }
@@ -139,6 +202,7 @@ class Voice(
     /** What was to be said no longer holds: silence at once, and the music back. */
     fun cancel() = onMain {
         queue.clear()
+        current?.let { fate?.invoke(it.text, Fate.CutOff) }
         current = null
         main.removeCallbacks(stuck)
         if (ready) tts.stop()
@@ -151,8 +215,8 @@ class Voice(
     private fun next() {
         if (!ready || current != null || closed) return
         val now = SystemClock.elapsedRealtime()
-        while (queue.isNotEmpty() && now - queue.first().atMs > STALE_MS) queue.removeFirst()
-        val line = queue.removeFirstOrNull()
+        queue.removeAll { l -> (now - l.atMs > STALE_MS || !l.holds()).also { if (it) fate?.invoke(l.text, Fate.TooLate) } }
+        val line = queue.minByOrNull { it.priority }?.also { queue.remove(it) } // the first of those that matter most
         if (line == null) {
             main.removeCallbacks(letGo)
             if (focus != null) main.postDelayed(letGo, TAIL_MS)
@@ -160,18 +224,26 @@ class Voice(
         }
         main.removeCallbacks(letGo)
         if (inCall()) when (inCalls()) {
-            InCalls.Silent -> return next()
+            InCalls.Silent -> { fate?.invoke(line.text, Fate.NoSound); return next() }
             InCalls.Vibrate -> { buzz(); return next() }
             InCalls.Speak -> {}
         }
         val sound = carSound(_car.value)
+        val way = way(sound)
+        if (way == null) {
+            fate?.invoke(line.text, Fate.NoSound)
+            return next()
+        }
         val fresh = focus == null
         // Somebody else needs the sound more (a call just starting): the screen has it.
-        if (fresh && !take(sound.output)) return next()
+        if (fresh && !take(way.output)) {
+            fate?.invoke(line.text, Fate.NoSound)
+            return next()
+        }
         current = line
         val lead = if (fresh) sound.lead else 0
         main.postDelayed(stuck, lead + 4_000L + line.text.length * 130L)
-        if (deviceFor(sound.output) == null) {
+        if (way.device == null) {
             tts.setAudioAttributes(GUIDANCE)
             if (lead > 0) tts.playSilentUtterance(lead.toLong(), TextToSpeech.QUEUE_ADD, "lead")
             if (tts.speak(line.text, TextToSpeech.QUEUE_ADD, null, line.id) != TextToSpeech.SUCCESS) finished(line.id)
@@ -188,11 +260,13 @@ class Voice(
         val f = made ?: return finished(id)
         made = null
         val sound = carSound(_car.value)
-        val to = deviceFor(sound.output)
+        // It went away while the line was being made: what the driver wants then, as for any other line.
+        val way = way(sound) ?: return finished(id)
+        val to = way.device
         val p = MediaPlayer()
         player = p
         val ok = runCatching {
-            p.setAudioAttributes(if (sound.output == Output.BluetoothCall) CALL else GUIDANCE)
+            p.setAudioAttributes(if (way.output == Output.BluetoothCall) CALL else GUIDANCE)
             p.setDataSource(f.path)
             p.prepare()
             if (to != null) p.setPreferredDevice(to)
@@ -202,13 +276,14 @@ class Voice(
         if (!ok) return finished(id)
         // The line itself took a moment to make: the rest of the quiet time is waited out here.
         val waited = SystemClock.elapsedRealtime() - focusAt
-        main.postDelayed({ if (player === p && current === line) runCatching { p.start() }.onFailure { finished(line.id) } }, (sound.lead - waited).coerceAtLeast(0))
+        main.postDelayed({ if (player === p && current === line) runCatching { p.start() }.onSuccess { fate?.invoke(line.text, Fate.Started) }.onFailure { finished(line.id) } }, (sound.lead - waited).coerceAtLeast(0))
     }
 
     private fun finished(id: String?) {
         if (id == null || current?.id != id) return
         main.removeCallbacks(stuck)
         val then = current?.then
+        current?.let { fate?.invoke(it.text, Fate.Finished) }
         current = null
         made = null
         stopPlayer()
@@ -248,7 +323,7 @@ class Voice(
 
     /** The device for an output, or null: leave it to Android (also when it is not connected). */
     private fun deviceFor(o: Output): AudioDeviceInfo? = when (o) {
-        Output.Automatic -> null
+        Output.Automatic, Output.CarSpeakers -> null
         Output.PhoneSpeaker -> outputs().firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
         Output.BluetoothMedia -> outputs().firstOrNull { it.type in BLUETOOTH }
         Output.BluetoothCall -> runCatching { audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET } }.getOrNull()

@@ -93,7 +93,7 @@ class RealRoadPreviewTest {
                             val f = System.getenv("DM_SHOTS")?.let { File(it, "$map.png") }?.takeIf { map.isNotEmpty() && it.exists() }
                             Box(m) { if (f != null) Image(BitmapFactory.decodeFile(f.path).asImageBitmap(), null, m, contentScale = ContentScale.FillBounds) }
                         },
-                        preview = RoutingController.Preview(to = to, plan = plan, selected = picked, planning = false, stop = stop, traffic = traffic),
+                        preview = RoutingController.Preview(to = to, plan = plan, selected = picked, planning = false, stops = listOfNotNull(stop), traffic = traffic),
                         startError = null,
                         onSelect = onSelect,
                         onGo = onGo,
@@ -103,7 +103,7 @@ class RealRoadPreviewTest {
                         placeOf = { p -> FloatArray(p.size) { i -> ((if (i % 2 == 0) (p[i + 1] + 2.675) / 0.075 * w else (51.232 - p[i - 1]) / 0.047 * (h * 0.5)) * rule.density.density).toFloat() } },
                         turns = { plan.steps(picked, core, ways, 0) },
                         choices = listOf(RouteChoice("Avoid tolls", tolls) { tolls = !tolls }, RouteChoice("Avoid motorways", false) {}, RouteChoice("Avoid ferries", false) {}, RouteChoice("Keep out of paid zones", false) {}),
-                        onAddStop = { stop = SavedPlace("Costa Drive Thru", "Wells", 51.21, -2.64) }, onRemoveStop = { stop = null },
+                        onAddStop = { stop = SavedPlace("Costa Drive Thru", "Wells", 51.21, -2.64) }, onStops = { stop = it.firstOrNull() },
                     )
                 }
             }

@@ -467,7 +467,7 @@ class DriveLayoutTest {
     @Test fun one_warning_the_most_important() {
         val all = state.copy(nextCameraM = 300.0, camerasAhead = 1, lowerLimitMph = 20, lowerLimitInM = 100.0, sectionActive = true, sectionMph = 29.0,
             nextHumpM = 50.0, humpsAhead = 1, nextSignalM = 20.0, signalsAhead = 1)
-        assertEquals("980 ft", warningFor(all)!!.text)
+        assertEquals("0.2 mi", warningFor(all)!!.text)
         assertEquals(20, warningFor(all.copy(camerasAhead = 0))!!.limitMph)
         assertEquals("Average 29 mph", warningFor(all.copy(camerasAhead = 0, lowerLimitMph = 0))!!.text)
         assertEquals(RouteMarkers.HUMP, warningFor(all.copy(camerasAhead = 0, lowerLimitMph = 0, sectionActive = false))!!.kind)

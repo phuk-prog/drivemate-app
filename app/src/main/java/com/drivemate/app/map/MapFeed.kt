@@ -25,6 +25,7 @@ class MapFeed {
         maps += m
         m.loadFiles(files)
         m.setHeights(heights)
+        m.setCalm(calm)
         m.setRoute(route)
         m.setMarkers(if (route == null) DoubleArray(0) else markers)
         m.setLanes(lanes)
@@ -70,6 +71,16 @@ class MapFeed {
         if (file == heights) return
         heights = file
         maps.forEach { it.setHeights(file) }
+    }
+
+    private var calm = false
+
+    /** Less movement of the map itself: the driver's choice, or Android's for the whole phone. */
+    @Synchronized
+    fun setCalm(on: Boolean) {
+        if (on == calm) return
+        calm = on
+        maps.forEach { it.setCalm(on) }
     }
 
     private var target = Double.NaN to Double.NaN

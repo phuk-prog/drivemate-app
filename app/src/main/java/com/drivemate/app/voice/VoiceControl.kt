@@ -6,7 +6,6 @@ import com.drivemate.app.engine.Engine
 import com.drivemate.app.online.NearbyKind
 import com.drivemate.app.ui.arrivalText
 import com.drivemate.app.ui.durationText
-import com.drivemate.app.ui.turnDistanceText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -119,6 +118,6 @@ class VoiceControl(private val app: DriveMateApp, private val scope: CoroutineSc
             return if (h == 0) n(m, "minute") else if (m % 60 == 0) n(h, "hour") else "${n(h, "hour")} and ${n(m % 60, "minute")}"
         }
 
-        internal fun spokenDistance(metres: Double): String = turnDistanceText(metres).replace(" mi", " miles").replace(" yds", " yards").let { if (it == "1 miles") "1 mile" else it }
+        internal fun spokenDistance(metres: Double): String = Engine.spokenDistance(metres)
     }
 }
