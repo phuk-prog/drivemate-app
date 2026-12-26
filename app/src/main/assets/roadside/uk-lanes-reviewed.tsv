@@ -1,0 +1,4 @@
+# drivemate-lanes-reviewed 1
+# Lanes a person has checked and put right. Written only by tools/roadside/lane_review.py from that person's answers: never by hand, never by a program's guess.
+# A  way  first_node  last_node  side  was  now  source  source_date  reviewer  reviewed_on      side: one (way), forward, backward, or count
+# Used only while the map still says `was`. Roads (c) OpenStreetMap contributors, ODbL 1.0. Photos: KartaView and Mapillary contributors, CC BY-SA 4.0.

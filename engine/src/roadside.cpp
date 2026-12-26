@@ -19,6 +19,16 @@ int64_t cellOf(double v) { return static_cast<int64_t>(std::floor(v / kCell)); }
 
 double angleBetween(double a, double b) { return std::fabs(std::remainder(a - b, 360.0)); }
 
+// "2026-12-26".
+bool isDay(const std::string& s) {
+  if (s.size() != 10) return false;
+  for (size_t i = 0; i < 10; ++i)
+    if (i == 4 || i == 7 ? s[i] != '-' : s[i] < '0' || s[i] > '9') return false;
+  return true;
+}
+
+bool isBlank(const std::string& s) { return s.find_first_not_of(" \r") == std::string::npos; }
+
 }  // namespace
 
 double distanceToPieceM(LatLon p, LatLon a, LatLon b, double* f) {
@@ -35,6 +45,7 @@ Roadside Roadside::parse(const std::string& text) {
   Roadside r;
   std::istringstream in(text);
   std::string line;
+  std::vector<std::vector<std::string>> reviewed;
   while (std::getline(in, line)) {
     if (line.size() < 2 || line[1] != '\t') continue;
     if (line[0] == 'L') {
@@ -45,6 +56,15 @@ Roadside Roadside::parse(const std::string& text) {
         r.lanes_[std::strtoll(way.c_str(), nullptr, 10)] = {std::strtoll(first.c_str(), nullptr, 10),
                                                              std::strtoll(last.c_str(), nullptr, 10),
                                                              forward == "-" ? "" : forward, backward == "-" ? "" : backward};
+      continue;
+    }
+    if (line[0] == 'A') {
+      // A  way  first_node  last_node  side  was  now  source  source_date  reviewer  reviewed_on
+      if (line.back() == '\r') line.pop_back();
+      std::vector<std::string> f;
+      std::istringstream fields(line);
+      for (std::string v; std::getline(fields, v, '\t');) f.push_back(v);
+      if (f.size() == 11 && std::none_of(f.begin(), f.end(), isBlank) && isDay(f[8]) && isDay(f[10])) reviewed.push_back(f);
       continue;
     }
     if (line[0] == 'O') {
@@ -75,6 +95,23 @@ Roadside Roadside::parse(const std::string& text) {
       r.cameras_.push_back({at, v[2], v[3] != 0.0, static_cast<int>(v[4])});
     } else if (line[0] == 'Z' && v.size() >= 5) {
       r.zones_.push_back({{v[0], v[1]}, {v[2], v[3]}, static_cast<int>(v[4])});
+    }
+  }
+  // Last, whatever order the files came in: each is weighed against what the map says.
+  for (const auto& f : reviewed) {
+    const int64_t way = std::strtoll(f[1].c_str(), nullptr, 10), first = std::strtoll(f[2].c_str(), nullptr, 10), last = std::strtoll(f[3].c_str(), nullptr, 10);
+    const std::string was = f[5] == "-" ? "" : f[5], now = f[6] == "-" ? "" : f[6];
+    if (f[4] == "one") {
+      r.reviewed_[way] = {was, now};
+    } else if (f[4] == "count") {
+      r.counts_[way] = {last, std::atoi(was.c_str()), std::atoi(now.c_str()), 0.0};
+    } else if (f[4] == "forward" || f[4] == "backward") {
+      const auto it = r.lanes_.find(way);
+      Lanes road = it == r.lanes_.end() ? Lanes{first, last, "", ""} : it->second;
+      std::string& side = f[4] == "forward" ? road.forward : road.backward;
+      if (road.first != first || road.last != last || side != was) continue;  // the map has changed since
+      side = now;
+      r.lanes_[way] = road;
     }
   }
   return r;

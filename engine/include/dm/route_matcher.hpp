@@ -5,6 +5,7 @@
 
 #include <vector>
 
+#include "dm/blind_tracker.hpp"
 #include "dm/geo.hpp"
 #include "dm/gps_filter.hpp"
 
@@ -107,8 +108,9 @@ class RouteMatcher {
   double placeAt(double elapsedS) const;
   std::vector<double> timeM_, timeS_;
   double holdM_ = 1e18;
-  double blindSince_ = 0.0, blindFromM_ = 0.0, blindRate_ = 1.0;
+  double blindSince_ = 0.0, blindFromM_ = 0.0, blindAccuracyM_ = 5.0, blindRate_ = 1.0;
   double sensed_ = kNoValue;  // the speed the phone felt at the last update without GPS
+  BlindTracker blind_;      // by the bends the phone felt, where it can feel them
   int regained_ = 0;        // fixes since the GPS came back
   double nowSpeed_ = 0.0;  // the same over 2 s
   double avgSpeed_ = 0.0;  // smoothed over ~8 s, used to coast through tunnels

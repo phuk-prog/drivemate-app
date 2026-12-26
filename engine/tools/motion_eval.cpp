@@ -26,6 +26,8 @@ using sim::operator+, sim::operator-, sim::operator*;
 enum Dark { kSteady, kTraffic, kSpeedsUp, kSlows, kQueue, kStopGo, kDarks };
 const char* kDark[] = {"steady", "ordinary traffic", "speeds up", "slows down", "queue: stops once", "stop and go"};
 
+double kMapDeg = 3;
+
 struct Tunnel {
   std::string name;
   sim::Trip trip;
@@ -36,7 +38,7 @@ struct Tunnel {
 };
 
 struct Side {
-  std::vector<double> after30, atExit, most, speed;
+  std::vector<double> after30, atExit, most, speed, share;  // share: metres out at the exit for each km of tunnel
 };
 struct Score {
   int drives = 0, falseRoutes = 0, used = 0;
@@ -105,7 +107,7 @@ Drive car(const Tunnel& tn, Dark dark, std::mt19937& rng) {
                                        : -g1 + (g1 + g2) * ease(x, from + 0.5 * len - curve / 2, from + 0.5 * len + curve / 2);
     return out * (1 - in) + inside * in;
   };
-  double along = 0, steady = 0, darkFrom = -1, sway = 0, drift = 0;
+  double along = 0, steady = 0, darkFrom = -1, sway = 0, drift = 0, wrong = 0;
   const double when = (dark == kSpeedsUp ? 0 : 3) + 14 * u(rng), to = dark == kSpeedsUp ? 1.2 + 0.35 * u(rng) : 0.4 + 0.45 * u(rng);
   const double brake = 0.5 + 2.3 * u(rng), pull = 0.4 + 1.4 * u(rng), stand = 8 + 50 * u(rng);
   double phaseUntil = when, creep = 0;
@@ -138,7 +140,9 @@ Drive car(const Tunnel& tn, Dark dark, std::mt19937& rng) {
       const double b = M_PI / 2 - tn.path.bearing(std::clamp(along + k, 0.0, tn.path.length())) * M_PI / 180;
       x += std::cos(b), y += std::sin(b);
     }
-    const double step = std::remainder(std::atan2(y, x) - psi, 2 * M_PI);
+    // The map draws a road under the ground by hand, and cars weave: some degrees, the same for 60 m or so.
+    wrong += -wrong * v * sim::kStep / 60 + kMapDeg * M_PI / 180 * std::sqrt(2 * v * sim::kStep / 60) * n01(rng);
+    const double step = std::remainder(std::atan2(y, x) + wrong - psi, 2 * M_PI);
     // (The map's corners are sharp; no car is pushed sideways by more than this.)
     const double most = 3.5 / std::max(1.0, v) * sim::kStep;
     psi += std::clamp(step * std::min(1.0, v * sim::kStep / 8), -most, most);
@@ -235,6 +239,8 @@ void follow(const sim::World& w, const Tunnel& tn, const Drive& d, const std::ve
   }
   ++sc.drives, sc.used += used;
   sc.before.atExit.push_back(moved[0]), sc.after.atExit.push_back(moved[1]);
+  const double km = (tn.until - tn.from) / 1000;
+  sc.before.share.push_back(moved[0] / km), sc.after.share.push_back(moved[1] / km);
   sc.before.most.push_back(most[0]), sc.after.most.push_back(most[1]);
   if (list > 0 && moved[1] > std::max(100.0, 1.2 * moved[0])) --list, std::printf("   %s, %s: %.0f m at the exit, without %.0f m, after %.0f s%s\n", tn.trip.id.c_str(), label, moved[1], moved[0], s, used ? "" : " (not used)");
 }
@@ -248,7 +254,8 @@ int main(int argc, char** argv) {
   const dm::Roadside side = dm::Roadside::read(argv[4]);
   std::string set = "score", only, mistake;
   unsigned seed = 1;
-  int times = 3, list = 0;
+  int times = 3, list = 0, row = -1;
+  std::string tunnel;
   for (int i = 5; i + 1 < argc; i += 2) {
     const std::string o = argv[i], x = argv[i + 1];
     if (o == "--set") set = x;
@@ -257,6 +264,9 @@ int main(int argc, char** argv) {
     if (o == "--phone") only = x;
     if (o == "--plant") mistake = x;
     if (o == "--list") list = std::stoi(x);
+    if (o == "--only") tunnel = x;
+    if (o == "--map-off") kMapDeg = std::stod(x);
+    if (o == "--row") row = std::stoi(x);
   }
   const sim::World w{*core, *ways, side, nullptr};
   std::vector<Tunnel> tunnels;
@@ -296,8 +306,10 @@ int main(int argc, char** argv) {
     if (!only.empty() && std::string(title).find(only) == std::string::npos) return;
     std::printf("\n%s\n%-18s %6s %5s | 30 s in: half, 95%%      | at the exit: half, 95%%   | the most: 95%%  | speed, mph 95%%\n", title, "", "drives", "used");
     for (int k = 0; k < kDarks; ++k) {
+      if (row >= 0 && k != row) continue;
       Score sc;
-      for (size_t n = 0; n < tunnels.size(); ++n)
+      for (size_t n = 0; n < tunnels.size(); ++n) {
+        if (!tunnel.empty() && tunnels[n].trip.id != tunnel) continue;
         for (int r = 0; r < times; ++r) {
           std::seed_seq sq{seed, static_cast<unsigned>(n), static_cast<unsigned>(r), static_cast<unsigned>(k), static_cast<unsigned>(hold), static_cast<unsigned>(&ph - sim::kMakes)};
           std::mt19937 rng(sq);
@@ -309,6 +321,7 @@ int main(int argc, char** argv) {
           plant(readings, mistake, static_cast<double>(d.darkFrom) * sim::kStep);
           follow(w, tunnels[n], d, readings, cheapGps, rng, sc, list, kDark[k]);
         }
+      }
       const auto two = [](const std::vector<double>& b, const std::vector<double>& a, double q) {
         char s[32];
         std::snprintf(s, sizeof s, "%3.0f > %3.0f", pct(b, q), pct(a, q));
@@ -317,6 +330,8 @@ int main(int argc, char** argv) {
       std::printf("%-18s %6d %4d%% | %s   %s | %s   %s | %s | %s%s\n", kDark[k], sc.drives, 100 * sc.used / std::max(1, sc.drives), two(sc.before.after30, sc.after.after30, 0.5).c_str(), two(sc.before.after30, sc.after.after30, 0.95).c_str(),
                   two(sc.before.atExit, sc.after.atExit, 0.5).c_str(), two(sc.before.atExit, sc.after.atExit, 0.95).c_str(), two(sc.before.most, sc.after.most, 0.95).c_str(), two(sc.before.speed, sc.after.speed, 0.95).c_str(),
                   sc.falseRoutes ? "  NEW ROUTES FOR NOTHING" : "");
+      const auto near = [](const std::vector<double>& v) { return v.empty() ? 0.0 : 100.0 * static_cast<double>(std::count_if(v.begin(), v.end(), [](double x) { return x <= 40; })) / static_cast<double>(v.size()); };
+      std::printf("  for each km: half %s m, 95%% %s m; within 40 m %.0f > %.0f%%\n", two(sc.before.share, sc.after.share, 0.5).c_str(), two(sc.before.share, sc.after.share, 0.95).c_str(), near(sc.before.share), near(sc.after.share));
       if (sc.falseRoutes) ++missed;
       // The target, and never worse than without.
       if (mistake.empty() && hold == sim::Hold::Fixed && std::string(ph.name) == "usual" && k == kSteady && pct(sc.after.after30, 0.95) > 40) ++missed, std::printf("  TARGET MISSED: 40 m after 30 s\n");

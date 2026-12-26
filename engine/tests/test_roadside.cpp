@@ -90,3 +90,21 @@ TEST(roadside_signs_over_the_lanes_and_checked_counts) {
   CHECK(n && n->lastNode == 11920717658 && n->was == 3 && n->lanes == 4 && n->lastM == 350.0);
   CHECK(side.checkedCount(6) == nullptr);
 }
+
+// Lanes put right after a check: only with a source, its date, who looked and when, and only while the map says what it said.
+TEST(roadside_reviewed_lanes_need_a_person_and_the_same_map) {
+  const std::string who = "\tKartaView 1\t2026-06-28\tP. Smith\t2026-12-27\n";
+  const auto two = dm::Roadside::parse("A\t7\t100\t200\tforward\tleft|right\tleft|through;right" + who + "A\t8\t1\t2\tbackward\t-\tleft|right" + who +
+                                       "A\t9\t1\t2\tforward\tleft|left\tleft|right" + who + "L\t7\t100\t200\tleft|right\t-\nL\t9\t1\t2\tthrough|right\t-\n");
+  CHECK_EQ(two.lanesTowards(7, 200), std::string("left|through;right"));
+  CHECK_EQ(two.lanesTowards(8, 1), std::string("left|right"));  // the map had none
+  CHECK(two.lanesTowards(8, 2).empty());
+  CHECK_EQ(two.lanesTowards(9, 2), std::string("through|right"));  // changed on the map since: the map wins
+  const auto one = dm::Roadside::parse("A\t1\t10\t11\tone\t-\tleft|right" + who + "A\t2\t10\t11\tcount\t3\t4" + who);
+  CHECK(one.reviewedOneWay(1) && one.reviewedOneWay(1)->now == "left|right" && one.reviewedOneWay(1)->was.empty());
+  CHECK(one.checkedCount(2) && one.checkedCount(2)->lanes == 4);
+  // A machine's guess, or half a line, is not read: no reviewer, no day, no source.
+  for (const char* bad : {"\tKartaView 1\t2026-06-28\t\t2026-12-27\n", "\tKartaView 1\t2026-06-28\tP. Smith\n", "\t \t2026-06-28\tP. Smith\t2026-12-27\n",
+                          "\tKartaView 1\tsummer\tP. Smith\t2026-12-27\n", "\tKartaView 1\t2026-06-28\tP. Smith\ttoday\n"})
+    CHECK(dm::Roadside::parse(std::string("A\t1\t10\t11\tone\t-\tleft|right") + bad).reviewedOneWay(1) == nullptr);
+}

@@ -40,6 +40,15 @@ class MotionSensors {
   // The car's speed at `t`, or nothing: no sensors, not learnt yet, or they make no sense.
   std::optional<Speed> speed(double t) const;
 
+  // How far the car has turned to the left since the start (radians) as the gyroscope gives it, its own error in that and how
+  // far off that error may be (radians a second). Nothing without a gyroscope. `held`: another number each time the phone was
+  // moved: only turns between the same two can be compared.
+  struct Turned {
+    double rad = 0.0, errorPerS = 0.0, doubtPerS = 0.0;
+    int held = 0;
+  };
+  std::optional<Turned> turned(double t) const;
+
   // For tests: the way forward in the phone's axes, once learnt.
   std::optional<Vec3> forward() const { return learnt_ ? std::optional<Vec3>(ahead_) : std::nullopt; }
   double doubt() const;  // how much worse than it claims it has been in its own tests (1 or more)
@@ -62,6 +71,7 @@ class MotionSensors {
   void block();
   void learn(double t, double speed, double bearing);
   void moved();
+  void way(double t, double speed, double bearing);
   void begin(const Vec3& f);
   double speedAt(double t) const;
 
@@ -99,12 +109,19 @@ class MotionSensors {
   struct Past {
     double t = 0.0, v = 0.0;
     Vec3 felt{};
-    double turned = 0.0;
+    double turned = 0.0, rawTurn = 0.0;
   };
   Past fixPast_;  // at the last fix
   std::array<Past, 32> past_{};
   size_t pastCount_ = 0;
   double turned_ = 0.0;
+  int held_ = 0;
+  // The turning as it came, and what the GPS directions say of the gyroscope's error in it.
+  double rawTurn_ = 0.0;
+  struct Way {
+    double t = -1.0, level = 0.0, rate = 0.0, felt = 0.0;
+    double a = 0.0, b = 0.0, c = 0.0;  // how sure of the level and the rate
+  } way_;
 
   // Shaking.
   double shake_ = -1.0;

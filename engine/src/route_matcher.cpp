@@ -97,7 +97,8 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
       coastPredicted = std::clamp(placeAt(timeAt(last_.alongM) + dt * blindRate_), last_.alongM + 0.6 * avgSpeed_ * dt,
                                   last_.alongM + 1.4 * avgSpeed_ * dt);
     }
-    if (std::isfinite(est.sensedMps) && dt > 0.0) {
+    const bool felt = std::isfinite(est.sensedMps) && est.sensedSigma <= 3.5;
+    if (felt && dt > 0.0) {
       // The phone felt what the car did. As far as it is sure of that; else as the road goes.
       const double usual = (coastPredicted - last_.alongM) / dt, spread = cfg_.usualSpreadMps;
       const double before = last_.coasting && std::isfinite(sensed_) ? sensed_ : est.sensedMps;
@@ -106,7 +107,22 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
       const double trust = spread * spread / (spread * spread + est.sensedSigma * est.sensedSigma) * other * other / (other * other + doubt * doubt + 1e-6);
       coastPredicted = last_.alongM + dt * (usual + trust * (0.5 * (before + est.sensedMps) - usual));
     }
-    sensed_ = est.sensedMps;
+    if ((std::isfinite(est.turnedDeg) || (last_.coasting && blind_.running())) && blindRate_ > 0.0 && !timeM_.empty()) {
+      const auto bearing = [&](double m) { return bearingDeg(route_.pointAt(m - 12.0), route_.pointAt(m + 12.0)); };
+      // Not when the gyroscope's own error is still unknown, as after the phone was picked up: over a minute that looks like a bend.
+      constexpr double kSettledDegPerS = 0.3;
+      if (!last_.coasting && est.turnedDoubt < kSettledDegPerS) blind_.start(last_.alongM, std::max(4.0, 0.7 * blindAccuracyM_), bearing);
+      else if (!last_.coasting) blind_.stop();
+      if (blind_.running()) {
+        blind_.step(dt, {est.turnedDeg, est.turnedDoubt, est.sensedMps, est.sensedSigma}, [&](double m) {
+          return std::clamp((placeAt(timeAt(m) + blindRate_) - m), 0.6 * avgSpeed_, 1.4 * avgSpeed_);
+        }, bearing);
+        coastPredicted = blind_.alongM();
+      }
+    } else {
+      blind_.stop();
+    }
+    sensed_ = felt ? est.sensedMps : kNoValue;
     coastPredicted = std::max(last_.alongM, std::min(coastPredicted, holdM_));
     // No usable fix (tunnel): follow the route at the last known speed.
     m = last_;
@@ -119,6 +135,7 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
     return last_ = m;
   }
 
+  blindAccuracyM_ = est.accuracyM;
   // Smoothed speed (time constant 8 s) for coasting: one fix's speed can be off.
   const double w = started_ ? std::min(1.0, dt / 8.0) : 1.0;
   avgSpeed_ += w * (est.speedMps - avgSpeed_);

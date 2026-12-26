@@ -16,6 +16,7 @@ constexpr double kSoonS = 2.0;
 constexpr double kSure = 0.17;     // radians by which forward may be off when it is first believed
 constexpr double kSameMps = 4.0, kSameS = 30.0;  // without GPS: how far, and for how long, a car's speed leaves what it was
 constexpr double kDarkS = 2.5;
+constexpr double kGyroOff = 0.015;  // rad/s, before anything is known of it
 
 Vec3 add(const Vec3& a, const Vec3& b, double k = 1.0) { return {a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]}; }
 Vec3 scale(const Vec3& a, double k) { return {a[0] * k, a[1] * k, a[2] * k}; }
@@ -192,7 +193,7 @@ void MotionSensors::gyroscope(double t, const Vec3& w) {
 void MotionSensors::accelerometer(double t, const Vec3& f) {
   if (!std::isfinite(t) || !real(f, 160.0)) return;
   if (!started_ || t < t_ - 1.0 || t > t_ + 3.0) {
-    if (started_) moved();
+    if (started_) moved(), ++held_, way_ = {};
     t_ = t;
     begin(f);
     fSum_ = wSum_ = {};
@@ -242,12 +243,17 @@ void MotionSensors::block() {
   if (gyro) {
     const Vec3 r = add(w, now_.gyroOff, -1.0);
     turned_ += dot(r, unit(slow_)) * dt;
-    if (size(r) > 1.2) return moved();
+    rawTurn_ += dot(w, unit(slow_)) * dt;
+    if (size(r) > 1.2) return ++held_, way_ = {}, moved();
   }
   if (learnt_) {
     const double lean = std::acos(std::clamp(dot(unit(now_.rest), up_), -1.0, 1.0)), feels = std::acos(std::clamp(dot(unit(f), up_), -1.0, 1.0));
     tilted_ = lean > 12.0 * kDeg || feels > 40.0 * kDeg ? tilted_ + 1 : std::max(0, tilted_ - 1);
-    if (tilted_ >= 5) return moved();
+    if (tilted_ >= 5) {
+      // Lying otherwise: moved. Only the sums gone wrong: the gyroscope still knows how far the car has turned.
+      if (feels > 40.0 * kDeg) ++held_, way_ = {};
+      return moved();
+    }
     learntFor_ += dt;
   }
 
@@ -283,7 +289,7 @@ void MotionSensors::block() {
     if (standing_) stand(test_, f, w, gyro, stillFor_ > 2.0);
     else settle(test_, f, w, gyro);
   }
-  past_[pastCount_++ % past_.size()] = {t_, now_.v, felt_, turned_};
+  past_[pastCount_++ % past_.size()] = {t_, now_.v, felt_, turned_, rawTurn_};
 }
 
 double MotionSensors::speedAt(double t) const {
@@ -311,6 +317,7 @@ void MotionSensors::fix(double t, double speed, double bearing, double accuracy)
       if (speed > 4.0) shakeMoving_ = shakeMoving_ < 0.0 ? shake_ : shakeMoving_ * std::exp(shake_ < shakeMoving_ ? -0.09 : 0.01);
     }
     learn(t, speed, bearing);
+    way(t, speed, bearing);
   }
   if (!learnt_) return;
 
@@ -364,7 +371,7 @@ void MotionSensors::learn(double t, double speed, double bearing) {
     turnMiss_ = turnMiss_ * std::exp(-dt / 8.0) + (p->turned - was.turned - left);
     if (gyro && speed > 5.0) {
       turnedAway_ = std::fabs(turnMiss_) > 0.7 ? turnedAway_ + 1 : 0;
-      if (turnedAway_ >= 3) return moved();
+      if (turnedAway_ >= 3) return ++held_, way_ = {}, moved();
     }
   }
   const double keep = std::exp(-dt / kForgetS), slow = 1.0 - std::exp(-dt / kSlowS);
@@ -416,6 +423,43 @@ void MotionSensors::learn(double t, double speed, double bearing) {
   }
   // Still so? Not if it no longer fits, or points elsewhere.
   if (!good || (sure < kSure && dot(way, unit(add(ahead_, left_, now_.aside))) < std::cos(25.0 * kDeg))) learnt_ = false;
+}
+
+// The gyroscope's own error about the upright, from where it is not: with it the turning felt and the GPS direction drift apart at a
+// steady rate. Plain least squares, forgetting nothing until the phone is moved.
+void MotionSensors::way(double t, double speed, double bearing) {
+  if (speed < 5.0 || !std::isfinite(bearing) || std::fabs(t - gyroT_) > 1.0) return;
+  const size_t n = std::min(pastCount_, past_.size());
+  const Past* p = nullptr;
+  for (size_t k = 0; k < n && !p; ++k)
+    if (past_[(pastCount_ - 1 - k) % past_.size()].t <= t + 0.5 * kBlockS) p = &past_[(pastCount_ - 1 - k) % past_.size()];
+  if (!p) return;
+  Way& w = way_;
+  const double felt = p->rawTurn, deg = bearing * kDeg;
+  if (w.t < 0.0) {
+    w.t = t, w.level = felt + deg, w.felt = felt;
+    w.a = 0.01, w.b = 0.0, w.c = kGyroOff * kGyroOff;
+    return;
+  }
+  const double dt = std::max(0.0, t - w.t);
+  w.t = t;
+  w.level += w.rate * dt;
+  w.a += 2.0 * dt * w.b + dt * dt * w.c + 1e-6 * dt;
+  w.b += dt * w.c;
+  w.c += 2e-5 * 2e-5 * dt;
+  // In a bend the GPS is late by up to a second.
+  const double turning = std::fabs(felt - w.felt) / std::max(0.2, dt), miss = std::remainder(felt + deg - w.level, 2.0 * std::numbers::pi);
+  w.felt = felt;
+  const double sigma = 0.08 + turning, all = w.a + sigma * sigma;
+  if (miss * miss > 16.0 * all) return;
+  const double k = w.a / all, l = w.b / all;
+  w.level += k * miss, w.rate += l * miss;
+  w.c -= l * w.b, w.b -= k * w.b, w.a -= k * w.a;
+}
+
+std::optional<MotionSensors::Turned> MotionSensors::turned(double t) const {
+  if (!started_ || std::fabs(t - t_) > 1.0 || std::fabs(t - gyroT_) > 1.0) return std::nullopt;
+  return Turned{rawTurn_, way_.rate, way_.t < 0.0 ? kGyroOff : std::sqrt(way_.c), held_};
 }
 
 double MotionSensors::doubt() const { return std::max(tests_ == 0 ? 1.3 : 1.0, std::sqrt(miss2_)); }

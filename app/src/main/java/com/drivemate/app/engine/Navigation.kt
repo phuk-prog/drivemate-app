@@ -349,7 +349,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
         /** The roadside files, one after the other: from [newer] (they match its roads) where it has them, else the app's. */
         fun roadsideText(assets: android.content.res.AssetManager, newer: java.io.File? = null): ByteArray =
-            listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv").map { name ->
+            listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv").map { name ->
                 val file = newer?.let { java.io.File(it, name) }?.takeIf { it.exists() }
                 (file?.readBytes() ?: assets.open("roadside/$name").use { it.readBytes() }) + '\n'.code.toByte()
             }.reduce { a, b -> a + b }
