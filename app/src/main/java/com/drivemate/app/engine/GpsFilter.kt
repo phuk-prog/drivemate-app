@@ -12,6 +12,9 @@ class GpsFilter : AutoCloseable {
         val tSeconds: Double,
         /** The receiver's own direction in the last fix, or NaN. */
         val courseDeg: Double = Double.NaN,
+        /** Without GPS: the speed the motion sensors feel and how far off it may be, or NaN. */
+        val sensedMps: Double = Double.NaN,
+        val sensedSigma: Double = Double.NaN,
     )
 
     private var handle: Long
@@ -27,6 +30,9 @@ class GpsFilter : AutoCloseable {
 
     fun predict(tSeconds: Double): Estimate = toEstimate(nativePredict(handle, tSeconds))
 
+    /** Readings of the motion sensors, five numbers each: seconds, 0 (accelerometer, m/s2) or 1 (gyroscope, rad/s), x, y, z. */
+    fun motion(readings: DoubleArray, count: Int) = nativeMotion(handle, readings, count)
+
     override fun close() {
         if (handle != 0L) {
             nativeDestroy(handle)
@@ -34,12 +40,13 @@ class GpsFilter : AutoCloseable {
         }
     }
 
-    private fun toEstimate(v: DoubleArray) = Estimate(v[0], v[1], v[2], v[3], v[4], v[5] != 0.0, v[6], v[7])
+    private fun toEstimate(v: DoubleArray) = Estimate(v[0], v[1], v[2], v[3], v[4], v[5] != 0.0, v[6], v[7], v[8], v[9])
 
     private external fun nativeCreate(): Long
     private external fun nativeDestroy(handle: Long)
     private external fun nativeUpdate(
         handle: Long, t: Double, lat: Double, lon: Double, acc: Double, speed: Double, bearing: Double,
     ): DoubleArray
+    private external fun nativeMotion(handle: Long, readings: DoubleArray, count: Int)
     private external fun nativePredict(handle: Long, t: Double): DoubleArray
 }

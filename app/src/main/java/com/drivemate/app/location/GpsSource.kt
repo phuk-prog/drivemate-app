@@ -61,6 +61,10 @@ class GpsSource(context: Context) {
     var recorder: TraceRecorder? = null
 
     private var filter: GpsFilter? = null
+    private val motion = MotionSource(context.getSystemService(android.hardware.SensorManager::class.java), main)
+
+    /** Whether to feel how the car moves, for where there is no GPS. Only during a drive: it uses a little power. */
+    fun feelMotion(on: Boolean) = if (on) motion.start() else motion.stop()
     private var providersRegistered = false
 
     // Location switched on or off while the app runs.
@@ -84,6 +88,7 @@ class GpsSource(context: Context) {
 
     private val listener = LocationListener { loc: Location ->
         val f = filter ?: return@LocationListener
+        motion.give(f)
         recorder?.fix(loc)
         val t = loc.elapsedRealtimeNanos / 1e9
         val est = f.update(
@@ -156,6 +161,7 @@ class GpsSource(context: Context) {
             val f = filter ?: return
             val last = lastFixT
             val t = now()
+            motion.give(f)
             if (last != null && t - lastCameT > 1.2) {
                 _state.value = _state.value.copy(estimate = f.predict(t), secondsSinceFix = t - last)
             }
@@ -190,6 +196,7 @@ class GpsSource(context: Context) {
     }
 
     fun stop() {
+        motion.stop()
         stopRough()
         main.removeCallbacks(tick)
         lm.removeUpdates(listener)

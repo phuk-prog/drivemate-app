@@ -73,6 +73,7 @@ class MapUpdates(
         val problem: String? = null,
         val checkedMs: Long = 0,
         val fetchedBytes: Long = 0,
+        val wentBack: Boolean = false,
     )
 
     companion object {
@@ -148,11 +149,19 @@ class MapUpdates(
         _ui.value = _ui.value.copy(doing = "", fraction = null, askBytes = ask)
     }
 
+    /** Goes back to the map before this one, when the driver asks for it. Not during a drive. */
+    fun goBack(): Boolean {
+        if (driving() || job?.isActive == true || !core.goBack()) return false
+        onNewRouting()
+        _ui.value = _ui.value.copy(problem = null, askBytes = 0, wentBack = true) // and the card is drawn again with the day of the map
+        return true
+    }
+
     /** Returns the bytes to ask about, when only whole files would do. */
     private suspend fun updateRouting(whole: Boolean): Long {
         val (edition, steps) = routing()
         _ui.value = _ui.value.copy(newest = edition.version.removePrefix("map-"))
-        if (core.folder.name == edition.version) return 0
+        if (core.folder.name == edition.version || core.isBad(edition.version)) return 0
         val from = core.folder
         val size = edition.items.sumOf { i -> i.parts.sumOf { it.bytes } }
         // The two big files by steps; the small ones (cameras, lanes) whole.
@@ -169,6 +178,8 @@ class MapUpdates(
             return 0
         }
         val to = core.folderFor(edition)
+        // A step is put together beside the file it starts from.
+        core.makeRoom(edition.items.sumOf { it.bytes } + edition.items.maxOf { it.bytes } - (to.listFiles()?.sumOf { it.length() } ?: 0))
         for ((item, have, path) in paths.filterNotNull()) follow("Updating routes", have, File(to, item.name), path)
         for (item in edition.items.filter { it.name.endsWith(".tsv") }) core.fetchOne(edition, item)
         if (driving()) throw Stopped()
@@ -193,6 +204,10 @@ class MapUpdates(
                 path != null -> {
                     val next = File(have.path + ".new")
                     follow("Updating ${p.name}", have, next, path)
+                    if (!MapPacks.opens(next)) {
+                        next.delete()
+                        throw IOException("The new map of ${p.name} did not work. The one you have still does.")
+                    }
                     if (!next.renameTo(have)) throw IOException("Could not save the map")
                     remember(have, p.sha256)
                     packs.changed()

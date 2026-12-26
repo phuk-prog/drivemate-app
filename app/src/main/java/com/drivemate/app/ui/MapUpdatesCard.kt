@@ -11,6 +11,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -27,7 +28,7 @@ import java.util.Locale
 
 /** How new the maps are, and a button to look now. Small updates come by themselves on Wi-Fi. */
 @Composable
-fun MapUpdatesCard(ui: MapUpdates.Ui, mapDate: String, onCheck: () -> Unit, onWhole: () -> Unit) {
+fun MapUpdatesCard(ui: MapUpdates.Ui, mapDate: String, onCheck: () -> Unit, onWhole: () -> Unit, previousDate: String = "", onBack: () -> Unit = {}) {
     val c = LocalDmColors.current
     Column(
         Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(16.dp)).padding(16.dp),
@@ -54,6 +55,9 @@ fun MapUpdatesCard(ui: MapUpdates.Ui, mapDate: String, onCheck: () -> Unit, onWh
                 onClick = if (ask) onWhole else onCheck, modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
             ) { Text(if (ask) "Download ${size(ui.askBytes)}" else "Check for updates") }
+            if (previousDate.isNotEmpty()) TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Something wrong? Go back to the map of ${day(previousDate)}", color = c.route, fontSize = 15.sp)
+            }
         }
     }
 }

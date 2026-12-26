@@ -151,9 +151,10 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** GL thread. Returns null when another view owns the map, or it is closed; else the labels to draw. */
     internal fun render(
         view: Any, tSeconds: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray,
+        centerX: Float = 0.5f,
     ): Labels? = synchronized(renderLock) {
         if (owner !== view || handle == 0L) return null
-        nativeRender(handle, tSeconds, width, height, density, centerY, keepClear)
+        nativeRender(handle, tSeconds, width, height, density, centerY, keepClear, centerX)
         labels()
     }
 
@@ -210,7 +211,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetRoadTraffic(h: Long, roads: DoubleArray)
         @JvmStatic private external fun nativeContextLost(h: Long)
         @JvmStatic private external fun nativeRender(
-            h: Long, t: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray,
+            h: Long, t: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray, centerX: Float,
         ): Boolean
         @JvmStatic private external fun nativeLabelData(h: Long): FloatArray
         @JvmStatic private external fun nativeLabelTexts(h: Long): ByteArray

@@ -44,6 +44,8 @@ class CoreDownloader(private val context: Context, private val source: ((String)
         const val DOWNLOAD_BYTES = BuildConfig.CORE_DOWNLOAD_BYTES // what the manifest lists, for the button before it is fetched
         private const val BASE = "https://github.com/phuk-prog/Drivemate-map/releases/download/$RELEASE/"
         const val MARKER = "installed.txt"
+        /** With less room than this left, only one map is kept. */
+        private const val KEEP_FREE = 4_000_000_000L
         val VERSION = Regex("[A-Za-z0-9-]+")
     }
 
@@ -55,9 +57,86 @@ class CoreDownloader(private val context: Context, private val source: ((String)
 
     private val root = File(context.filesDir, "routing")
     private val pointer = File(root, "current.txt")
+    /** The map before this one, kept so that there is a way back. */
+    private val before = File(root, "previous.txt")
+    /** There while the map in use is new and not known to be good: how often the app began to use it. */
+    private val trial = File(root, "trial.txt")
+    /** A map that was gone back from. It is not fetched again; the next one is. */
+    private val bad = File(root, "bad.txt")
+
+    private fun version(f: File) = f.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.matches(VERSION) }
+    private fun whole(dir: File) = File(dir, "uk.dmcore").exists() && File(dir, "uk.dmcore.ways").exists() && File(dir, MARKER).exists()
+
+    /** Opens a new map and plans a trip on it before it is put to use; throws when it is no good. Set by [RoutingController]. */
+    var tryOut: (File) -> Unit = {}
+
     /** The files in use: the pinned release until an update takes over. */
-    var folder = File(root, pointer.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.matches(VERSION) } ?: RELEASE)
+    var folder = File(root, version(pointer) ?: RELEASE)
         private set
+
+    init {
+        // A map that is not all there, or that three times took the app down within moments, is left for the one before.
+        val tries = trial.takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: 0
+        if (previous() != null && (!whole(folder) || tries >= 3)) goBack()
+    }
+
+    /** The map there is to go back to, or null. */
+    fun previous(): File? = version(before)?.let { File(root, it) }?.takeIf { it != folder && whole(it) }
+
+    /** The day of the map there is to go back to, "" when there is none or it has none. */
+    val previousDate: String get() = previous()?.name?.removePrefix("map-")?.takeIf { it != RELEASE }.orEmpty()
+
+    fun isBad(version: String) = version(bad) == version
+
+    /** Uses the map before this one again. The one in use now is removed and not fetched again. False when there is none. */
+    fun goBack(): Boolean {
+        val to = previous() ?: return false
+        val from = folder
+        write(bad, from.name)
+        write(pointer, to.name)
+        folder = to
+        trial.delete()
+        before.delete()
+        from.deleteRecursively()
+        return true
+    }
+
+    /** The app begins to use the map: counted while it is new. */
+    fun opening() {
+        if (trial.exists()) write(trial, ((trial.readText().trim().toIntOrNull() ?: 0) + 1).toString())
+    }
+
+    /** The map planned a route, or was in use a while: it is good. The one before stays only while the phone has plenty of room. */
+    fun works() {
+        if (!trial.exists()) return
+        trial.delete()
+        val old = previous() ?: return
+        if (root.usableSpace < KEEP_FREE) forget(old)
+    }
+
+    private fun forget(old: File) {
+        before.delete()
+        old.deleteRecursively()
+    }
+
+    /** All or nothing, also when the power goes: written beside, forced to the disk, then put in place. */
+    private fun write(f: File, text: String) {
+        val next = File(f.path + ".new")
+        FileOutputStream(next).use { it.write(text.toByteArray()); it.fd.sync() }
+        if (!next.renameTo(f)) throw IOException("Could not save the new map")
+        syncDir()
+    }
+
+    private fun syncDir() {
+        runCatching { java.nio.channels.FileChannel.open(root.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) } }
+    }
+
+    /** Room for [bytes] more: the map before goes first. */
+    fun makeRoom(bytes: Long) {
+        if (root.usableSpace < bytes) previous()?.let { forget(it) }
+        if (root.usableSpace < bytes) throw IOException("Not enough space: ${bytes / 1_000_000} MB needed")
+    }
+
     val coreFile get() = File(folder, "uk.dmcore")
     private val _state = MutableStateFlow<State>(if (installed()) State.Ready(coreFile) else State.NotInstalled)
     val state: StateFlow<State> = _state.asStateFlow()
@@ -78,17 +157,30 @@ class CoreDownloader(private val context: Context, private val source: ((String)
     /** The day of the map in use, "" for the release the app came with. */
     val mapDate: String get() = folder.name.takeIf { installed() && it != RELEASE }?.removePrefix("map-").orEmpty()
 
-    /** Starts using a finished folder. The old files go; a drive or a plan that has them open keeps them until it ends. */
+    /**
+     * Starts using a finished folder, once it has been tried out. The map in use until now is kept as the way back; older ones go. A
+     * drive or a plan that has files open keeps them until it ends.
+     */
     fun use(edition: Edition) {
         val old = folder
         val now = File(root, edition.version)
-        File(now, MARKER).writeText(edition.marker)
-        val next = File(root, "current.txt.new")
-        next.writeText(edition.version)
-        if (!next.renameTo(pointer)) throw IOException("Could not save the new map")
+        val update = old != now && installed()
+        if (update) try {
+            tryOut(now)
+        } catch (e: IOException) {
+            write(bad, edition.version)
+            now.deleteRecursively()
+            throw IOException("The new map did not work, so you keep the one you have. (${e.message})")
+        }
+        now.listFiles()?.forEach { f -> java.io.RandomAccessFile(f, "rw").use { it.fd.sync() } }
+        write(File(now, MARKER), edition.marker)
+        if (update) {
+            write(before, old.name)
+            write(trial, "0")
+        }
+        write(pointer, edition.version)
         folder = now
-        if (old != now) old.deleteRecursively()
-        root.listFiles()?.filter { it.isDirectory && it != now }?.forEach { it.deleteRecursively() }
+        root.listFiles()?.filter { it.isDirectory && it != now && !(update && it == old) }?.forEach { it.deleteRecursively() }
         _state.value = State.Ready(coreFile)
     }
 
@@ -135,9 +227,7 @@ class CoreDownloader(private val context: Context, private val source: ((String)
         val quiet = installed()
         val total = items.sumOf { it.parts.sumOf { p -> p.bytes } }
         val needed = items.sumOf { it.bytes } + items.maxOf { it.parts.maxOf { p -> p.bytes } }
-        if (folder.usableSpace < needed - items.sumOf { File(folder, it.name + ".partial").length() }) {
-            throw IOException("Not enough space: ${needed / 1_000_000} MB needed")
-        }
+        makeRoom(needed - items.sumOf { File(folder, it.name + ".partial").length() })
         var done = 0L
         for (item in items) done = fetchItem(edition, item, done, total, quiet)
         if (!quiet) _state.value = State.Checking

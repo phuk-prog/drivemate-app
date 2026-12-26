@@ -33,6 +33,8 @@ class DriveController(
         val stops: List<SavedPlace> = emptyList(),
         /** A limit on the way that this vehicle is over, in words. */
         val limitText: String? = null,
+        /** Weather to know about on the rest of the way, the nearest first. */
+        val weather: List<com.drivemate.app.online.Weather.Warning> = emptyList(),
         val state: Navigation.State? = null,
         val plannedS: Double = 0.0,
         val actualS: Double? = null,
@@ -88,6 +90,17 @@ class DriveController(
         limitSaid = over
     }
     private var limitText: String? = null
+
+    private var weatherSaid = setOf<com.drivemate.app.online.Weather.Kind>()
+
+    /** The forecast for the way ahead; null: not known. Each kind of weather is said once, and stays on the screen until it is passed. */
+    fun setWeather(w: List<com.drivemate.app.online.Weather.Warning>?) {
+        if (w.orEmpty() == _ui.value.weather) return
+        _ui.value = _ui.value.copy(weather = w.orEmpty())
+        val new = w.orEmpty().firstOrNull { it.kind !in weatherSaid } ?: return
+        weatherSaid = weatherSaid + w.orEmpty().map { it.kind }
+        voice.say(new.text)
+    }
 
     fun offer(f: FasterWay, nowMs: Long) {
         askedAt = nowMs
@@ -245,7 +258,7 @@ class DriveController(
             gpsLost = e.coasting,
             trafficDelayS = s.liveDelayS,
             faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
-            toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText,
+            toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText, weather = prev.weather.filter { it.alongM > s.alongM || s.rerouted },
         )
     }
 

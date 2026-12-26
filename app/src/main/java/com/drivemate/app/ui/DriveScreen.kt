@@ -276,6 +276,7 @@ private fun DriveCards(
     val messages: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (mic?.listening == true) StatusLine("Listening…", c.text)
+            if (ui.state?.arrived != true && (ui.speedMph < 45 || ui.state?.stepIndex == 0)) ui.weather.firstOrNull()?.let { StatusLine(it.text, c.trafficSlow) }
             if (ui.limitText != null && ui.state?.arrived != true) StatusLine("${ui.limitText} on this route", c.danger)
             when {
                 ui.gpsOff -> StatusLine("Location is off: turn it on to keep your place", c.trafficSlow)

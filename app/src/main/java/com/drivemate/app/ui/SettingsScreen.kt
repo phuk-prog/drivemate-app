@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -177,6 +178,11 @@ fun SettingsScreen(
                     }
                 }
             }
+            Section("Weather on the way") {
+                Toggle("Warn about ice, snow, wind, rain and fog", v.weather) { on -> onChange { it.copy(weather = on) } }
+                Text("Needs a signal. Places along your route are sent to Open-Meteo, rounded to about two miles, and nothing about you. It is a forecast, not the state of the road.", color = c.textMuted, fontSize = 13.sp)
+                if (v.weather) Text("Weather data by Open-Meteo.com, CC BY 4.0", color = c.textMuted, fontSize = 13.sp)
+            }
             Section("Online extras") {
                 Text(
                     "Optional. With your own key: live traffic on the roads, crashes and closures ahead, speed limits and lanes where the key gives them, arrival times with delays, online search, " +
@@ -257,7 +263,7 @@ private fun Toggle(label: String, on: Boolean, onToggle: (Boolean) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = onToggle, colors = SwitchDefaults.colors(checkedTrackColor = c.brand))
+        Switch(checked = on, onCheckedChange = onToggle, colors = SwitchDefaults.colors(checkedTrackColor = c.route, checkedThumbColor = Color.White))
     }
 }
 
@@ -267,7 +273,7 @@ internal fun <T> Choice(all: List<Pair<T, String>>, now: T, onPick: (T) -> Unit)
     val c = LocalDmColors.current
     Column {
         for ((x, label) in all) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onPick(x) }, verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = x == now, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = c.brand, unselectedColor = c.textMuted))
+            RadioButton(selected = x == now, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = c.route, unselectedColor = c.textMuted))
             Text(label, color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 10.dp))
         }
     }

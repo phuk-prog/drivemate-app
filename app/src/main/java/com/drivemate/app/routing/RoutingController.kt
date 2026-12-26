@@ -13,6 +13,7 @@ import com.drivemate.app.voice.Voice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,8 @@ class RoutingController(
         val traffic: Map<Int, com.drivemate.app.online.TrafficResult> = emptyMap(),
         /** The driver has picked one: leave it picked. */
         val picked: Boolean = false,
+        /** Weather to know about on the way that is picked; null: not known. */
+        val weather: List<com.drivemate.app.online.Weather.Warning>? = null,
     )
 
     /** Crashes, closures and queues on the trip's roads. */
@@ -70,6 +73,18 @@ class RoutingController(
             }.getOrNull()
         } ?: return null
         return if (o.wasS - o.nowS < 30) null else o.order.map { u.stops[it] } to o.wasS - o.nowS
+    }
+
+    /** Whether the driver wants the weather on the way. Set by the app. */
+    var wantsWeather: () -> Boolean = { false }
+
+    /** The weather for the rest of a route from [fromM] on, with place names; null when it is not wanted or not to be had. */
+    suspend fun weather(route: DoubleArray, fromM: Double, seconds: Double): List<com.drivemate.app.online.Weather.Warning>? {
+        if (!wantsWeather()) return null
+        return withContext(Dispatchers.IO) {
+            val stops = com.drivemate.app.online.Weather.stops(route, fromM, seconds, System.currentTimeMillis() / 1000)
+            com.drivemate.app.online.Weather.ask(stops, vehicle().kind)?.map { it.copy(near = placeName(it.lat, it.lon)) }
+        }
     }
 
     /** What is driven. Set by the app. */
@@ -118,7 +133,17 @@ class RoutingController(
         return if (saves != null && saves >= maxOf(180.0, (now?.travelS ?: 0.0) * 0.05)) DriveController.FasterWay(saves, false, until) else null
     }
 
-    val core = CoreDownloader(context)
+    val core = CoreDownloader(context).also { c ->
+        // Two trips from one end of the country to the other: they need every level of the network and both files.
+        c.tryOut = { dir ->
+            RoutingCore.open(File(dir, "uk.dmcore").path).use { core ->
+                WayDetails.open(File(dir, "uk.dmcore.ways").path).use { w ->
+                    for (t in listOf(doubleArrayOf(51.5074, -0.1278, 53.4808, -2.2426), doubleArrayOf(55.9533, -3.1883, 51.4816, -3.1791)))
+                        Planner.plan(core, w, t[0], t[1], t[2], t[3], Double.NaN, 0).use { if (it.options.isEmpty()) throw IOException("No route") }
+                }
+            }
+        }
+    }
     val searchData = SearchData(context)
     private var routingCore: RoutingCore? = null
     private var ways: WayDetails? = null
@@ -218,7 +243,18 @@ class RoutingController(
 
     @Synchronized
     private fun openRouting(): Pair<RoutingCore, WayDetails> {
-        val c = routingCore ?: RoutingCore.open(core.coreFile.path).also { routingCore = it }
+        val c = routingCore ?: try {
+            core.opening()
+            RoutingCore.open(core.coreFile.path)
+        } catch (e: IOException) {
+            // A new map that will not open: the one before is still there.
+            if (!core.goBack()) throw e
+            ways = null
+            RoutingCore.open(core.coreFile.path)
+        }.also {
+            routingCore = it
+            scope.launch { delay(20_000); core.works() }
+        }
         val w = ways ?: WayDetails.open(File(core.coreFile.parentFile, "uk.dmcore.ways").path).also { ways = it }
         return c to w
     }
@@ -233,7 +269,7 @@ class RoutingController(
                 try {
                     val (c, w) = openRouting()
                     useRules(fromLat, fromLon)
-                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions()), planning = false)
+                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions()), planning = false).also { core.works() }
                 } catch (e: IOException) {
                     Preview(to, error = e.message ?: "No route", planning = false)
                 }
@@ -244,6 +280,12 @@ class RoutingController(
             }
             // Live traffic for each route, if the driver gave a TomTom key.
             var plan = result.plan ?: return@launch
+            launch {
+                val o = plan.options.first()
+                val w = weather(o.points, 0.0, o.seconds)
+                val cur = _preview.value
+                if (w != null && cur?.to == to) _preview.value = cur.copy(weather = w)
+            }
             if (!online.canTraffic) {
                 withContext(Dispatchers.Default) { goRound(emptyList()) }
                 return@launch

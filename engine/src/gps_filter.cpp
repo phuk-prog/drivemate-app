@@ -224,6 +224,7 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
     usualGapS_ += (gap - usualGapS_) * (gap < usualGapS_ ? 0.5 : 0.2);
     acceptedInRow_ = fix.t - lastFixT_ > 5.0 ? 1 : acceptedInRow_ + 1;
     lastFixT_ = fix.t;
+    motion_.fix(fix.t, fix.speedMps, fix.bearingDeg, fix.accuracyM);
   }
 
   // Doppler speed and bearing are usually good even when the position jumps.
@@ -257,7 +258,21 @@ GpsEstimate GpsFilter::predict(double t) {
   if (!std::isfinite(t)) return est_;
   propagate(t);
   recentreIfFar();
-  return makeEstimate(t_, t_ - lastFixT_ > cfg_.coastAfterS * usualGapS_);
+  const bool coasting = t_ - lastFixT_ > cfg_.coastAfterS * usualGapS_;
+  if (!coasting) darkFromMps_ = kNoValue;
+  auto felt = coasting ? motion_.speed(t_) : std::nullopt;
+  if (felt && felt->sigma > 3.5) felt.reset();  // too unsure to be better than "as before"
+  if (!felt) return makeEstimate(t_, coasting);
+  // No GPS, but the car's speed is felt: the less sure that is, the nearer to the speed it had.
+  const double had = std::hypot(x_[2], x_[3]);
+  if (std::isnan(darkFromMps_)) darkFromMps_ = had;
+  const double v = felt->mps + (darkFromMps_ - felt->mps) * felt->sigma * felt->sigma / (felt->sigma * felt->sigma + 16.0);
+  const double h = heading_ * kDegToRad;
+  x_[2] = v * std::sin(h), x_[3] = v * std::cos(h);
+  makeEstimate(t_, true);
+  est_.sensedMps = felt->mps;
+  est_.sensedSigma = felt->sigma;
+  return est_;
 }
 
 }  // namespace dm

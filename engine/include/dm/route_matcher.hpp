@@ -60,6 +60,8 @@ struct RouteMatcherConfig {
   double steadyOffAccFactor = 3.0;
   int steadyOffFixes = 5;        // for this many fixes in a row
   double poorAccuracyM = 10.0;   // worse than this: three times as many fixes before a turn-off is believed
+  double usualSpreadMps = 4.0;   // how far a car's speed may be from "as before, and as the road goes" without GPS
+  double sensedDoubt = 2.0;      // and by how many times its doubt a felt speed must differ to count for half
   double headingMinSpeed = 2.0;  // m/s; below this heading means little
 };
 
@@ -106,6 +108,7 @@ class RouteMatcher {
   std::vector<double> timeM_, timeS_;
   double holdM_ = 1e18;
   double blindSince_ = 0.0, blindFromM_ = 0.0, blindRate_ = 1.0;
+  double sensed_ = kNoValue;  // the speed the phone felt at the last update without GPS
   int regained_ = 0;        // fixes since the GPS came back
   double nowSpeed_ = 0.0;  // the same over 2 s
   double avgSpeed_ = 0.0;  // smoothed over ~8 s, used to coast through tunnels

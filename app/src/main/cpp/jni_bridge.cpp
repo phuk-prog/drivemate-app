@@ -88,9 +88,9 @@ JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Engine_nativeDistanceM(J
 
 namespace {
 jdoubleArray toJava(JNIEnv* env, const dm::GpsEstimate& e) {
-  const jdouble v[8] = {e.pos.lat, e.pos.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting ? 1.0 : 0.0, e.t, e.courseDeg};
-  jdoubleArray out = env->NewDoubleArray(8);
-  env->SetDoubleArrayRegion(out, 0, 8, v);
+  const jdouble v[10] = {e.pos.lat, e.pos.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting ? 1.0 : 0.0, e.t, e.courseDeg, e.sensedMps, e.sensedSigma};
+  jdoubleArray out = env->NewDoubleArray(10);
+  env->SetDoubleArrayRegion(out, 0, 10, v);
   return out;
 }
 dm::GpsFilter* filter(jlong h) { return reinterpret_cast<dm::GpsFilter*>(h); }
@@ -120,6 +120,18 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_GpsFilter_nativeUpd
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_GpsFilter_nativePredict(JNIEnv* env, jobject, jlong h,
                                                                                     jdouble t) {
   return toJava(env, filter(h)->predict(t));
+}
+
+// The motion sensors' readings since the last call: time, 0 for the accelerometer or 1 for the gyroscope, x, y, z; and so on.
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_GpsFilter_nativeMotion(JNIEnv* env, jobject, jlong h, jdoubleArray readings, jint count) {
+  jdouble v[5];
+  for (jint i = 0; i + 5 <= count; i += 5) {
+    env->GetDoubleArrayRegion(readings, i, 5, v);
+    if (env->ExceptionCheck()) return;
+    const dm::Vec3 r{v[2], v[3], v[4]};
+    if (v[1] == 0.0) filter(h)->accelerometer(v[0], r);
+    else filter(h)->gyroscope(v[0], r);
+  }
 }
 
 // ---- Routing core (one per app; the Kotlin side owns the handle) ----
@@ -529,7 +541,7 @@ JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeStart(J
 //  offRoute, rerouted, arrived, onRouteLat, onRouteLon, roadRefStyle, motorway, alongM, onRoute, thenGapM, lowerLimitMph, lowerLimitInM]
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUpdate(
     JNIEnv* env, jobject, jlong h, jdouble t, jdouble lat, jdouble lon, jdouble speed, jdouble heading, jdouble acc,
-    jboolean coasting, jdouble course) {
+    jboolean coasting, jdouble course, jdouble sensed, jdouble sensedSigma) {
   dm::GpsEstimate e;
   e.t = t;
   e.pos = {lat, lon};
@@ -538,6 +550,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
   e.accuracyM = acc;
   e.coasting = coasting;
   e.courseDeg = course;
+  e.sensedMps = sensed;
+  e.sensedSigma = sensedSigma;
   e.valid = true;
   NavHolder* n = holder(h);
   try {

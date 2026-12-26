@@ -129,6 +129,7 @@ void Camera::update() {
   // Shift the picture so the centre sits at centerY: clip.y += k * clip.w.
   Mat4 shift = identity();
   shift[13] = 1 - 2 * centerY;
+  shift[12] = 2 * centerX - 1;
   proj = multiply(shift, proj);
   Mat4 view = translate(0, 0, -cameraDistance);
   view = multiply(view, rotateX(-pitch));

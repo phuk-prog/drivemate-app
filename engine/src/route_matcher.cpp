@@ -97,6 +97,16 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
       coastPredicted = std::clamp(placeAt(timeAt(last_.alongM) + dt * blindRate_), last_.alongM + 0.6 * avgSpeed_ * dt,
                                   last_.alongM + 1.4 * avgSpeed_ * dt);
     }
+    if (std::isfinite(est.sensedMps) && dt > 0.0) {
+      // The phone felt what the car did. As far as it is sure of that; else as the road goes.
+      const double usual = (coastPredicted - last_.alongM) / dt, spread = cfg_.usualSpreadMps;
+      const double before = last_.coasting && std::isfinite(sensed_) ? sensed_ : est.sensedMps;
+      // A difference no bigger than its own doubt says nothing: most cars do just go on.
+      const double other = est.sensedMps - usual, doubt = cfg_.sensedDoubt * est.sensedSigma;
+      const double trust = spread * spread / (spread * spread + est.sensedSigma * est.sensedSigma) * other * other / (other * other + doubt * doubt + 1e-6);
+      coastPredicted = last_.alongM + dt * (usual + trust * (0.5 * (before + est.sensedMps) - usual));
+    }
+    sensed_ = est.sensedMps;
     coastPredicted = std::max(last_.alongM, std::min(coastPredicted, holdM_));
     // No usable fix (tunnel): follow the route at the last known speed.
     m = last_;

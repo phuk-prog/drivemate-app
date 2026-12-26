@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "dm/geo.hpp"
+#include "dm/motion_sensors.hpp"
 
 namespace dm {
 
@@ -31,6 +32,9 @@ struct GpsEstimate {
   bool coasting = false;     // no usable fix recently (tunnel, outage)
   bool valid = false;        // false until the first fix
   double courseDeg = kNoValue;  // the receiver's own direction in the last fix: not bent by a position that slides
+  // Without GPS, on a phone whose motion sensors can tell: the speed they give and about how far off it may be. Else NaN.
+  double sensedMps = kNoValue;
+  double sensedSigma = kNoValue;
 };
 
 struct GpsFilterConfig {
@@ -60,6 +64,10 @@ class GpsFilter {
 
   // Estimate at time t with no new fix (prediction only).
   GpsEstimate predict(double t);
+
+  // The phone's motion sensors, if it has them (motion_sensors.hpp): used only where there is no GPS.
+  void accelerometer(double t, const Vec3& mps2) { motion_.accelerometer(t, mps2); }
+  void gyroscope(double t, const Vec3& radPerS) { motion_.gyroscope(t, radPerS); }
 
   const GpsEstimate& last() const { return est_; }
   int rejectedCount() const { return rejectedTotal_; }
@@ -96,6 +104,8 @@ class GpsFilter {
   double frozenSince_ = -1.0;
   int rejectedTotal_ = 0;
   bool started_ = false;
+  MotionSensors motion_;
+  double darkFromMps_ = kNoValue;  // the speed as the signal was lost
   GpsEstimate est_;
 };
 

@@ -56,6 +56,14 @@ class MapPacks(private val context: Context, private val scope: CoroutineScope, 
     )
 
     companion object {
+        /** Whether a file is a map this app can read: the name and version it starts with, and a table of contents inside the file. */
+        fun opens(f: File): Boolean = runCatching {
+            java.io.RandomAccessFile(f, "r").use { r ->
+                val b = java.nio.ByteBuffer.wrap(ByteArray(127).also { r.readFully(it) }).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                String(b.array(), 0, 7) == "PMTiles" && b.get(7).toInt() == 3 && b.getLong(16) > 0 && b.getLong(8) + b.getLong(16) <= f.length()
+            }
+        }.getOrDefault(false)
+
         const val CATALOGUE = "https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-latest/map-packs.json"
         private const val ALLOWED_PREFIX = "https://github.com/phuk-prog/Drivemate-map/releases/download/"
     }
