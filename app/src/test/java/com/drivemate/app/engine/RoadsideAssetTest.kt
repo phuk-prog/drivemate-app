@@ -18,6 +18,7 @@ class RoadsideAssetTest {
         Engine.version // loads the native library
         val text = Navigation.roadsideText(RuntimeEnvironment.getApplication().assets)
         assertTrue("attribution is kept", String(text, 0, 200).contains("OpenStreetMap contributors"))
+        assertTrue("the lanes a person has checked are read too", String(text).contains("# drivemate-lanes-reviewed 1"))
         assertTrue("the UK has thousands of cameras", Navigation.setRoadside(text) > 3000)
     }
 }

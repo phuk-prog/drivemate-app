@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = os.environ.get("TOMTOM_BASE", "https://api.tomtom.com")
-SIDE = ",".join(str(ROOT / "app/src/main/assets/roadside" / f) for f in ("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv"))
+SIDE = ",".join(str(ROOT / "app/src/main/assets/roadside" / f) for f in ("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv"))
 LEFT, RIGHT, ROUND, UTURN = "left", "right", "roundabout", "uturn"
 #        0 depart 1 continue 2 slight_left 3 slight_right 4 left 5 right 6 sharp_left 7 sharp_right 8 uturn 9 keep_left
 OURS = [None, None, LEFT, RIGHT, LEFT, RIGHT, LEFT, RIGHT, UTURN, LEFT, RIGHT, ROUND, ROUND, LEFT, RIGHT, None, None]

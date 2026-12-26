@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BUILD, OUT = ROOT / "build/engine", ROOT / "build/compare"
 JOURNEYS = ROOT / "tools/routing/reference/journeys.tsv"
-SIDE = ",".join(str(ROOT / "app/src/main/assets/roadside" / f) for f in ("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv"))
+SIDE = ",".join(str(ROOT / "app/src/main/assets/roadside" / f) for f in ("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv"))
 BANDS = {"short": "Short", "medium": "Medium", "long": "Long", "vlong": "Very long"}
 
 # May it be used to compare? Checked 25 Dec 2026; terms change, so look again before relying on one.

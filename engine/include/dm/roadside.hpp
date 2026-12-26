@@ -64,6 +64,17 @@ class Roadside {
     return it == counts_.end() ? nullptr : &it->second;
   }
 
+  // Arrows or a lane count that a person has checked and put right (uk-lanes-reviewed.tsv, written by
+  // tools/roadside/lane_review.py). Lines without a source, a date or a reviewer are not read. Used only while the map still
+  // says `was`; the two-way ones are already in lanesTowards, the counts in checkedCount.
+  struct Reviewed {
+    std::string was, now;
+  };
+  const Reviewed* reviewedOneWay(int64_t way) const {
+    const auto it = reviewed_.find(way);
+    return it == reviewed_.end() ? nullptr : &it->second;
+  }
+
   size_t laneRoadCount() const { return lanes_.size(); }
   size_t cameraCount() const { return cameras_.size(); }
   size_t zoneCount() const { return zones_.size(); }
@@ -77,6 +88,7 @@ class Roadside {
   std::unordered_map<int64_t, std::string> oneWay_;
   std::unordered_map<int64_t, std::pair<int, std::vector<int>>> signs_;  // lanes, and after which of them the signs part
   std::unordered_map<int64_t, LaneCount> counts_;
+  std::unordered_map<int64_t, Reviewed> reviewed_;
   std::vector<Camera> cameras_;
   std::vector<Zone> zones_;
   std::unordered_map<int64_t, std::vector<int>> cells_;  // cameras by 0.01 degree square
