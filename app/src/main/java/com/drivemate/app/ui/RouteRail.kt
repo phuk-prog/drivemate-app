@@ -48,6 +48,7 @@ fun RouteRail(r: Navigation.Rail, modifier: Modifier = Modifier) {
     val c = LocalDmColors.current
     val look = DriveLook.of(c.map)
     val brush = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val marker = remember { RouteMarkers.Brush() }
     Canvas(modifier.width(RAIL_WIDE).fillMaxHeight().semantics { contentDescription = railWords(r) }) {
         val w = size.width
         val x = w / 2
@@ -65,7 +66,7 @@ fun RouteRail(r: Navigation.Rail, modifier: Modifier = Modifier) {
         flag(Offset(x, top), 17.dp.toPx())
         for (m in r.marks) {
             val at = Offset(x, y(m.at))
-            if (m.camera) drawIntoCanvas { RouteMarkers.draw(it.nativeCanvas, brush, RouteMarkers.CAMERA, "", at.x, at.y, 23.dp.toPx(), 255, false) }
+            if (m.camera) drawIntoCanvas { RouteMarkers.draw(it.nativeCanvas, marker, RouteMarkers.CAMERA, "", at.x, at.y, 23.dp.toPx(), 255, false) }
             else delay(at, m.minutes, brush)
         }
         car(Offset(x, y(r.car)))

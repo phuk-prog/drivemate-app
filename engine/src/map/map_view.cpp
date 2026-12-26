@@ -284,6 +284,9 @@ struct MapView::Impl {
   double routeOx = 0, routeOy = 0;
   std::vector<LatLon> routePts;    // and how far along it each is, for the chevrons
   std::vector<double> routeCum;
+  std::vector<Chevron> chevrons;  // drawing thread only: the room is kept from frame to frame
+  std::vector<RouteVertex> chevVerts;
+  std::vector<uint32_t> chevIdx;
   std::vector<RouteVertex> altVerts;  // other routes (route preview), drawn grey underneath
   std::vector<uint32_t> altIdx;
   double altOx = 0, altOy = 0;
@@ -900,15 +903,16 @@ struct MapView::Impl {
     const double mPerPx = 40075016.7 * std::cos(cam.lat * kPi / 180) / cam.worldSize;
     const double want = std::max(3.4 * fillPx * mPerPx, 3.01), step = 6.0 * std::exp2(std::ceil(std::log2(want / 6.0)));
     const float fade = static_cast<float>(std::clamp((step - want) / (0.25 * step), 0.0, 1.0));
-    std::vector<Chevron> all;
     {
       std::lock_guard<std::mutex> l(stateMutex);
-      all = chevronsAhead(routePts, routeCum, prog + 30.0 * density * mPerPx, 48, step);
+      chevronsAhead(routePts, routeCum, prog + 30.0 * density * mPerPx, 48, step, chevrons);
     }
     for (const bool odd : {false, true}) {
-      std::vector<RouteVertex> verts;
-      std::vector<uint32_t> idx;
-      for (const Chevron& c : all) {
+      std::vector<RouteVertex>& verts = chevVerts;
+      std::vector<uint32_t>& idx = chevIdx;
+      verts.clear();
+      idx.clear();
+      for (const Chevron& c : chevrons) {
         if ((std::llround(c.alongM / step) % 2 != 0) != odd) continue;
         const float x = static_cast<float>((Camera::mercX(c.at.lon) - ox) * kRouteUnits), y = static_cast<float>((Camera::mercY(c.at.lat) - oy) * kRouteUnits);
         const float dx = static_cast<float>(std::sin(c.bearingDeg * kPi / 180)), dy = static_cast<float>(-std::cos(c.bearingDeg * kPi / 180));

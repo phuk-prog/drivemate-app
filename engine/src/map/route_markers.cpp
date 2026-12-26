@@ -106,7 +106,13 @@ void placeMarkers(const Camera& cam, const std::vector<RouteMarker>& markers, co
 
 std::vector<Chevron> chevronsAhead(const std::vector<LatLon>& route, const std::vector<double>& cumM, double fromM, int count, double stepM) {
   std::vector<Chevron> out;
-  if (route.size() < 2 || cumM.size() != route.size() || stepM <= 0) return out;
+  chevronsAhead(route, cumM, fromM, count, stepM, out);
+  return out;
+}
+
+void chevronsAhead(const std::vector<LatLon>& route, const std::vector<double>& cumM, double fromM, int count, double stepM, std::vector<Chevron>& out) {
+  out.clear();
+  if (route.size() < 2 || cumM.size() != route.size() || stepM <= 0) return;
   const auto place = [&](double m) {
     size_t i = static_cast<size_t>(std::upper_bound(cumM.begin(), cumM.end(), m) - cumM.begin());
     i = std::clamp<size_t>(i, 1, route.size() - 1);
@@ -124,7 +130,6 @@ std::vector<Chevron> chevronsAhead(const std::vector<LatLon>& route, const std::
     if (std::fabs(std::remainder(away - in, 360.0)) > 40.0) continue;
     out.push_back({m, at, bearingDeg(back, on)});
   }
-  return out;
 }
 
 }  // namespace dm::map

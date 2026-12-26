@@ -61,5 +61,7 @@ struct Chevron {
   double bearingDeg;
 };
 std::vector<Chevron> chevronsAhead(const std::vector<LatLon>& route, const std::vector<double>& cumM, double fromM, int count, double stepM);
+// The same into `out`, whose room is used again: for every frame.
+void chevronsAhead(const std::vector<LatLon>& route, const std::vector<double>& cumM, double fromM, int count, double stepM, std::vector<Chevron>& out);
 
 }  // namespace dm::map
