@@ -197,6 +197,7 @@ class Navigator {
   int other_ = 0;      // fixes in a row where the GPS as it is, not as put right, is on another road
   bool otherwise_ = false;
   int fitted_ = 0;
+  int against180_ = 0;  // fixes in a row going the other way beside the route
   int nowhere_ = 0;    // fixes in a row that looked off the route but on no road at all
   int beside_ = 0;     // fixes in a row that fit another road, steered there or not
   bool joined_ = true;   // the car has been on the current route since it was planned

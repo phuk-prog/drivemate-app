@@ -380,7 +380,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
   // more likely the GPS (a corner cut by an error of 30 m looks just like a turn): look for a few fixes more.
   if (otherwise_) {
     otherwise_ = false;  // settled above
-  } else if (m.leftRoute && !m.goingBack && m.offsetM < 70.0) {
+  } else if (m.leftRoute && !m.goingBack && m.offsetM < (est.accuracyM <= 10.0 && m.headingDiffDeg > 60.0 ? 45.0 : 70.0)) {
     RoutingCore::NearRoad q;
     // Hardly moving: wait until it goes somewhere.
     const bool still = est.speedMps < 2.0;
@@ -394,11 +394,15 @@ NavState Navigator::update(const GpsEstimate& raw) {
                       q.distanceM + 6.0 <= m.offsetM));
     // At the route's own corner one fix on some road is not enough.
     fitted_ = fits ? fitted_ + 1 : 0;
-    const bool sureOfIt = fits && (turned || !corner || fitted_ >= 2);
+    // Straight on past the corner, on another road, and much further than a good receiver is ever out: no need to wait.
+    const bool wellPast = m.headingDiffDeg > 60.0 && m.offsetM >= std::max(22.0, 4.0 * est.accuracyM) && std::hypot(biasE_, biasN_) < 6.0;
+    // The other way along, and not on its line: whatever road that is, it is not the route.
+    against180_ = m.headingDiffDeg > 130.0 && est.speedMps >= 3.0 && m.offsetM >= 15.0 ? against180_ + 1 : 0;
+    const bool sureOfIt = (fits && (turned || !corner || fitted_ >= 2 || wellPast)) || against180_ >= 3;
     nowhere_ = sureOfIt ? 0 : nowhere_ + 1;
     if (!sureOfIt && nowhere_ < (still ? 30 : corner ? 20 : 8)) m = matcher_->stay();
   } else if (m.offsetM < 10.0) {
-    nowhere_ = fitted_ = 0;
+    nowhere_ = fitted_ = against180_ = 0;
   }
   // Once the GPS has been put right by a good deal, a little apparent steering is no proof (bends met early or late).
   const bool slid = std::hypot(biasE_, biasN_) >= 12.0;
@@ -905,7 +909,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   // Where a slip road leaves a fast road there is a lane to move into first.
   const bool slip = fast && (st.type == Maneuver::ExitLeft || st.type == Maneuver::ExitRight || st.type == Maneuver::KeepLeft || st.type == Maneuver::KeepRight || st.type == Maneuver::Join);
   // A long line starts sooner: its last word is out two seconds before the turn.
-  const double sayS = 3.0 + static_cast<double>(spoken(k, true, v).size()) / 14.0;
+  const double sayS = std::min(9.0, 3.0 + static_cast<double>(spoken(k, true, v).size()) / 14.0);  // (but not so soon that "at the roundabout" could be another)
   const double act = std::clamp(std::max(v * (slip ? 9.0 : 7.0), std::max({v, 7.0, 0.55 * s.speedLimitMph * 0.44704}) * sayS), 40.0, fast ? 350.0 : 150.0);
   // A junction prompt waits for the gap after the last prompt, unless the junction is
   // so close that waiting would leave too little time to say it.
