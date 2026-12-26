@@ -27,6 +27,7 @@
 #include "dm/route_matcher.hpp"
 #include "dm/provider.hpp"
 #include "dm/road_rules.hpp"
+#include "dm/route_rail.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/traffic.hpp"
 #include "dm/way_tags.hpp"
@@ -96,6 +97,7 @@ struct NavigatorConfig {
   double turnRoundSavesS = 180.0;  // after a wrong turn, turning round must save this much to be suggested
   double speechLeadS = 0.0;     // the car plays the voice this much late: everything is said this much sooner
   bool sayBends = true;         // hairpins and the like, aloud; they are on the screen anyway
+  bool warnCameras = true;      // speed cameras ahead, on the screen and aloud
   double remindM = 23.0;        // in town, a turn is said once more this far before it (25 yards)
 };
 
@@ -123,6 +125,7 @@ class Navigator {
   void setJunctions(const JunctionSource* j) { junctions_ = j; }
   void setRoadside(const Roadside* r) { roadside_ = r; }
   void setSpeech(double leadS, bool sayBends) { cfg_.speechLeadS = leadS; cfg_.sayBends = sayBends; }
+  void setCameraWarnings(bool on) { cfg_.warnCameras = on; }
   // What the arrival time allows for (trip_time.hpp).
   void setConditions(const TripConditions& c);
   // The time now (UTC seconds): with it, roads that are shut at set times are used when they are open. Without, never.
@@ -131,6 +134,10 @@ class Navigator {
   void setIncidents(std::vector<RouteIncident> list) { incidents_ = std::move(list); }
   // Live delays on the current route (layDelays); none: not known. A new route drops them.
   void setDelays(std::optional<RouteDelays> d) { delays_ = std::move(d); }
+  // The cameras and queues still to come on the whole drive, for the line at the screen's edge. `gap`: as for routeRail.
+  Rail rail(double alongM, double gap) const {
+    return line_ ? routeRail(line_->lengthM(), alongM, guidance_.camerasAtM, delays_ ? &*delays_ : nullptr, gap) : Rail{};
+  }
   // Live trouble to go round when a new route is planned (reroutes, stops, replan).
   void setLive(std::shared_ptr<const LiveRoads> live) { live_ = std::move(live); }
   // What is driven: its legal speeds, from the next route on. (Its limits come with setLive.)

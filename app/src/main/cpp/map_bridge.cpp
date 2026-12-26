@@ -35,7 +35,7 @@ struct MapHolder {
   dm::map::Camera screen;
   bool ready = false, exploring = false;
   double box[4] = {0, 0, 0, 0};  // south, west, north, east
-  float topFrac = 0, bottomFrac = 0;
+  float topFrac = 0, bottomFrac = 0, leftFrac = 0;
 };
 
 MapHolder* holder(jlong h) { return reinterpret_cast<MapHolder*>(h); }
@@ -190,11 +190,11 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetAlternative
   holder(h)->view.setAlternatives(all);
 }
 
-// Show this box flat and north-up between the given top and bottom margins
-// (fractions of the height); follow(false) goes back to following the car.
+// Show this box flat and north-up inside what the cards leave free: top and bottom as fractions
+// of the height, left of the width; follow(false) goes back to following the car.
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeShowBox(JNIEnv*, jclass, jlong h, jdouble south,
                                                                          jdouble west, jdouble north, jdouble east,
-                                                                         jfloat topFrac, jfloat bottomFrac) {
+                                                                         jfloat topFrac, jfloat bottomFrac, jfloat leftFrac) {
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->viewMutex);
   m->exploring = false;
@@ -205,6 +205,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeShowBox(JNIEnv
   m->box[3] = east;
   m->topFrac = topFrac;
   m->bottomFrac = bottomFrac;
+  m->leftFrac = leftFrac;
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeFollow(JNIEnv*, jclass, jlong h) {
@@ -225,6 +226,29 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_map_MapEngine_nativePointA
   auto out = env->NewDoubleArray(2);
   if (out) env->SetDoubleArrayRegion(out, 0, 2, coords);
   return out;
+}
+
+// Where places (lat, lon, ...) are on the screen, in pixels: x, y, ...; NaN behind the viewer. Null before the first picture.
+JNIEXPORT jfloatArray JNICALL Java_com_drivemate_app_map_MapEngine_nativeScreenAt(JNIEnv* env, jclass, jlong h, jdoubleArray latLon) {
+  auto* m = holder(h);
+  const jsize n = env->GetArrayLength(latLon) / 2 * 2;
+  std::vector<double> v(static_cast<size_t>(n));
+  env->GetDoubleArrayRegion(latLon, 0, n, v.data());
+  std::vector<jfloat> out(v.size(), std::nanf(""));
+  {
+    std::lock_guard<std::mutex> l(m->viewMutex);
+    if (!m->ready) return nullptr;
+    const auto& cam = m->screen;
+    for (size_t i = 0; i + 1 < v.size(); i += 2) {
+      double x, y;
+      if (!cam.project(dm::map::Camera::mercX(v[i + 1]) * cam.worldSize, dm::map::Camera::mercY(v[i]) * cam.worldSize, &x, &y)) continue;
+      out[i] = static_cast<jfloat>(x);
+      out[i + 1] = static_cast<jfloat>(y);
+    }
+  }
+  auto a = env->NewFloatArray(n);
+  if (a) env->SetFloatArrayRegion(a, 0, n, out.data());
+  return a;
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeGesture(
@@ -393,8 +417,10 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
   {
     std::lock_guard<std::mutex> l(m->viewMutex);
     if (m->overview) {
-      dm::map::fitBox(cam, m->box[0], m->box[1], m->box[2], m->box[3], m->topFrac * height + 24 * density,
-                      m->bottomFrac * height + 24 * density, 28 * density);
+      // Room for the pin above its point, and for the names of both ends beside them.
+      const double side = std::min(48.0 * density, 0.14 * width);
+      dm::map::fitBox(cam, m->box[0], m->box[1], m->box[2], m->box[3], m->topFrac * height + 44 * density,
+                      m->bottomFrac * height + 32 * density, m->leftFrac * width + side, side);
     }
     if (m->exploring && m->screen.width == width && m->screen.height == height) {
       cam = m->screen;

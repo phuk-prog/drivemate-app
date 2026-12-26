@@ -58,6 +58,21 @@ Paint paint(Bucket b, Theme t, double zoom);
 // Background (land) colour.
 Rgba background(Theme t);
 
+// The route and what is drawn on it (Redesign Guide 3.3): cobalt by day with a light edge, glowing cyan by night. Amber is slow and
+// coral is stopped or closed, nothing else.
+struct RouteLook {
+  Rgba line, edge, passed, passedEdge;
+  Rgba glow;                   // a wide soft light under the line; alpha 0: none
+  Rgba chevron;                // arrow heads along it, the way to go; alpha 0: none
+  Rgba slow, stopped;          // where the traffic is
+  Rgba troubleEdge;            // round those on the route: still the route
+  Rgba roadEdge;               // round those on other roads: an eye without red sees dark roads and coral alike, but not the edge
+  Rgba other, otherEdge;       // the other routes in the preview
+  Rgba laneRoad, lane, laneInk;  // painted lanes: the road, a lane to use, and the arrow on it
+  Rgba haze;                   // the sky the far map fades into
+};
+RouteLook routeLook(Theme t);
+
 // The bucket a feature goes in, or kNone. `link`: slip roads (drawn narrower).
 struct Classified {
   Bucket bucket = kNone;

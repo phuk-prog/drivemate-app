@@ -15,6 +15,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
 import com.drivemate.app.data.CrashLog
 import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.data.Settings
@@ -63,12 +66,12 @@ class EverySettingTest(private val name: String) {
         CrashLog.file(app).apply { parentFile!!.mkdirs() }.writeText("x".repeat(3000))
     }
 
-    private fun show() {
+    private fun show(advanced: Boolean = false) {
         rule.setContent {
             DriveMateTheme(if (look.night) ThemeChoice.Night else ThemeChoice.Day) {
                 Box(Modifier.fillMaxSize()) {
                     SettingsScreen(v, onChange = { v = it(v) }, offlineCard = {}, mapsCard = {}, gpsCard = {}, testTomTom = { "TomTom works" }, testHere = { throw java.io.IOException("The key was not accepted") },
-                        keyUse = "12 of 2,500", compareLanes = { say -> say("1 of 117"); "Both right 110 of 117" }, onBack = { back++ })
+                        keyUse = "12 of 2,500", compareLanes = { say -> say("1 of 117"); "Both right 110 of 117" }, startAdvanced = advanced, onBack = { back++ })
                 }
             }
         }
@@ -89,15 +92,17 @@ class EverySettingTest(private val name: String) {
             for (t in listOf(ThemeChoice.Day, ThemeChoice.Night, ThemeChoice.Auto)) { val was = v; press(t.name); assertEquals(was.copy(theme = t), v) }
         }
         for ((label, set) in listOf<Pair<String, (Settings.Values, Boolean) -> Settings.Values>>(
-            "Spoken directions" to { x, on -> x.copy(voice = on) }, "Avoid motorways" to { x, on -> x.copy(avoidMotorways = on) }, "Avoid tolls" to { x, on -> x.copy(avoidTolls = on) },
-            "Avoid ferries" to { x, on -> x.copy(avoidFerries = on) }, "Record drives on this phone" to { x, on -> x.copy(recordDrives = on) },
-            "Pause podcasts while speaking" to { x, on -> x.copy(pausePodcasts = on) }, "Music buttons while driving" to { x, on -> x.copy(musicStrip = on) }))
+            "Spoken directions" to { x, on -> x.copy(voice = on) }, "Speed camera warnings" to { x, on -> x.copy(cameraWarnings = on) }, "Avoid motorways" to { x, on -> x.copy(avoidMotorways = on) }, "Avoid tolls" to { x, on -> x.copy(avoidTolls = on) },
+            "Avoid ferries" to { x, on -> x.copy(avoidFerries = on) },
+            "Pause podcasts while speaking" to { x, on -> x.copy(pausePodcasts = on) }, "Music buttons while driving" to { x, on -> x.copy(musicStrip = on) },
+            "True black at night" to { x, on -> x.copy(blackNight = on) }, "Stronger colours in bright sun" to { x, on -> x.copy(sunTheme = on) }, "Say very sharp bends" to { x, on -> x.copy(sayBends = on) }))
             score("$name: Settings: $label") {
                 val was = v
                 val on = set(was, true) == was
                 press(label); assertEquals(set(was, !on), v)
                 press(label); assertEquals(was, v)
             }
+        score("$name: Settings: Phone is on my right") { press("Phone is on my right"); assertTrue(v.sound(null).phoneOnRight); press("Phone is on my right"); assertEquals(CarSound(), v.sound(null)) }
         score("$name: Settings: Sound: output, wait, calls") {
             val was = v
             press("Bluetooth, like a phone call"); assertEquals(900, v.sound(null).lead)
@@ -106,20 +111,34 @@ class EverySettingTest(private val name: String) {
             press("Show and vibrate"); assertEquals(InCalls.Vibrate, v.inCalls)
             press("Show only"); assertEquals(was.copy(cars = v.cars), v)
         }
-        score("$name: Settings: Start learning again") { val was = v; press("Start learning again"); assertEquals(was.copy(driveRatios = emptyList()), v) }
-        // Clear: Home, Work, the address and the section, in that order down the page.
-        score("$name: Settings: Clear Home, Work, address, section, recents") {
+        score("$name: Settings: Clear Home, Work, recents") {
             press("Clear"); assertNull(v.home); assertEquals("Office", v.work?.name)
             press("Clear"); assertNull(v.work)
             press("Clear recent places"); assertTrue(v.recents.isEmpty() && v.addresses.size == 1)
+        }
+        score("$name: Settings: Advanced, and Back to where it was") {
+            press("Advanced"); rule.onNodeWithText("Display & Layout").assertDoesNotExist()
+            rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle(); assertEquals(0, back)
+            rule.onNodeWithText("Advanced").assertIsDisplayed(); press("Advanced")
+        }
+        for ((label, set) in listOf<Pair<String, (Settings.Values, Boolean) -> Settings.Values>>("Record drives on this phone" to { x, on -> x.copy(recordDrives = on) },
+            "Warn about ice, snow, wind, rain and fog" to { x, on -> x.copy(weather = on) }, "Crashes and closed roads in London" to { x, on -> x.copy(londonNews = on) }))
+            score("$name: Settings: $label") {
+                val was = v
+                press(label); assertEquals(set(was, !(set(was, true) == was)), v)
+                press(label); assertEquals(was, v)
+            }
+        score("$name: Settings: Start learning again") { val was = v; press("Start learning again"); assertEquals(was.copy(driveRatios = emptyList()), v) }
+        // The address and the section, in that order down the page.
+        score("$name: Settings: Clear address, section") {
             press("Clear"); assertTrue(v.addresses.isEmpty())
             press("Clear"); assertTrue(v.sectionFrom == null && v.sectionTo == null)
         }
-        score("$name: Settings: Back") { rule.onNodeWithContentDescription("Back").performClick(); assertEquals(1, back) }
+        score("$name: Settings: Back") { for (k in 1..2) { rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle() }; assertEquals(1, back) }
     }
 
     @Test fun keys() {
-        show()
+        show(advanced = true)
         score("$name: Settings: key shown by its last four only") {
             rule.onNodeWithText("Set · ending 1234").performScrollTo().assertIsDisplayed()
             assertTrue(rule.onAllNodes(hasText("test-only-1234", substring = true)).fetchSemanticsNodes().isEmpty())
@@ -147,11 +166,18 @@ class EverySettingTest(private val name: String) {
         }
     }
 
-    @Test fun it_all_fits() {
-        show()
-        score("$name: Settings: no cut-off text") { rule.cutTexts(scrolls = true).let { assertTrue(it.joinToString("; "), it.isEmpty()) } }
-        score("$name: Settings: every button 48 dp, none over another") { rule.badButtons(scrolls = true).let { assertTrue(it.joinToString("; "), it.isEmpty()) } }
-        if (look != Look.SidewaysLargeText) rule.picture("settings-$name")
+    @Test fun it_all_fits() = fits("settings", false)
+    @Test fun the_rare_ones_fit() = fits("advanced", true)
+
+    private fun fits(page: String, advanced: Boolean) {
+        show(advanced)
+        score("$name: Settings: $page: no cut-off text") { rule.cutTexts(scrolls = true).let { assertTrue(it.joinToString("; "), it.isEmpty()) } }
+        score("$name: Settings: $page: every button 48 dp, none over another") { rule.badButtons(scrolls = true).let { assertTrue(it.joinToString("; "), it.isEmpty()) } }
+        if (look != Look.SidewaysLargeText) rule.picture("$page-$name")
+        val dir = System.getenv("DM_SHOTS")
+        if (dir != null && look in listOf(Look.Day, Look.Night, Look.LargestText)) File(dir, "screen-$page-$name.png").outputStream().use {
+            rule.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 
     companion object {
