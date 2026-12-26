@@ -151,7 +151,7 @@ class Check:
                 self.note("nothing to do", j, i, f"{text}: bend {real:.0f}, {len(arms)} other ways")
             # Roundabouts, counted again.
             if kind == "roundabout" and s["leave"] > s["at"]:
-                count, busy = 0, 0
+                count, busy, arms_seen = 0, 0, []  # arms: a road that leaves by two slips side by side is one exit
                 for q in range(i + 1, end + 1):
                     came, went = N[q - 1], N[q + 1] if q + 1 < len(N) else None
                     mine = norm(bearing(j.points[q], j.place(j.at[q] + 20)) - bearing(j.points[q - 1], j.points[q]))
@@ -162,11 +162,17 @@ class Check:
                             continue
                         count += 1
                         busy += t["highway"] != "service"
+                        here = {t.get("ref"), t.get("name"), t.get("destination")} - {None, ""}
+                        last = arms_seen[-1] if arms_seen else None
+                        if last and j.at[q] - last[0] < 60 and here & last[1]:
+                            arms_seen[-1] = (j.at[q], here | last[1])
+                        else:
+                            arms_seen.append((j.at[q], here))
                 exits[i] = (count + 1, busy + 1)
                 n["roundabouts"] += 1
                 if s["exit"] == 0:
                     self.note("no exit number", j, i, f"{text}: the map has {count + 1}")
-                elif s["exit"] not in (count + 1, busy + 1):
+                elif s["exit"] not in (count + 1, busy + 1, len(arms_seen) + 1):
                     self.note("exit number", j, i, f"{text}: the map has {count + 1} ({busy + 1} without service roads)" + (f", Valhalla {self.theirs(j, 'R', i, 30)}" if self.ref else ""))
                 if self.ref and (v := self.theirs(j, "R", i, 30)):
                     n["Valhalla exits"] += 1
@@ -390,8 +396,9 @@ def plants():
         s["lanes"] = []
 
     def made(s, j):
-        if not s["lanes"]:
-            return False
+        paint = Check(map_of[0], None).paint(j, nodes_of[j.id], s["point"]) if s["lanes"] else None
+        if not paint or len(paint[0]) != len(s["lanes"]):
+            return False  # with no paint near it is on the list already
         s["lanes"] = s["lanes"] + ["through"]
 
     return [("left for right", "left and right", swap), ("a turn left out", "missed turn", drop), ("a needless Continue", "nothing to do", extra), ("a card twice", "one junction twice", twice),

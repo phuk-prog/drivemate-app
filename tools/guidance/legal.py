@@ -127,7 +127,8 @@ def main():
             step = next((y - x for x in a for y in b if abs(y - x) == 1), None)
             if step is None and ring and a and b:
                 step = next((1 if (y - x) % (len(refs) - 1) == 1 else -1 for x in a for y in b if (y - x) % (len(refs) - 1) in (1, len(refs) - 2)), None)
-            if step is None and i not in (0, last):
+            # (0: a place between two points of the map, where the car turned round.)
+            if step is None and i not in (0, last) and N[i] and N[i + 1]:
                 note("jumps between points that do not join", jid, P[i], w)
             d = step or 0
             way_dir.append(d)
@@ -161,9 +162,9 @@ def main():
                 ac = access(t)
                 if (t["barrier"] in SOLID and ac not in ("yes", "designated", "permissive", "destination")) or ac in SHUT:
                     note("through a barrier", jid, P[i], f"node {n} {t['barrier']} {ac}")
-                elif ac in ENDS_ONLY and opens and opens[0] < i <= opens[-1]:
+                elif ac in ENDS_ONLY and opens and opens[0] < i <= opens[-1] and min(at[i], at[-1] - at[i]) > 300:
                     note("through a private gate", jid, P[i], f"node {n} {t['barrier']} {ac}")
-            back = N[i - 1] == N[i + 1] and W[i - 1] == W[i]
+            back = bool(N[i - 1]) and N[i - 1] == N[i + 1] and W[i - 1] == W[i]
             if back:
                 note("turns round in the road", jid, P[i], f"way {W[i]}")
             for rule, to, timed, rid in node_vias.get((n, W[i - 1]), ()):
@@ -210,8 +211,8 @@ def main():
             real = mph(tags.get({1: "maxspeed:forward", -1: "maxspeed:backward"}.get(way_dir[k], "")) or tags.get("maxspeed"))
             if real and r[4]:
                 checked["speed limits"] += 1
-                if r[4] > real:
-                    end = roads[i + 1][0] if i + 1 < len(roads) else len(W)
+                end = roads[i + 1][0] if i + 1 < len(roads) else len(W)
+                if r[4] > real and at[end] - at[k] > 27:  # nearer than 30 yards to the sign is at the sign
                     note("speed limit shown too high", jid, P[k], f"way {W[k]} shows {r[4]}, map {real}, for {at[end] - at[k]:.0f} m")
 
     print(f"{len(journeys)} journeys, {sum(j[2][-1] for j in journeys) / 1609.344:,.0f} miles")

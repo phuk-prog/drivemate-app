@@ -352,7 +352,8 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
     // "..., then turn right" when the next step comes within about 10 s.
     // The same instruction again (a junction split into two steps) is not a second move.
     if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive && n.text == s.text) {
-      // Said once; nothing to add.
+      // Said once; nothing to add. But two mini-roundabouts in a row are two.
+      if (n.type == Maneuver::MiniRoundabout) text += ", then the same at the next mini-roundabout";
     } else if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
       // Two in a row: "then at the next roundabout".
       std::string next = lowerFirst(withoutNumber(n.text));
@@ -371,6 +372,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
       text += ", then your destination is ahead";
     }
   }
+  for (size_t at; (at = text.find(" & ")) != std::string::npos;) text.replace(at, 3, " and ");  // as it is said
   return text;
 }
 
@@ -617,7 +619,9 @@ NavState Navigator::update(const GpsEstimate& raw) {
   }
 
   const double along = m.alongM;
-  const int piece = pieceAt(along);
+  // The GPS wobbles back a few metres at the sign: the limit does not go back with it.
+  if (along > roadAlongM_ || roadAlongM_ - along > 15.0) roadAlongM_ = along;
+  const int piece = pieceAt(roadAlongM_);
   s.road = guidance_.pieces[piece];
   s.speedLimitMph = m.onRoute && !m.coasting && !s.offRoute ? s.road.speedLimitMph : 0;
   if (s.speedLimitMph > 0) {
@@ -680,7 +684,10 @@ NavState Navigator::update(const GpsEstimate& raw) {
   stepNow_ = s.stepIndex;
   if (s.stepIndex >= 0) {
     const Step& st = steps[s.stepIndex];
-    s.toStepM = std::max(0.0, st.atM - along);
+    // At the turn is at the turn, though the GPS may wobble back a few metres.
+    if (newStep) atStep_ = false;
+    s.toStepM = atStep_ && st.atM - along < 15.0 ? 0.0 : std::max(0.0, st.atM - along);
+    atStep_ = s.toStepM <= 0.0;
     if (st.type == Maneuver::Roundabout)
       for (double x : st.roundaboutExitsAtM) s.roundaboutExitsPassed += along > x ? 1 : 0;
     // "Then" only when it helps: the next step is close and the one after follows
@@ -701,8 +708,10 @@ NavState Navigator::update(const GpsEstimate& raw) {
   // Lanes that are up stay up (slowing down shortens the range), and a card is not shown for a moment only to
   // be replaced by them.
   if (newStep) lanesUp_ = false;
-  const double soon = newStep || lanesUp_ ? 1.3 : 1.0;
-  if (s.stepIndex >= 0 && !steps[s.stepIndex].lanes.use.empty() && (lanesUp_ || s.toStepM <= soon * s.laneRangeM)) {
+  // (Also when the lanes of a junction on the way have just gone: the next ones, not the card for a moment.)
+  const bool changed = newStep || (passNow_ >= 0 && passNow_ < static_cast<int>(guidance_.passes.size()) && guidance_.passes[passNow_].atM <= along) || (atStep_ && lanesUp_);
+  const double soon = changed || lanesUp_ ? 1.3 : 1.0, moment = changed ? est.speedMps * 3.0 : 0.0;  // what would come within three seconds comes at once
+  if (s.stepIndex >= 0 && !steps[s.stepIndex].lanes.use.empty() && (lanesUp_ || s.toStepM <= soon * s.laneRangeM + moment)) {
     lanesUp_ = true;
     s.laneRangeM = std::max(s.laneRangeM, s.toStepM + 1.0);
   }
@@ -712,7 +721,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
     const bool stepNear = s.stepIndex >= 0 && s.toStepM - to < 150.0 && s.toStepM <= s.laneRangeM && !steps[s.stepIndex].lanes.use.empty();
     // They take the place of the next turn on the screen, so only when they are the next thing to know.
     // Its lanes have not begun: nor does a later one's show yet.
-    if (along < guidance_.passes[k].fromM) break;
+    if (along + moment < guidance_.passes[k].fromM && passNow_ != k) break;
     // On the roundabout its own lanes are all there is to know.
     if (guidance_.passes[k].ring > 0) {
       s.passIndex = k, s.toPassM = to;
@@ -720,7 +729,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
     }
     // Someone has to move over: as early as for a turn.
     const double share = guidance_.passes[k].say && s.road.motorway ? 1.0 : 0.5;
-    if ((to <= share * laneRangeM(s.road, s.speedLimitMph) * (newStep ? 1.3 : 1.0) || passNow_ == k) && (s.stepIndex < 0 || to < s.toStepM) && !stepNear) s.passIndex = k, s.toPassM = to;
+    if ((to <= share * laneRangeM(s.road, s.speedLimitMph) * (changed ? 1.3 : 1.0) + moment || passNow_ == k) && (s.stepIndex < 0 || to < s.toStepM) && !stepNear) s.passIndex = k, s.toPassM = to;
     break;
   }
   passNow_ = s.passIndex;
@@ -1035,6 +1044,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     // No GPS for a while: where the car is, is a guess. Say what comes next, not that it is here.
     if (unsure) text = "No GPS signal. Next, " + lowerFirst(spoken(k, true, std::max(est.speedMps, 5.0)));
     if (unsure) level = kAct;
+    const int before = said;
     said |= level;
     // Saying an earlier level would now be stale: count them as said.
     if (level >= kPrepare) said |= kFar | kHalf;
@@ -1050,8 +1060,11 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
         const std::string tail = lastSpoken_.substr(then + 7), now = withoutNumber(text);
         if (tail.size() == now.size() &&
             std::equal(tail.begin(), tail.end(), now.begin(),
-                       [](char a, char b) { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); }))
-          return;
+                       [](char a, char b) { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); })) {
+          // Heard a moment ago. In a queue that moment gets long: then it is said again before the turn.
+          if (est.t - lastSpokenT_ < 10.0 && d > est.speedMps * 3.0) said = before;
+          if (est.t - lastSpokenT_ < 10.0) return;
+        }
       }
     }
     // A new route that starts with the turn just announced: the driver has heard it.
@@ -1111,6 +1124,10 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
       said |= kPrepare;
       return;
     }
+    // Joined too near the next one for the half-mile call: there is still one before the call at the turn itself.
+    const double callS = 1.8 + static_cast<double>(spoken(k, false, v).size() + 12) / 14.0;
+    if (!(said & (kPrepare | kHalf)) && d <= 500.0 && d >= act * 1.3 && d - act >= (v + 3.0) * callS && gapOk)
+      speak(kPrepare, "In " + spokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
     return;
   }
   const double prepare = std::clamp(v * 25.0, 150.0, 500.0) + late;

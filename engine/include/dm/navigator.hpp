@@ -235,6 +235,8 @@ class Navigator {
   int against_ = 0;                  // fixes in a row going against a route it has not joined yet
   double turnRoundT_ = -1e9, turnRoundSaidT_ = -1e9, turnAskedT_ = -1e9;
   bool turnChosen_ = false;          // the last plan turns round to save time, though there is a way on
+  double roadAlongM_ = -1e9;  // where the road and its limit are looked up
+  bool atStep_ = false;  // the turn itself has been reached
   int stepNow_ = -1, passNow_ = -1;  // what the screen shows
   bool lanesUp_ = false;             // the lanes for that step are up
   int longStep_ = -1;           // "Continue on the M4 for 29 miles": for this step, said or not
