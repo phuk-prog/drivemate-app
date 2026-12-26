@@ -133,7 +133,7 @@ class RoadFactsTest {
         // The driver saw 20 on the first one: that is what counts next time, whatever TomTom says.
         val first = reviews.waiting.first { !it.place.lanes }
         reviews.answer(first, mph = 20)
-        assertEquals(20, RoadReviews(app).all.value.first { it.place == first.place }.mph)
+        assertEquals(20, RoadReviews(app).all.value.first { it.place.points == first.place.points }.mph)
         Navigation.setAnswers(reviews.answers())
         val next = drive(online = true)
         assertTrue("both limits: ${next.limits}", next.limits == setOf(20, 40))

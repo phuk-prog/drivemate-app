@@ -231,6 +231,8 @@ class DriveMateApp : Application() {
                 keepJob?.cancel()
                 weatherJob?.cancel()
                 if (d == null) {
+                    drivenSince?.let { at -> if (reviews.waiting.any { it.timeMs == at }) toReview.value = at }
+                    drivenSince = null
                     texts.end(arrived = false)
                     music.stop()
                     if (_free.value == null) stopService(Intent(this@DriveMateApp, NavigationService::class.java))
@@ -238,6 +240,8 @@ class DriveMateApp : Application() {
                 }
                 ContextCompat.startForegroundService(this@DriveMateApp, Intent(this@DriveMateApp, NavigationService::class.java))
                 val startMs = System.currentTimeMillis()
+                drivenSince = startMs
+                toReview.value = null
                 stopFreeDrive()
                 drivenAway()
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
@@ -323,6 +327,11 @@ class DriveMateApp : Application() {
         marked = SystemClock.elapsedRealtime()
         return "Marked. It is in Settings, under Offline Maps & System, when you are parked"
     }
+
+    private var drivenSince: Long? = null
+
+    /** The drive that has just ended, by when it began, while the maps differed on roads it went along and nobody has been asked yet. */
+    val toReview = kotlinx.coroutines.flow.MutableStateFlow<Long?>(null)
 
     private var marked = 0L
 

@@ -501,7 +501,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetProvide
 }
 
 // Where our map said something else on the roads driven, each as: limit or lanes (0/1), rank, road, OpenStreetMap way,
-// one way (0/1), heading, our mph, our lanes, "lat,lon;..." - tab separated. Never what the provider says.
+// one way (0/1), heading, our mph, our lanes, "lat,lon;...", the provider's mph and lanes - tab separated.
 namespace {
 std::string lineOf(const dm::Difference& d) {
     std::string road = d.road;
@@ -514,7 +514,7 @@ std::string lineOf(const dm::Difference& d) {
       std::snprintf(b, sizeof b, "%s%.6f,%.6f", i ? ";" : "", d.points[i].lat, d.points[i].lon);
       s += b;
     }
-    return s;
+    return s + "\t" + std::to_string(d.theirMph) + "\t" + d.theirLanes;
 }
 }  // namespace
 

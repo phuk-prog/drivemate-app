@@ -324,6 +324,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            // A drive has ended, however it did, and the maps differed on roads it went along: asked once the car stands still.
+            val toReview by app.toReview.collectAsState()
+            var reviewOf by remember { mutableStateOf<Long?>(null) }
+            val still = (gpsState.estimate?.speedMps ?: 0.0) < 2.0
+            LaunchedEffect(toReview, still, screen, drive == null) {
+                if (toReview != null && still && drive == null && free == null && screen == Screen.Home) { reviewOf = toReview; app.toReview.value = null; screen = Screen.Review }
+            }
             // Back in the app with a drive that has no destination still going on.
             LaunchedEffect(free, screen) { if (free != null && screen == Screen.Home) screen = Screen.Free else if (free == null && screen == Screen.Free) goHome() }
             LaunchedEffect(screen, drive, homeZoom) {
@@ -424,8 +431,6 @@ class MainActivity : ComponentActivity() {
                         onEnd = {
                             app.endDrive()
                             goHome()
-                            // Stopped, and the maps disagreed on the way: ask now, while it is fresh.
-                            if ((gps.state.value.estimate?.speedMps ?: 0.0) < 2.0 && app.reviews.waiting.isNotEmpty()) screen = Screen.Review
                         },
                         onParking = {
                             app.endDrive()
@@ -593,7 +598,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Review -> {
                         val all by app.reviews.all.collectAsState()
                         RoadReviewScreen(
-                            all.filter { it.state == com.drivemate.app.data.RoadReviews.State.Waiting },
+                            all.filter { it.state == com.drivemate.app.data.RoadReviews.State.Waiting && (reviewOf == null || it.timeMs == reviewOf) },
                             onLimit = { i, mph -> app.reviews.answer(i, mph = mph) }, onLanes = { i, l -> app.reviews.answer(i, lanes = l) },
                             onNotSure = app.reviews::notSure, onDone = { goHome() },
                         )
@@ -738,7 +743,7 @@ class MainActivity : ComponentActivity() {
                             if (reviews.isNotEmpty()) com.drivemate.app.ui.RoadReviewCard(
                                 reviews.count { it.state == com.drivemate.app.data.RoadReviews.State.Waiting },
                                 reviews.count { it.state == com.drivemate.app.data.RoadReviews.State.Answered },
-                                moving = (e?.speedMps ?: 0.0) > 2.0, onOpen = { screen = Screen.Review }, onForget = app.reviews::forget,
+                                moving = (e?.speedMps ?: 0.0) > 2.0, onOpen = { reviewOf = null; screen = Screen.Review }, onForget = app.reviews::forget,
                             )
                             MapsCard(packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh, onDownload = mapPacks::download, onDelete = mapPacks::delete)
                         },

@@ -64,14 +64,19 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         fun label(motorway: Boolean) = if (ring == 1) "Stay on the roundabout" else if (ring == 2) "Leave here" else if (motorway && road.isNotBlank()) "Stay on $road" else "Straight on"
     }
 
-    /** Somewhere on this drive where our map and the online service disagree. Only what our map says is kept. */
+    /** Somewhere on this drive where our map and the online service disagree. */
     data class Difference(
         val lanes: Boolean, val rank: Int, val road: String, val way: Long, val oneWay: Boolean, val headingDeg: Double,
         /** Our map's limit (0: none), or its lanes ("left|through", "": none). */
         val mapMph: Int, val mapLanes: String,
         /** The road, as driven: "lat,lon;lat,lon;...". */
         val points: String,
-    )
+        /** What the online service says: only for the question after the drive. 0 and "": not known (any more). */
+        val theirMph: Int = 0, val theirLanes: String = "",
+    ) {
+        /** How long the stretch is. */
+        val metres: Double get() = points.split(';').mapNotNull { p -> p.split(',').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 2 } }.zipWithNext { a, b -> Engine.distanceM(a[0], a[1], b[0], b[1]) }.sum()
+    }
 
     /** What a line to say is about: a direction for [step] of the [route]th route, of no use past [untilM] along it; or a notice (step -1). */
     data class Cue(val route: Int, val step: Int, val untilM: Double)
@@ -262,7 +267,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
     private fun readDifference(line: String): Difference {
         val f = line.split('\t')
-        return Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8])
+        return Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8], f.getOrNull(9)?.toIntOrNull() ?: 0, f.getOrNull(10).orEmpty())
     }
 
     /** The limits on the rest of this route that the vehicle is over and that are not only for through traffic. */
