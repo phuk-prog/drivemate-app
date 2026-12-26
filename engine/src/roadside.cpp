@@ -61,7 +61,15 @@ Roadside Roadside::parse(const std::string& text) {
       if (end == p) break;
       v.push_back(x);
     }
-    if (line[0] == 'C' && v.size() >= 5) {
+    if (line[0] == 'D' || line[0] == 'N') {
+      if (line[0] == 'D' && v.size() >= 2) {
+        auto& sign = r.signs_[static_cast<int64_t>(v[0])];
+        sign.first = static_cast<int>(v[1]);
+        for (size_t k = 2; k < v.size(); ++k) sign.second.push_back(static_cast<int>(v[k]));
+      } else if (line[0] == 'N' && v.size() >= 5) {
+        r.counts_[static_cast<int64_t>(v[0])] = {static_cast<int64_t>(v[1]), static_cast<int>(v[2]), static_cast<int>(v[3]), v[4]};
+      }
+    } else if (line[0] == 'C' && v.size() >= 5) {
       const LatLon at{v[0], v[1]};
       r.cells_[cellKey(cellOf(at.lat), cellOf(at.lon))].push_back(static_cast<int>(r.cameras_.size()));
       r.cameras_.push_back({at, v[2], v[3] != 0.0, static_cast<int>(v[4])});
@@ -91,6 +99,12 @@ const std::string& Roadside::lanesTowards(int64_t way, int64_t node) const {
   if (node == it->second.last) return it->second.forward;
   if (node == it->second.first) return it->second.backward;
   return none;
+}
+
+int Roadside::signsPart(int64_t way, int count, int from) const {
+  const auto it = signs_.find(way);
+  if (it == signs_.end() || it->second.first != count) return 0;
+  return std::find(it->second.second.begin(), it->second.second.end(), from) != it->second.second.end() ? 1 : -1;
 }
 
 std::vector<double> Roadside::camerasOn(const Route& route, const std::vector<double>& pointAtM) const {

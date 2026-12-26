@@ -5,6 +5,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
+#include <map>
 
 namespace dm {
 namespace {
@@ -188,6 +190,8 @@ struct Ctx {
   std::vector<double> d;  // distance at each point
   std::vector<const Tags*> piece;
   const Roadside* roadside = nullptr;
+  std::map<int64_t, Tags> recounted;  // roads whose number of lanes on the map is wrong all along
+  std::deque<Tags> recountedEnds;     // and those where it is only the last metres
 
   LatLon along(double m) const {
     if (m <= 0) return r.points.front();
@@ -313,7 +317,47 @@ struct Ctx {
         if (k < i && (rank(wayTags(e.way)) <= 1 || ignorable(wayTags(e.way)))) continue;
         others.push_back(rel);
       }
-    return lanesTo(p.lanes, norm180(turn + inBearing(i) - base), others);
+    const std::string here = p.until == i ? forThisExit(p.lanes, i) : p.lanes;
+    LaneHint h = lanesTo(here, norm180(turn + inBearing(i) - base), others);
+    if (here == p.lanes || h.arrows.empty()) return h;
+    h.arrows = byLane(p.lanes);  // shown as painted
+    for (std::string& lane : h.arrows)
+      if (lane.empty()) lane = "none";
+    return h;
+  }
+  static std::vector<std::string> byLane(const std::string& paint) {
+    std::vector<std::string> out{""};
+    for (const char ch : paint) {
+      if (ch == '|') out.emplace_back();
+      else out.back() += ch;
+    }
+    return out;
+  }
+  // Two exits close together are often painted as one: "slight_left|slight_left;through|through|through" before the first,
+  // "slight_left;through|through|through" between them. The arrow the second still has is for the second. Only where the
+  // lanes add up (four are one for the slip road and three beyond) and the paint beyond is the very same.
+  std::string forThisExit(const std::string& paint, size_t i) const {
+    if (!isFast(*piece[i - 1]) || !isOneway(*piece[i - 1]) || exitsAt(i).size() != 1) return paint;
+    const RouteExit& other = exitsAt(i).front();
+    const bool leaves = isLink(*piece[i]);
+    if (leaves == isLink(wayTags(other.way))) return paint;
+    const Tags& slip = leaves ? *piece[i] : wayTags(other.way);
+    const Tags& on = leaves ? wayTags(other.way) : *piece[i];
+    if (!isFast(on)) return paint;
+    const bool left = (norm180(other.bearingDeg - inBearing(i)) < norm180(outBearing(i) - inBearing(i))) != leaves;
+    std::vector<std::string> lanes = byLane(paint);
+    const std::vector<std::string> beyond = byLane(on.get("turn:lanes"));
+    const size_t off = static_cast<size_t>(std::max(0, std::atoi(slip.get("lanes").c_str())));
+    if (off == 0 || lanes.size() != beyond.size() + off) return paint;
+    const size_t from = left ? off : 0;
+    const std::string arrow = left ? "left" : "right";
+    std::string out;
+    for (size_t k = 0; k < beyond.size(); ++k) {
+      if (lanes[from + k] != beyond[k]) return paint;
+      if (beyond[k].find(arrow) != std::string::npos && beyond[k].find("through") != std::string::npos) lanes[from + k] = "through";
+    }
+    for (size_t k = 0; k < lanes.size(); ++k) out += (k ? "|" : "") + lanes[k];
+    return out;
   }
   const std::vector<RouteExit>& exitsAt(size_t i) const {
     static const std::vector<RouteExit> none;
@@ -327,7 +371,39 @@ struct Ctx {
   const Tags& wayTags(int64_t id) const {
     const Tags* t = tags.way(id);
     if (!t) throw RoutingError("Road details do not match the routing core");
+    if (const auto it = recounted.find(id); it != recounted.end()) return it->second;
     return *t;
+  }
+  // Puts right the number of lanes where it was checked (Roadside::checkedCount). Arrows on the map win: it was looked at since.
+  static bool wrongCount(const Tags& t, const Roadside::LaneCount& n) {
+    return isOneway(t) && t.get("turn:lanes").empty() && std::atoi(t.get("lanes").c_str()) == n.was;
+  }
+  static Tags withLaneCount(const Tags& t, int lanes) {
+    auto kv = t.all();
+    for (auto& [key, value] : kv)
+      if (key == "lanes") value = std::to_string(lanes);
+    return Tags(std::move(kv));
+  }
+  void recount() {
+    if (!roadside) return;
+    const auto whole = [&](int64_t way) {
+      const auto* n = roadside->checkedCount(way);
+      const Tags* t = n && n->lastM <= 0.0 && !recounted.count(way) ? tags.way(way) : nullptr;
+      if (t && wrongCount(*t, *n)) recounted.emplace(way, withLaneCount(*t, n->lanes));
+    };
+    for (int64_t way : r.ways) whole(way);
+    for (const auto& [point, exits] : r.exits)
+      for (const RouteExit& e : exits) whole(e.way);
+    double endM = -1.0;  // where the road of piece k ends, when the route follows it to there
+    for (size_t k = piece.size(); k-- > 0;) {
+      piece[k] = &wayTags(r.ways[k]);
+      const auto* n = roadside->checkedCount(r.ways[k]);
+      if (!n || n->lastM <= 0.0) continue;
+      if (k + 1 == piece.size() || r.ways[k + 1] != r.ways[k]) endM = r.nodeIds[k + 1] == n->lastNode ? d[k + 1] : -1.0;
+      if (endM < 0.0 || endM - (d[k] + d[k + 1]) / 2.0 > n->lastM || !wrongCount(*piece[k], *n)) continue;
+      recountedEnds.push_back(withLaneCount(*piece[k], n->lanes));
+      piece[k] = &recountedEnds.back();
+    }
   }
 };
 
@@ -551,6 +627,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   c.d.assign(n, 0.0);
   for (size_t i = 1; i < n; ++i) c.d[i] = c.d[i - 1] + distanceM(route.points[i - 1], route.points[i]);
   for (int64_t w : route.ways) c.piece.push_back(&c.wayTags(w));
+  c.recount();
 
   Guidance g;
   g.pointAtM = c.d;
@@ -1216,7 +1293,8 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         const std::string was = ontoName(from);
         onto = onto == was || onto == signedName(from) ? " to stay on " + was : " onto " + onto;
       }
-      if (a.lanes.arrows.empty() && c.lanesUpTo(static_cast<size_t>(a.point)).empty()) a.lanes = b.lanes;
+      // The arrows are for the whole turn, not for its first bend.
+      if (a.lanes.arrows.empty()) a.lanes = c.lanesUpTo(static_cast<size_t>(a.point)).empty() ? b.lanes : c.lanesOut(static_cast<size_t>(a.point), both);
       a.text = a.type == Maneuver::UTurn ? "Make a U-turn" + onto
                : t < 50 ? std::string("Bear ") + (left ? "left" : "right") + onto
                : t < 130 ? std::string("Turn ") + (left ? "left" : "right") + onto
@@ -1236,9 +1314,13 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     for (const RouteExit& e : c.exitsAt(i))
       if (isFast(c.wayTags(e.way))) after = lanesOn(c.wayTags(e.way));
     if (after < 1 || after >= now || !c.lanesUpTo(i).empty()) continue;
-    // Three lanes, then two and two: one lane does both, and the numbers do not say so for sure. Show nothing.
-    if (lanesOn(*c.piece[i]) > now - after) continue;
     const bool left = s.type == Maneuver::ExitLeft;
+    // Four lanes, then three and two: one lane may do both, or the slip road may widen. The numbers do not say which, the signs
+    // over the lanes do. Without signs show nothing, but for three lanes, then two and two: there the slip road widens (so it is
+    // painted at 58 of the 64 such places in the UK that have arrows on the map; at four, three and two it is 15 of 26).
+    const int signs = c.roadside ? c.roadside->signsPart(c.r.ways[i - 1], now, left ? now - after : after) : 0;
+    if (signs < 0) continue;
+    if (lanesOn(*c.piece[i]) > now - after && signs == 0 && !(left && now == 3 && after == 2 && lanesOn(*c.piece[i]) == 2)) continue;
     const std::vector<bool> bus = c.busLanes(i - 1, now);
     if (std::find(bus.begin(), bus.end(), true) != bus.end()) continue;  // which lanes leave cannot be told by counting
     for (int k = 0; k < now; ++k) {
