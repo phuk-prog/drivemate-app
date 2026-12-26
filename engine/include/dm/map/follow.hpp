@@ -21,6 +21,7 @@ struct FollowInput {
   double nextTurnAtM = -1;  // where the next turn is along the route, or -1
   double nextTurnEndM = -1; // where it is finished (a roundabout's exit), or -1 = the same place
   bool closeUp = false;     // a slip-road exit or fork on a fast road: zoom in further, like a junction view
+  int limitMph = 0;         // the road's speed limit, 0 when not known: says what kind of road it is, also in a queue
 };
 
 struct FollowPose {
@@ -29,7 +30,7 @@ struct FollowPose {
   double headingDeg = 0;  // the car's
   double bearingDeg = 0;  // the view's (heading-up)
   double zoom = 17;
-  double pitchDeg = 25;
+  double pitchDeg = 35;
   double alongM = 0;      // route progress, for greying the part driven
   double toTurnM = -1;    // to the next turn, or -1
   double turnLengthM = 0; // from the turn's start to its end (round a roundabout)
@@ -40,18 +41,18 @@ struct FollowConfig {
   double posTimeS = 0.18;    // easing time constants
   double holdM = 12;         // drawn ahead of the car by no more than this: wait there, do not run backwards
   double headingTimeS = 0.45;
-  double zoomTimeS = 1.2;    // zoom easing when cruising (1.2 s in and out, see plan section 13)
-  double turnTimeS = 1.2;    // zoom and tilt easing into and out of a junction
+  // Zoom and tilt follow a spring that never overshoots: quick to come in (settled in about 1.5 s), slower to go out (about 3 s).
+  double inPerS = 4.0, outPerS = 2.0;
+  double outAfterS = 3.0;    // on the open road the view goes out only once it has been wanted this long: a gap in the traffic is not a faster road
   double snapM = 250;        // jump straight there when further than this (a new fix after a tunnel)
   double turnZoomM = 300;    // start zooming in this far before a turn...
-  double turnZoomMax = 1.5;  // ...by up to this many zoom levels at the turn
-  double closeUpZoomMax = 1.6;  // at a fast-road exit
-  double pitchDeg = 25;
-  double junctionPitchDeg = 35;  // tilt up at a junction, so the turn and the car are both visible
+  // To try another tilt (pictures): on the open road and at turns. NaN: by speed, as above.
+  double pitchDeg = std::nan(""), junctionPitchDeg = std::nan("");
 };
 
-// Zoom for a speed: close in town, further out on fast roads.
-double zoomForSpeed(double speedMps);
+// Zoom and tilt for a road at a speed: close and high in town, far ahead and low on fast roads. `limitMph`: 0 not known.
+double zoomForSpeed(double speedMps, int limitMph = 0);
+double pitchForSpeed(double speedMps, int limitMph = 0);
 
 class FollowCamera {
  public:
@@ -66,10 +67,7 @@ class FollowCamera {
   void setZoomOverride(double zoom) { zoomOverride_ = zoom; }
   // Tilt of the view (eased): the driving tilts above, or flat and steady for
   // looking around.
-  void setBrowse(bool on) {
-    cfg_.pitchDeg = on ? 20.0 : FollowConfig{}.pitchDeg;
-    cfg_.junctionPitchDeg = on ? 20.0 : FollowConfig{}.junctionPitchDeg;
-  }
+  void setBrowse(bool on) { browse_ = on; }
 
  private:
   LatLon routeAt(double alongM, double* headingDeg) const;
@@ -86,6 +84,9 @@ class FollowCamera {
   bool wasOnRoute_ = false;
   double offLat_ = 0, offLon_ = 0, offAlong_ = 0;
   double zoomOverride_ = std::nan("");
+  bool browse_ = false;
+  double zoomV_ = 0, pitchV_ = 0;  // how fast they are changing
+  double cruiseZoom_ = -1, outT_ = -1;  // the open road's zoom as held, and since when a wider one is wanted
 };
 
 }  // namespace dm::map

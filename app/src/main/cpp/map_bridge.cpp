@@ -81,8 +81,8 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeClearFiles(JNI
   holder(h)->view.clearSources();
 }
 
-JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetNight(JNIEnv*, jclass, jlong h, jboolean night) {
-  holder(h)->view.setTheme(night ? dm::map::Theme::Night : dm::map::Theme::Day);
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTheme(JNIEnv*, jclass, jlong h, jint theme) {
+  holder(h)->view.setTheme(static_cast<dm::map::Theme>(theme < 0 || theme > 3 ? 1 : theme));  // the order of MapEngine.Look
 }
 
 // Route points as lat, lon, lat, lon, ... (empty: no route).
@@ -136,7 +136,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIE
                                                                            jdouble lon, jdouble speed, jdouble heading,
                                                                            jboolean onRoute, jdouble along,
                                                                            jdouble nextTurnAt, jdouble nextTurnEnd,
-                                                                           jboolean closeUp) {
+                                                                           jboolean closeUp, jint limitMph) {
   dm::map::FollowInput in;
   in.t = t;
   in.pos = {lat, lon};
@@ -147,6 +147,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeUpdateCar(JNIE
   in.nextTurnAtM = nextTurnAt;
   in.nextTurnEndM = nextTurnEnd;
   in.closeUp = closeUp;
+  in.limitMph = limitMph;
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);
   m->follow.update(in);

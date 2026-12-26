@@ -93,10 +93,33 @@ Bucket roadBucket(int cls) { return static_cast<Bucket>(kService + cls); }
 
 }  // namespace
 
-Rgba background(Theme t) { return t == Theme::Day ? hex(0xF1EEE8) : hex(0x0E1A2B); }
+Rgba background(Theme t) {
+  switch (t) {
+    case Theme::Day: return hex(0xF1EEE8);
+    case Theme::Sun: return hex(0xFFFFFF);
+    case Theme::Black: return hex(0x000000);
+    default: return hex(0x0E1A2B);
+  }
+}
 
 Paint paint(Bucket b, Theme t, double z) {
-  const bool day = t == Theme::Day;
+  const bool day = isDay(t);
+  // Black: nothing but roads and water on the black. Sun: no soft shades that sunshine washes out, and dark road edges.
+  if (t == Theme::Black) switch (b) {
+      case kGreen: return {hex(0x06140C), 0, true};
+      case kUrban: return {hex(0x000000), 0, false};
+      case kWater: return {hex(0x04182C), 0, true};
+      case kStreetArea: return {hex(0x101820), 0, z >= 15};
+      case kBuilding: return {hex(0x0D1420), 0, z >= 15.5};
+      default: break;
+    }
+  if (t == Theme::Sun) switch (b) {
+      case kGreen: return {hex(0xD5F0C2), 0, true};
+      case kUrban: return {hex(0xFFFFFF), 0, false};
+      case kWater: return {hex(0x7CC0F2), 0, true};
+      case kBuilding: return {hex(0xE6E0D4), 0, z >= 16};
+      default: break;
+    }
   switch (b) {
     case kGreen: return {day ? hex(0xCFE5C0) : hex(0x163828), 0, true};
     case kUrban: return {day ? hex(0xEBE6DE) : hex(0x112036), 0, z >= 9};
@@ -117,7 +140,7 @@ Paint paint(Bucket b, Theme t, double z) {
     const float w = roadWidth(cls, z);
     // A casing only once the road is wide enough to show one.
     const float edge = z >= 15 ? 2.6f : z >= 13 ? 2.0f : 1.2f;
-    return {day ? hex(kRoads[cls].dayCase) : hex(kRoads[cls].nightCase), w + edge,
+    return {t == Theme::Sun ? hex(0x3A3A3A) : day ? hex(kRoads[cls].dayCase) : t == Theme::Black ? hex(0x000000) : hex(kRoads[cls].nightCase), w + edge,
             z >= kRoads[cls].minZoom && z >= 11.5};
   }
   return {hex(0), 0, false};

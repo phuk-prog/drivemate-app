@@ -226,6 +226,7 @@ void drive(const dm::RoutingCore& core, const dm::WayTagsFile& tags, const dm::R
       in.speedMps = est.speedMps;
       in.headingDeg = est.headingDeg;
       in.pos = est.pos;
+      in.limitMph = s.speedLimitMph;
       if (s.match.onRoute && s.stepIndex >= 0) {
         in.onRoute = true;
         in.pos = s.match.snapped;

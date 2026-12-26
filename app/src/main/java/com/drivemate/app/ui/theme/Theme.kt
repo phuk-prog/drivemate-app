@@ -24,6 +24,9 @@ data class DmColors(
     val trafficStopped: Color,
     val danger: Color,         // End button, over-limit speed
     val ok: Color,
+    val dark: Boolean,
+    /** The map's colours that go with it. */
+    val map: com.drivemate.app.map.MapEngine.Look,
 )
 
 val NightBlue = DmColors(
@@ -39,7 +42,11 @@ val NightBlue = DmColors(
     trafficStopped = Color(0xFFB3261E),
     danger = Color(0xFFC9343A),
     ok = Color(0xFF7FE0A8),
+    dark = true, map = com.drivemate.app.map.MapEngine.Look.Night,
 )
+
+/** Night on true black: a screen that can switch black off saves power and does not glow in a dark car. */
+val Black = NightBlue.copy(ground = Color.Black, surface = Color(0xFF0A0F18), surfaceLine = Color(0xFF2C4468), brand = Color(0xFF152A47), map = com.drivemate.app.map.MapEngine.Look.Black)
 
 val Day = DmColors(
     ground = Color(0xFFEEF2F8),
@@ -54,7 +61,11 @@ val Day = DmColors(
     trafficStopped = Color(0xFFB3261E),
     danger = Color(0xFFC9343A),
     ok = Color(0xFF1E7A45),
+    dark = false, map = com.drivemate.app.map.MapEngine.Look.Day,
 )
+
+/** Day for bright sunshine: black on white, and darker blues. */
+val Sun = Day.copy(ground = Color.White, surfaceLine = Color(0xFF5B6B82), text = Color.Black, textMuted = Color(0xFF26344A), brand = Color(0xFF0B2350), route = Color(0xFF0B57E3), map = com.drivemate.app.map.MapEngine.Look.Sun)
 
 /** UK road-number chip colours, as on road signs. */
 object RoadSign {
@@ -70,13 +81,13 @@ enum class ThemeChoice { Day, Night, Auto }
 val LocalDmColors = staticCompositionLocalOf { NightBlue }
 
 @Composable
-fun DriveMateTheme(choice: ThemeChoice = ThemeChoice.Auto, daylight: Boolean? = null, content: @Composable () -> Unit) {
+fun DriveMateTheme(choice: ThemeChoice = ThemeChoice.Auto, daylight: Boolean? = null, /** Night on true black. */ black: Boolean = false, /** The sun is on the screen. */ sunny: Boolean = false, content: @Composable () -> Unit) {
     val night = when (choice) {
         ThemeChoice.Day -> false
         ThemeChoice.Night -> true
         ThemeChoice.Auto -> daylight?.not() ?: isSystemInDarkTheme()
     }
-    val c = if (night) NightBlue else Day
+    val c = if (night) (if (black) Black else NightBlue) else if (sunny) Sun else Day
     val scheme = if (night) {
         darkColorScheme(primary = c.brand, background = c.ground, surface = c.surface, onBackground = c.text, onSurface = c.text)
     } else {

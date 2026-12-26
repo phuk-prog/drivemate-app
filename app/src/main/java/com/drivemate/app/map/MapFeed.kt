@@ -102,8 +102,9 @@ class MapFeed {
         nextTurnAtM: Double = -1.0,
         nextTurnEndM: Double = -1.0,
         closeUp: Boolean = false,
+        limitMph: Int = 0,
     ) {
-        car = { it.updateCar(tSeconds, lat, lon, speedMps, headingDeg, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp) }
+        car = { it.updateCar(tSeconds, lat, lon, speedMps, headingDeg, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp, limitMph) }
         maps.forEach(car)
     }
 

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -48,6 +49,7 @@ import androidx.compose.material3.Text
 import com.drivemate.app.engine.Search
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -117,14 +119,18 @@ fun DriveScreen(
     onAddStop: (Search.Result) -> String? = { null },
     onFaster: (Boolean) -> Unit = {},
     music: (@Composable () -> Unit)? = null,
+    /** "This road is blocked", for so many metres: what was done, in words. Null: not offered. */
+    onBlock: (suspend (Double) -> String)? = null,
+    /** The driver takes back the last block. Null: there is none. */
+    onUnblock: (() -> Unit)? = null,
 ) {
-    val night = LocalDmColors.current == NightBlue
+    val look = LocalDmColors.current.map
     DisposableEffect(map) { onDispose { map.follow() } }
     DriveLayout(
         ui, destinationName, nowMs, onEnd, voiceOn, toggleVoice, onParking, searchStops, onAddStop,
         follow = { map.follow() },
-        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music,
-    ) { keep -> DriveMap(map, night = night, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
+        showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock,
+    ) { keep -> DriveMap(map, look = look, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
 }
 
 /** Where the car sits, as a fraction of the screen's height: low, so more road ahead shows. */
@@ -137,6 +143,7 @@ internal fun DriveLayout(
     voiceOn: Boolean, toggleVoice: () -> Unit, onParking: (() -> Unit)?,
     searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
     follow: () -> Unit, showRoute: () -> Unit, onFaster: (Boolean) -> Unit = {}, /** What is playing, with its buttons; null: nothing, or not wanted. */ music: (@Composable () -> Unit)? = null,
+    onBlock: (suspend (Double) -> String)? = null, onUnblock: (() -> Unit)? = null,
     map: @Composable (FloatArray) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -191,7 +198,7 @@ internal fun DriveLayout(
             onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
         if (tripSheet) CompositionLocalProvider(LocalDensity provides density) {
-            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop)
+            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock)
         }
         LaunchedEffect(overview, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview) {
@@ -375,15 +382,40 @@ private fun GuidancePanel(
         if (painted != null) {
             // The lanes are the card: how far and which road are beside them, and nothing is said twice.
             LanePanel(painted, s, step, pass)
+            val to = if (pass != null) s.toPassM else s.toStepM
+            if (!ui.gpsLost && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
             if (pass != null) {
                 if (step.type != Navigation.Maneuver.Arrive) ThenRow(step, s.toStepM - s.toPassM)
                 return@Column
             }
-        } else TurnRow(ui, s, step, destinationName)
+        } else {
+            TurnRow(ui, s, step, destinationName)
+            if (!ui.gpsLost && s.onRoute && s.toStepM < countdownFromM(ui.speedMph * 0.447)) CountdownBar(s.stepIndex, s.toStepM, countdownFromM(ui.speedMph * 0.447))
+        }
         // C1, C4: arrow and distance only, and not for the arrival.
         if (then != null && then.type != Navigation.Maneuver.Arrive) ThenRow(then, s.thenGapM)
     }
 }
+
+/**
+ * How much of the approach is left, as a line that runs out at the turn. It starts at [start] metres and only ever gets
+ * shorter for one turn: a small slip back of the position is not worth a flicker.
+ */
+@Composable
+private fun CountdownBar(key: Int, toM: Double, start: Double) {
+    val c = LocalDmColors.current
+    // The start is kept from when it first showed; the length left is the shortest so far.
+    val from = remember(key) { maxOf(start, toM) }
+    val least = remember(key) { doubleArrayOf(toM) }
+    least[0] = if (toM > least[0] + 40) toM else minOf(least[0], toM)
+    val left = (least[0] / from).coerceIn(0.0, 1.0).toFloat()
+    Box(Modifier.fillMaxWidth().height(6.dp).background(Color(0x40000000))) {
+        Box(Modifier.fillMaxWidth(left).fillMaxHeight().background(if (c.dark) Color(0xFF6FB6FF) else Color(0xFF9CCBFF)))
+    }
+}
+
+/** From how far out the bar shows: some 20 seconds, and never less than lane range in town. */
+internal fun countdownFromM(speedMps: Double): Double = (speedMps * 20).coerceIn(200.0, 800.0)
 
 @Composable
 private fun ThenRow(then: Navigation.Step, gapM: Double) = Row(
@@ -737,8 +769,13 @@ private fun BarButton(g: Glyph, description: String, onClick: () -> Unit) {
 private fun TripSheet(
     destinationName: String, onEnd: () -> Unit, onDismiss: () -> Unit,
     startSearching: Boolean, startEnding: Boolean, searchStops: (String) -> List<Search.Result>, onAddStop: (Search.Result) -> String?,
+    onBlock: (suspend (Double) -> String)?, onUnblock: (() -> Unit)?,
 ) {
     val c = LocalDmColors.current
+    var blocking by remember { mutableStateOf(false) }
+    var working by remember { mutableStateOf(false) }
+    var outcome by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var confirming by remember { mutableStateOf(startEnding) }
     var searching by remember { mutableStateOf(startSearching) }
     var query by remember { mutableStateOf("") }
@@ -776,7 +813,34 @@ private fun TripSheet(
                     onClick = { searching = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Back", fontSize = 15.sp) }
+            } else if (blocking && onBlock != null) {
+                Text("How much of the road ahead is blocked?", color = c.text, fontSize = 16.sp)
+                listOf("550 yards" to 503.0, "Half a mile" to 805.0, "1 mile" to 1609.0).forEach { (name, metres) ->
+                    Button(
+                        enabled = !working,
+                        onClick = {
+                            working = true
+                            scope.launch {
+                                val done = onBlock(metres)
+                                working = false
+                                if (done == "Going round") onDismiss() else outcome = done
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                    ) { Text(name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                }
+                if (working) Text("Looking for a way round…", color = c.textMuted, fontSize = 15.sp)
+                outcome?.takeIf { it.isNotEmpty() }?.let { Text(it, color = c.trafficSlow, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
             } else if (!confirming) {
+                if (onBlock != null) Button(
+                    onClick = { blocking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Road ahead is blocked", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (onUnblock != null) Button(
+                    onClick = { onUnblock(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("The blocked road is open again", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 Button(
                     onClick = { searching = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),

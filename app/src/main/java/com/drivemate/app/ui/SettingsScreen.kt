@@ -96,6 +96,8 @@ fun SettingsScreen(
                     }
                 }
                 Text("Auto: Day map from sunrise to sunset where you are, Night Blue after dark.", color = c.textMuted, fontSize = 13.sp)
+                Toggle("True black at night", v.blackNight) { on -> onChange { it.copy(blackNight = on) } }
+                Toggle("Stronger colours in bright sun", v.sunTheme) { on -> onChange { it.copy(sunTheme = on) } }
             }
             Section("Voice") {
                 Toggle("Spoken directions", v.voice) { on -> onChange { it.copy(voice = on) } }

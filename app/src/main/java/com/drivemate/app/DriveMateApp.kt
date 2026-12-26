@@ -41,6 +41,10 @@ class DriveMateApp : Application() {
     lateinit var online: Online
     lateinit var routing: RoutingController
     lateinit var voice: Voice
+    lateinit var sunlight: com.drivemate.app.ui.theme.Sunlight
+        private set
+    lateinit var blocks: com.drivemate.app.routing.RoadBlocks
+        private set
     lateinit var music: com.drivemate.app.voice.Music
         private set
     lateinit var trips: TripKeeper
@@ -75,6 +79,12 @@ class DriveMateApp : Application() {
         voice = Voice(this, carSound = { settings.values.value.sound(it) }, pauseSpeech = { settings.values.value.pausePodcasts }, inCalls = { settings.values.value.inCalls })
         music = com.drivemate.app.voice.Music(this)
         trips = TripKeeper(this)
+        sunlight = com.drivemate.app.ui.theme.Sunlight(this)
+        blocks = com.drivemate.app.routing.RoadBlocks(this)
+        routing.blocked = blocks::incidents
+        com.drivemate.app.map.Heat.watch(this)
+        scope.launch { while (true) { com.drivemate.app.map.Heat.look(); delay(10_000) } }
+        scope.launch(Dispatchers.Default) { while (!routing.core.installed()) delay(5_000); if (blocks.incidents().isNotEmpty()) routing.goRound(routing.trouble.current()) }
         phoneMap = MapEngine(this)
         feed.add(phoneMap)
         mapPacks = MapPacks(this, scope) { reloadMaps() }
@@ -122,7 +132,7 @@ class DriveMateApp : Application() {
                         val closeUp = turn != null && (turn.type == Navigation.Maneuver.ExitLeft || turn.type == Navigation.Maneuver.ExitRight ||
                             ((turn.type == Navigation.Maneuver.KeepLeft || turn.type == Navigation.Maneuver.KeepRight) && n.roadRefStyle != Navigation.RefStyle.Other))
                         feed.setNextRoad(turn?.let { it.road.ifBlank { it.ref } }.orEmpty())
-                        feed.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM, turnAt, turnEnd, closeUp)
+                        feed.updateCar(e.tSeconds, n.snappedLat, n.snappedLon, e.speedMps, e.headingDeg, true, n.alongM, turnAt, turnEnd, closeUp, n.speedLimitMph)
                         return@collect
                     }
                 }
@@ -167,6 +177,41 @@ class DriveMateApp : Application() {
                 withContext(Dispatchers.IO) { trips.save(t) }
             }
             delay(1_000)
+        }
+    }
+
+    /**
+     * "This road is blocked": keeps off the next [metres] of the route for an hour and goes round. What was done, in words, for the screen;
+     * the voice says it too. When there is no way round nothing is blocked: a driver must not be led in circles.
+     */
+    suspend fun blockAhead(metres: Double): String {
+        val d = routing.drive.value ?: return ""
+        val e = d.place ?: return "Waiting for your position"
+        val ahead = com.drivemate.app.routing.RoadBlocks.ahead(d.routePoints(), d.alongM(), metres)
+        if (ahead.size < 4) return "You are nearly there"
+        blocks.add(ahead)
+        val ui = d.ui.value
+        val stop = d.stop()
+        val found = withContext(Dispatchers.Default) {
+            routing.goRound(routing.trouble.current())
+            routing.wayRound(e, doubleArrayOf(ui.toLat, ui.toLon), stop, d.avoid)
+        }
+        if (routing.drive.value !== d) return ""
+        if (!found) {
+            undoBlock()
+            return "There is no other way round".also(d::tell)
+        }
+        d.useLive()
+        d.replanNow()
+        return "Going round".also(d::tell)
+    }
+
+    /** Takes the last block back. The route stays as it is: it is a good one still, and the old one is offered if it saves time. */
+    fun undoBlock() {
+        blocks.undo()
+        scope.launch {
+            withContext(Dispatchers.Default) { routing.goRound(routing.trouble.current()) }
+            routing.drive.value?.useLive()
         }
     }
 
@@ -280,7 +325,7 @@ class DriveMateApp : Application() {
                 }
             } else if (!online.canTraffic && lastRoute != null) {
                 lastRoute = null
-                TrafficLayer.clearLive()
+                withContext(Dispatchers.Default) { routing.goRound(emptyList()) } // only what the driver has blocked
                 d.useLive()
                 d.clearTraffic()
                 d.setIncidents(d.routePoints(), DoubleArray(0))

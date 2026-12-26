@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
     dm::map::MapView view;
     view.setDensity(static_cast<float>(density));
     for (const auto& m : maps) view.addSource(m);
-    view.setTheme(theme == "day" ? dm::map::Theme::Day : dm::map::Theme::Night);
+    view.setTheme(theme == "day" ? dm::map::Theme::Day : theme == "black" ? dm::map::Theme::Black : theme == "sun" ? dm::map::Theme::Sun : dm::map::Theme::Night);
 
     if (!core.empty() && !std::isnan(toLat)) {
       auto rc = dm::RoutingCore::open(core);

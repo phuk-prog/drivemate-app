@@ -78,6 +78,18 @@ class DriveController(
         voice.say(if (f.closed) "The road is closed ahead. There is a way round." else "There is a faster way. It saves about $mins minutes.")
     }
 
+    /** Where the car was last known to be, for planning from there. */
+    val place: GpsFilter.Estimate? get() = last
+
+    /** A new route at once, for a reason of the driver's. False: none was found, and the old one stays. */
+    fun replanNow(): Boolean {
+        val was = navigation.routePoints()
+        takeFaster()
+        return !was.contentEquals(navigation.routePoints())
+    }
+
+    fun tell(text: String) = voice.say(text)
+
     fun stay() {
         _ui.value = _ui.value.copy(faster = null)
     }

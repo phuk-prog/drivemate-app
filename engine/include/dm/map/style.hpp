@@ -1,6 +1,6 @@
 #pragma once
 // DriveMate map style: which features are drawn, in what order, colour and
-// width, for the Day and Night Blue themes. Works on both schemas in
+// width, for the Day, Night Blue, Black and bright-sun themes. Works on both schemas in
 // Drivemate-map: Shortbread (UK base and region packs) and Protomaps (the
 // world overview).
 //
@@ -14,7 +14,9 @@
 
 namespace dm::map {
 
-enum class Theme { Day, Night };
+// Black: Night on true black, for screens that switch black off. Sun: Day with the most contrast, for bright sunshine.
+enum class Theme { Day, Night, Black, Sun };
+constexpr bool isDay(Theme t) { return t == Theme::Day || t == Theme::Sun; }
 
 // Drawing order, bottom to top.
 enum Bucket : uint8_t {

@@ -40,7 +40,8 @@ double project(const std::vector<LatLon>& route, const std::vector<double>& cum,
 }  // namespace
 
 int trafficLevel(int magnitude, double speedKmh, bool closed) {
-  if (closed || magnitude >= 3) return 2;
+  if (closed) return 3;
+  if (magnitude >= 3) return 2;
   if (speedKmh >= 0 && speedKmh < 12) return 2;
   return 1;
 }
@@ -100,7 +101,7 @@ double RouteDelays::aheadS(double alongM, double lengthM) const {
 // ---------------------------------------------------------------- roads around the car
 
 int flowLevel(double relative, bool closed) {
-  if (closed) return 2;
+  if (closed) return 3;
   if (!(relative >= 0.0) || relative > 1.5) return 0;  // not known
   // Town roads run at 70-90% of their clear speed all day: that is not a problem to colour.
   if (relative < 0.35) return 2;

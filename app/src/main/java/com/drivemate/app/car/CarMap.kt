@@ -125,7 +125,7 @@ class CarMap(private val car: CarContext) : SurfaceCallback {
         val density = dpi / 160f
         while (running) {
             val t0 = SystemClock.elapsedRealtime()
-            engine.setNight(car.isDarkMode)
+            engine.setLook(if (car.isDarkMode) MapEngine.Look.Night else MapEngine.Look.Day)
             val v = visible
             // The car sits low in the part of the screen the car's own controls leave free.
             val centerY = if (v.height() > 0) (v.top + v.height() * 0.72f) / height else 0.7f

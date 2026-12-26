@@ -60,9 +60,19 @@ class RoutingController(
         return list
     }
 
+    /** What the driver has blocked, as closed roads. Set by the app. */
+    var blocked: () -> List<com.drivemate.app.online.OnlineIncident> = { emptyList() }
+
     internal fun goRound(list: List<com.drivemate.app.online.OnlineIncident>) {
-        runCatching { com.drivemate.app.online.TrafficLayer.setLive(openRouting().first, list) }
+        runCatching { com.drivemate.app.online.TrafficLayer.setLive(openRouting().first, list + blocked()) }
     }
+
+    /** Whether there is a way from here to [to] that does not use a closed road. Call off the main thread. */
+    fun wayRound(e: com.drivemate.app.engine.GpsFilter.Estimate, to: DoubleArray, stop: DoubleArray?, avoid: Int): Boolean = runCatching {
+        val (c, w) = openRouting()
+        Planner.plan(c, w, e.lat, e.lon, to[0], to[1], if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, avoid, conditions(),
+            stop?.get(0) ?: Double.NaN, stop?.get(1) ?: Double.NaN).use { !it.options.first().closed }
+    }.getOrDefault(false)
 
     /**
      * Another way from the car that is worth offering, or null. [rest]: the route still to drive, [now] its live traffic.
@@ -208,7 +218,7 @@ class RoutingController(
             // Live traffic for each route, if the driver gave a TomTom key.
             var plan = result.plan ?: return@launch
             if (!online.canTraffic) {
-                com.drivemate.app.online.TrafficLayer.clearLive()
+                withContext(Dispatchers.Default) { goRound(emptyList()) }
                 return@launch
             }
             // The trouble on the way, then the routes again, round it.

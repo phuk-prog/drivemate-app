@@ -45,7 +45,10 @@ class MapEngine(private val context: Context) : AutoCloseable {
         return problems
     }
 
-    fun setNight(night: Boolean) = nativeSetNight(handle, night)
+    /** The map's colours, in the engine's order. */
+    enum class Look { Day, Night, Black, Sun }
+
+    fun setLook(look: Look) = nativeSetTheme(handle, look.ordinal)
 
     /** Route points as lat, lon, lat, lon, ...; null clears the route. */
     fun setRoute(latLon: DoubleArray?) = nativeSetRoute(handle, latLon)
@@ -86,7 +89,10 @@ class MapEngine(private val context: Context) : AutoCloseable {
 
     /** Back to following the car. */
     fun pointAt(x: Float, y: Float) = nativePointAt(handle, x, y)
-    fun gesture(x: Float, y: Float, dx: Float, dy: Float, scale: Float) = nativeGesture(handle, x, y, dx, dy, scale)
+    fun gesture(x: Float, y: Float, dx: Float, dy: Float, scale: Float) {
+        touchedAt = android.os.SystemClock.uptimeMillis()
+        nativeGesture(handle, x, y, dx, dy, scale)
+    }
     fun recentre() = nativeRecentre(handle)
     fun follow() = nativeFollow(handle)
 
@@ -102,11 +108,29 @@ class MapEngine(private val context: Context) : AutoCloseable {
         nextTurnEndM: Double = -1.0,
         /** A slip-road exit or fork on a fast road: zoom in further. */
         closeUp: Boolean = false,
+        /** The road's speed limit, 0 when not known. */
+        limitMph: Int = 0,
     ) {
         // Below walking pace the GPS heading wanders: keep the last good one.
         if (speedMps > 1.5 && !headingDeg.isNaN()) lastHeading = headingDeg
-        nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp)
+        nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp, limitMph)
+        val toTurn = nextTurnAtM - alongM
+        pace = when {
+            speedMps < 0.5 -> Pace.Still
+            !onRoute || (nextTurnAtM >= 0 && toTurn < maxOf(300.0, speedMps * 18)) -> Pace.Busy
+            speedMps > 22 -> Pace.Straight
+            else -> Pace.Driving
+        }
     }
+
+    /** How often the picture needs drawing now. */
+    enum class Pace { Still, Straight, Driving, Busy }
+    @Volatile var pace = Pace.Driving
+        private set
+    @Volatile private var touchedAt = 0L
+
+    /** The driver has just moved the map by hand. */
+    val touched get() = android.os.SystemClock.uptimeMillis() - touchedAt < 1500
 
     // Only one map view draws at a time: the newest one to get a GL surface.
     // (When the screen changes, the old view's GL thread can still be finishing a frame.)
@@ -160,13 +184,13 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeAddFile(h: Long, path: String): String?
         @JvmStatic private external fun nativeAddFd(h: Long, fd: Int, offset: Long, length: Long): String?
         @JvmStatic private external fun nativeClearFiles(h: Long)
-        @JvmStatic private external fun nativeSetNight(h: Long, night: Boolean)
+        @JvmStatic private external fun nativeSetTheme(h: Long, theme: Int)
         @JvmStatic private external fun nativeSetRoute(h: Long, latLon: DoubleArray?)
         @JvmStatic private external fun nativeSetMarkers(h: Long, kinds: IntArray, along: DoubleArray)
         @JvmStatic private external fun nativeSetNextRoad(h: Long, utf8: ByteArray)
         @JvmStatic private external fun nativeUpdateCar(
             h: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, onRoute: Boolean, along: Double,
-            nextTurnAt: Double, nextTurnEnd: Double, closeUp: Boolean,
+            nextTurnAt: Double, nextTurnEnd: Double, closeUp: Boolean, limitMph: Int,
         )
         @JvmStatic private external fun nativeSetZoom(h: Long, zoom: Double)
         @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)
