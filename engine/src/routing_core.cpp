@@ -12,8 +12,11 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <mutex>
 #include <numbers>
+#include <optional>
 #include <queue>
+#include <tuple>
 #include <unordered_set>
 
 namespace dm {
@@ -1010,7 +1013,7 @@ struct RoutingCore::Impl {
     constexpr double kOffM = 15.0, kStepM = 20.0;
     for (const LiveLine& line : lines) {
       if (line.points.size() < 2 || (!line.closed && line.delayS <= 0)) continue;
-      std::unordered_map<int32_t, int> hits;
+      std::unordered_map<int32_t, int> hits, timedHits;
       int samples = 0;
       for (size_t i = 1; i < line.points.size(); ++i) {
         const LatLon a = line.points[i - 1], b = line.points[i];
@@ -1024,8 +1027,21 @@ struct RoutingCore::Impl {
           ++samples;
           const int32_t s = roadUnder(p, heading, kOffM);
           if (s >= 0) ++hits[s];
+          if (line.closed && timed)
+            for (const int32_t t : timed->near(p, kOffM)) {
+              const auto& pts = timed->pieces()[static_cast<size_t>(t)].points;
+              for (size_t j = 1; j < pts.size(); ++j) {
+                const double turn = bearingDiffDeg(bearingDeg(pts[j - 1], pts[j]), heading);
+                if ((turn > 35.0 && turn < 145.0) || projectOntoSegment(p, pts[j - 1], pts[j]).distanceM > kOffM) continue;
+                ++timedHits[t];
+                break;
+              }
+            }
         }
       }
+      if (line.closed && timed)
+        for (const auto& [k, n] : timedHits)
+          if (n * kStepM >= std::min(40.0, timed->pieces()[static_cast<size_t>(k)].alongM.back() * 0.5)) out->shutWays.insert(timed->pieces()[static_cast<size_t>(k)].way);
       for (const auto& [s, n] : hits) {
         const auto whole = along(s >> 1);
         const double covered = n * kStepM;
@@ -1074,6 +1090,437 @@ struct RoutingCore::Impl {
         }
       }
     return best;
+  }
+
+  // ---------------------------------------------------------------- roads that are open only at times
+  std::shared_ptr<const TimedRoads> timed;
+  mutable std::mutex gainMutex;
+  mutable std::unordered_map<int, int64_t> gains;  // per group of them: the most it can save, in search ms
+
+  // The core's roads through one of its points: a trip can end at it on `in`, and set off from it on `out`.
+  struct Door {
+    std::vector<Snap> in, out;
+  };
+  Door doorAt(int64_t node, LatLon p) const {
+    Door door;
+    const int64_t y = (javaRound(p.lat * 1e6) + 90'000'000LL) / cellSize, x = (javaRound(p.lon * 1e6) + 180'000'000LL) / cellSize;
+    std::unordered_set<int32_t> seen;
+    const int32_t c = cell(y << 32 | x);
+    if (c < 0) return door;
+    for (int32_t i = i32(cellFirst, c), end = i32(cellFirst, int64_t(c) + 1); i < end; ++i) {
+      const int32_t seg = i32(cellSegments, i);
+      if (!seen.insert(seg).second || (avoidFlags(seg) & kPrivate) != 0) continue;
+      const int32_t first = firstPoint(seg), n = length(seg);
+      for (int32_t k = 0; k < n; ++k) {
+        if (nodeId(first + k) != node) continue;
+        const auto d = along(seg);
+        const double total = d[static_cast<size_t>(n - 1)];
+        for (int back = 0; back < 2; ++back) {
+          const int32_t state = seg * 2 + back, at = back ? n - 1 - k : k;
+          if (!open(state) || total <= 0) continue;
+          const double gone = d[static_cast<size_t>(k)] / total;
+          const Snap s{state, at, 0.0, back ? 1 - gone : gone, point(first + k), true};
+          if (at > 0) door.in.push_back(s);
+          if (at + 1 < n) door.out.push_back(s);
+        }
+      }
+    }
+    return door;
+  }
+
+  // One step of a trip over them: a piece, or a part of one at either end of the trip, or only a turn.
+  struct Hop {
+    int32_t piece = -1, turn = -1;
+    bool back = false;
+    double from = 0, to = 1;  // the part of the piece, the way it is driven
+    int64_t enter = 0, leave = 0;  // nodes; 0: none, the trip starts or ends on it
+    std::vector<Snap> in, out;     // the core's roads there, those it may come from and go to
+    int64_t cost = 0;
+    Found fwd, bwd;
+    bool reached = false, reaches = false;
+  };
+  static constexpr int64_t kDoorMs = 4000, kNoWay = std::numeric_limits<int64_t>::max() / 4;
+
+  int64_t wayOf(const Hop& h) const { return h.piece >= 0 ? timed->pieces()[static_cast<size_t>(h.piece)].way : 0; }
+
+  // A piece driven whole, one way; false when it is not driven that way.
+  bool wholeHop(int32_t piece, bool back, Hop* h) const {
+    const auto& p = timed->pieces()[static_cast<size_t>(piece)];
+    if ((p.dirs & (back ? 2 : 1)) == 0) return false;
+    h->piece = piece;
+    h->back = back;
+    h->cost = p.costMs;
+    h->enter = (back ? p.cutB : p.cutA) ? 0 : back ? p.nodes.back() : p.nodes.front();
+    h->leave = (back ? p.cutA : p.cutB) ? 0 : back ? p.nodes.front() : p.nodes.back();
+    if (h->enter)
+      for (const Snap& s : doorAt(h->enter, back ? p.points.back() : p.points.front()).in)
+        if (timed->allowed(h->enter, way(segmentOf(s.state)), p.way)) h->in.push_back(s);
+    if (h->leave)
+      for (const Snap& s : doorAt(h->leave, back ? p.points.front() : p.points.back()).out)
+        if (timed->allowed(h->leave, p.way, way(segmentOf(s.state)))) h->out.push_back(s);
+    return true;
+  }
+
+  bool follows(const Hop& a, const Hop& b) const {
+    return a.piece >= 0 && b.piece >= 0 && a.piece != b.piece && a.leave != 0 && a.leave == b.enter && timed->allowed(a.leave, wayOf(a), wayOf(b));
+  }
+
+  static int64_t across(const Found& a, const Found& b) {
+    int64_t best = kNoWay;
+    const bool less = a.forward.labels.size() < b.backward.labels.size();
+    const auto &few = less ? a.forward.labels : b.backward.labels, &many = less ? b.backward.labels : a.forward.labels;
+    for (const auto& [state, l] : few)
+      if (const auto it = many.find(state); it != many.end() && l.distance + it->second.distance >= 0) best = std::min(best, l.distance + it->second.distance);
+    return best;
+  }
+  const Found& from(Hop& h, int32_t avoid) const {
+    if (!h.reaches) h.fwd = search(h.out, {}, avoid, 1.0), h.reaches = true;
+    return h.fwd;
+  }
+  const Found& into(Hop& h, int32_t avoid) const {
+    if (!h.reached) h.bwd = search({}, h.in, avoid, 1.0), h.reached = true;
+    return h.bwd;
+  }
+
+  // The most that going through this group can save against the way round it, were it all open. Worked out once.
+  int64_t gainOf(int g) const {
+    {
+      std::lock_guard<std::mutex> l(gainMutex);
+      if (const auto it = gains.find(g); it != gains.end()) return it->second;
+    }
+    std::vector<Hop> hops;
+    for (const int32_t p : timed->group(g))
+      for (const bool back : {false, true}) {
+        Hop h;
+        if (wholeHop(p, back, &h)) hops.push_back(std::move(h));
+      }
+    int64_t gain = 0;
+    const int32_t avoid = kPrivate | kGate;
+    for (size_t i = 0; i < hops.size(); ++i) {
+      if (hops[i].in.empty()) continue;
+      std::vector<int64_t> d(hops.size(), kNoWay);
+      std::priority_queue<std::pair<int64_t, size_t>, std::vector<std::pair<int64_t, size_t>>, std::greater<>> queue;
+      queue.push({d[i] = hops[i].cost + 2 * kDoorMs, i});
+      while (!queue.empty()) {
+        const auto [c, k] = queue.top();
+        queue.pop();
+        if (c > d[k]) continue;
+        if (!hops[k].out.empty() && hops[k].leave != hops[i].enter) {
+          // From the one place to the other by the core: `in` ends where it starts.
+          std::vector<Snap> a = doorAt(hops[i].enter, hops[i].in.front().place).out, b = doorAt(hops[k].leave, hops[k].out.front().place).in;
+          const Found round = a.empty() || b.empty() ? Found() : search(a, b, avoid, 1.0);
+          gain = std::max(gain, round.bestState < 0 ? int64_t{3'600'000} : round.best - c);
+        }
+        for (size_t n = 0; n < hops.size(); ++n)
+          if (follows(hops[k], hops[n]) && c + hops[n].cost < d[n]) queue.push({d[n] = c + hops[n].cost, n});
+      }
+    }
+    std::lock_guard<std::mutex> l(gainMutex);
+    return gains[g] = gain;
+  }
+
+  // The time in which the car could be there, after `soon` and before `late` seconds of plain driving time.
+  bool openFor(int hours, const RouteOptions& o, double soon, double late) const {
+    return timed->hours(hours).open(o.departUtcS + static_cast<int64_t>(soon * 0.9) - 60, o.departUtcS + static_cast<int64_t>(late * 2.0) + 300);
+  }
+
+  // The ways out of a place on the route where it joins or leaves one of them, for the directions.
+  void junctionAt(Route& r, int at, int64_t node) const {
+    const size_t i = static_cast<size_t>(at);
+    if (at <= 0 || i + 1 >= r.points.size()) return;
+    const LatLon p = r.points[i];
+    const double back = bearingDeg(p, r.points[i - 1]), taken = bearingDeg(p, r.points[i + 1]);
+    std::vector<RouteExit> ways;
+    auto add = [&](int64_t w, const std::function<LatLon(size_t)>& next, size_t n, bool accessOnly) {
+      LatLon to = next(1);
+      double gone = distanceM(p, to);
+      for (size_t k = 2; k < n && gone < 25.0; ++k) {
+        const LatLon q = next(k);
+        const double leg = distanceM(to, q), f = leg > 0 ? std::min(1.0, (25.0 - gone) / leg) : 1.0;
+        gone += leg;
+        to = {to.lat + (q.lat - to.lat) * f, to.lon + (q.lon - to.lon) * f};
+      }
+      const double first = bearingDeg(p, next(1));
+      if ((w == r.ways[i] && bearingDiffDeg(first, taken) < 1.0) || (w == r.ways[i - 1] && bearingDiffDeg(first, back) < 1.0)) return;
+      ways.push_back({w, bearingDeg(p, to), accessOnly});
+    };
+    for (const Snap& s : doorAt(node, p).out) {
+      const size_t left = static_cast<size_t>(length(segmentOf(s.state)) - s.k);
+      add(way(segmentOf(s.state)), [&](size_t k) { return point(pointOf(s.state, s.k + static_cast<int32_t>(k))); }, left, false);
+    }
+    for (const int32_t t : timed->at(node)) {
+      const auto& t0 = timed->pieces()[static_cast<size_t>(t)];
+      const size_t n = t0.points.size();
+      if (t0.nodes.front() == node && (t0.dirs & 1)) add(t0.way, [&](size_t k) { return t0.points[k]; }, n, false);
+      if (t0.nodes.back() == node && (t0.dirs & 2)) add(t0.way, [&](size_t k) { return t0.points[n - 1 - k]; }, n, false);
+    }
+    r.exits[at] = ways;
+    r.choices[at] = static_cast<int>(ways.size()) + 1;
+  }
+
+  Route pieceRoute(const Hop& h) const {
+    const auto& p = timed->pieces()[static_cast<size_t>(h.piece)];
+    Route r;
+    const size_t n = p.points.size();
+    const double total = p.alongM.back(), a = h.from * total, b = h.to * total;
+    auto at = [&](size_t k) { return h.back ? total - p.alongM[n - 1 - k] : p.alongM[k]; };
+    auto place = [&](size_t k) { return p.points[h.back ? n - 1 - k : k]; };
+    auto between = [&](double m) {
+      size_t k = 1;
+      while (k + 1 < n && at(k) < m) ++k;
+      const double f = at(k) > at(k - 1) ? std::clamp((m - at(k - 1)) / (at(k) - at(k - 1)), 0.0, 1.0) : 0.0;
+      return LatLon{place(k - 1).lat + (place(k).lat - place(k - 1).lat) * f, place(k - 1).lon + (place(k).lon - place(k - 1).lon) * f};
+    };
+    const double each = total > 0 ? p.realMs / 1000.0 / total : 0.0;
+    auto put = [&](LatLon q, int64_t node, double m) {
+      if (!r.points.empty()) r.ways.push_back(p.way);
+      r.points.push_back(q);
+      r.nodeIds.push_back(node);
+      r.elapsedS.push_back((m - a) * each);
+    };
+    for (size_t k = 0; k < n; ++k) {
+      const double m = at(k);
+      if (m < a - 0.01 || m > b + 0.01) continue;
+      if (r.points.empty() && m > a + 0.01) put(between(a), 0, a);
+      put(place(k), p.nodes[h.back ? n - 1 - k : k], m);
+    }
+    if (r.points.empty()) put(between(a), 0, a);
+    if (r.elapsedS.back() < (b - a) * each - 1e-6 || r.points.size() < 2) put(between(b), 0, b);
+    r.metres = b - a;
+    r.seconds = (b - a) * each;
+    return r;
+  }
+
+  // A trip that goes over them where that is quicker, or that starts or ends on one. Empty: as without them.
+  // `usual` is the way without, and `usualCost` what it costs.
+  std::optional<Route> timedRoute(LatLon origin, LatLon to, const RouteOptions& o, const Found& f, const Route& usual, int64_t usualCost, int32_t avoid) const {
+    const TimedRoads& t = *timed;
+    avoid |= kGate;
+    const bool haveLive = o.live && o.live->core == this;
+    // The pieces to think of, and the time the car would be there.
+    std::vector<Hop> hops;
+    auto offer = [&](Hop h) { hops.push_back(std::move(h)); };
+    auto usable = [&](const TimedRoads::Piece& p) { return (p.avoid & avoid) == 0 && !(haveLive && o.live->shutWays.count(p.way)); };
+    // Nearer to the place asked for than any other road?
+    struct OnOne { int32_t piece = -1; double at = 0, off = 1e9; };
+    auto nearest = [&](LatLon p, double nearerThan) {
+      OnOne best;
+      best.off = std::min(kSnapRadiusM, nearerThan - 3.0);
+      for (const int32_t k : t.near(p, std::max(0.0, best.off))) {
+        const auto& x = t.pieces()[static_cast<size_t>(k)];
+        if (!usable(x) || x.alongM.back() <= 0) continue;
+        for (size_t i = 1; i < x.points.size(); ++i) {
+          const auto q = projectOntoSegment(p, x.points[i - 1], x.points[i]);
+          if (q.distanceM >= best.off) continue;
+          best = {k, (x.alongM[i - 1] + q.fraction * (x.alongM[i] - x.alongM[i - 1])) / x.alongM.back(), q.distanceM};
+        }
+      }
+      return best;
+    };
+    const OnOne first = nearest(origin, dist(origin, usual.points.front())), last = nearest(to, dist(to, usual.points.back()));
+    if (first.piece >= 0 && first.piece == last.piece) return std::nullopt;
+    std::unordered_map<int, double> groups;  // and when
+    if (first.piece >= 0) groups[t.pieces()[static_cast<size_t>(first.piece)].group] = 0.0;
+    if (last.piece >= 0) groups[t.pieces()[static_cast<size_t>(last.piece)].group] = usual.seconds;
+    std::unordered_map<int32_t, std::pair<double, double>> by;  // pieces beside the way: how far off, and when
+    std::vector<std::pair<int, double>> turnsBy;
+    double since = 1e9;
+    for (size_t i = 0; i < usual.points.size(); ++i) {
+      if (i > 0) since += dist(usual.points[i - 1], usual.points[i]);
+      if (since < 300.0 && i + 1 < usual.points.size()) continue;
+      since = 0;
+      for (const int32_t k : t.near(usual.points[i], 1000.0)) {
+        const auto& p = t.pieces()[static_cast<size_t>(k)];
+        const double off = std::min(dist(usual.points[i], p.points.front()), dist(usual.points[i], p.points.back()));
+        const auto [it, fresh] = by.try_emplace(k, std::pair{off, usual.elapsedS[i]});
+        if (!fresh && off < it->second.first) it->second = {off, usual.elapsedS[i]};
+      }
+    }
+    std::unordered_map<int, std::pair<double, double>> beside;
+    for (const auto& [k, x] : by) {
+      const auto [it, fresh] = beside.try_emplace(t.pieces()[static_cast<size_t>(k)].group, x);
+      if (!fresh && x.first < it->second.first) it->second = x;
+    }
+    for (const auto& [g, x] : beside) {
+      if (groups.count(g)) continue;
+      // Is any of it open then at all?
+      bool some = false;
+      for (const int32_t k : t.group(g)) some |= usable(t.pieces()[static_cast<size_t>(k)]) && openFor(t.pieces()[static_cast<size_t>(k)].hours, o, x.second, x.second);
+      if (!some) continue;
+      const int64_t gain = gainOf(g);
+      // It must save what it takes to get to it from the usual way.
+      if (gain < 5000 || std::max(0.0, x.first - 300.0) / 31.0 * 1000 > static_cast<double>(gain)) continue;
+      groups[g] = x.second;
+    }
+    for (size_t i = 0; i < t.turns().size(); ++i) {
+      const auto& x = t.turns()[i];
+      size_t best = 0;
+      double off = 400.0;
+      // (There are a few dozen in the country.)
+      for (size_t k = 0; k < usual.points.size(); ++k)
+        if (std::fabs(usual.points[k].lat - x.place.lat) > 0.0037) continue;  // 400 m: nearly all of them, without the sum
+        else if (const double d = dist(usual.points[k], x.place); d < off) off = d, best = k;
+      if (off >= 400.0 || !openFor(x.hours, o, usual.elapsedS[best], usual.elapsedS[best])) continue;
+      Hop h;
+      h.turn = static_cast<int32_t>(i);
+      h.cost = kDoorMs;
+      h.enter = h.leave = x.node;
+      const Door door = doorAt(x.node, x.place);
+      for (const Snap& s : door.in)
+        if (way(segmentOf(s.state)) == x.from) h.in.push_back(s);
+      for (const Snap& s : door.out)
+        if (way(segmentOf(s.state)) == x.to) h.out.push_back(s);
+      if (!h.in.empty() && !h.out.empty()) offer(std::move(h));
+    }
+    if (groups.empty() && hops.empty()) return std::nullopt;
+    for (const auto& [g, when] : groups)
+      for (const int32_t k : t.group(g)) {
+        const auto& p = t.pieces()[static_cast<size_t>(k)];
+        if (!usable(p)) continue;
+        const bool ends = (first.piece >= 0 && t.pieces()[static_cast<size_t>(first.piece)].group == g) || (last.piece >= 0 && t.pieces()[static_cast<size_t>(last.piece)].group == g);
+        if (!openFor(p.hours, o, when, when) && !(ends && p.endsThere)) continue;
+        for (const bool back : {false, true}) {
+          Hop h;
+          if (!wholeHop(k, back, &h)) continue;
+          if (k == first.piece) {
+            Hop a = h;
+            a.from = back ? 1 - first.at : first.at;
+            a.cost = static_cast<int64_t>(static_cast<double>(a.cost) * (1 - a.from));
+            a.enter = 0;
+            a.in.clear();
+            offer(std::move(a));
+          }
+          if (k == last.piece) {
+            Hop b = h;
+            b.to = back ? 1 - last.at : last.at;
+            b.cost = static_cast<int64_t>(static_cast<double>(b.cost) * b.to);
+            b.leave = 0;
+            b.out.clear();
+            offer(std::move(b));
+          }
+          offer(std::move(h));
+        }
+      }
+    if (hops.empty() || hops.size() > 300) return std::nullopt;
+
+    std::vector<Snap> a, b;
+    for (const auto& [s, snap] : f.starts)
+      if (s < segmentCount * 2) a.push_back(snap);
+    for (const auto& [s, snap] : f.ends)
+      if (s < segmentCount * 2) b.push_back(snap);
+    Hop begin, finish;
+    begin.out = a;
+    finish.in = b;
+
+    std::vector<char> refused(hops.size(), 0);
+    for (int attempt = 0; attempt < 12; ++attempt) {
+      bool startsOn = false, endsOn = false;
+      for (size_t i = 0; i < hops.size(); ++i)
+        if (!refused[i]) startsOn |= hops[i].from > 0, endsOn |= hops[i].to < 1;
+      std::vector<int64_t> d(hops.size(), kNoWay);
+      std::vector<int> before(hops.size(), -1);
+      std::vector<char> direct(hops.size(), 0), done(hops.size(), 0);
+      for (size_t i = 0; i < hops.size(); ++i) {
+        if (refused[i]) continue;
+        if (hops[i].from > 0) d[i] = hops[i].cost;  // the trip starts on it
+        else if (!startsOn && !hops[i].in.empty())
+          if (const int64_t c = across(from(begin, avoid), into(hops[i], avoid)); c < kNoWay) d[i] = c + hops[i].cost + kDoorMs;
+      }
+      int64_t best = kNoWay;
+      int end = -1;
+      for (;;) {
+        size_t i = hops.size();
+        for (size_t k = 0; k < hops.size(); ++k)
+          if (!done[k] && d[k] < kNoWay && (i == hops.size() || d[k] < d[i])) i = k;
+        if (i == hops.size() || d[i] >= best) break;
+        done[i] = 1;
+        if (hops[i].to < 1) {
+          best = d[i], end = static_cast<int>(i);
+          break;
+        }
+        if (!endsOn && !hops[i].out.empty())
+          if (const int64_t c = across(from(hops[i], avoid), into(finish, avoid)); c < kNoWay && d[i] + c + kDoorMs < best) best = d[i] + c + kDoorMs, end = static_cast<int>(i);
+        for (size_t k = 0; k < hops.size(); ++k) {
+          if (done[k] || refused[k] || hops[k].from > 0) continue;
+          if (follows(hops[i], hops[k])) {
+            if (const int64_t c = d[i] + hops[k].cost; c < d[k]) d[k] = c, before[k] = static_cast<int>(i), direct[k] = 1;
+          } else if (!hops[i].out.empty() && !hops[k].in.empty() && hops[i].leave != hops[k].enter) {
+            if (hops[i].piece >= 0 && hops[k].piece >= 0 && hops[i].piece == hops[k].piece) continue;
+            if (const int64_t c = across(from(hops[i], avoid), into(hops[k], avoid)); c < kNoWay && d[i] + c + hops[k].cost + 2 * kDoorMs < d[k])
+              d[k] = d[i] + c + hops[k].cost + 2 * kDoorMs, before[k] = static_cast<int>(i), direct[k] = 0;
+          }
+        }
+      }
+      if (end < 0) return std::nullopt;
+      const bool must = startsOn || endsOn;
+      if (!must && best >= usualCost - 5000) return std::nullopt;
+
+      std::vector<int> path;
+      for (int k = end; k >= 0; k = before[static_cast<size_t>(k)]) path.push_back(k);
+      std::reverse(path.begin(), path.end());
+      // Which of them the trip may use whatever the time, as it starts or ends there.
+      std::vector<char> free(path.size(), 0);
+      if (hops[static_cast<size_t>(path.front())].from > 0)
+        for (size_t k = 0; k < path.size() && (k == 0 || direct[static_cast<size_t>(path[k])]); ++k) {
+          if (!t.pieces()[static_cast<size_t>(hops[static_cast<size_t>(path[k])].piece)].endsThere) break;
+          free[k] = 1;
+        }
+      if (hops[static_cast<size_t>(path.back())].to < 1)
+        for (size_t k = path.size(); k-- > 0;) {
+          if (!t.pieces()[static_cast<size_t>(hops[static_cast<size_t>(path[k])].piece)].endsThere) break;
+          free[k] = 1;
+          if (!direct[static_cast<size_t>(path[k])]) break;
+        }
+
+      Route r;
+      int64_t cost = 0;
+      bool bad = false;
+      auto leg = [&](const std::vector<Snap>& x, const std::vector<Snap>& y) {
+        const Found g = search(x, y, avoid, 1.0);
+        if (g.bestState < 0) return false;
+        const auto states = statesOf(g, g.bestState);
+        Route part = build(g, states);
+        if (haveLive) {
+          priceLive(part, states, *o.live);
+          for (size_t i = 1; i < states.size(); ++i) cost += extraMs(*o.live, states[i]);
+        }
+        cost += g.best + kDoorMs;
+        r = joinRoutes(r, part);
+        return !part.closed;
+      };
+      std::vector<std::pair<int, int64_t>> doors;
+      auto door = [&](int64_t node) { doors.push_back({static_cast<int>(r.points.size()) - 1, node}); };
+      for (size_t k = 0; k < path.size() && !bad; ++k) {
+        Hop& h = hops[static_cast<size_t>(path[k])];
+        if (k > 0 ? !direct[static_cast<size_t>(path[k])] : !(h.from > 0)) {
+          bad = !leg(k > 0 ? hops[static_cast<size_t>(path[k - 1])].out : a, h.in);
+          if (bad) break;
+        }
+        if (h.enter && r.points.size() > 1) door(h.enter);
+        const double soon = r.seconds;
+        const int fromPoint = std::max(0, static_cast<int>(r.points.size()) - 1);
+        cost += h.cost;
+        if (h.piece >= 0) r = joinRoutes(r, pieceRoute(h));
+        const int hours = h.piece >= 0 ? t.pieces()[static_cast<size_t>(h.piece)].hours : t.turns()[static_cast<size_t>(h.turn)].hours;
+        if (!free[k] && !openFor(hours, o, soon, r.seconds)) {
+          refused[static_cast<size_t>(path[k])] = 1;
+          bad = true;
+          break;
+        }
+        r.timed.push_back({fromPoint, static_cast<int>(r.points.size()) - 1, hours, free[k] != 0});
+        if (h.piece >= 0 && h.leave && k + 1 == path.size()) door(h.leave);
+        else if (h.piece >= 0 && h.leave && !direct[static_cast<size_t>(path[k + 1])]) door(h.leave);
+        if (k + 1 == path.size() && h.to >= 1) bad = !leg(h.out, b);
+      }
+      if (bad) {
+        if (std::any_of(path.begin(), path.end(), [&](int k) { return refused[static_cast<size_t>(k)] != 0; })) continue;
+        return std::nullopt;
+      }
+      if (r.points.size() < 2 || (must ? cost > usualCost + 900'000 : cost >= usualCost - 5000)) return std::nullopt;
+      for (const auto& [at, node] : doors) junctionAt(r, at, node);
+      return r;
+    }
+    return std::nullopt;
   }
 
   static int32_t avoidMask(const RouteOptions& o) {
@@ -1149,12 +1596,15 @@ struct RoutingCore::Impl {
       }
     }
     std::vector<Route> out;
+    int64_t bestCost = f.best;
     const auto bestStates = statesOf(f, f.bestState);
     out.push_back(build(f, bestStates));
     if (o.live && !o.live->empty() && o.live->core == this) {
       priceLive(out.back(), bestStates, *o.live);
+      for (size_t i = 1; i < bestStates.size(); ++i) bestCost += extraMs(*o.live, bestStates[i]);
       const LivePath quick = around(f, bestStates, *o.live, avoid, false, o.liveEffort, nullptr);
       if (!quick.states.empty()) {
+        bestCost = std::min(bestCost, quick.cost);
         Route r = build(f, quick.states);
         r.settled += quick.settled;
         priceLive(r, quick.states, *o.live);
@@ -1163,11 +1613,94 @@ struct RoutingCore::Impl {
       if (o.wanted == 1) out.resize(1);
     }
     if (o.wanted > 1) alternatives(f, bestStates, o.wanted, out, o.live.get());
+    if (timed && o.departUtcS > 0)
+      if (auto r = timedRoute(from, to, o, f, out.front(), bestCost, avoid)) {
+        out.insert(out.begin(), std::move(*r));
+        if (static_cast<int>(out.size()) > std::max(1, o.wanted)) out.pop_back();
+      }
     for (Route& r : out) {
       r.startShortM = dist(from, r.points.front());
       r.endShortM = dist(to, r.points.back());
     }
     return out;
+  }
+
+  // A plain search of every move and every road that is open only at times, by the same rules of when one may be used, to set
+  // timedRoute against: seconds of driving, or -1. Only for short trips.
+  double plainTimed(const Route& usual, const Found& f, const RouteOptions& o, int32_t avoid) const {
+    struct At { int32_t hop; double done; };
+    std::vector<Hop> hops;
+    std::unordered_map<int32_t, std::vector<At>> on;  // from a state, part way along it, on to a hop
+    const LatLon mid = usual.points[usual.points.size() / 2];
+    const double reach = std::max(3000.0, usual.metres);
+    for (size_t k = 0; k < timed->pieces().size(); ++k)
+      for (const bool back : {false, true}) {
+        Hop h;
+        const auto& p = timed->pieces()[k];
+        if (dist(p.points.front(), mid) > reach || (p.avoid & avoid) != 0 || !wholeHop(static_cast<int32_t>(k), back, &h)) continue;
+        hops.push_back(std::move(h));
+      }
+    for (size_t i = 0; i < timed->turns().size(); ++i) {
+      const auto& x = timed->turns()[i];
+      if (dist(x.place, mid) > reach) continue;
+      Hop h;
+      h.turn = static_cast<int32_t>(i);
+      h.cost = 0;
+      const Door door = doorAt(x.node, x.place);
+      for (const Snap& s : door.in) if (way(segmentOf(s.state)) == x.from) h.in.push_back(s);
+      for (const Snap& s : door.out) if (way(segmentOf(s.state)) == x.to) h.out.push_back(s);
+      hops.push_back(std::move(h));
+    }
+    for (size_t i = 0; i < hops.size(); ++i)
+      for (const Snap& s : hops[i].in) on[s.state].push_back({static_cast<int32_t>(i), s.done});
+    // Labels are for the end of a state, or (below -1) of a hop.
+    std::unordered_map<int32_t, std::pair<int64_t, double>> label;
+    std::priority_queue<std::tuple<int64_t, double, int32_t>, std::vector<std::tuple<int64_t, double, int32_t>>, std::greater<>> queue;
+    auto put = [&](int32_t s, int64_t c, double sec) {
+      const auto it = label.find(s);
+      if (it != label.end() && it->second.first <= c) return;
+      label[s] = {c, sec};
+      queue.push({c, sec, s});
+    };
+    int64_t best = kNoWay;
+    double bestS = -1;
+    std::unordered_map<int32_t, Snap> goals;
+    for (const auto& [s, snap] : f.ends) goals[s] = snap;
+    for (const auto& [s, snap] : f.starts)
+      if (!isPrivate(s)) put(s, leftOf(snap), realMs(segmentOf(s)) / 1000.0 * (1 - snap.done));
+    std::unordered_map<int32_t, double> startDone;
+    for (const auto& [s, snap] : f.starts) startDone[s] = snap.done;
+    while (!queue.empty()) {
+      const auto [c, sec, s] = queue.top();
+      queue.pop();
+      if (c - 3'600'000 > best) break;
+      if (c > label[s].first) continue;
+      if (s < -1) {
+        const Hop& h = hops[static_cast<size_t>(-2 - s)];
+        for (const Snap& x : h.out) put(x.state, c + leftOf(x) + kDoorMs, sec + realMs(segmentOf(x.state)) / 1000.0 * (1 - x.done));
+        for (size_t k = 0; k < hops.size(); ++k)
+          if (follows(h, hops[k])) {
+            const double all = timed->pieces()[static_cast<size_t>(hops[k].piece)].realMs / 1000.0;
+            if (openFor(timed->pieces()[static_cast<size_t>(hops[k].piece)].hours, o, sec, sec + all)) put(-2 - static_cast<int32_t>(k), c + hops[k].cost, sec + all);
+          }
+        continue;
+      }
+      const int32_t b = base(s);
+      if (const auto g = goals.find(b); g != goals.end())
+        if (const int64_t total = c - leftOf(g->second); total < best && total >= 0) best = total, bestS = sec - realMs(segmentOf(s)) / 1000.0 * (1 - g->second.done);
+      const auto begun = startDone.find(s);
+      if (const auto it = on.find(b); it != on.end())
+        for (const At& x : it->second) {
+          if (begun != startDone.end() && x.done < begun->second) continue;
+          const Hop& h = hops[static_cast<size_t>(x.hop)];
+          const double soon = sec - realMs(segmentOf(s)) / 1000.0 * (1 - x.done), all = h.piece >= 0 ? timed->pieces()[static_cast<size_t>(h.piece)].realMs / 1000.0 : 0.0;
+          const int hours = h.piece >= 0 ? timed->pieces()[static_cast<size_t>(h.piece)].hours : timed->turns()[static_cast<size_t>(h.turn)].hours;
+          if (openFor(hours, o, soon, soon + all)) put(-2 - x.hop, c - javaRound(cost(segmentOf(s)) * (1 - x.done)) + h.cost + kDoorMs, soon + all);
+        }
+      for (int32_t i = i32(moveFirst, s), e = i32(moveFirst, int64_t(s) + 1); i < e; ++i)
+        if (const int32_t next = moveTo(i); (avoidFlags(segmentOf(next)) & avoid) == 0) put(next, c + moveMs(i), sec + realMs(segmentOf(next)) / 1000.0);
+    }
+    return bestS;
   }
 
   Check check(LatLon from, LatLon to, const RouteOptions& o) const {
@@ -1333,6 +1866,23 @@ std::vector<Route> RoutingCore::routes(LatLon from, LatLon to, const RouteOption
   return impl_->routes(from, to, options);
 }
 
+void RoutingCore::setTimed(std::shared_ptr<const TimedRoads> timed) { impl_->timed = std::move(timed); }
+const TimedRoads* RoutingCore::timed() const { return impl_->timed.get(); }
+
+bool RoutingCore::timedOpen(const Route& r, const std::vector<double>& elapsedS, int fromPoint, int64_t nowUtcS, double lateS) const {
+  if (r.timed.empty()) return true;
+  if (!impl_->timed || elapsedS.size() != r.points.size() || fromPoint < 0 || static_cast<size_t>(fromPoint) >= elapsedS.size()) return false;
+  for (const TimedStretch& t : r.timed) {
+    if (t.free || t.toPoint <= fromPoint) continue;
+    const double soon = std::max(0.0, elapsedS[static_cast<size_t>(std::max(t.fromPoint, fromPoint))] - elapsedS[static_cast<size_t>(fromPoint)]);
+    const double late = elapsedS[static_cast<size_t>(t.toPoint)] - elapsedS[static_cast<size_t>(fromPoint)];
+    // The car is on it already: it leaves by the quickest way, whatever the time.
+    if (t.fromPoint <= fromPoint) continue;
+    if (!impl_->timed->hours(t.hours).open(nowUtcS + static_cast<int64_t>(soon * 0.95) - 30, nowUtcS + static_cast<int64_t>(late * 1.15 + lateS) + 120)) return false;
+  }
+  return true;
+}
+
 std::shared_ptr<const LiveRoads> RoutingCore::liveRoads(const std::vector<LiveLine>& lines) const {
   return impl_->liveRoads(lines);
 }
@@ -1414,6 +1964,24 @@ RoutingCore::LiveCheck RoutingCore::checkLive(LatLon from, LatLon to, const Rout
   r.quick = quick.cost >= 0 ? quick.cost : r.usual;
   r.plain = plain.cost;
   r.settled = quick.settled;
+  return r;
+}
+
+RoutingCore::TimedCheck RoutingCore::checkTimed(LatLon from, LatLon to, const RouteOptions& o) const {
+  const Impl& m = *impl_;
+  TimedCheck r;
+  if (!m.timed || o.departUtcS <= 0) return r;
+  const int32_t avoid = Impl::avoidMask(o) | kPrivate | kGate;
+  const auto starts = m.preferPublic(m.near(from, true, avoid & ~kPrivate)), ends = m.preferPublic(m.near(to, false, avoid & ~kPrivate));
+  const auto f = m.search(m.at(starts, starts[0]), m.at(ends, ends[0]), avoid, 1.0);
+  if (f.bestState < 0) return r;
+  const Route usual = m.build(f, m.statesOf(f, f.bestState));
+  r.usualS = usual.seconds;
+  // As if the trip ended on the usual roads: what is asked here is the way between.
+  const auto own = m.timedRoute(usual.points.front(), usual.points.back(), o, f, usual, f.best, avoid);
+  r.quickS = own ? own->seconds : usual.seconds;
+  r.through = own ? static_cast<int>(own->timed.size()) : 0;
+  r.plainS = m.plainTimed(usual, f, o, avoid);
   return r;
 }
 
@@ -1541,6 +2109,10 @@ Route joinRoutes(const Route& a, const Route& b) {
   r.endShortM = b.endShortM;
   r.liveDelayS = a.liveDelayS + b.liveDelayS;
   r.closed = a.closed || b.closed;
+  for (TimedStretch t : b.timed) {
+    t.fromPoint += offset, t.toPoint += offset;
+    r.timed.push_back(t);
+  }
   return r;
 }
 

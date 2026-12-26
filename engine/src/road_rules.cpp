@@ -277,6 +277,10 @@ std::shared_ptr<const LiveRoads> RoadRules::roads(const Vehicle& v, LatLon from,
     int32_t& have = out->ruleMs[state];
     have = std::max(have, ms);
   };
+  // The roads that are open only at times are not in the map proper: which of them this vehicle must keep off.
+  if (core_->timed())
+    for (const Rule& r : rules_)
+      if (applies(r, v) && (r.hours.always() || (r.classes & Vehicle::Car) == 0) && core_->timed()->has(r.way)) out->shutWays.insert(r.way);
   for (const auto& [piece, index] : bound_) {
     const Rule& r = rules_[static_cast<size_t>(index)];
     if ((r.classes & v.kind) == 0) continue;
@@ -308,7 +312,7 @@ std::shared_ptr<const LiveRoads> RoadRules::roads(const Vehicle& v, LatLon from,
     if (!zone.hours.within(minute + static_cast<int>(d / 27.0 / 60.0), minute + static_cast<int>(d * 1.6 / 11.0 / 60.0) + 5)) continue;
     for (const int32_t s : gates_[z]) put(s, banned ? kNeverMs : kIntoZoneMs);
   }
-  return out->ruleMs.empty() ? nullptr : out;
+  return out->ruleMs.empty() && out->shutWays.empty() ? nullptr : out;
 }
 
 std::vector<RoadRules::Charge> RoadRules::charges(const Route& r, const Vehicle& v, int minute, int day) const {
@@ -358,10 +362,11 @@ std::vector<RoadRules::Passed> RoadRules::passed(const Route& r, const Vehicle& 
 }
 
 std::shared_ptr<const LiveRoads> together(std::shared_ptr<const LiveRoads> live, std::shared_ptr<const LiveRoads> rules) {
-  if (!rules || rules->ruleMs.empty()) return live;
-  if (!live || live->extraMs.empty() || live->core != rules->core) return rules;
+  if (!rules || (rules->ruleMs.empty() && rules->shutWays.empty())) return live;
+  if (!live || (live->extraMs.empty() && live->shutWays.empty()) || live->core != rules->core) return rules;
   auto out = std::make_shared<LiveRoads>(*live);
   out->ruleMs = rules->ruleMs;
+  out->shutWays.insert(rules->shutWays.begin(), rules->shutWays.end());
   return out;
 }
 

@@ -15,6 +15,7 @@
 //    step after it if that comes straight after ("..., then turn right").
 // Never after the junction, and never two prompts on top of each other.
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -127,6 +128,8 @@ class Navigator {
   void setCameraWarnings(bool on) { cfg_.warnCameras = on; }
   // What the arrival time allows for (trip_time.hpp).
   void setConditions(const TripConditions& c);
+  // The time now (UTC seconds): with it, roads that are shut at set times are used when they are open. Without, never.
+  void setClock(std::function<int64_t()> clock) { clock_ = std::move(clock); }
   // Live trouble on the current route (layIncidents); replaces the last list. A new route drops it.
   void setIncidents(std::vector<RouteIncident> list) { incidents_ = std::move(list); }
   // Live delays on the current route (layDelays); none: not known. A new route drops them.
@@ -164,6 +167,7 @@ class Navigator {
   std::optional<Route> turningRound(LatLon from, const RouteOptions& o, const Route& on) const;
   void use(Route r);
   bool pastFirstTurn(LatLon from, const RouteOptions& o, double speedMps);
+  bool shutAhead(double alongM) const;
   void prompts(const GpsEstimate& est, NavState& s);
   void cameras(const GpsEstimate& est, NavState& s, double alongM);
   void limits(const GpsEstimate& est, NavState& s, double alongM);
@@ -180,6 +184,8 @@ class Navigator {
   const JunctionSource* junctions_ = nullptr;
   const Roadside* roadside_ = nullptr;
   TripConditions conditions_;
+  std::function<int64_t()> clock_;
+  double timedLookT_ = -1e9;  // when the times of the roads ahead were last looked at
   RouteOptions options_;
   std::shared_ptr<const LiveRoads> live_;
   std::optional<RouteDelays> delays_;
