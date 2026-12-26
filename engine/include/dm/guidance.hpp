@@ -163,10 +163,27 @@ struct SavedSection {
   bool contains(double along) const { return start >= 0 && along >= start && along < end; }
 };
 
+// The average-speed section the car is in: where it starts and ends on the route, and its limit (0: unknown, or not one
+// limit all the way).
+struct SectionSpan {
+  double start = -1, end = -1;
+  int limitMph = 0;
+};
+// From the road details and the zones: the whole run of road around `alongM`. start < 0: in none.
+SectionSpan sectionAt(const Guidance& g, double alongM);
+// The limit from `start` to `end`, 0 when it changes or is not known on a part of it.
+int steadyLimitMph(const Guidance& g, double start, double end);
+
+// The average since the start of a section. Distance is along the road and time is the GPS's own, so a gap in the signal does
+// not spoil it: it is right again with the first fix after. A new route or a jump does, and then it begins anew.
 struct SectionAverage {
-  double startM = 0, startT = 0, previousM = 0;
+  double startM = 0, startT = 0, previousM = 0, previousT = 0, zoneM = -1;
   bool active = false;
-  double sample(bool valid, double along, double time);
+  bool whole = false;    // measured from the start of the section; else only from where it could begin
+  bool waiting = false;  // no signal: the last figure is not up to date
+  // The average in mph, 0 while there is none to give. `fix`: the place is from the GPS, not guessed.
+  double sample(bool inside, double along, double time, bool fix = true, double zoneStartM = -1);
+  void stop() { active = whole = waiting = false; }
 };
 
 // Only the first transition within 200 m, never across an unknown section.

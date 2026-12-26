@@ -306,6 +306,45 @@ TEST(lane_advice_and_average_section) {
   CHECK_EQ(tracker.sample(true, 10, 55), 0.0);
 }
 
+TEST(average_section_through_a_gap_and_after_a_new_route) {
+  dm::SectionAverage a;
+  a.sample(true, 1010, 100, true, 1000);
+  CHECK(a.whole);
+  CHECK_NEAR(a.sample(true, 1410, 120, true, 1000) * 0.44704, 20, 0.01);
+  // A tunnel for 30 s: no figure, but the time and the road go on, and it is right again afterwards.
+  CHECK_EQ(a.sample(true, 1700, 130, false, 1000), 0.0);
+  CHECK(a.waiting && a.active);
+  CHECK_NEAR(a.sample(true, 1810, 150, true, 1000) * 0.44704, 16, 0.01);
+  CHECK(a.whole && !a.waiting);
+  // The place jumps (a new route, or it was another road): from here on it is only a part.
+  a.sample(true, 2600, 151, true, 1000);
+  CHECK(a.active && !a.whole);
+  CHECK_NEAR(a.sample(true, 2700, 161, true, 1000) * 0.44704, 10, 0.01);
+  // Another section starts: measured by itself.
+  a.sample(true, 5005, 260, true, 5000);
+  CHECK(a.whole);
+  // Joined halfway.
+  a.stop();
+  a.sample(true, 6000, 300, true, 5000);
+  CHECK(!a.whole);
+}
+
+TEST(average_section_runs_through_its_cameras) {
+  dm::Guidance g;
+  g.pointAtM = {0, 1000, 2000, 2040, 3000, 4000, 5000};
+  g.pieces.resize(6);
+  for (auto& p : g.pieces) p.speedLimitMph = 50;
+  for (int i : {1, 3, 5}) g.pieces[static_cast<size_t>(i)].averageZone = true;
+  const auto z = dm::sectionAt(g, 1500);
+  CHECK_NEAR(z.start, 1000, 0.1);
+  CHECK_NEAR(z.end, 3000, 0.1);
+  CHECK_EQ(z.limitMph, 50);
+  CHECK(dm::sectionAt(g, 3500).start < 0);
+  CHECK_NEAR(dm::sectionAt(g, 4500).start, 4000, 0.1);
+  g.pieces[3].speedLimitMph = 40;
+  CHECK_EQ(dm::sectionAt(g, 1500).limitMph, 0);
+}
+
 TEST(speed_limits_uk) {
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "70 mph"}, {"maxspeed:variable", "yes"}})), 0);
   CHECK_EQ(dm::speedLimitMph(dm::Tags({{"maxspeed", "30 mph;50 mph"}})), 0);

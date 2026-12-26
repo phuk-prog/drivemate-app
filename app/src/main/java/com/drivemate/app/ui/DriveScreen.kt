@@ -674,10 +674,24 @@ internal fun warningFor(s: Navigation.State): Warning? = when {
         Warning(RouteMarkers.CAMERA, cameraDistanceText(s.nextCameraM), urgent = true)
     s.lowerLimitMph > 0 -> Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph)
     s.bendKind > 0 -> Warning(0, turnDistanceText(s.bendInM), urgent = s.bendKind >= 3, bend = if (s.bendRight) s.bendKind else -s.bendKind)
-    s.sectionActive -> Warning(RouteMarkers.CAMERA, if (s.sectionMph > 0) "Average ${s.sectionMph.roundToInt()} mph" else "Measuring average…")
+    s.sectionActive -> Warning(RouteMarkers.CAMERA, sectionText(s), urgent = s.sectionLimitMph > 0 && s.sectionMph.roundToInt() > s.sectionLimitMph)
     s.trouble.isNotEmpty() && s.troubleInM >= 0 -> troubleWarning(s)
     s.humpsAhead > 0 && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
     else -> null
+}
+
+/**
+ * The average so far and how much of the section is left. "About" when it could not be measured from the start: the cameras saw more of
+ * it than the phone did. It is an estimate from GPS, never a promise.
+ */
+internal fun sectionText(s: Navigation.State): String {
+    val left = if (s.sectionLeftM > 0) " · ${turnDistanceText(s.sectionLeftM)} left" else ""
+    return when {
+        s.sectionWaiting -> "Average: no signal$left"
+        s.sectionMph <= 0 -> "Measuring average…"
+        s.sectionWhole -> "Average ${s.sectionMph.roundToInt()} mph$left"
+        else -> "Average about ${s.sectionMph.roundToInt()} mph$left"
+    }
 }
 
 private fun troubleWarning(s: Navigation.State): Warning {

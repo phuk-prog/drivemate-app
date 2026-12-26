@@ -70,6 +70,7 @@ fun SettingsScreen(
     musicAllowed: Boolean = true,
     onAllowMusic: () -> Unit = {},
     onTrySound: () -> Unit = {},
+    onReplay: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -209,7 +210,9 @@ fun SettingsScreen(
                     }
                 }
                 Text(mapLine, color = c.textMuted, fontSize = 13.sp)
-                Toggle("Record GPS while the app runs", v.recordDrives) { on -> onChange { it.copy(recordDrives = on) } }
+                Toggle("Record drives on this phone", v.recordDrives) { on -> onChange { it.copy(recordDrives = on) } }
+                Text("Where you were, what was shown and said, and how the phone did. Never sent anywhere. The last ten drives, for two weeks.", color = c.textMuted, fontSize = 13.sp)
+                TextButton(onClick = onReplay) { Text("Look at recorded drives", color = c.route, fontSize = 16.sp) }
                 val ctx = LocalContext.current
                 val latest = remember { TraceRecorder.latest(File(ctx.filesDir, TraceRecorder.DIR)) }
                 Text(if (latest == null) "No drive log yet." else "Latest: ${latest.name}", color = c.textMuted, fontSize = 13.sp)
@@ -372,7 +375,7 @@ private fun KeyRow(label: String, key: String, onSet: (String) -> Unit, test: su
 private fun shareTrace(context: Context, file: File) = shareFile(context, file, "text/csv", "Share drive log")
 
 /** Sends one file out through the system share sheet. */
-private fun shareFile(context: Context, file: File, mime: String, title: String) {
+internal fun shareFile(context: Context, file: File, mime: String, title: String) {
     val uri = FileProvider.getUriForFile(context, TraceRecorder.AUTHORITY, file)
     val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

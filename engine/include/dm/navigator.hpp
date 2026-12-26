@@ -62,6 +62,10 @@ struct NavState {
   double incidentInM = -1;     // to where the driver meets it
   double sectionMph = 0;
   bool sectionActive = false;
+  double sectionLeftM = 0;       // to the end of the section
+  int sectionLimitMph = 0;       // 0: unknown, or it changes on the way
+  bool sectionWhole = false;     // measured from the section's start, not from somewhere in it
+  bool sectionWaiting = false;   // no signal: no figure for now
   int stopsLeft = 0;           // stops still to be made
   double toStopM = -1.0, toStopS = -1.0;  // to the next of them, or -1
   double remainingM = 0.0;

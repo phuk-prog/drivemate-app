@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private val feed get() = app.feed
 
     /** Which screen shows when not driving. */
-    private enum class Screen { Home, Search, SetHome, SetWork, Preview, Settings, Nearby, Review }
+    private enum class Screen { Home, Search, SetHome, SetWork, Preview, Settings, Nearby, Review, Replay }
 
     /** Where to look for fuel, parking or charging, and what first. */
     private data class NearbyAt(val kind: NearbyKind, val lat: Double, val lon: Double, val title: String)
@@ -419,6 +419,10 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                    Screen.Replay -> com.drivemate.app.diagnostics.ReplayScreen(
+                        java.io.File(filesDir, com.drivemate.app.location.TraceRecorder.DIR),
+                        onShare = { com.drivemate.app.ui.shareFile(this@MainActivity, it, "application/json", "Share this drive") }, onBack = { screen = Screen.Settings },
+                    )
                     Screen.Review -> {
                         val all by app.reviews.all.collectAsState()
                         RoadReviewScreen(
@@ -468,6 +472,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Screen.Settings -> SettingsScreen(
+                        onReplay = { screen = Screen.Replay },
                         v = v, onChange = settings::update, offlineCard = offline,
                         mapsCard = {
                             val packs by mapPacks.ui.collectAsState()

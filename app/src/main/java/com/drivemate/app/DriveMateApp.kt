@@ -140,6 +140,8 @@ class DriveMateApp : Application() {
                 }
                 if (d != null) {
                     d.onEstimate(e, System.currentTimeMillis())
+                    driveLog.put(d.ui.value, e.lat, e.lon, st.rawAccuracyM ?: Double.NaN, com.drivemate.app.diagnostics.DriveLog.Phone(
+                        com.drivemate.app.map.FrameStats.fps, com.drivemate.app.map.FrameStats.worstMs, com.drivemate.app.map.Heat.level, battery()))
                     val n = d.ui.value.state
                     if (n != null && n.onRoute && !n.turnRound) {
                         // The step to do next, unless it is just "carry on" or the arrival.
@@ -167,6 +169,7 @@ class DriveMateApp : Application() {
         scope.launch {
             routing.drive.collect { d ->
                 gps.feelMotion(d != null)
+                if (d != null && settings.values.value.recordDrives) driveLog.start() else driveLog.stop()
                 trafficJob?.cancel()
                 keepJob?.cancel()
                 weatherJob?.cancel()
@@ -405,6 +408,11 @@ class DriveMateApp : Application() {
             delay(5_000)
         }
     }
+
+    /** What the app did during a drive, for looking at faults: only when recording is on, and only on this phone. */
+    private val driveLog by lazy { com.drivemate.app.diagnostics.DriveLog(File(filesDir, TraceRecorder.DIR)).also { log -> voice.asked = { log.event("Said: $it") } } }
+
+    private fun battery(): Int = getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: -1
 
     private var weatherJob: Job? = null
     @Volatile private var movedAt = 0L

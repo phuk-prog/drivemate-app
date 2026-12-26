@@ -580,17 +580,50 @@ void SavedSection::match(const Route& route, const Guidance& g) {
   end = b;
 }
 
-double SectionAverage::sample(bool valid, double along, double time) {
-  if (!valid || !std::isfinite(along) || !std::isfinite(time)) {
-    active = false;
+int steadyLimitMph(const Guidance& g, double start, double end) {
+  int limit = -1;
+  for (size_t i = 0; i < g.pieces.size() && i + 1 < g.pointAtM.size(); ++i) {
+    if (g.pointAtM[i + 1] <= start + 1.0 || g.pointAtM[i] >= end - 1.0) continue;
+    const int here = g.pieces[i].speedLimitMph;
+    if (here <= 0 || (limit > 0 && here != limit)) return 0;
+    limit = here;
+  }
+  return std::max(limit, 0);
+}
+
+SectionSpan sectionAt(const Guidance& g, double alongM) {
+  const size_t n = std::min(g.pieces.size(), g.pointAtM.size() - (g.pointAtM.empty() ? 0 : 1));
+  if (n == 0) return {};
+  const auto it = std::upper_bound(g.pointAtM.begin(), g.pointAtM.begin() + static_cast<std::ptrdiff_t>(n), alongM);
+  const size_t at = it == g.pointAtM.begin() ? 0 : static_cast<size_t>(it - g.pointAtM.begin()) - 1;
+  if (!g.pieces[at].averageZone) return {};
+  size_t a = at, b = at;
+  // One corridor of several cameras is one section, also when the map leaves a few yards out at a camera.
+  const double seam = 60.0;
+  for (size_t i = at; i-- > 0 && g.pointAtM[a] - g.pointAtM[i + 1] < seam;) if (g.pieces[i].averageZone) a = i;
+  for (size_t i = at + 1; i < n && g.pointAtM[i] - g.pointAtM[b + 1] < seam; ++i) if (g.pieces[i].averageZone) b = i;
+  return {g.pointAtM[a], g.pointAtM[b + 1], steadyLimitMph(g, g.pointAtM[a], g.pointAtM[b + 1])};
+}
+
+double SectionAverage::sample(bool inside, double along, double time, bool fix, double zoneStartM) {
+  if (!inside || !std::isfinite(along) || !std::isfinite(time)) return stop(), 0;
+  if (!fix) {  // a guessed place proves nothing: wait for the next fix
+    waiting = active;
     return 0;
   }
-  if (!active || time < startT || along < previousM - 15) {
+  const bool jumped = active && (time < previousT || along < previousM - 15 || along - previousM > 60 * (time - previousT) + 150);
+  const bool other = active && std::fabs(zoneStartM - zoneM) > 150;
+  if (!active || jumped || other) {
+    // Joined at its start: at most a couple of seconds past it. A route that begins inside a section does not count.
+    whole = !jumped && zoneStartM > 20 && along - zoneStartM < 80;
     active = true;
     startM = along;
     startT = time;
+    zoneM = zoneStartM;
   }
+  waiting = false;
   previousM = along;
+  previousT = time;
   if (time - startT < 3 || along - startM < 15) return 0;
   return (along - startM) / (time - startT) / 0.44704;
 }

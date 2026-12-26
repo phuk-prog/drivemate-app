@@ -98,6 +98,11 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val lowerLimitInM: Double = 0.0,
         val sectionMph: Double = 0.0,
         val sectionActive: Boolean = false,
+        /** To the end of the average-speed section; its limit (0: unknown, or it changes); whether it was measured from its start; no signal just now. */
+        val sectionLeftM: Double = 0.0,
+        val sectionLimitMph: Int = 0,
+        val sectionWhole: Boolean = true,
+        val sectionWaiting: Boolean = false,
         /** The nearest speed camera ahead (metres), or -1; and how many are ahead within 2 km. */
         val nextCameraM: Double = -1.0,
         val camerasAhead: Int = 0,
@@ -193,6 +198,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             trouble = t.getOrElse(2) { "" }, troubleInM = v[29], troubleDelayS = v[30], roadClosed = v[28].toInt() == ROAD_CLOSED, differences = v[31].toInt(),
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
             bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
+            sectionLeftM = v[44], sectionLimitMph = v[45].toInt(), sectionWhole = v[46] != 0.0, sectionWaiting = v[47] != 0.0,
         )
     }
 
