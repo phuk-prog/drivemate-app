@@ -567,7 +567,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
         }
         lastSay = t;
         if (w.log) say("t=" + std::to_string(int(t)) + " at " + std::to_string(int(along)) + ": " + text);
-        const bool other_ = text.find("camera") != std::string::npos || text.rfind("Speed limit", 0) == 0 || text.rfind("In ", 0) == 0 ||
+        const bool other_ = text.find("camera") != std::string::npos || text.rfind("Very sharp bend", 0) == 0 || text.rfind("Speed limit", 0) == 0 || text.rfind("In ", 0) == 0 ||
                             text.rfind("Head ", 0) == 0 || text.rfind("Continue on ", 0) == 0 || text.rfind("Continue for ", 0) == 0 || text.rfind("You have", 0) == 0;
         const bool guess = text.rfind("No GPS", 0) == 0;
         if (other_ || s.stepIndex < 1 || s.arrived) continue;

@@ -4,6 +4,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.drivemate.app.engine.Engine
 import com.drivemate.app.map.Heat
 import com.drivemate.app.map.MapEngine
+import com.drivemate.app.ui.ScreenTestApp
 import com.drivemate.app.ui.theme.Sunlight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,8 +12,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = ScreenTestApp::class, sdk = [34])
 class RoadBlocksTest {
     private val route = doubleArrayOf(51.50, -0.10, 51.51, -0.10, 51.51, -0.08, 51.52, -0.08) // 1,112 m, 1,384 m, 1,112 m
 
