@@ -15,8 +15,21 @@ class MapEngine(private val context: Context) : AutoCloseable {
     private var bundled: AssetFileDescriptor? = null
     private var lastHeading = 0.0
 
-    /** Labels from the last frame, for the overlay. */
-    data class Labels(val data: FloatArray, val texts: List<String>)
+    /**
+     * The labels of a picture, for the overlay. Used again for the next one, so that a picture makes nothing anew:
+     * only the first [count] hold. [data] has [STRIDE] numbers each: kind, x, y, angle, size, alpha, and the text's number.
+     */
+    class Labels {
+        var count = 0
+            internal set
+        internal var data = FloatArray(64 * STRIDE)
+        internal var texts = arrayOfNulls<String>(64)
+        fun text(i: Int): String = texts[i]!!
+    }
+
+    // The words on the map by the engine's number for them: made into a String once, not for every picture. (GL thread only.)
+    private val names = arrayOfNulls<String>(NAMES)
+    private val nameIds = IntArray(NAMES) { -1 }
 
     init {
         Engine.version // loads the native library
@@ -51,6 +64,12 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** The place driven to: its building stands out. NaN: none, or it is not known to the house. */
     fun setTarget(lat: Double, lon: Double) = nativeSetTarget(handle, lat, lon)
 
+    /** The file with the heights of buildings; null or missing: they are flat. */
+    fun setHeights(file: File?) = nativeSetHeights(handle, file?.path.orEmpty())
+
+    /** Whether buildings may stand up at all now. The engine takes them away near turns and painted lanes by itself. */
+    fun setBuildings(on: Boolean) = nativeSetBuildings(handle, on)
+
     fun setLook(look: Look) = nativeSetTheme(handle, look.ordinal)
 
     /** Route points as lat, lon, lat, lon, ...; null clears the route. */
@@ -71,8 +90,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** Other routes, drawn grey under the route (route preview); null clears them. */
     fun setAlternatives(routes: List<DoubleArray>?) = nativeSetAlternatives(handle, routes?.toTypedArray())
 
-    /** Shows these routes' area flat between the given margins (fractions of the screen height). */
-    fun showRoutes(routes: List<DoubleArray>, topFrac: Float, bottomFrac: Float) {
+    /** Shows these routes' area flat inside what the cards leave free: top and bottom as fractions of the screen's height, left of its width. */
+    fun showRoutes(routes: List<DoubleArray>, topFrac: Float, bottomFrac: Float, leftFrac: Float = 0f) {
         var s = 90.0
         var w = 180.0
         var n = -90.0
@@ -81,7 +100,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
             s = minOf(s, r[2 * i]); n = maxOf(n, r[2 * i])
             w = minOf(w, r[2 * i + 1]); e = maxOf(e, r[2 * i + 1])
         }
-        if (s <= n) nativeShowBox(handle, s, w, n, e, topFrac, bottomFrac)
+        _moved.value = false
+        if (s <= n) nativeShowBox(handle, s, w, n, e, topFrac, bottomFrac, leftFrac)
     }
 
     /** Live traffic on the route: from/to (metres along it) and level (1 slow, 2 stopped) triples; empty clears. */
@@ -93,14 +113,21 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** Troubled roads round about ([com.drivemate.app.online.RoadTraffic]), under the route; empty clears. */
     fun setRoadTraffic(roads: DoubleArray) = nativeSetRoadTraffic(handle, roads)
 
+    private val _moved = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** The map has been moved by hand and is not back yet. */
+    val moved: kotlinx.coroutines.flow.StateFlow<Boolean> = _moved
+
     /** Back to following the car. */
+    /** Where places (lat, lon, ...) are on the screen now: x, y, ... in pixels; null before the first picture. */
+    fun screenAt(latLon: DoubleArray): FloatArray? = nativeScreenAt(handle, latLon)
     fun pointAt(x: Float, y: Float) = nativePointAt(handle, x, y)
     fun gesture(x: Float, y: Float, dx: Float, dy: Float, scale: Float) {
+        _moved.value = true
         touchedAt = android.os.SystemClock.uptimeMillis()
         nativeGesture(handle, x, y, dx, dy, scale)
     }
-    fun recentre() = nativeRecentre(handle)
-    fun follow() = nativeFollow(handle)
+    fun recentre() { _moved.value = false; nativeRecentre(handle) }
+    fun follow() { _moved.value = false; nativeFollow(handle) }
 
     /** Looking around (Home): flatter, at [zoom]. Off: the driving view, zoom by speed. */
     fun setBrowse(on: Boolean, zoom: Double = 15.8) = nativeSetBrowse(handle, on, zoom)
@@ -122,6 +149,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         // Below walking pace the GPS heading wanders: keep the last good one.
         if (speedMps > 1.5 && !headingDeg.isNaN()) lastHeading = headingDeg
         nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp, limitMph, arriveAtM)
+        toldNs = System.nanoTime()
         val toTurn = nextTurnAtM - alongM
         pace = when {
             speedMps < 0.5 -> Pace.Still
@@ -136,6 +164,10 @@ class MapEngine(private val context: Context) : AutoCloseable {
     @Volatile var pace = Pace.Driving
         private set
     @Volatile private var touchedAt = 0L
+    @Volatile private var toldNs = 0L
+
+    /** GL thread: when the car's newest position was given, once; 0 when it has been drawn already. */
+    internal fun newlyTold(): Long { val t = toldNs; if (t != 0L) toldNs = 0L; return t }
 
     /** The driver has just moved the map by hand. */
     val touched get() = android.os.SystemClock.uptimeMillis() - touchedAt < 1500
@@ -151,28 +183,34 @@ class MapEngine(private val context: Context) : AutoCloseable {
         if (handle != 0L) nativeContextLost(handle)
     }
 
-    /** GL thread. Returns null when another view owns the map, or it is closed; else the labels to draw. */
+    /** GL thread. Fills [into] with the labels to draw; false when another view owns the map, or it is closed. */
     internal fun render(
         view: Any, tSeconds: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray,
-        centerX: Float = 0.5f,
-    ): Labels? = synchronized(renderLock) {
-        if (owner !== view || handle == 0L) return null
+        centerX: Float = 0.5f, into: Labels,
+    ): Boolean = synchronized(renderLock) {
+        if (owner !== view || handle == 0L) return false
         nativeRender(handle, tSeconds, width, height, density, centerY, keepClear, centerX)
-        labels()
+        labels(into)
+        return true
     }
 
-    private fun labels(): Labels {
-        val data = nativeLabelData(handle)
-        val bytes = nativeLabelTexts(handle)
-        val texts = ArrayList<String>(data.size / 6)
-        var start = 0
-        for (i in bytes.indices) {
-            if (bytes[i] == 0.toByte()) {
-                texts += String(bytes, start, i - start, Charsets.UTF_8)
-                start = i + 1
-            }
+    private fun labels(l: Labels) {
+        var n = nativeLabels(handle, l.data)
+        if (n * STRIDE > l.data.size) { // more than ever before: nothing was written, and there is room from now on
+            l.data = FloatArray(n * 2 * STRIDE)
+            l.texts = arrayOfNulls(n * 2)
+            n = nativeLabels(handle, l.data)
         }
-        return Labels(data, texts)
+        for (i in 0 until n) {
+            val id = l.data[i * STRIDE + 6].toInt()
+            val slot = id % NAMES
+            if (nameIds[slot] != id) {
+                names[slot] = String(nativeLabelText(handle, id), Charsets.UTF_8)
+                nameIds[slot] = id
+            }
+            l.texts[i] = names[slot]
+        }
+        l.count = n
     }
 
     @Synchronized
@@ -186,6 +224,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
     }
 
     companion object {
+        /** Numbers to a label, as the engine's LabelFrame writes them. */
+        const val STRIDE = 7
+        private const val NAMES = 4096
         const val BUNDLED_ASSET = "maps/uk-base.pmtiles"
 
         @JvmStatic private external fun nativeCreate(): Long
@@ -193,6 +234,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeAddFile(h: Long, path: String): String?
         @JvmStatic private external fun nativeAddFd(h: Long, fd: Int, offset: Long, length: Long): String?
         @JvmStatic private external fun nativeClearFiles(h: Long)
+        @JvmStatic private external fun nativeSetHeights(h: Long, path: String)
+        @JvmStatic private external fun nativeSetBuildings(h: Long, on: Boolean)
         @JvmStatic private external fun nativeSetTarget(h: Long, lat: Double, lon: Double)
     @JvmStatic private external fun nativeSetTheme(h: Long, theme: Int)
         @JvmStatic private external fun nativeSetRoute(h: Long, latLon: DoubleArray?)
@@ -205,8 +248,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
         )
         @JvmStatic private external fun nativeSetZoom(h: Long, zoom: Double)
         @JvmStatic private external fun nativeSetAlternatives(h: Long, routes: Array<DoubleArray>?)
-        @JvmStatic private external fun nativeShowBox(h: Long, s: Double, w: Double, n: Double, e: Double, top: Float, bottom: Float)
+        @JvmStatic private external fun nativeShowBox(h: Long, s: Double, w: Double, n: Double, e: Double, top: Float, bottom: Float, left: Float)
         @JvmStatic private external fun nativePointAt(h: Long, x: Float, y: Float): DoubleArray?
+        @JvmStatic private external fun nativeScreenAt(h: Long, latLon: DoubleArray): FloatArray?
         @JvmStatic private external fun nativeGesture(h: Long, x: Float, y: Float, dx: Float, dy: Float, scale: Float)
         @JvmStatic private external fun nativeRecentre(h: Long)
         @JvmStatic private external fun nativeFollow(h: Long)
@@ -217,7 +261,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeRender(
             h: Long, t: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray, centerX: Float,
         ): Boolean
-        @JvmStatic private external fun nativeLabelData(h: Long): FloatArray
-        @JvmStatic private external fun nativeLabelTexts(h: Long): ByteArray
+        @JvmStatic private external fun nativeLabels(h: Long, into: FloatArray): Int
+        @JvmStatic private external fun nativeLabelText(h: Long, id: Int): ByteArray
     }
 }

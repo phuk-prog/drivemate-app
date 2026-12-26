@@ -3,7 +3,6 @@ package com.drivemate.app.ui
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Paint
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
@@ -19,11 +18,18 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import com.drivemate.app.ui.theme.Brand
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.engine.Navigation.Maneuver
 import com.drivemate.app.map.RouteMarkers
@@ -76,9 +82,9 @@ class DriveLayoutTest {
     private var followed = 0
     private val answers = mutableListOf<Boolean>()
 
-    private fun show(ui: DriveController.Ui, w: Int = 412, h: Int = 915, night: Boolean = false, shot: String = "", out: String = shot) {
+    private fun show(ui: DriveController.Ui, w: Int = 412, h: Int = 915, night: Boolean = false, shot: String = "", out: String = shot, black: Boolean = false, sunny: Boolean = false) {
         rule.setContent {
-            DriveMateTheme(if (night) ThemeChoice.Night else ThemeChoice.Day) {
+            DriveMateTheme(if (night) ThemeChoice.Night else ThemeChoice.Day, black = black, sunny = sunny) {
                 Box(Modifier.size(w.dp, h.dp)) {
                     DriveLayout(ui, "2 Yew Street", 0L, { ended++ }, true, { muted++ }, null, { emptyList() }, { null },
                         follow = { followed++ }, showRoute = {}, onFaster = { answers += it }) { mapPicture(shot, night)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) } }
@@ -97,7 +103,7 @@ class DriveLayoutTest {
         val b = BitmapFactory.decodeFile(f.path).copy(Bitmap.Config.ARGB_8888, true)
         val marks = JSONArray(File("${f.path}.labels.json").readText())
         for (i in 0 until marks.length()) marks.getJSONObject(i).let {
-            if (it.getInt("kind") >= RouteMarkers.CAMERA) RouteMarkers.draw(Canvas(b), Paint(), it.getInt("kind"), it.getString("text"),
+            if (it.getInt("kind") >= RouteMarkers.CAMERA) RouteMarkers.draw(Canvas(b), RouteMarkers.Brush(), it.getInt("kind"), it.getString("text"),
                 it.getDouble("x").toFloat(), it.getDouble("y").toFloat(), it.getDouble("size").toFloat(), (it.getDouble("alpha") * 255).toInt(), night)
         }
         return b
@@ -172,13 +178,14 @@ class DriveLayoutTest {
         return out.filter { it.isNotBlank() }
     }
 
-    /** The lanes take the turn card's place: one distance, one road name, no second arrow and no "turn right". */
-    private fun lanesAreTheCard(label: String, turn: String) {
+    /** The lanes are in the strip under the turn, which stays: nothing is said twice, and the way to go is on the card as well. */
+    private fun lanesAreUnderTheTurn(label: String, turn: String) {
         val w = words()
         assertEquals("$label: something is on the screen twice: $w", w.size, w.toSet().size)
-        assertTrue("$label: the turn in words as well: $w", w.none { it.startsWith("Turn ") || it.startsWith("Keep ") || it.startsWith("Leave ") || it == "Continue ahead" })
         rule.onNodeWithContentDescription("Lanes").assertIsDisplayed()
-        if (turn.isNotEmpty()) assertTrue("$label: the lanes show the turn already", rule.onAllNodesWithContentDescription(turn).fetchSemanticsNodes().isEmpty())
+        val distance = listOf(" yds", " mi").flatMap { rule.onAllNodesWithText(it, substring = true).fetchSemanticsNodes() }.minOf { it.boundsInRoot.bottom }
+        assertTrue("$label: the lanes are under the distance", bounds("Lanes").top >= distance)
+        if (turn.isNotEmpty()) rule.onNodeWithContentDescription(turn).assertIsDisplayed()
     }
 
     private val park = step(Maneuver.Right, 90.0, "Park Lane", "A6", text = "Turn right onto Park Lane",
@@ -187,34 +194,32 @@ class DriveLayoutTest {
 
     @Test fun lanes_on_a_two_way_road() {
         show(approach.copy(steps = listOf(depart, park)), shot = "carrs-d", out = "lanes"); check("lanes")
-        lanesAreTheCard("lanes", park.text)
+        lanesAreUnderTheTurn("lanes", park.text)
         rule.onNodeWithText("Park Lane").assertIsDisplayed()
         val lanes = rule.onNodeWithContentDescription("Lanes").fetchSemanticsNode().size.height / rule.density.density
-        assertTrue("the lanes are big: $lanes dp", lanes >= 72)
+        assertTrue("the lanes are big: $lanes dp", lanes >= 60)
     }
     @Test fun a_bus_lane_is_marked_as_one() {
         val bus = park.copy(laneArrows = listOf("bus", "through", "right"), laneUse = listOf(false, false, true), laneFollow = listOf("", "", "right"), laneBest = emptyList())
         show(approach.copy(steps = listOf(depart, bus)), shot = "carrs-d", out = "lanes-bus")
         rule.onNodeWithText("BUS").assertIsDisplayed()
     }
-    @Test fun lanes_at_night() { show(approach.copy(steps = listOf(depart, park)), night = true, shot = "carrs-n", out = "lanes-n"); lanesAreTheCard("night", park.text) }
-    @Test fun lanes_small_phone() { show(approach.copy(steps = listOf(depart, park)), 360, 640, out = "lanes-s"); check("lanes 360x640"); lanesAreTheCard("360x640", park.text) }
-    @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun lanes_landscape() { show(approach.copy(steps = listOf(depart, park)), 800, 360, shot = "land", out = "lanes-l"); check("lanes 800x360"); lanesAreTheCard("800x360", park.text) }
+    @Test fun lanes_at_night() { show(approach.copy(steps = listOf(depart, park)), night = true, shot = "carrs-n", out = "lanes-n"); lanesAreUnderTheTurn("night", park.text) }
+    @Test fun lanes_small_phone() { show(approach.copy(steps = listOf(depart, park)), 360, 640, out = "lanes-s"); check("lanes 360x640"); lanesAreUnderTheTurn("360x640", park.text) }
+    @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun lanes_landscape() { show(approach.copy(steps = listOf(depart, park)), 800, 360, shot = "land", out = "lanes-l"); check("lanes 800x360"); lanesAreUnderTheTurn("800x360", park.text) }
 
     @Test fun lanes_at_a_roundabout_keep_the_exit_number() {
         show(approach.copy(steps = listOf(depart, carrs)), shot = "carrs-d", out = "lanes-ring")
-        lanesAreTheCard("roundabout", "")
+        lanesAreUnderTheTurn("roundabout", "")
         rule.onNodeWithText("1").assertIsDisplayed()
     }
 
-    @Test fun bare_lanes_do_not_show_the_way_so_an_arrow_does() {
+    @Test fun bare_lanes_do_not_show_the_way_the_turn_above_them_does() {
         // Two lanes with no arrows lead to a fork's right arm.
         val keep = step(Maneuver.KeepRight, 9.0, "", "M6", text = "Keep right to stay on the M6", lanes = listOf("slight_left", "none", "none"), use = listOf(false, true, true))
             .copy(laneFollow = listOf("", "none", "none"))
-        assertFalse(lanesShowTurn(keep.lanes!!, keep))
-        assertTrue(lanesShowTurn(park.lanes!!, park))
         show(approach.copy(steps = listOf(depart, keep)))
-        lanesAreTheCard("fork", "")
+        lanesAreUnderTheTurn("fork", "")
         rule.onNodeWithContentDescription(keep.text).assertIsDisplayed()
     }
 
@@ -226,15 +231,58 @@ class DriveLayoutTest {
         check("eight lanes")
     }
 
+    private val gladville = step(Maneuver.Left, -90.0, "Gladville Drive")
+    private fun lanesAndThen(turn: Navigation.Step, w: Int, h: Int, out: String, night: Boolean = false, black: Boolean = false) =
+        show(approach.copy(steps = listOf(depart, turn, gladville), state = state.copy(thenIndex = 2, thenGapM = 100.0)), w, h, night, shot = if (night) "carrs-n" else "carrs-d", out = out, black = black)
+
+    @Test fun then_on_the_left_and_the_lanes_on_the_right() {
+        lanesAndThen(park, 412, 915, "then-lanes"); check("then and lanes")
+        val then = rule.onNodeWithText("Then").fetchSemanticsNode().boundsInRoot
+        val lanes = bounds("Lanes")
+        assertTrue("beside each other", then.top < lanes.bottom && then.bottom > lanes.top && then.right < lanes.left)
+        assertTrue("each big enough to read: ${lanes.width / rule.density.density / 4}", lanes.width / rule.density.density >= 4 * 28)
+        rule.onNodeWithText("left").assertIsDisplayed()
+    }
+    @Test fun then_and_the_lanes_at_night() = lanesAndThen(park, 412, 915, "then-lanes-n", night = true)
+    @Test fun then_and_the_lanes_on_true_black() = lanesAndThen(park, 412, 915, "then-lanes-b", night = true, black = true)
+    @Test fun too_many_lanes_go_under_then() {
+        val wide = park.copy(laneArrows = List(8) { "through" }, laneUse = List(8) { it > 5 }, laneFollow = emptyList(), laneBest = emptyList())
+        lanesAndThen(wide, 360, 640, "then-lanes-8"); check("then and eight lanes")
+        val then = rule.onNodeWithText("Then").fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds("Lanes").top >= then.bottom)
+        assertTrue(bounds("Lanes").right <= rule.onRoot().fetchSemanticsNode().boundsInRoot.right)
+        assertTrue(bounds("Lanes").width / rule.density.density >= 8 * 28)
+    }
+    @Test fun no_lanes_known_none_shown() {
+        show(approach.copy(steps = listOf(depart, margarets, gladville), state = state.copy(thenIndex = 2, thenGapM = 100.0)))
+        assertTrue(rule.onAllNodesWithContentDescription("Lanes").fetchSemanticsNodes().isEmpty())
+        rule.onNodeWithText("Then").assertIsDisplayed()
+    }
+    @Test fun lanes_come_500_metres_before_in_town_and_1_km_on_a_fast_road() {
+        val s = state.copy(laneRangeM = 500.0)
+        assertFalse(s.copy(toStepM = 510.0).showLanes(false))
+        assertTrue(s.copy(toStepM = 490.0).showLanes(false))
+        assertTrue(s.copy(toStepM = 990.0, laneRangeM = 1000.0).showLanes(false))
+        assertFalse("never while the place is a guess", s.copy(toStepM = 300.0).showLanes(true))
+    }
+    @Test fun the_turn_after_in_a_word_or_two() {
+        assertEquals("keep left", thenWords(step(Maneuver.KeepLeft, -5.0, "")))
+        assertEquals("2nd exit", thenWords(step(Maneuver.Roundabout, 0.0, "", exit = 2)))
+        assertEquals("4th exit", thenWords(step(Maneuver.Roundabout, 0.0, "", exit = 4)))
+        assertEquals("exit J14", thenWords(step(Maneuver.ExitLeft, 0.0, "").copy(junction = "14")))
+        for (m in Maneuver.entries) assertTrue(thenWords(step(m, 0.0, "")).length in 1..11)
+    }
+
     @Test fun lanes_to_go_straight_on_keep_the_next_turn_in_sight() {
         val pass = Navigation.Pass("the A560", Navigation.Lanes(listOf("left", "through", "through;right"), listOf(false, true, true),
             listOf("", "through", "through"), listOf(false, true, false)))
         val ahead = approach.copy(passes = listOf(pass), steps = listOf(depart, margarets))
         show(ahead.copy(state = state.copy(toStepM = 1207.0, passIndex = 0, toPassM = 137.0)), shot = "carrs-d", out = "straight-on")
         rule.onNodeWithText("Straight on").assertIsDisplayed()
-        lanesAreTheCard("straight on", "")
-        // The next real turn waits on the line below, small.
+        lanesAreUnderTheTurn("straight on", "")
+        // The next real turn waits on the line below, small, left of the lanes.
         rule.onNodeWithText("Then").assertIsDisplayed()
+        rule.onNodeWithText("right").assertIsDisplayed()
         rule.onNodeWithText("0.7 mi").assertIsDisplayed()
         rule.onNodeWithContentDescription("Lanes").assertIsDisplayed()
     }
@@ -247,7 +295,7 @@ class DriveLayoutTest {
             state = state.copy(toStepM = 19000.0, passIndex = 0, toPassM = 1000.0, roadRef = "M6", roadRefStyle = Navigation.RefStyle.Motorway)), out = "motorway-stay")
         rule.onNodeWithText("Stay on the M6").assertIsDisplayed()
         rule.onNodeWithContentDescription("Lanes").assertIsDisplayed()
-        lanesAreTheCard("motorway stay", "")
+        lanesAreUnderTheTurn("motorway stay", "")
     }
 
     /** Three lanes, and a fourth that opens for the exit: the screen shows the lanes that are there. */
@@ -262,7 +310,7 @@ class DriveLayoutTest {
         assertEquals(four, pass.lanesAt(1))
         show(at(0, 350.0), out = "motorway-three")
         rule.onNodeWithText("Stay on the M6").assertIsDisplayed()
-        lanesAreTheCard("motorway three", "")
+        lanesAreUnderTheTurn("motorway three", "")
         // Taking the exit, before the first stretch whose lanes we know: the turn, not lanes.
         val exit = step(Maneuver.ExitLeft, -10.0, "", lanes = four.arrows, use = four.use.map { !it }).copy(stages = listOf(three, four))
         assertEquals(null, exit.lanesAt(-1))
@@ -349,6 +397,73 @@ class DriveLayoutTest {
         assertEquals(1, muted)
     }
 
+    /** Clock, camera hole and the phone's keys, as on a real phone; the map is pink, to see where it shows. */
+    private fun edges(w: Int, h: Int, right: Boolean = false): Bitmap {
+        rule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(androidx.core.view.WindowInsetsCompat.Builder()
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, 105, 0, 0))
+                .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), androidx.core.graphics.Insets.of(0, 0, 0, 126)).build())) {
+                DriveMateTheme(ThemeChoice.Day) { Box(Modifier.size(w.dp, h.dp)) {
+                    DriveLayout(approach, "2 Yew Street", 0L, { ended++ }, true, { muted++ }, null, { emptyList() }, { null }, follow = {}, showRoute = {}, phoneOnRight = right) {
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Magenta))
+                    }
+                } }
+            }
+        }
+        rule.waitForIdle()
+        return rule.onRoot().captureToImage().asAndroidBitmap().also { b ->
+            System.getenv("DM_SHOTS")?.let { d -> File(d, "edges-$w-$right.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        }
+    }
+    private fun pink(b: Bitmap, x: Int, y: Int) = b.getPixel(x, y) and 0xFFFFFF == 0xFF00FF
+
+    @Test fun no_strip_of_map_above_the_turn_or_under_the_trip_bar() {
+        val b = edges(412, 915)
+        val distance = rule.onNodeWithText("150 yds").fetchSemanticsNode().boundsInRoot
+        assertTrue("the words are clear of the clock", distance.top >= 105f)
+        for (x in listOf(0, 3, b.width / 2, b.width - 4, b.width - 1)) for (y in 0..distance.bottom.toInt()) assertFalse("map shows at $x, $y", pink(b, x, y))
+        val end = bounds("End drive")
+        assertTrue("the buttons are clear of the phone's keys", end.bottom <= b.height - 126)
+        for (x in listOf(0, b.width / 2, b.width - 1)) for (y in end.bottom.toInt() until b.height) assertFalse("map shows at $x, $y", pink(b, x, y))
+    }
+    @Test @Config(qualifiers = "w915dp-h412dp-420dpi") fun no_strip_of_map_sideways_on_either_side() {
+        val b = edges(915, 412, right = true)
+        val distance = rule.onNodeWithText("150 yds").fetchSemanticsNode().boundsInRoot
+        assertTrue(distance.top >= 105f)
+        for (y in 0 until b.height) if (y < distance.bottom || y > bounds("End drive").top) assertFalse("map shows at the edge, $y", pink(b, b.width - 1, y))
+        for (d in listOf("Mute", "Compass")) assertTrue("$d is clear of the clock", bounds(d).top >= 105f)
+    }
+
+    @Test fun words_and_signs_are_readable_on_the_dark_cards() {
+        fun light(c: androidx.compose.ui.graphics.Color) = c.luminance() + 0.05f
+        fun contrast(a: androidx.compose.ui.graphics.Color, b: androidx.compose.ui.graphics.Color) = maxOf(light(a), light(b)) / minOf(light(a), light(b))
+        for (m in com.drivemate.app.map.MapEngine.Look.entries) {
+            val look = DriveLook.of(m)
+            for (ground in look.card + look.strip + look.bar) for (ink in listOf(look.ink, look.quiet)) assertTrue("$m: ${contrast(ink, ground)}", contrast(ink, ground) >= 4.5f)
+            for (ink in listOf(Brand.Emerald, Brand.Amber)) assertTrue("$m: ${contrast(ink, look.bar)}", contrast(ink, look.bar) >= 4.5f)
+            for (ground in look.card + look.strip) assertTrue("$m: ${contrast(look.glow, ground)}", contrast(look.glow, ground) >= 3f)
+        }
+        // The crosses and glasses in the round buttons.
+        for (b in listOf(Brand.Cobalt, Brand.Coral)) assertTrue(contrast(androidx.compose.ui.graphics.Color.White, b) >= 3f)
+    }
+
+    @Test fun the_trip_opens_from_the_middle_of_the_bar_and_by_a_pull_up() {
+        show(approach)
+        rule.onNodeWithText("Traffic unavailable").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Trip to 2 Yew Street").assertIsDisplayed()
+    }
+    @Test fun the_trip_opens_by_a_pull_up() {
+        show(approach)
+        rule.onNodeWithText("Traffic unavailable").performTouchInput { swipeUp(centerY, centerY - 300f) }; rule.waitForIdle()
+        rule.onNodeWithText("Trip to 2 Yew Street").assertIsDisplayed()
+    }
+    @Test fun everything_to_press_is_big_enough_for_a_moving_car() {
+        show(approach)
+        for (d in listOf("Compass", "Mute", "Overview", "End drive", "Add a stop")) bounds(d).let {
+            assertTrue("$d: ${it.width} by ${it.height}", minOf(it.width, it.height) / rule.density.density >= 51.9f)
+        }
+    }
+
     @Test fun one_warning_the_most_important() {
         val all = state.copy(nextCameraM = 300.0, camerasAhead = 1, lowerLimitMph = 20, lowerLimitInM = 100.0, sectionActive = true, sectionMph = 29.0,
             nextHumpM = 50.0, humpsAhead = 1, nextSignalM = 20.0, signalsAhead = 1)
@@ -363,7 +478,7 @@ class DriveLayoutTest {
     @Test fun every_road_icon_draws() {
         for (kind in RouteMarkers.CAMERA..RouteMarkers.NEXT_ROAD) {
             val b = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
-            RouteMarkers.draw(Canvas(b), Paint(), kind, "Carrs Road", 200f, 150f, 40f, 255, false)
+            RouteMarkers.draw(Canvas(b), RouteMarkers.Brush(), kind, "Carrs Road", 200f, 150f, 40f, 255, false)
             assertTrue("icon $kind is blank", (0 until 400).any { x -> (0 until 200).any { y -> b.getPixel(x, y) != 0 } })
         }
     }

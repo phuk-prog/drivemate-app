@@ -128,7 +128,9 @@ class MapUpdates(
         val version = "map-" + o.getString("date")
         if (!version.matches(CoreDownloader.VERSION)) throw IOException("Unexpected map version")
         val items = core.parse(o.getJSONArray("files"))
-        val edition = CoreDownloader.Edition(version, base, items, items.first { it.name == "uk.dmcore" }.sha256)
+        val edition = CoreDownloader.Edition(version, base, items, items.first { it.name == "uk.dmcore" }.sha256,
+            // Not among the files, so that an app that does not know them never fetches them.
+            extras = o.optJSONArray("optional")?.let(core::parse).orEmpty())
         return edition to Step.list(o.optJSONArray("steps"), "name")
     }
 
@@ -161,6 +163,18 @@ class MapUpdates(
     private suspend fun updateRouting(whole: Boolean): Long {
         val (edition, steps) = routing()
         _ui.value = _ui.value.copy(newest = edition.version.removePrefix("map-"))
+        return updateFiles(edition, steps, whole).also {
+            if (driving() || edition.extras.isEmpty()) return@also
+            doing("Small map files", null)
+            // The map works without them, so trouble with one is no trouble with the map.
+            try {
+                if (core.fetchExtras(edition) { i -> i.parts.sumOf { it.bytes } < 5_000_000 || whole || onWifi() }) onNewRouting()
+            } catch (_: IOException) {
+            }
+        }
+    }
+
+    private suspend fun updateFiles(edition: CoreDownloader.Edition, steps: List<Step>, whole: Boolean): Long {
         if (core.folder.name == edition.version || core.isBad(edition.version)) return 0
         val from = core.folder
         val size = edition.items.sumOf { i -> i.parts.sumOf { it.bytes } }

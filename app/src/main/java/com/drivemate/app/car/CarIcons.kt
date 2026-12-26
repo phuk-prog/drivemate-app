@@ -30,7 +30,8 @@ object CarIcons {
             val follow = step.laneFollow.getOrElse(index) { "" }
             val best = step.laneBest.getOrElse(index) { use }
             fun selected(a: String) = use && (parts.size == 1 || a == follow)
-            paint.color = if (best) Color.WHITE else if (use) 0xFFB9C9E4.toInt() else 0xBB132440.toInt()
+            // As on the phone: the lanes to use are cyan, the best of them brightest.
+            paint.color = if (best) 0xFF22D3EE.toInt() else if (use) 0xFF9BE4F1.toInt() else 0xBB0B1B45.toInt()
             canvas.drawRoundRect(x - 28, 2f, x + 28, 72f, 8f, 8f, paint)
             for (a in parts.sortedBy { selected(it) }) {
                 val (shape, angle) = when (a) {
@@ -45,7 +46,7 @@ object CarIcons {
                 }
                 lane.addDirection(LaneDirection.create(shape, selected(a)))
                 if (shape == LaneDirection.SHAPE_UNKNOWN) continue
-                paint.color = if (selected(a)) 0xFF1049C9.toInt() else 0xFF91A6C8.toInt()
+                paint.color = if (selected(a)) 0xFF06182C.toInt() else if (use) 0xFF4C7F8E.toInt() else 0xFF91A6C8.toInt()
                 canvas.drawLine(x, 60f, x, 36f, paint)
                 canvas.save()
                 canvas.rotate(angle, x, 36f)

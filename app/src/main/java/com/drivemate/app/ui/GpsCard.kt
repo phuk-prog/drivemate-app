@@ -45,7 +45,7 @@ fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit)
             Button(
                 onClick = onAllow,
                 modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+                colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
             ) { Text("Allow location", fontWeight = FontWeight.Bold) }
             return@Column
         }
@@ -65,7 +65,7 @@ fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit)
         } else {
             "Filtered ±${e.accuracyM.roundToInt()} m · phone said ±${state.rawAccuracyM?.roundToInt() ?: "?"} m"
         }
-        Text(status, color = if (e.coasting) c.trafficSlow else c.ok, fontSize = 15.sp)
+        Text(status, color = if (e.coasting) c.caution else c.ok, fontSize = 15.sp)
         Text(
             "${state.satellitesUsed} of ${state.satellitesSeen} satellites · %.5f, %.5f".format(e.lat, e.lon),
             color = c.textMuted, fontSize = 13.sp,

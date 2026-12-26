@@ -60,9 +60,18 @@ void coverVisit(const Camera& cam, const CoverOptions& opt, MaxZoomFn& maxZoomAt
 
 template <class MaxZoomFn>
 std::vector<TileKey> coverTiles(const Camera& cam, const CoverOptions& opt, MaxZoomFn maxZoomAt) {
-  std::vector<TileKey> out;
-  const auto poly = groundFootprint(cam, opt.farLimit);
-  if (poly.size() < 3) return out;
+  CoverWork work;
+  coverTiles(cam, opt, maxZoomAt, work);
+  return std::move(work.tiles);
+}
+
+template <class MaxZoomFn>
+void coverTiles(const Camera& cam, const CoverOptions& opt, MaxZoomFn maxZoomAt, CoverWork& work) {
+  std::vector<TileKey>& out = work.tiles;
+  out.clear();
+  groundFootprint(cam, opt.farLimit, work);
+  const auto& poly = work.area;
+  if (poly.size() < 3) return;
   detail::coverVisit(cam, opt, maxZoomAt, poly, 0, 0, 0, out);
   // Nearest first, so loading and drawing favour what the driver sees most.
   auto key = [&](const TileKey& k) {
@@ -72,7 +81,6 @@ std::vector<TileKey> coverTiles(const Camera& cam, const CoverOptions& opt, MaxZ
   };
   std::sort(out.begin(), out.end(), [&](const TileKey& a, const TileKey& b) { return key(a) < key(b); });
   if (static_cast<int>(out.size()) > opt.maxTiles) out.resize(static_cast<size_t>(opt.maxTiles));
-  return out;
 }
 
 }  // namespace dm::map

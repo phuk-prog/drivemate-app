@@ -53,7 +53,9 @@ class CoreDownloader(private val context: Context, private val source: ((String)
     data class Item(val name: String, val bytes: Long, val sha256: String, val parts: List<Part>)
 
     /** A published set of files. [version] names its folder on the phone. */
-    data class Edition(val version: String, val base: String, val items: List<Item>, val marker: String)
+    data class Edition(val version: String, val base: String, val items: List<Item>, val marker: String,
+        /** Small files the app does without when they have not come. */
+        val extras: List<Item> = emptyList())
 
     private val root = File(context.filesDir, "routing")
     private val pointer = File(root, "current.txt")
@@ -239,6 +241,28 @@ class CoreDownloader(private val context: Context, private val source: ((String)
     suspend fun fetchOne(edition: Edition, item: Item) {
         fetchItem(edition, item, 0, item.parts.sumOf { it.bytes }, quiet = true)
         finish(edition, item)
+    }
+
+    /**
+     * The small files beside the map in use that have not come yet, as far as they can be had now. The one of the map before is taken
+     * when it is the same. True when one was put in place: the map is then to be opened afresh.
+     */
+    suspend fun fetchExtras(edition: Edition, wanted: (Item) -> Boolean = { true }): Boolean {
+        if (!installed() || folder.name != edition.version) return false
+        var new = false
+        for (item in edition.extras.filter(wanted)) {
+            if (File(folder, item.name).length() == item.bytes) continue
+            val old = previous()?.let { File(it, item.name) }
+            if (old?.length() == item.bytes && sha256(old) == item.sha256) {
+                old.copyTo(File(folder, item.name + ".partial"), overwrite = true)
+                finish(edition, item)
+            } else {
+                if (root.usableSpace < item.bytes * 2 + 200_000_000) continue // not worth another file's room
+                fetchOne(edition, item)
+            }
+            new = true
+        }
+        return new
     }
 
     private fun finish(edition: Edition, item: Item) {

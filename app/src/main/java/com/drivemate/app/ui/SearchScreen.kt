@@ -58,9 +58,11 @@ fun SearchScreen(
     online: ((String) -> List<com.drivemate.app.online.OnlinePlace>)? = null,
     onBack: () -> Unit,
     onPick: (SavedPlace) -> Unit,
+    /** What to look for to begin with: what the driver said. */
+    start: String = "",
 ) {
     val c = LocalDmColors.current
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(start) }
     // The last answer stays up until the next one is ready, so the list never blinks empty between key presses.
     var results by remember { mutableStateOf<List<Search.Result>>(emptyList()) }
     // False until there is an answer to show: "nothing found" is only said once a search has been made.

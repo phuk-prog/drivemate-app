@@ -42,4 +42,31 @@ struct LabelOptions {
 
 std::vector<ScreenLabel> placeLabels(const Camera& cam, const std::vector<LabelInput>& tiles, const LabelOptions& opt);
 
+// The same into lists that are kept from frame to frame, so that a frame asks for no memory.
+class LabelPlacer {
+ public:
+  const std::vector<ScreenLabel>& place(const Camera& cam, const std::vector<LabelInput>& tiles, const LabelOptions& opt);
+
+  struct Candidate {
+    const TileLabel* label;
+    float x, y, angle, size, alpha;
+    double wx, wy;  // world anchor: a fixed place on the map, for a stable order
+  };
+  struct Box {
+    float x0, y0, x1, y1;
+    bool hits(const Box& o) const { return x0 < o.x1 && o.x0 < x1 && y0 < o.y1 && o.y0 < y1; }
+  };
+  struct Shown {  // a name already placed, and where
+    size_t hash;
+    const std::string* text;
+    float x, y;
+  };
+
+ private:
+  std::vector<Candidate> cands_;
+  std::vector<Box> taken_;
+  std::vector<Shown> shown_;
+  std::vector<ScreenLabel> out_;
+};
+
 }  // namespace dm::map

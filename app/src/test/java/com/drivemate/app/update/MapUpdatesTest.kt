@@ -138,6 +138,40 @@ class MapUpdatesTest {
         assertEquals("2026-12-14", core.mapDate)
     }
 
+    /** This week's list with a small file that only newer apps know. */
+    private fun withExtra(text: ByteArray, broken: Boolean = false): (String) -> InputStream = { url ->
+        fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+        when {
+            url.endsWith("uk-timed.tsv.000.gz") -> { asked += "uk-timed.tsv.000.gz"; if (broken) throw IOException("No connection") else text.inputStream() }
+            url.endsWith("routing.json") -> JSONObject(open(url).readBytes().decodeToString()).apply {
+                val part = JSONObject().put("name", "uk-timed.tsv.000.gz").put("bytes", text.size).put("raw", text.size).put("sha256", sha(text))
+                put("optional", org.json.JSONArray().put(JSONObject().put("name", "uk-timed.tsv").put("bytes", text.size).put("sha256", sha(text)).put("parts", org.json.JSONArray().put(part))))
+            }.toString().byteInputStream()
+            else -> open(url)
+        }
+    }
+
+    @Test fun roads_open_only_at_times_come_in_a_file_of_their_own() {
+        val text = "V\t1\t20800\n".toByteArray()
+        runBlocking { updates(withExtra(text)).run(whole = false) }
+        assertEquals("2026-12-22", core.mapDate)
+        assertEquals("V\t1\t20800\n", File(core.folder, "uk-timed.tsv").readText())
+        RoutingCore.open(core.coreFile.path).close()
+        val opened = reopened
+        asked.clear()
+        runBlocking { updates(withExtra(text)).run(whole = false) }
+        assertFalse("not again", "uk-timed.tsv.000.gz" in asked)
+        assertEquals(opened, reopened)
+    }
+
+    @Test fun without_that_file_the_map_is_as_it_was() {
+        val u = updates(withExtra(ByteArray(10), broken = true))
+        runBlocking { u.run(whole = false) }
+        assertNull(u.ui.value.problem)
+        assertEquals("2026-12-22", core.mapDate)
+        assertFalse(File(core.folder, "uk-timed.tsv").exists())
+    }
+
     private fun folders() = File(app.filesDir, "routing").listFiles()!!.filter { it.isDirectory }.map { it.name }.sorted()
 
     @Test fun a_new_map_that_does_not_work_is_never_used() {

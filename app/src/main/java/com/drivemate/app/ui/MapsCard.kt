@@ -46,8 +46,8 @@ fun MapsCard(
             color = c.textMuted, fontSize = 14.sp,
         )
         if (ui.packs.isEmpty()) {
-            ui.catalogueError?.let { Text(it, color = c.trafficSlow, fontSize = 14.sp) }
-            Button(onClick = onRefresh, enabled = !ui.loading, colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) {
+            ui.catalogueError?.let { Text(it, color = c.caution, fontSize = 14.sp) }
+            Button(onClick = onRefresh, enabled = !ui.loading, colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction)) {
                 Text(if (ui.loading) "Getting the list…" else "Show regions")
             }
             return@Column
@@ -69,7 +69,7 @@ fun MapsCard(
                         is MapPacks.Status.Failed -> st.message
                         MapPacks.Status.NotOnPhone -> "${p.bytes / 1_000_000} MB"
                     }
-                    Text(line, color = if (st is MapPacks.Status.Failed) c.trafficSlow else c.textMuted, fontSize = 13.sp)
+                    Text(line, color = if (st is MapPacks.Status.Failed) c.caution else c.textMuted, fontSize = 13.sp)
                 }
                 when (st) {
                     MapPacks.Status.OnPhone -> OutlinedButton(
@@ -78,11 +78,11 @@ fun MapsCard(
                     is MapPacks.Status.Downloading, MapPacks.Status.Checking -> OutlinedButton(onClick = { onDelete(p) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Stop", color = c.text) }
                     MapPacks.Status.WaitingForWifi -> Button(
                         onClick = { onDownload(p, true) }, modifier = Modifier.heightIn(min = 44.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
                     ) { Text("Use mobile data") }
                     else -> Button(
                         onClick = { onDownload(p, true) }, modifier = Modifier.heightIn(min = 44.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
                     ) { Text("Download") }
                 }
             }

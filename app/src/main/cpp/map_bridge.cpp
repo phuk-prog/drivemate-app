@@ -4,12 +4,14 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "dm/map/follow.hpp"
+#include "dm/map/label_frame.hpp"
 #include "dm/map/map_view.hpp"
 #include "dm/map/route_markers.hpp"
 
@@ -19,8 +21,13 @@ struct MapHolder {
   dm::map::MapView view;
   std::mutex followMutex;
   dm::map::FollowCamera follow;
-  std::vector<dm::map::ScreenLabel> labels;  // GL thread only
-  std::vector<dm::map::ScreenMarker> marks;  // GL thread only
+  // GL thread only: kept from frame to frame, so that a frame asks for no memory.
+  dm::map::LabelFrame frame;                 // what the app draws on top
+  dm::map::LabelOptions labelOptions;
+  dm::map::MarkerOptions markerOptions;
+  dm::map::MarkerWork marks;
+  std::vector<dm::map::RouteMarker> shownMarkers;
+  std::vector<float> keepClear;
   std::vector<dm::map::RouteMarker> markers;  // on the route; under followMutex
   std::vector<dm::LaneDeck> decks;            // lanes to draw on the road; under followMutex
   double deckAt = -1;                         // GL thread only: where the one drawn ends (-1 none)
@@ -35,7 +42,10 @@ struct MapHolder {
   dm::map::Camera screen;
   bool ready = false, exploring = false;
   double box[4] = {0, 0, 0, 0};  // south, west, north, east
-  float topFrac = 0, bottomFrac = 0;
+  float topFrac = 0, bottomFrac = 0, leftFrac = 0;
+  std::atomic<bool> buildings{true};  // may be drawn with their height: not while the phone is hot
+  float raised = 0;                   // GL thread only: how plain they are now, and when that was
+  double raisedT = 0;
 };
 
 MapHolder* holder(jlong h) { return reinterpret_cast<MapHolder*>(h); }
@@ -86,6 +96,14 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeClearFiles(JNI
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTheme(JNIEnv*, jclass, jlong h, jint theme) {
   holder(h)->view.setTheme(static_cast<dm::map::Theme>(theme < 0 || theme > 3 ? 1 : theme));  // the order of MapEngine.Look
 }
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetHeights(JNIEnv* env, jclass, jlong h, jstring path) {
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  holder(h)->view.setHeights(p);
+  env->ReleaseStringUTFChars(path, p);
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetBuildings(JNIEnv*, jclass, jlong h, jboolean on) { holder(h)->buildings = on == JNI_TRUE; }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTarget(JNIEnv*, jclass, jlong h, jdouble lat, jdouble lon) {
   holder(h)->view.setTarget(lat, lon);
@@ -190,11 +208,11 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetAlternative
   holder(h)->view.setAlternatives(all);
 }
 
-// Show this box flat and north-up between the given top and bottom margins
-// (fractions of the height); follow(false) goes back to following the car.
+// Show this box flat and north-up inside what the cards leave free: top and bottom as fractions
+// of the height, left of the width; follow(false) goes back to following the car.
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeShowBox(JNIEnv*, jclass, jlong h, jdouble south,
                                                                          jdouble west, jdouble north, jdouble east,
-                                                                         jfloat topFrac, jfloat bottomFrac) {
+                                                                         jfloat topFrac, jfloat bottomFrac, jfloat leftFrac) {
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->viewMutex);
   m->exploring = false;
@@ -205,6 +223,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeShowBox(JNIEnv
   m->box[3] = east;
   m->topFrac = topFrac;
   m->bottomFrac = bottomFrac;
+  m->leftFrac = leftFrac;
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeFollow(JNIEnv*, jclass, jlong h) {
@@ -225,6 +244,29 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_map_MapEngine_nativePointA
   auto out = env->NewDoubleArray(2);
   if (out) env->SetDoubleArrayRegion(out, 0, 2, coords);
   return out;
+}
+
+// Where places (lat, lon, ...) are on the screen, in pixels: x, y, ...; NaN behind the viewer. Null before the first picture.
+JNIEXPORT jfloatArray JNICALL Java_com_drivemate_app_map_MapEngine_nativeScreenAt(JNIEnv* env, jclass, jlong h, jdoubleArray latLon) {
+  auto* m = holder(h);
+  const jsize n = env->GetArrayLength(latLon) / 2 * 2;
+  std::vector<double> v(static_cast<size_t>(n));
+  env->GetDoubleArrayRegion(latLon, 0, n, v.data());
+  std::vector<jfloat> out(v.size(), std::nanf(""));
+  {
+    std::lock_guard<std::mutex> l(m->viewMutex);
+    if (!m->ready) return nullptr;
+    const auto& cam = m->screen;
+    for (size_t i = 0; i + 1 < v.size(); i += 2) {
+      double x, y;
+      if (!cam.project(dm::map::Camera::mercX(v[i + 1]) * cam.worldSize, dm::map::Camera::mercY(v[i]) * cam.worldSize, &x, &y)) continue;
+      out[i] = static_cast<jfloat>(x);
+      out[i + 1] = static_cast<jfloat>(y);
+    }
+  }
+  auto a = env->NewFloatArray(n);
+  if (a) env->SetFloatArrayRegion(a, 0, n, out.data());
+  return a;
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeGesture(
@@ -316,6 +358,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     pose = m->follow.frame(t);
   }
   dm::map::Camera cam;
+  bool plain = false;
   cam.width = width;
   cam.height = height;
   cam.centerY = centerY;
@@ -368,6 +411,8 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
         }
       }
     }
+    // Buildings with their height, along a plain stretch only: gone well before a turn or painted lanes, and until they are behind.
+    plain = deckEnd < 0 && pose.toTurnM > 350;
     if (turnAt < 0 && m->arrowAt >= 0) {
       m->view.setTurnArrow({});
       m->arrowPts.clear();
@@ -393,8 +438,10 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
   {
     std::lock_guard<std::mutex> l(m->viewMutex);
     if (m->overview) {
-      dm::map::fitBox(cam, m->box[0], m->box[1], m->box[2], m->box[3], m->topFrac * height + 24 * density,
-                      m->bottomFrac * height + 24 * density, 28 * density);
+      // Room for the pin above its point, and for the names of both ends beside them.
+      const double side = std::min(48.0 * density, 0.14 * width);
+      dm::map::fitBox(cam, m->box[0], m->box[1], m->box[2], m->box[3], m->topFrac * height + 44 * density,
+                      m->bottomFrac * height + 32 * density, m->leftFrac * width + side, side);
     }
     if (m->exploring && m->screen.width == width && m->screen.height == height) {
       cam = m->screen;
@@ -405,19 +452,31 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
       m->ready = true;
     }
   }
+  {
+    std::lock_guard<std::mutex> l(m->viewMutex);
+    plain = plain && m->buildings && !m->overview && !m->exploring;
+  }
+  // They fade in and out over half a second.
+  const auto step = static_cast<float>(std::clamp((t - m->raisedT) * 2.0, 0.0, 1.0));
+  m->raisedT = t;
+  m->raised = plain ? std::min(1.0f, m->raised + step) : std::max(0.0f, m->raised - step);
+  m->view.setBuildings(m->raised);
   m->view.setDensity(density);
-  dm::map::LabelOptions lo;
+  dm::map::LabelOptions& lo = m->labelOptions;
   lo.density = density;
+  lo.keepClear.clear();
   if (keepClear) {
     const jsize n = env->GetArrayLength(keepClear);
-    std::vector<float> v(static_cast<size_t>(n));
+    std::vector<float>& v = m->keepClear;
+    v.resize(static_cast<size_t>(n));
     env->GetFloatArrayRegion(keepClear, 0, n, v.data());
     for (jsize i = 0; i + 3 < n; i += 4) {
       const size_t k = static_cast<size_t>(i);
       lo.keepClear.push_back({v[k], v[k + 1], v[k + 2], v[k + 3]});
     }
   }
-  const auto cards = lo.keepClear;
+  dm::map::MarkerOptions& mo = m->markerOptions;
+  mo.keepClear = lo.keepClear;  // not the arrow, which is next: lights at the turn belong on it
   // Keep road names and numbers off the turn arrow.
   if (!m->arrowPts.empty()) {
     float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
@@ -436,11 +495,19 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
   // Cameras, lights and bumps on the road, and the plate naming the next road.
   // Not while the whole route is shown, except the destination.
   {
-    dm::map::MarkerOptions mo;
     mo.density = density;
-    mo.keepClear = cards;  // not the arrow: lights at the turn belong on it
     mo.carAlongM = pose.alongM;
-    std::vector<dm::map::RouteMarker> marks;
+    // Written over the last frame's, whose texts have their room already.
+    std::vector<dm::map::RouteMarker>& marks = m->shownMarkers;
+    size_t n = 0;
+    auto show = [&](dm::map::MarkerKind kind, double alongM, dm::LatLon pos, const std::string& text) {
+      if (n == marks.size()) marks.emplace_back();
+      dm::map::RouteMarker& to = marks[n++];
+      to.kind = kind;
+      to.alongM = alongM;
+      to.pos = pos;
+      to.text = text;
+    };
     bool overview;
     {
       std::lock_guard<std::mutex> v(m->viewMutex);
@@ -448,56 +515,41 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     }
     std::lock_guard<std::mutex> l(m->followMutex);
     for (const auto& k : m->markers)
-      if (!overview || k.kind == dm::map::MarkerKind::Destination) marks.push_back(k);
+      if (!overview || k.kind == dm::map::MarkerKind::Destination) show(k.kind, k.alongM, k.pos, k.text);
     if (!overview && !m->nextRoad.empty() && pose.toTurnM > 0 && pose.toTurnM < 500) {
       const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
       const double at = pose.alongM + pose.toTurnM + pose.turnLengthM + 70 * scale;
-      const auto p = m->follow.routeSlice(at - 0.5, at + 0.5);
-      if (!p.empty()) marks.push_back({dm::map::MarkerKind::NextRoad, at, p.back(), m->nextRoad});
+      dm::LatLon p;
+      if (m->follow.placeOn(at, &p)) show(dm::map::MarkerKind::NextRoad, at, p, m->nextRoad);
     }
-    m->marks = dm::map::placeMarkers(cam, marks, mo);
+    marks.resize(n);
+    dm::map::placeMarkers(cam, marks, mo, m->marks);
   }
-  for (const auto& k : m->marks) lo.keepClear.push_back(dm::map::markerBox(k));
+  for (const auto& k : m->marks.out) lo.keepClear.push_back(dm::map::markerBox(k));
   m->view.setLabelOptions(lo);
   try {
     m->view.render(cam);
   } catch (const std::exception&) {
     // A shader that will not build: leave the frame cleared.
   }
-  m->labels = m->view.labels();
+  m->frame.fill(m->view.labels(), m->marks.out);
   return pose.valid;
 }
 
-// The last frame's labels: [kind, x, y, angle, size, alpha] each.
-JNIEXPORT jfloatArray JNICALL Java_com_drivemate_app_map_MapEngine_nativeLabelData(JNIEnv* env, jclass, jlong h) {
-  const auto& ls = holder(h)->labels;
-  std::vector<float> v;
-  v.reserve(ls.size() * 6);
-  for (const auto& l : ls) v.insert(v.end(), {static_cast<float>(l.kind), l.x, l.y, l.angle, l.size, l.alpha});
-  // Then the markers on the route, most important last so it is drawn on top.
-  const auto& ms = holder(h)->marks;
-  for (auto k = ms.rbegin(); k != ms.rend(); ++k)
-    v.insert(v.end(), {static_cast<float>(k->kind), k->x, k->y, 0.0f, k->size, k->alpha});
-  jfloatArray out = env->NewFloatArray(static_cast<jsize>(v.size()));
-  env->SetFloatArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
-  return out;
+// The last frame's labels into [into], LabelFrame::kStride numbers each; how many there are. Too many for it: nothing is
+// written, and the caller comes again with more room.
+JNIEXPORT jint JNICALL Java_com_drivemate_app_map_MapEngine_nativeLabels(JNIEnv* env, jclass, jlong h, jfloatArray into) {
+  const dm::map::LabelFrame& f = holder(h)->frame;
+  const jsize n = static_cast<jsize>(f.data().size());
+  if (n <= env->GetArrayLength(into)) env->SetFloatArrayRegion(into, 0, n, f.data().data());
+  return f.count();
 }
 
-// The last frame's label texts as UTF-8, each ended by a zero byte (real UTF-8,
-// which NewStringUTF would not accept for every character).
-JNIEXPORT jbyteArray JNICALL Java_com_drivemate_app_map_MapEngine_nativeLabelTexts(JNIEnv* env, jclass, jlong h) {
-  std::string all;
-  for (const auto& l : holder(h)->labels) {
-    all += l.text;
-    all.push_back('\0');
-  }
-  const auto& ms = holder(h)->marks;
-  for (auto k = ms.rbegin(); k != ms.rend(); ++k) {
-    all += k->text;
-    all.push_back('\0');
-  }
-  jbyteArray out = env->NewByteArray(static_cast<jsize>(all.size()));
-  env->SetByteArrayRegion(out, 0, static_cast<jsize>(all.size()), reinterpret_cast<const jbyte*>(all.data()));
+// A text of the last frame by its number, as UTF-8 (real UTF-8, which NewStringUTF would not accept for every character).
+JNIEXPORT jbyteArray JNICALL Java_com_drivemate_app_map_MapEngine_nativeLabelText(JNIEnv* env, jclass, jlong h, jint id) {
+  const std::string& s = holder(h)->frame.text(id);
+  jbyteArray out = env->NewByteArray(static_cast<jsize>(s.size()));
+  if (out) env->SetByteArrayRegion(out, 0, static_cast<jsize>(s.size()), reinterpret_cast<const jbyte*>(s.data()));
   return out;
 }
 

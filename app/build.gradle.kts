@@ -15,9 +15,11 @@ plugins {
  * The UK overview map (zoom 0-10) built into the app, from Drivemate-map's
  * releases. Pinned by SHA-256; downloaded once into Gradle's cache, not kept in git.
  */
-abstract class FetchMapBase : DefaultTask() {
+abstract class FetchMapBase @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:Input abstract val url: Property<String>
     @get:Input abstract val sha256: Property<String>
+    /** The engine's `dm_data_delta`, to leave out of the map what the app never draws (about half); none: the map as it is. */
+    @get:InputFile @get:Optional @get:PathSensitive(PathSensitivity.NONE) abstract val slimmer: RegularFileProperty
     @get:Internal abstract val cacheDir: DirectoryProperty
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
@@ -33,7 +35,15 @@ abstract class FetchMapBase : DefaultTask() {
         }
         val out = outputDir.get().file("maps/uk-base.pmtiles").asFile
         out.parentFile.mkdirs()
-        cached.copyTo(out, overwrite = true)
+        val tool = slimmer.orNull?.asFile
+        if (tool == null) {
+            cached.copyTo(out, overwrite = true)
+            return
+        }
+        exec.exec { commandLine(tool.path, "slim", cached.path, out.path) }
+        // The same picture, triangle by triangle and name by name, or no build.
+        exec.exec { commandLine(tool.path, "looks", cached.path, out.path) }
+        logger.lifecycle("UK overview map: ${cached.length() / 1_000_000} MB, slim ${out.length() / 1_000_000} MB")
     }
 
     private fun hash(f: File): String {
@@ -54,6 +64,8 @@ val fetchMapBase = tasks.register<FetchMapBase>("fetchMapBase") {
     url.set("https://github.com/${pin("overview_map", "repo")}/releases/download/${pin("overview_map", "release")}/${pin("overview_map", "file")}")
     sha256.set(pin("overview_map", "sha256"))
     cacheDir.set(File(gradle.gradleUserHomeDir, "drivemate-cache"))
+    // -PdmSlimMap=build/engine/dm_data_delta
+    (findProperty("dmSlimMap") as String?)?.takeIf { it.isNotEmpty() }?.let { slimmer.set(rootProject.file(it)) }
 }
 
 androidComponents {
@@ -62,7 +74,15 @@ androidComponents {
     }
 }
 
+val split = findProperty("dmSplit") == "true"
+
 android {
+    if (split) splits.abi {
+        isEnable = true
+        reset()
+        include("arm64-v8a", "x86_64")
+        isUniversalApk = false
+    }
     namespace = "com.drivemate.app"
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
@@ -87,9 +107,8 @@ android {
         // CI passes -PdmVersionCode=<run number> so each test APK is identifiable; local builds keep 1.
         versionCode = (findProperty("dmVersionCode") as String?)?.toInt() ?: 1
         versionName = "0.1.0"
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
+        // Phones, and CI's emulator. With -PdmSplit=true each gets an APK of its own instead.
+        if (!split) ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     signingConfigs {
@@ -110,7 +129,14 @@ android {
         }
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // The download for trying on a phone: as small as the release, with the public test key, so it goes over the last test build.
+        create("phone") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
     }
 

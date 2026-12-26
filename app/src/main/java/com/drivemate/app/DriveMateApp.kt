@@ -106,7 +106,9 @@ class DriveMateApp : Application() {
         updates = MapUpdates(scope, routing.core, mapPacks, driving = { routing.drive.value != null || moved() }, onWifi = routing.core::onWifi, onNewRouting = {
             routing.reopen()
             loadRoadside()
+            feed.setHeights(heights())
         })
+        feed.setHeights(heights())
         routing.newestRouting = updates::newestRouting
         scope.launch(Dispatchers.IO) {
             com.drivemate.app.engine.Engine.version // loads the native library
@@ -114,7 +116,7 @@ class DriveMateApp : Application() {
             reviews.all.collect { Navigation.setAnswers(reviews.answers()) }
         }
         scope.launch { updates.watch() }
-        scope.launch { settings.values.collect { voice.muted = !it.voice; voice.sayBends = it.sayBends } }
+        scope.launch { settings.values.collect { voice.muted = !it.voice; voice.sayBends = it.sayBends; voice.cameras = it.cameraWarnings } }
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
         var gpsOffSaid = false
@@ -142,7 +144,8 @@ class DriveMateApp : Application() {
                 if (d != null) {
                     d.onEstimate(e, System.currentTimeMillis())
                     driveLog.put(d.ui.value, e.lat, e.lon, st.rawAccuracyM ?: Double.NaN, com.drivemate.app.diagnostics.DriveLog.Phone(
-                        com.drivemate.app.map.FrameStats.fps, com.drivemate.app.map.FrameStats.worstMs, com.drivemate.app.map.Heat.level, battery()))
+                        com.drivemate.app.map.FrameStats.fps, com.drivemate.app.map.FrameStats.worstMs, com.drivemate.app.map.Heat.level, battery(),
+                        com.drivemate.app.map.FrameStats.answerMs, if (driveLog.on) com.drivemate.app.map.Tidying.count() else null))
                     val n = d.ui.value.state
                     if (n != null && n.onRoute && !n.turnRound) {
                         // The step to do next, unless it is just "carry on" or the arrival.
@@ -181,7 +184,7 @@ class DriveMateApp : Application() {
                 }
                 ContextCompat.startForegroundService(this@DriveMateApp, Intent(this@DriveMateApp, NavigationService::class.java))
                 val startMs = System.currentTimeMillis()
-                if (settings.values.value.parked != null) settings.update { it.copy(parked = null) }
+                if (settings.values.value.parked != null) settings.update { it.copy(parked = null, walkTo = null) }
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
                 trafficJob = scope.launch { trafficLoop(d) }
                 keepJob = scope.launch { keepLoop(d, startMs) }
@@ -262,7 +265,7 @@ class DriveMateApp : Application() {
         val e = gps.state.value.estimate ?: return "Waiting for your position"
         val road = routing.drive.value?.ui?.value?.state?.roadName.orEmpty()
         mistakes.add(com.drivemate.app.data.MapMistakes.Mistake(kind, road, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 1.5 && !it.isNaN() }, System.currentTimeMillis(), routing.core.mapDate))
-        return "Marked. It is in Settings when you are parked"
+        return "Marked. It is in Settings, under Advanced, when you are parked"
     }
 
     /** Puts the stops in the quickest order; what came of it, in words. */
@@ -283,6 +286,9 @@ class DriveMateApp : Application() {
         }
     }
 
+    /** Heights of buildings, where the map has them: a file that comes by itself after the roads. */
+    private fun heights() = java.io.File(routing.core.folder, "uk-heights.dmhigh").takeIf { it.exists() }
+
     /** The driver ended it (or it was given up): nothing to carry on with. */
     fun endDrive() {
         // Stopped at the end of the way: that is where the car is left.
@@ -290,7 +296,9 @@ class DriveMateApp : Application() {
         val u = routing.drive.value?.ui?.value
         if (e != null && u != null && !e.coasting && e.speedMps < 2 && com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, u.toLat, u.toLon) < 1_500) {
             val road = u.state?.roadName.orEmpty()
-            settings.update { it.copy(parked = SavedPlace(road.ifBlank { "Where you left it" }, "", e.lat, e.lon), parkedMs = System.currentTimeMillis()) }
+            val name = routing.drive.value?.destinationName.orEmpty()
+            val walk = SavedPlace(name, "", u.toLat, u.toLon).takeIf { com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, u.toLat, u.toLon) > 60 }
+            settings.update { it.copy(parked = SavedPlace(road.ifBlank { "Where you left it" }, "", e.lat, e.lon), parkedMs = System.currentTimeMillis(), walkTo = walk) }
         }
         routing.endDrive()
         trips.forget()

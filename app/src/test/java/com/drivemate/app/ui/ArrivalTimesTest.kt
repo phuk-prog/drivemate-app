@@ -41,7 +41,7 @@ class ArrivalTimesTest {
         var v = Settings.Values(driveRatios = List(16) { 1.2 })
         rule.setContent {
             DriveMateTheme {
-                SettingsScreen(v = v, onChange = { v = it(v) }, offlineCard = {}, mapsCard = {}, gpsCard = {}, testTomTom = { "" }, testHere = { "" }, onBack = {})
+                SettingsScreen(v = v, onChange = { v = it(v) }, offlineCard = {}, mapsCard = {}, gpsCard = {}, testTomTom = { "" }, testHere = { "" }, startAdvanced = true, onBack = {})
             }
         }
         rule.onNodeWithText("Learned from your last 16 drives: 13% longer", substring = true).performScrollTo()
@@ -54,7 +54,7 @@ class ArrivalTimesTest {
         rule.setContent {
             DriveMateTheme {
                 SettingsScreen(v = held.value, onChange = { held.value = it(held.value) }, offlineCard = {}, mapsCard = {}, gpsCard = {}, testTomTom = { "" }, testHere = { "" },
-                    compareLanes = { say -> say("1 of 117"); "117 real junctions" }, onBack = {})
+                    compareLanes = { say -> say("1 of 117"); "117 real junctions" }, startAdvanced = true, onBack = {})
             }
         }
         rule.onNodeWithText("Compare").assertDoesNotExist()

@@ -51,6 +51,10 @@ class RoutingController(
         val picked: Boolean = false,
         /** Weather to know about on the way that is picked; null: not known. */
         val weather: List<com.drivemate.app.online.Weather.Warning>? = null,
+        /** A stop on the way; then there is one route, through it. */
+        val stop: SavedPlace? = null,
+        /** Where it was planned from: latitude, longitude, heading (or NaN). */
+        val from: DoubleArray = DoubleArray(0),
     )
 
     /** Crashes, closures and queues on the trip's roads. */
@@ -148,6 +152,7 @@ class RoutingController(
     val searchData = SearchData(context)
     private var routingCore: RoutingCore? = null
     private var ways: WayDetails? = null
+    private var walking: com.drivemate.app.engine.WalkPaths? = null
     private val search = Search()
     private val _preview = MutableStateFlow<Preview?>(null)
     val preview: StateFlow<Preview?> = _preview.asStateFlow()
@@ -173,6 +178,7 @@ class RoutingController(
     fun reopen() {
         routingCore = null
         ways = null
+        walking = null
     }
 
     fun download(allowMobileData: Boolean) {
@@ -191,6 +197,16 @@ class RoutingController(
     }
 
     fun ready() = core.installed() && searchData.installed()
+
+    /** The way on foot between two places, by our own map; null when the footpaths are not on the phone or there is no way. Off the main thread. */
+    fun walk(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double): com.drivemate.app.engine.WalkPaths.Way? {
+        if (!core.installed()) return null
+        return runCatching {
+            val (c, w) = openRouting()
+            val p = synchronized(this) { walking ?: com.drivemate.app.engine.WalkPaths.open(File(core.coreFile.parentFile, com.drivemate.app.engine.WalkPaths.FILE).path)?.also { walking = it } }
+            p?.way(c, w, fromLat, fromLon, toLat, toLon)
+        }.getOrNull()
+    }
 
     /** Offline places of a kind near a point (call off the main thread). */
     fun nearby(kinds: List<String>, lat: Double, lon: Double): List<Search.Result> {
@@ -261,18 +277,21 @@ class RoutingController(
     }
 
     /** Plans up to three routes from the car to [to] for the preview. */
-    fun showPreview(to: SavedPlace, fromLat: Double, fromLon: Double, headingDeg: Double?, avoid: Int) {
+    fun showPreview(to: SavedPlace, fromLat: Double, fromLon: Double, headingDeg: Double?, avoid: Int, stop: SavedPlace? = null) {
         planJob?.cancel()
         _preview.value?.plan?.close()
-        _preview.value = Preview(to)
+        val from = doubleArrayOf(fromLat, fromLon, headingDeg ?: Double.NaN)
+        _preview.value = Preview(to, stop = stop, from = from)
+        val stopLat = stop?.lat ?: Double.NaN
+        val stopLon = stop?.lon ?: Double.NaN
         planJob = scope.launch {
             val result = withContext(Dispatchers.Default) {
                 try {
                     val (c, w) = openRouting()
                     useRules(fromLat, fromLon)
-                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions()), planning = false).also { core.works() }
+                    Preview(to, Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions(), stopLat, stopLon), planning = false, stop = stop, from = from).also { core.works() }
                 } catch (e: IOException) {
-                    Preview(to, error = e.message ?: "No route", planning = false)
+                    Preview(to, error = e.message ?: "No route", planning = false, stop = stop, from = from)
                 }
             }
             if (_preview.value?.to == to) _preview.value = result else {
@@ -294,7 +313,7 @@ class RoutingController(
             // The trouble on the way, then the routes again, round it.
             val live = withContext(Dispatchers.Default) {
                 if (learnTrouble(plan.options.first().points, whole = true).isNullOrEmpty()) null
-                else runCatching { val (c, w) = openRouting(); Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions()) }.getOrNull()
+                else runCatching { val (c, w) = openRouting(); Planner.plan(c, w, fromLat, fromLon, to.lat, to.lon, headingDeg ?: Double.NaN, avoid, conditions(), stopLat, stopLon) }.getOrNull()
             }
             if (live != null) {
                 val cur = _preview.value
@@ -323,6 +342,13 @@ class RoutingController(
         _preview.value = _preview.value?.copy(selected = index, picked = true)
     }
 
+    /** The turns of the route picked in the preview, in order. Call off the main thread. */
+    fun turns(avoid: Int): List<Navigation.Step> {
+        val p = _preview.value ?: return emptyList()
+        val plan = p.plan ?: return emptyList()
+        return runCatching { val (c, w) = openRouting(); plan.steps(p.selected, c, w, avoid) }.getOrDefault(emptyList())
+    }
+
     fun closePreview() {
         planJob?.cancel()
         _preview.value?.plan?.close()
@@ -340,10 +366,17 @@ class RoutingController(
                 nav.setSection(sectionFrom.lat, sectionFrom.lon, sectionTo.lat, sectionTo.lon)
             nav.useLive() // first: the route is timed for the vehicle
             nav.startWith(plan, p.selected, avoid)
+            // The stop is told to it as on a drive, so that a new route on the way still goes there.
+            if (p.stop != null) nav.setStops(doubleArrayOf(p.stop.lat, p.stop.lon), p.from[0], p.from[1], p.from[2])?.let { why ->
+                nav.close()
+                return why
+            }
             _drive.value?.close()
             val live = p.traffic[p.selected]
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.to.lat, p.to.lon,
-                plan.options[p.selected].secondsWith(live?.delayS), live, pace(), onLearned, onArrived, avoid)
+                plan.options[p.selected].secondsWith(live?.delayS), live, pace(),
+                // A drive with a stop in it says nothing about how good the time was.
+                if (p.stop == null) onLearned else { _ -> }, if (p.stop == null) onArrived else { _ -> }, avoid, listOfNotNull(p.stop))
             closePreview()
             null
         } catch (e: IOException) {

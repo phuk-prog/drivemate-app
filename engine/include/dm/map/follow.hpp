@@ -62,6 +62,8 @@ class FollowCamera {
   void setRoute(const std::vector<LatLon>& points);
   // The route between two distances along it (for the turn arrow).
   std::vector<LatLon> routeSlice(double fromM, double toM) const;
+  // One place on it, as the end of a metre's slice there. False when there is no route.
+  bool placeOn(double alongM, LatLon* at) const;
   void update(const FollowInput& in);
   FollowPose frame(double t);
   // Freezes zoom at this level (the driver pinched), or NaN for automatic.

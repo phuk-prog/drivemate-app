@@ -109,7 +109,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         val b = NavigationTemplate.Builder()
             .setActionStrip(strip.build())
             .setMapActionStrip(ActionStrip.Builder().addAction(Action.PAN).build())
-            .setBackgroundColor(CarColor.createCustom(0xFF1757E0.toInt(), 0xFF1757E0.toInt()))
+            .setBackgroundColor(CarColor.createCustom(0xFF0F2B6B.toInt(), 0xFF0F2B6B.toInt()))
         val ui = drive?.ui?.value
         val s = ui?.state
         when {
