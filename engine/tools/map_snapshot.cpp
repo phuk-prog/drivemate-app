@@ -9,6 +9,9 @@
 // With --core and --to, a route is planned from --at; the car is placed
 // --drive metres along it, heading its way, and the camera follows it.
 //
+// --heights uk-heights.dmhigh stands buildings up where their height is known, as on a plain stretch of road (--raise 0.5: half
+// faded); the time of a frame is then given with and without them.
+//
 // --slow lat,lon,lat,lon colours the roads between two places as live traffic
 // (amber; --stopped red; with --one-side only that direction). May be repeated.
 //
@@ -102,7 +105,8 @@ int main(int argc, char** argv) {
   try {
     std::vector<std::string> maps;
     dm::LatLon target{std::nan(""), 0};
-    std::string out = "map.png", theme = "night", core, ways, roadside;
+    std::string out = "map.png", theme = "night", core, ways, roadside, heights;
+    float raise = 1;
     double mph = 25, density = 0;
     std::vector<std::array<float, 4>> cards;
     std::vector<dm::LatLon> arrow;
@@ -129,6 +133,8 @@ int main(int argc, char** argv) {
       else if (a == "--core") core = next();
       else if (a == "--ways") ways = next();
       else if (a == "--roadside") roadside = next();
+      else if (a == "--heights") heights = next();
+      else if (a == "--raise") raise = static_cast<float>(std::atof(next()));
       else if (a == "--mph") mph = std::atof(next());
       else if (a == "--clear") {  // a card, in pixels: no names under it (may be repeated)
         std::array<float, 4> b{};
@@ -198,6 +204,7 @@ int main(int argc, char** argv) {
     dm::map::MapView view;
     view.setDensity(static_cast<float>(density));
     for (const auto& m : maps) view.addSource(m);
+    if (!heights.empty()) view.setHeights(heights);
     view.setTarget(target.lat, target.lon);
     view.setTheme(theme == "day" ? dm::map::Theme::Day : theme == "black" ? dm::map::Theme::Black : theme == "sun" ? dm::map::Theme::Sun : dm::map::Theme::Night);
 
@@ -335,11 +342,21 @@ int main(int argc, char** argv) {
       done = view.render(cam);
       if (!done) view.waitIdle();
     }
-    // Time one frame with everything ready.
-    const auto t0 = std::chrono::steady_clock::now();
-    view.render(cam);
-    glFinish();
-    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    // Time a frame with everything ready: the middle one of nine.
+    auto frame = [&](float buildings) {
+      view.setBuildings(buildings);
+      std::vector<double> took;
+      for (int k = 0; k < 9; ++k) {
+        const auto t0 = std::chrono::steady_clock::now();
+        view.render(cam);
+        glFinish();
+        took.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+      }
+      std::sort(took.begin(), took.end());
+      return took[4];
+    };
+    const double flat = frame(0), ms = heights.empty() ? flat : frame(raise);
+    if (!heights.empty()) std::printf("buildings: frame %.1f ms flat, %.1f ms with heights (software GL)\n", flat, ms);
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, msFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);

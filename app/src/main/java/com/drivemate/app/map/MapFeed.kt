@@ -24,6 +24,7 @@ class MapFeed {
     fun add(m: MapEngine) {
         maps += m
         m.loadFiles(files)
+        m.setHeights(heights)
         m.setRoute(route)
         m.setMarkers(if (route == null) DoubleArray(0) else markers)
         m.setLanes(lanes)
@@ -59,6 +60,16 @@ class MapFeed {
             it.setMarkers(if (latLon == null) DoubleArray(0) else marks)
             it.setLanes(lanes)
         }
+    }
+
+    private var heights: File? = null
+
+    /** Heights of buildings, once their file is on the phone. */
+    @Synchronized
+    fun setHeights(file: File?) {
+        if (file == heights) return
+        heights = file
+        maps.forEach { it.setHeights(file) }
     }
 
     private var target = Double.NaN to Double.NaN

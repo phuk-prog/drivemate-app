@@ -119,6 +119,10 @@ fun HomeScreen(
     mic: Mic? = null,
     /** Where the car was left, when it is a walk away. */
     parked: SavedPlace? = null, onWalk: () -> Unit = {}, onForgetCar: () -> Unit = {},
+    /** The note about the car's place: level, bay. */
+    onCarNote: (String) -> Unit = {},
+    /** The place driven to, still a walk away from where the car was left. */
+    walkTo: SavedPlace? = null, onWalkThere: () -> Unit = {}, onForgetWalk: () -> Unit = {},
 ) {
     val c = LocalDmColors.current
     val boxes = remember { mutableStateMapOf<String, Rect>() }
@@ -170,7 +174,8 @@ fun HomeScreen(
                     }
                 }
                 if (dataReady && level > 0) {
-                    if (parked != null && estimate != null) CarRow(parked, estimate, onWalk, onForgetCar)
+                    if (walkTo != null && estimate != null) WalkRow(walkTo, estimate, onWalkThere, onForgetWalk)
+                    if (parked != null && estimate != null) CarRow(parked, estimate, onWalk, onForgetCar, onCarNote)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlaceTile(Glyph.Home, "Home", home, home?.let { times[it] }, HOME, Modifier.weight(1f)) { if (home != null) onGo(home) else onSetHome() }
                         PlaceTile(Glyph.Work, "Work", work, work?.let { times[it] }, WORK, Modifier.weight(1f)) { if (work != null) onGo(work) else onSetWork() }
@@ -297,10 +302,36 @@ private fun PlaceTile(g: Glyph, name: String, place: SavedPlace?, time: TripTime
     }
 }
 
-/** The way back to the car, as far as it can be known without footpaths: how far, and which way. */
+/** On from the car on foot, to where the drive was going. */
 @Composable
-private fun CarRow(p: SavedPlace, e: GpsFilter.Estimate, onWalk: () -> Unit, onForget: () -> Unit) {
+private fun WalkRow(p: SavedPlace, e: GpsFilter.Estimate, onWalk: () -> Unit, onForget: () -> Unit) {
     val c = LocalDmColors.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp)).background(c.surfaceLine).clickable(onClick = onWalk)
+            .semantics { contentDescription = "Walk the rest" }.padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        GlyphIcon(Glyph.Pin, c.route, 24.dp)
+        Text("Walk to ${p.name}: ${turnDistanceText(near(e.lat, e.lon, p.lat, p.lon))} ${pointOfCompass(e.lat, e.lon, p.lat, p.lon)}", Modifier.weight(1f), color = c.text, fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        RoundButton(Glyph.Close, "No walk needed", 48.dp, onClick = onForget)
+    }
+}
+
+/** The way back to the car: how far, which way, and what the driver noted of the place. */
+@Composable
+private fun CarRow(p: SavedPlace, e: GpsFilter.Estimate, onWalk: () -> Unit, onForget: () -> Unit, onNote: (String) -> Unit) {
+    val c = LocalDmColors.current
+    var asking by remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (asking) {
+        var note by remember { androidx.compose.runtime.mutableStateOf(p.area) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asking = false }, title = { Text("Where is the car?") },
+            text = { androidx.compose.material3.OutlinedTextField(note, { note = it.take(60) }, label = { Text("Level, bay, zone") }, singleLine = true) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { asking = false; onNote(note.trim()) }) { Text("Save") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
+    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp)).background(c.surfaceLine).clickable(onClick = onWalk)
             .semantics { contentDescription = "Back to the car" }.padding(start = 12.dp),
@@ -308,9 +339,10 @@ private fun CarRow(p: SavedPlace, e: GpsFilter.Estimate, onWalk: () -> Unit, onF
     ) {
         GlyphIcon(Glyph.Parking, c.route, 24.dp)
         Column(Modifier.weight(1f)) {
-            Text("Your car: ${turnDistanceText(near(e.lat, e.lon, p.lat, p.lon).toDouble())} ${pointOfCompass(e.lat, e.lon, p.lat, p.lon)}", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-            Text(p.name, color = c.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Your car: ${turnDistanceText(near(e.lat, e.lon, p.lat, p.lon))} ${pointOfCompass(e.lat, e.lon, p.lat, p.lon)}", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Text(listOf(p.area, p.name).filter { it.isNotBlank() }.joinToString(" \u00B7 "), color = c.textMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        RoundButton(Glyph.Note, "Note the level or bay", 48.dp) { asking = true }
         RoundButton(Glyph.Close, "Forget where the car is", 48.dp, onClick = onForget)
     }
 }

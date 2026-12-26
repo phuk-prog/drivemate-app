@@ -199,6 +199,7 @@ class RoutingCore {
   // Every piece of the ways asked for (sorted). Goes through the whole map: once, and then keep it.
   void piecesOf(const std::vector<int64_t>& ways, const std::function<void(int32_t piece, int64_t way)>& found) const;
   std::vector<int32_t> piecesNear(const std::vector<LatLon>& line) const;  // in the cells the line goes through
+  std::vector<int32_t> piecesIn(double south, double west, double north, double east) const;  // with a point in or near it
   std::pair<LatLon, LatLon> endsOf(int32_t piece) const;
   std::pair<int32_t, LatLon> pieceInfo(int32_t piece) const;  // its driving time in ms, and where it starts
 

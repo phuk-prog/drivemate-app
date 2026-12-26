@@ -74,6 +74,8 @@ class Settings(context: Context) {
         val londonNews: Boolean = false,
         /** Where the car was left, and when; null once it is driven again. */
         val parked: SavedPlace? = null, val parkedMs: Long = 0,
+        /** Where the drive was going, when the car was left a walk away from it; null once there. */
+        val walkTo: SavedPlace? = null,
     ) {
         fun sound(car: String?): CarSound = cars[car.orEmpty()] ?: CarSound()
 
@@ -115,6 +117,7 @@ class Settings(context: Context) {
             londonNews = prefs.getBoolean("londonNews", false),
             vehicle = prefs.getString("vehicle", null)?.let { runCatching { Vehicle.fromJson(JSONObject(it)) }.getOrNull() } ?: Vehicle(),
             parked = prefs.getString("parked", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }, parkedMs = prefs.getLong("parkedMs", 0),
+            walkTo = prefs.getString("walkTo", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() },
             inCalls = runCatching { InCalls.valueOf(prefs.getString("inCalls", "Silent")!!) }.getOrDefault(InCalls.Silent),
             tomtomKey = SecretBox.open(prefs.getString("tomtomKey", "")!!), hereKey = SecretBox.open(prefs.getString("hereKey", "")!!),
             highwaysKey = SecretBox.open(prefs.getString("highwaysKey", "")!!),
@@ -158,6 +161,7 @@ class Settings(context: Context) {
             .putBoolean("londonNews", v.londonNews)
             .putString("vehicle", v.vehicle.toJson().toString())
             .putString("parked", v.parked?.toJson()?.toString()).putLong("parkedMs", v.parkedMs)
+            .putString("walkTo", v.walkTo?.toJson()?.toString())
             .putString("tomtomKey", sealed("tomtomKey", v.tomtomKey, was.tomtomKey))
             .putString("hereKey", sealed("hereKey", v.hereKey, was.hereKey))
             .putString("highwaysKey", sealed("highwaysKey", v.highwaysKey, was.highwaysKey))

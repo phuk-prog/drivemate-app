@@ -1940,6 +1940,27 @@ std::vector<int32_t> RoutingCore::piecesNear(const std::vector<LatLon>& line) co
   return out;
 }
 
+std::vector<int32_t> RoutingCore::piecesIn(double south, double west, double north, double east) const {
+  const Impl& m = *impl_;
+  auto row = [&](double lat) { return (javaRound(lat * 1e6) + 90'000'000LL) / m.cellSize; };
+  auto column = [&](double lon) { return (javaRound(lon * 1e6) + 180'000'000LL) / m.cellSize; };
+  std::vector<int32_t> out;
+  for (int64_t y = row(south) - 1; y <= row(north) + 1; ++y) {
+    const int64_t from = y << 32 | (column(west) - 1), to = y << 32 | (column(east) + 1);
+    int32_t lo = 0, hi = m.cellCount;
+    while (lo < hi) {
+      const int32_t mid = lo + (hi - lo) / 2;
+      if (load<int64_t>(m.cellKeys + int64_t(mid) * 8) < from) lo = mid + 1;
+      else hi = mid;
+    }
+    for (; lo < m.cellCount && load<int64_t>(m.cellKeys + int64_t(lo) * 8) <= to; ++lo)
+      for (int32_t i = m.i32(m.cellFirst, lo), end = m.i32(m.cellFirst, int64_t(lo) + 1); i < end; ++i) out.push_back(m.i32(m.cellSegments, i));
+  }
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
 std::pair<LatLon, LatLon> RoutingCore::endsOf(int32_t piece) const {
   const Impl& m = *impl_;
   const int32_t first = m.firstPoint(piece);

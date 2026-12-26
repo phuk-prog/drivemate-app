@@ -32,6 +32,21 @@ The roads chosen match OSRM and Valhalla (distance ratio 1.00).
 ## Finding to act on later: arrival times
 DriveMate's journey times match Valhalla's, but are 20–25% shorter than OSRM's and about 12% shorter than GraphHopper's. For short journeys the median average speed is 40 mph for DriveMate, against 30 mph for OSRM. That may be optimistic for UK towns. The speeds come from the routing core's build (map repo), not from this code. Arrival times should be checked against real drives in step 4, and against live traffic in step 7.
 
+## Roads that are shut only at set times
+School streets, bus gates, market streets, and turns banned at rush hour. The routing file leaves such roads out, so an app that
+does not know their hours never uses one. `uk-timed.tsv` (Drivemate-map, `tools/routing_core/timed_roads.py`) has them with their
+hours, under "optional" in `routing.json`: apps from before it never fetch it, and without it nothing changes.
+
+- `engine/src/timed_roads.cpp`: UK clock (summer time included, whatever the phone is set to), bank holidays, hours, the file.
+- `RoutingCore::timedRoute`: after the usual search, whether going over such roads near the way is quicker, or the trip starts or
+  ends on one. A road counts only if it is open from the earliest to the latest the car could be there: 0.9 of the plain driving
+  time less a minute, to twice that time and five minutes.
+- `Navigator`: looks again with the real arrival times when the route is made and every 20 seconds, and goes another way in time.
+- School holidays are not known, so school streets are shut on school-day mornings all year. A holiday that only a part of the
+  country has counts as either, whichever keeps the road shut. After a stop on the way they are not used: nobody knows how long it takes.
+- Hours that cannot be read, "sunrise", dates of one year, private roads and pedestrian streets are left out: shut.
+- Checked by `dm_timed_eval`: every use against the hours, and short trips against a plain search of every road.
+
 ## Files
 - `engine/include/dm/routing_core.hpp`: the API and the file layout.
 - `engine/tools/route_eval.cpp`: `route`, `check` and `extras` modes.

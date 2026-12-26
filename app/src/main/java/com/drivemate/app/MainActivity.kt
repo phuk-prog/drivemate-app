@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private val feed get() = app.feed
 
     /** Which screen shows when not driving. */
-    private enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, Settings, Nearby, Review, Replay }
+    private enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, Settings, Nearby, Review, Replay, Walk }
 
     /** Where to look for fuel, parking or charging, and what first. */
     private data class NearbyAt(val kind: NearbyKind, val lat: Double, val lon: Double, val title: String)
@@ -176,7 +176,13 @@ class MainActivity : ComponentActivity() {
             // Home looks around (flat, zoomed out); everything else follows the car.
             var homeZoom by remember { mutableStateOf(15.8) }
 
+            // On foot: where to, and the way there once it is found.
+            var walkGoal by remember { mutableStateOf<SavedPlace?>(null) }
+            var walkWay by remember { mutableStateOf<com.drivemate.app.engine.WalkPaths.Way?>(null) }
+
             fun goHome() {
+                walkGoal = null
+                walkWay = null
                 routing.closePreview()
                 feed.setRoute(null)
                 feed.setAlternatives(null)
@@ -199,6 +205,25 @@ class MainActivity : ComponentActivity() {
                     routing.closePreview()
                     startError = WAITING
                 } else routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, settings.values.value.avoid, stop)
+            }
+
+            /** By our own footpaths; without them, or where they do not lead there, the phone's walking map shows the way. */
+            fun walkTo(p: SavedPlace) {
+                val e = gps.state.value.estimate ?: return
+                walkGoal = p
+                app.scope.launch {
+                    val way = withContext(Dispatchers.Default) { routing.walk(e.lat, e.lon, p.lat, p.lon) }
+                    if (walkGoal != p || routing.drive.value != null) return@launch
+                    if (way != null) {
+                        walkWay = way
+                        feed.setRoute(way.points)
+                        homeZoom = 17.0
+                        screen = Screen.Walk
+                    } else if (screen != Screen.Walk) {
+                        walkGoal = null
+                        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(${android.net.Uri.encode(p.name)})"))) }
+                    }
+                }
             }
 
             fun preview(p: SavedPlace) {
@@ -242,7 +267,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             LaunchedEffect(screen, drive, homeZoom) {
-                if (screen == Screen.Home && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
+                if ((screen == Screen.Home || screen == Screen.Walk) && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
             DriveMateTheme(choice = v.theme, daylight = daylight, black = v.blackNight, sunny = v.sunTheme && sunny) {
                 val night = LocalDmColors.current.dark
@@ -385,9 +410,12 @@ class MainActivity : ComponentActivity() {
                         },
                         parked = v.parked?.takeIf { p -> gpsState.estimate?.let { com.drivemate.app.ui.near(it.lat, it.lon, p.lat, p.lon) in 60.0..5_000.0 } == true &&
                             System.currentTimeMillis() - v.parkedMs < 48 * 3_600_000L },
-                        // Our own map has no footpaths yet: the phone's walking map shows the way.
-                        onWalk = { v.parked?.let { p -> runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}(Your car)"))) } } },
-                        onForgetCar = { settings.update { it.copy(parked = null) } },
+                        onWalk = { v.parked?.let { p -> walkTo(p.copy(name = "Your car")) } },
+                        onCarNote = { note -> settings.update { it.copy(parked = it.parked?.copy(area = note)) } },
+                        walkTo = v.walkTo?.takeIf { p -> v.parked != null && System.currentTimeMillis() - v.parkedMs < 3 * 3_600_000L &&
+                            gpsState.estimate?.let { com.drivemate.app.ui.near(it.lat, it.lon, p.lat, p.lon) in 40.0..3_000.0 } == true },
+                        onWalkThere = { v.walkTo?.let(::walkTo) }, onForgetWalk = { settings.update { it.copy(walkTo = null) } },
+                        onForgetCar = { settings.update { it.copy(parked = null, walkTo = null) } },
                         onRecentre = { app.phoneMap.recentre(); homeZoom = 15.8 },
                         onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
@@ -434,6 +462,16 @@ class MainActivity : ComponentActivity() {
                                     else -> preview(p)
                                 }
                             },
+                        )
+                    }
+                    Screen.Walk -> {
+                        val way = walkWay
+                        val goal = walkGoal
+                        if (way == null || goal == null) goHome() else com.drivemate.app.ui.WalkScreen(
+                            map = { m -> mapView(m, 0.55f, FloatArray(0)) }, to = goal, way = way, estimate = gpsState.estimate,
+                            onLost = { walkTo(goal) },
+                            onThere = { if (goal.name != "Your car") settings.update { it.copy(walkTo = null) } },
+                            onRecentre = { app.phoneMap.recentre(); homeZoom = 17.0 }, onEnd = { goHome() },
                         )
                     }
                     Screen.Replay -> com.drivemate.app.diagnostics.ReplayScreen(

@@ -51,6 +51,12 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** The place driven to: its building stands out. NaN: none, or it is not known to the house. */
     fun setTarget(lat: Double, lon: Double) = nativeSetTarget(handle, lat, lon)
 
+    /** The file with the heights of buildings; null or missing: they are flat. */
+    fun setHeights(file: File?) = nativeSetHeights(handle, file?.path.orEmpty())
+
+    /** Whether buildings may stand up at all now. The engine takes them away near turns and painted lanes by itself. */
+    fun setBuildings(on: Boolean) = nativeSetBuildings(handle, on)
+
     fun setLook(look: Look) = nativeSetTheme(handle, look.ordinal)
 
     /** Route points as lat, lon, lat, lon, ...; null clears the route. */
@@ -201,6 +207,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeAddFile(h: Long, path: String): String?
         @JvmStatic private external fun nativeAddFd(h: Long, fd: Int, offset: Long, length: Long): String?
         @JvmStatic private external fun nativeClearFiles(h: Long)
+        @JvmStatic private external fun nativeSetHeights(h: Long, path: String)
+        @JvmStatic private external fun nativeSetBuildings(h: Long, on: Boolean)
         @JvmStatic private external fun nativeSetTarget(h: Long, lat: Double, lon: Double)
     @JvmStatic private external fun nativeSetTheme(h: Long, theme: Int)
         @JvmStatic private external fun nativeSetRoute(h: Long, latLon: DoubleArray?)

@@ -34,6 +34,7 @@
 #include "dm/trip_time.hpp"
 #include "dm/search/search_index.hpp"
 #include "dm/sun.hpp"
+#include "dm/walking.hpp"
 #include "dm/way_tags.hpp"
 #include "dm/uk_distance.hpp"
 
@@ -907,6 +908,34 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(
 }
 
 // ---------------------------------------------------------------- search
+// ---- On foot ----
+
+JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_WalkPaths_nativeOpen(JNIEnv* env, jclass, jstring path) {
+  const char* c = env->GetStringUTFChars(path, nullptr);
+  auto w = dm::WalkPaths::open(c);
+  env->ReleaseStringUTFChars(path, c);
+  return reinterpret_cast<jlong>(w.release());
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_WalkPaths_nativeClose(JNIEnv*, jclass, jlong h) { delete reinterpret_cast<dm::WalkPaths*>(h); }
+
+// [metres, seconds, short of the end, lat, lon, ...] and "at, turn, text" lines; null when there is no way.
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_WalkPaths_nativeRoute(JNIEnv* env, jclass, jlong h, jlong coreH, jlong waysH, jdouble fromLat,
+                                                                                 jdouble fromLon, jdouble toLat, jdouble toLon) {
+  dm::WalkRoute r;
+  if (!reinterpret_cast<dm::WalkPaths*>(h)->route(*core(coreH), reinterpret_cast<dm::WayTagsFile*>(waysH), {fromLat, fromLon}, {toLat, toLon}, &r)) return nullptr;
+  std::vector<double> v = {r.metres, r.seconds, r.endShortM};
+  for (const dm::LatLon& p : r.points) v.insert(v.end(), {p.lat, p.lon});
+  std::vector<std::string> lines;
+  for (const auto& s : r.steps) lines.push_back(std::to_string(s.atM) + "\t" + std::to_string(s.turnDeg) + "\t" + s.text);
+  jdoubleArray numbers = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(numbers, 0, static_cast<jsize>(v.size()), v.data());
+  jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/Object"), nullptr);
+  env->SetObjectArrayElement(out, 0, numbers);
+  env->SetObjectArrayElement(out, 1, strings(env, lines));
+  return out;
+}
+
 JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Search_nativeOpen(JNIEnv* env, jclass, jstring path) {
   const char* c = env->GetStringUTFChars(path, nullptr);
   std::string err;

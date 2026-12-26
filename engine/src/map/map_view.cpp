@@ -14,6 +14,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "dm/map/heights.hpp"
 #include "dm/map/mvt.hpp"
 #include "dm/map/pmtiles.hpp"
 #include "dm/map/route_markers.hpp"
@@ -23,6 +24,7 @@ namespace dm::map {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
+constexpr double kBuildingZoom = 15.7, kBuildingReachM = 900.0;
 // Slow, stopped, closed. A closed road is striped white as well, so that nobody has to tell two reds apart.
 constexpr int kLevels = 3;
 constexpr int kClosed = 2;
@@ -103,6 +105,30 @@ void main() {
 }
 )";
 
+// Buildings with their height: fainter the further off, and gone before they are far.
+const char* kHighVs = R"(#version 300 es
+layout(location = 0) in vec2 a_pos;
+layout(location = 1) in vec2 a_up;  // metres above the ground, light
+uniform mat4 u_matrix;
+uniform highp float u_farW;
+out mediump float v_light;
+out mediump float v_near;
+void main() {
+  gl_Position = u_matrix * vec4(a_pos, a_up.x, 1.0);
+  v_light = a_up.y;
+  v_near = 1.0 - smoothstep(0.55 * u_farW, u_farW, gl_Position.w);
+}
+)";
+
+const char* kHighFs = R"(#version 300 es
+precision mediump float;
+uniform vec4 u_color;
+in float v_light;
+in float v_near;
+out vec4 o_color;
+void main() { o_color = vec4(min(u_color.rgb * v_light, 1.0), u_color.a * v_near); }
+)";
+
 GLuint compile(GLenum type, const char* src) {
   const GLuint s = glCreateShader(type);
   glShaderSource(s, 1, &src, nullptr);
@@ -175,11 +201,13 @@ struct Source {
 
 struct BuiltTile {
   TileGeometry geo;
+  HighMesh high;  // buildings with their height; let go of once the GPU has it
+  uint32_t highCount = 0;
   int z = 0, x = 0, y = 0;  // the data tile drawn
 };
 
 struct GlTile {
-  GLuint vao[2] = {0, 0}, vbo[2] = {0, 0}, ibo[2] = {0, 0};
+  GLuint vao[3] = {0, 0, 0}, vbo[3] = {0, 0, 0}, ibo[3] = {0, 0, 0};
   size_t bytes = 0;
   std::shared_ptr<BuiltTile> keep;
 };
@@ -223,11 +251,12 @@ struct MapView::Impl {
   uint64_t resultsVersion = 0;  // the sources version the results were made with
   std::mutex cacheMutex;        // the data-tile cache below, and GL eviction
   std::unordered_map<SourceKey, std::weak_ptr<BuiltTile>, SourceKeyHash> dataCache;
+  std::shared_ptr<const Heights> heights;  // of buildings, if there are any
   std::vector<std::thread> workers;  // a few, so tiles build in parallel
 
   // --- GL thread only
   bool glReady = false;
-  Program fill, line, route, haze;
+  Program fill, line, route, haze, high;
   GLuint quadVao = 0, quadVbo = 0;
   GLuint carVao = 0, carVbo = 0;
   GLuint haloVao = 0, haloVbo = 0;
@@ -283,6 +312,7 @@ struct MapView::Impl {
   std::vector<RouteVertex> roadsVerts[kLevels];
   std::vector<uint32_t> roadsIdx[kLevels];
   double roadsOx = 0, roadsOy = 0;
+  float buildings = 0;  // how plain buildings with a height are to be seen, 0 to 1
   double progress = 0;
   bool carVisible = false;
   double carLat = 0, carLon = 0, carHeading = 0;
@@ -304,6 +334,7 @@ struct MapView::Impl {
       glDeleteProgram(line.id);
       glDeleteProgram(route.id);
       glDeleteProgram(haze.id);
+      glDeleteProgram(high.id);
       GLuint vaos[] = {quadVao, carVao, haloVao, chevVao, routeVao, altVao, arrowVao, deckVao, trafficVao[0], trafficVao[1], trafficVao[2], roadsVao[0], roadsVao[1], roadsVao[2]};
       glDeleteVertexArrays(static_cast<GLsizei>(std::size(vaos)), vaos);
       GLuint bufs[] = {quadVbo, carVbo, haloVbo, chevVbo, chevIbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo, deckVbo, deckIbo,
@@ -373,7 +404,16 @@ struct MapView::Impl {
       std::string bytes;
       if (!c.s->file->tile(dk, &bytes)) continue;
       auto t = std::make_shared<BuiltTile>();
-      t->geo = buildTile(decodeTile(std::move(bytes)), dk.z);
+      const Tile decoded = decodeTile(std::move(bytes));
+      t->geo = buildTile(decoded, dk.z);
+      if (dk.z == 14) {
+        std::shared_ptr<const Heights> h;
+        {
+          std::lock_guard<std::mutex> l(mutex);
+          h = heights;
+        }
+        if (h) t->high = raise(decoded, h->tile(dk.x, dk.y));
+      }
       t->z = dk.z;
       t->x = dk.x;
       t->y = dk.y;
@@ -397,6 +437,7 @@ struct MapView::Impl {
     line.build(kLineVs, kColorFs);
     route.build(kRouteVs, kRouteFs);
     haze.build(kHazeVs, kHazeFs);
+    high.build(kHighVs, kHighFs);
     const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};
     glGenVertexArrays(1, &quadVao);
     glGenBuffers(1, &quadVbo);
@@ -452,9 +493,9 @@ struct MapView::Impl {
   }
 
   static void freeGl(GlTile& g) {
-    glDeleteVertexArrays(2, g.vao);
-    glDeleteBuffers(2, g.vbo);
-    glDeleteBuffers(2, g.ibo);
+    glDeleteVertexArrays(3, g.vao);
+    glDeleteBuffers(3, g.vbo);
+    glDeleteBuffers(3, g.ibo);
     g = GlTile{};
   }
 
@@ -481,10 +522,26 @@ struct MapView::Impl {
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(LineVertex), reinterpret_cast<void*>(2 * sizeof(float)));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo[1]);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(geo.lineIdx.size() * 4), geo.lineIdx.data(), GL_STATIC_DRAW);
+    t->highCount = static_cast<uint32_t>(t->high.idx.size());
+    if (t->highCount) {
+      glGenVertexArrays(1, &g.vao[2]);
+      glGenBuffers(1, &g.vbo[2]);
+      glGenBuffers(1, &g.ibo[2]);
+      glBindVertexArray(g.vao[2]);
+      glBindBuffer(GL_ARRAY_BUFFER, g.vbo[2]);
+      glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(t->high.verts.size() * sizeof(HighVertex)), t->high.verts.data(), GL_STATIC_DRAW);
+      glEnableVertexAttribArray(0);
+      glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(HighVertex), nullptr);
+      glEnableVertexAttribArray(1);
+      glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(HighVertex), reinterpret_cast<void*>(2 * sizeof(float)));
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo[2]);
+      glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(t->high.idx.size() * 4), t->high.idx.data(), GL_STATIC_DRAW);
+    }
     glBindVertexArray(0);
     // The GPU has the triangles now; keep only the labels in memory. (A data
     // tile in use always has its GL buffers: they are freed together.)
-    g.bytes = geo.bytes();
+    g.bytes = geo.bytes() + t->high.verts.size() * sizeof(HighVertex) + t->high.idx.size() * 4;
+    t->high = HighMesh{};
     TileGeometry& mut = t->geo;
     std::vector<Vec2>().swap(mut.fill);
     std::vector<uint32_t>().swap(mut.fillIdx);
@@ -588,6 +645,55 @@ struct MapView::Impl {
     glUniform1f(line.half, static_cast<float>(1.5 * roadScale / cam.tilePixels(target->z)));
     glBindVertexArray(it->second.vao[1]);
     glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(target->geo.ranges[kBuildingEdge].count), GL_UNSIGNED_INT, nullptr);
+  }
+
+  // Buildings with a known height, close to and see-through, before the route, so that they never cover it.
+  void drawBuildings(const Camera& cam, Theme th, const std::vector<const BuiltTile*>& tiles) {
+    float strength;
+    {
+      std::lock_guard<std::mutex> l(stateMutex);
+      strength = buildings;
+    }
+    if (strength <= 0.01f || cam.zoom < kBuildingZoom || cam.pitchDeg < 25) return;
+    GLint depthBits = 0;
+    glGetIntegerv(GL_DEPTH_BITS, &depthBits);
+    if (depthBits < 16) return;
+    const double cx = Camera::mercX(cam.lon) * cam.worldSize, cy = Camera::mercY(cam.lat) * cam.worldSize;
+    const double carW = cam.matrix[3] * cx + cam.matrix[7] * cy + cam.matrix[15];
+    const double perM = cam.worldSize / (40075016.7 * std::cos(cam.lat * kPi / 180));
+    const double size = cam.tilePixels(14);
+    glUseProgram(high.id);
+    const bool day = isDay(th);
+    const Rgba c = rgb(day ? 0xCFC6B8 : 0x2B4166);
+    glUniform1f(high.farW, static_cast<float>(carW + kBuildingReachM * perM));
+    std::vector<std::pair<const GlTile*, uint32_t>> near;
+    std::vector<Mat4> at;
+    for (const BuiltTile* t : tiles) {
+      if (t->highCount == 0) continue;
+      const double dx = std::max({t->x * size - cx, 0.0, cx - (t->x + 1) * size}), dy = std::max({t->y * size - cy, 0.0, cy - (t->y + 1) * size});
+      const auto g = gl.find(t);
+      if (std::hypot(dx, dy) > kBuildingReachM * perM || g == gl.end()) continue;
+      near.push_back({&g->second, t->highCount});
+      at.push_back(multiply(cam.tileMatrix(t->z, t->x, t->y), scaleMatrix(1, 1, perM)));
+    }
+    if (near.empty()) return;
+    // First only how near each point is, then the nearest in colour: one see-through layer, not walls upon walls.
+    glDepthMask(GL_TRUE);
+    glClearDepthf(1.0f);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    for (const bool colour : {false, true}) {
+      const GLboolean on = colour ? GL_TRUE : GL_FALSE;
+      glColorMask(on, on, on, on);
+      setColor(high.color, c, strength * (day ? 0.55f : 0.60f));
+      for (size_t i = 0; i < near.size(); ++i) {
+        setMatrix(high.matrix, at[i]);
+        glBindVertexArray(near[i].first->vao[2]);
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(near[i].second), GL_UNSIGNED_INT, nullptr);
+      }
+    }
+    glDisable(GL_DEPTH_TEST);
   }
 
   bool render(const Camera& cam) {
@@ -740,6 +846,12 @@ struct MapView::Impl {
     }
     glDisable(GL_STENCIL_TEST);
 
+    {
+      std::vector<const BuiltTile*> tiles;
+      for (const Item& it : items)
+        if (it.tile->z == 14 && std::find(tiles.begin(), tiles.end(), it.tile) == tiles.end()) tiles.push_back(it.tile);
+      drawBuildings(cam, th, tiles);
+    }
     drawTarget(cam, th, roadScale);
     drawRoadTraffic(cam, th);
     drawRoute(cam, th);
@@ -1043,6 +1155,20 @@ int MapView::dataZoomAt(double lat, double lon) const {
 void MapView::setDensity(float density) {
   std::lock_guard<std::mutex> l(d_->stateMutex);
   d_->density = std::clamp(static_cast<double>(density), 0.75, 5.0);
+}
+
+void MapView::setHeights(const std::string& path) {
+  const auto h = Heights::open(path);
+  std::scoped_lock l(d_->mutex, d_->cacheMutex);
+  if (!h && !d_->heights) return;
+  d_->heights = h;
+  d_->dataCache.clear();
+  ++d_->sourcesVersion;  // the tiles are built again
+}
+
+void MapView::setBuildings(float strength) {
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->buildings = strength;
 }
 
 void MapView::setTarget(double lat, double lon) {

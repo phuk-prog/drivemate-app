@@ -152,6 +152,7 @@ class RoutingController(
     val searchData = SearchData(context)
     private var routingCore: RoutingCore? = null
     private var ways: WayDetails? = null
+    private var walking: com.drivemate.app.engine.WalkPaths? = null
     private val search = Search()
     private val _preview = MutableStateFlow<Preview?>(null)
     val preview: StateFlow<Preview?> = _preview.asStateFlow()
@@ -177,6 +178,7 @@ class RoutingController(
     fun reopen() {
         routingCore = null
         ways = null
+        walking = null
     }
 
     fun download(allowMobileData: Boolean) {
@@ -195,6 +197,16 @@ class RoutingController(
     }
 
     fun ready() = core.installed() && searchData.installed()
+
+    /** The way on foot between two places, by our own map; null when the footpaths are not on the phone or there is no way. Off the main thread. */
+    fun walk(fromLat: Double, fromLon: Double, toLat: Double, toLon: Double): com.drivemate.app.engine.WalkPaths.Way? {
+        if (!core.installed()) return null
+        return runCatching {
+            val (c, w) = openRouting()
+            val p = synchronized(this) { walking ?: com.drivemate.app.engine.WalkPaths.open(File(core.coreFile.parentFile, com.drivemate.app.engine.WalkPaths.FILE).path)?.also { walking = it } }
+            p?.way(c, w, fromLat, fromLon, toLat, toLon)
+        }.getOrNull()
+    }
 
     /** Offline places of a kind near a point (call off the main thread). */
     fun nearby(kinds: List<String>, lat: Double, lon: Double): List<Search.Result> {
