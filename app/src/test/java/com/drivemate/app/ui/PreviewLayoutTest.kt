@@ -44,7 +44,7 @@ class PreviewLayoutTest {
     @Composable
     private fun preview(planning: Boolean, error: String?) =
         PreviewScreen(
-            map = { Box(it) },
+            map = { m, _ -> Box(m) },
             preview = RoutingController.Preview(to = to, plan = null, planning = planning, error = error),
             startError = null,
             onSelect = {},
@@ -81,7 +81,7 @@ class PreviewLayoutTest {
         var back = 0
         setScreen(360, 800) {
             PreviewScreen(
-                map = { Box(it) },
+                map = { m, _ -> Box(m) },
                 preview = RoutingController.Preview(to = to, plan = null, planning = true),
                 startError = null, onSelect = {}, onGo = {}, onBack = { back++ },
             )

@@ -4,7 +4,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -205,6 +213,21 @@ fun RoundButton(g: Glyph, description: String, size: Dp = 52.dp, onClick: () -> 
     ) { GlyphIcon(g, c.text) }
 }
 
+/** The round corners of what is docked at the bottom: only the top ones. */
+val SheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+
+/** Docked flush to the bottom edge. The phone's own bars are cleared inside it, so no strip of map shows under it. */
+@Composable
+fun DockedSheet(modifier: Modifier = Modifier, spacing: Dp = 8.dp, content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalDmColors.current
+    Column(
+        // The taps between its buttons are its own, not the map's.
+        modifier.clip(SheetShape).background(c.sheet).border(1.dp, c.surfaceLine, SheetShape).pointerInput(Unit) { detectTapGestures {} }
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(spacing), content = content,
+    )
+}
+
 /** The offline data (routing core + search) and its download button. */
 @Composable
 fun OfflineDataCard(
@@ -246,7 +269,7 @@ fun OfflineDataCard(
         if (!ready && !busy) {
             // Wi-Fi preferred, never required: the driver decides.
             Button(onClick = { onDownload(true) }, modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) {
+                colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction)) {
                 Text(if (onWifi) "Download" else "Download now ($total MB)")
             }
         }
@@ -266,7 +289,7 @@ fun OfflineDataCard(
             ) {
                 Text(if (armed) "Tap again to delete (download $total MB to get it back)" else "Delete offline routing and search")
             }
-            if (refused) Text("Stop the drive before deleting.", color = c.trafficSlow, fontSize = 14.sp)
+            if (refused) Text("Stop the drive before deleting.", color = c.caution, fontSize = 14.sp)
         }
     }
 }

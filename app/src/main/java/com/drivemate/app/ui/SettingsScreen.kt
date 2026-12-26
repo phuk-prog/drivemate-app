@@ -86,23 +86,24 @@ fun SettingsScreen(
             Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Section("Look") {
-                Text("Map and screens", color = c.textMuted, fontSize = 14.sp)
+            Section("Display & Layout") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((t, label) in listOf(ThemeChoice.Auto to "Auto", ThemeChoice.Day to "Day", ThemeChoice.Night to "Night")) {
                         val on = v.theme == t
                         Box(
                             Modifier.weight(1f).heightIn(min = 48.dp)
-                                .background(if (on) c.brand else c.ground, RoundedCornerShape(12.dp))
-                                .border(1.dp, if (on) c.brand else c.surfaceLine, RoundedCornerShape(12.dp))
+                                .background(if (on) c.action else c.ground, RoundedCornerShape(12.dp))
+                                .border(1.dp, if (on) c.action else c.surfaceLine, RoundedCornerShape(12.dp))
                                 .clickable { onChange { it.copy(theme = t) } },
                             contentAlignment = Alignment.Center,
-                        ) { Text(label, color = if (on) c.onBrand else c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                        ) { Text(label, color = if (on) c.onAction else c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
                 Text("Auto: Day map from sunrise to sunset where you are, Night Blue after dark.", color = c.textMuted, fontSize = 13.sp)
                 Toggle("True black at night", v.blackNight) { on -> onChange { it.copy(blackNight = on) } }
                 Toggle("Stronger colours in bright sun", v.sunTheme) { on -> onChange { it.copy(sunTheme = on) } }
+                Toggle("Phone is on my right", v.sound(car).phoneOnRight) { on -> onChange { it.copy(cars = it.cars + (car.orEmpty() to it.sound(car).copy(phoneOnRight = on))) } }
+                Text("Puts the driving buttons on its left, where your hand is." + if (car == null) "" else " For $car.", color = c.textMuted, fontSize = 13.sp)
             }
             Section("Voice") {
                 Toggle("Spoken directions", v.voice) { on -> onChange { it.copy(voice = on) } }
@@ -114,8 +115,6 @@ fun SettingsScreen(
                     color = c.textMuted, fontSize = 14.sp)
                 Choice(listOf(Output.Automatic to "Automatic", Output.PhoneSpeaker to "Phone speaker", Output.BluetoothMedia to "Bluetooth, like music", Output.BluetoothCall to "Bluetooth, like a phone call"),
                     now.output) { set(now.copy(output = it, leadMs = null)) }
-                Toggle("Phone is on my right", now.phoneOnRight) { on -> set(now.copy(phoneOnRight = on)) }
-                Text("Puts its buttons on its left, where your hand is.", color = c.textMuted, fontSize = 13.sp)
                 Text("Like a phone call: for cars that only play directions over the radio that way.", color = c.textMuted, fontSize = 13.sp)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -229,10 +228,10 @@ fun SettingsScreen(
                 val latest = remember { TraceRecorder.latest(File(ctx.filesDir, TraceRecorder.DIR)) }
                 Text(if (latest == null) "No drive log yet." else "Latest: ${latest.name}", color = c.textMuted, fontSize = 13.sp)
                 if (latest != null) Box(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.brand, RoundedCornerShape(12.dp))
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.action, RoundedCornerShape(12.dp))
                         .clickable { shareTrace(ctx, latest) },
                     contentAlignment = Alignment.Center,
-                ) { Text("Share latest drive log", color = c.onBrand, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                ) { Text("Share latest drive log", color = c.onAction, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                 // Crashes are kept on this phone only; the driver decides whether to share them.
                 val crash = remember { CrashLog.file(ctx).takeIf { it.exists() } }
                 Text(
@@ -278,7 +277,7 @@ private fun Toggle(label: String, on: Boolean, onToggle: (Boolean) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = onToggle, colors = SwitchDefaults.colors(checkedTrackColor = c.route, checkedThumbColor = Color.White))
+        Switch(checked = on, onCheckedChange = onToggle, colors = SwitchDefaults.colors(checkedTrackColor = c.route, checkedThumbColor = c.onRoute, uncheckedTrackColor = c.ground, uncheckedThumbColor = c.textMuted, uncheckedBorderColor = c.textMuted))
     }
 }
 
@@ -354,7 +353,7 @@ private fun KeyRow(label: String, key: String, onSet: (String) -> Unit, test: su
             if (key.isBlank()) "Not set" else "Set · ending ${key.trim().takeLast(4)}",
             color = c.textMuted, fontSize = 14.sp,
         )
-        status?.let { Text(it, color = if (it.endsWith("works") || it.startsWith("Works")) c.ok else c.danger, fontSize = 14.sp) }
+        status?.let { Text(it, color = if (it.endsWith("works") || it.startsWith("Works")) c.ok else c.alarm, fontSize = 14.sp) }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = {
                 val cm = context.getSystemService(android.content.ClipboardManager::class.java)

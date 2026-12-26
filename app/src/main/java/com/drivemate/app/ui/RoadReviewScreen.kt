@@ -65,7 +65,7 @@ fun RoadReviewScreen(waiting: List<RoadReviews.Item>, onLimit: (RoadReviews.Item
             if (item == null) {
                 Text("All done, thank you. DriveMate uses your answers from the next drive. They are kept on this phone.", color = c.text, fontSize = 17.sp)
                 Button(onClick = onDone, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) { Text("Done", fontSize = 17.sp) }
+                    colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction)) { Text("Done", fontSize = 17.sp) }
                 return@Column
             }
             val p = item.place
@@ -123,7 +123,7 @@ private fun Lanes(item: RoadReviews.Item, onLanes: (RoadReviews.Item, String) ->
         TextButton(onClick = { if (lanes.size < 8) lanes = lanes + "through" }) { Text("One lane more", color = c.route, fontSize = 16.sp) }
     }
     Button(onClick = { onLanes(item, lanes.joinToString("|")) }, modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp).heightIn(min = 56.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) { Text("That is what I saw", fontSize = 17.sp) }
+        colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction)) { Text("That is what I saw", fontSize = 17.sp) }
 }
 
 private fun laneWords(a: String) = a.split(';').joinToString(" and ") { it.replace('_', ' ').replace("through", "ahead").replace("none", "no arrow") }
@@ -145,7 +145,7 @@ fun RoadReviewCard(waiting: Int, answered: Int, moving: Boolean, onOpen: () -> U
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (waiting > 0 && !moving) Button(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) { Text("Check them") }
+                colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction)) { Text("Check them") }
             if (answered > 0) TextButton(onClick = { if (armed) onForget(); armed = !armed }) {
                 Text(if (armed) "Tap again to forget all" else "Forget my answers", color = c.route)
             }

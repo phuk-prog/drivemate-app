@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -119,21 +122,17 @@ fun HomeScreen(
         }
     }
     val places: @Composable (Modifier, Int) -> Unit = { m, rows ->
-        Column(m.covers("places"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        DockedSheet(m.covers("places")) {
             if (!hasLocation) Column(
                 Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(20.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("DriveMate needs your location to guide you.", color = c.text, fontSize = 16.sp)
-                Button(onClick = onAllowLocation, colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand)) { Text("Allow location") }
+                Button(onClick = onAllowLocation, colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction)) { Text("Allow location") }
             }
             if (!dataReady) offlineCard()
             // On a short screen the location question comes first: without it there is nowhere to start from.
-            if (dataReady && (hasLocation || rows > 0)) Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surface)
-                    .border(1.5.dp, c.surfaceLine, RoundedCornerShape(24.dp)).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            if (dataReady && (hasLocation || rows > 0)) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (parked != null && estimate != null) CarRow(parked, estimate, onWalk, onForgetCar)
                 val where = when {
                     !hasLocation -> ""
@@ -164,18 +163,19 @@ fun HomeScreen(
         // The clock's strip as well: no place name runs under it.
         val clock = Rect(0f, 0f, with(density) { maxWidth.toPx() }, WindowInsets.statusBars.getTop(density).toFloat())
         map(Modifier.fillMaxSize(), (boxes.values + clock).flatMap { listOf(it.left, it.top, it.right, it.bottom) }.toFloatArray())
-        if (maxWidth > maxHeight) Row(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp)) {
-            Column(Modifier.width(minOf(this@BoxWithConstraints.maxWidth * 0.44f, 420.dp)).fillMaxHeight()) {
-                top(Modifier.fillMaxWidth())
+        val clear = WindowInsets.safeDrawing
+        if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
+            Column(Modifier.width(minOf(this@BoxWithConstraints.maxWidth * 0.46f, 440.dp)).fillMaxHeight()) {
+                top(Modifier.fillMaxWidth().windowInsetsPadding(clear.only(WindowInsetsSides.Top + WindowInsetsSides.Start)).padding(10.dp))
                 Spacer(Modifier.weight(1f))
                 places(Modifier.fillMaxWidth(), if (this@BoxWithConstraints.maxHeight >= 440.dp) 2 else 0)
             }
             Spacer(Modifier.weight(1f))
-            buttons(Modifier.align(Alignment.Bottom))
-        } else Column(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            top(Modifier.fillMaxWidth())
+            buttons(Modifier.align(Alignment.Bottom).windowInsetsPadding(clear.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)).padding(10.dp))
+        } else Column(Modifier.fillMaxSize()) {
+            top(Modifier.fillMaxWidth().windowInsetsPadding(clear.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(10.dp))
             Spacer(Modifier.weight(1f))
-            buttons(Modifier.align(Alignment.End))
+            buttons(Modifier.align(Alignment.End).padding(10.dp))
             places(Modifier.fillMaxWidth(), if (this@BoxWithConstraints.maxHeight >= 700.dp) 2 else 1)
         }
     }

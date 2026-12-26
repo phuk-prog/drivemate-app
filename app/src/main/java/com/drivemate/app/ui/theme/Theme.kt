@@ -9,63 +9,95 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-/** DriveMate colours, from the screen concepts (Night Blue and Day). */
+/**
+ * The colours of one look (Redesign Guide v1.0, section 2). [Brand] holds the exact colours; here are the shades of them that can be
+ * read as words on this look's cards, because amber or mint words on white cannot. ThemeContrastTest holds every pair to it.
+ */
 @Immutable
 data class DmColors(
     val ground: Color,
+    /** Cards. */
     val surface: Color,
+    /** What is docked at the bottom of the screen, over the map. */
+    val sheet: Color,
     val surfaceLine: Color,
     val text: Color,
     val textMuted: Color,
-    val brand: Color,          // turn card, primary buttons
+    val brand: Color,          // turn card
     val onBrand: Color,
+    /** Buttons that do the main thing, and what is chosen of a few. */
+    val action: Color,
+    val onAction: Color,
+    /** The route, switches that are on, words to tap. */
     val route: Color,
+    val onRoute: Color,
     val trafficSlow: Color,
     val trafficStopped: Color,
     val danger: Color,         // End button, over-limit speed
+    /** Words for clear and ready, caution and cost, stop, and work or an added stop. */
     val ok: Color,
+    val caution: Color,
+    val alarm: Color,
+    val violet: Color,
     val dark: Boolean,
     /** The map's colours that go with it. */
     val map: com.drivemate.app.map.MapEngine.Look,
 )
 
 val NightBlue = DmColors(
-    ground = Color(0xFF08111F),
-    surface = Color(0xFF0F1E33),
-    surfaceLine = Color(0xFF35527D),
-    text = Color(0xFFEAF1FF),
-    textMuted = Color(0xFFA9BCD8),
-    brand = Color(0xFF1F3A5F),
+    ground = Brand.Midnight,
+    surface = Brand.Sapphire,
+    sheet = Brand.Midnight.copy(alpha = 0.96f),
+    surfaceLine = Color(0xFF3557A5),
+    text = Brand.IceWhite,
+    textMuted = Color(0xFFC7D2E8),
+    brand = Brand.Sapphire,
     onBrand = Color.White,
-    route = Color(0xFF3D8BFF),
-    trafficSlow = Color(0xFFF0A020),
-    trafficStopped = Color(0xFFB3261E),
-    danger = Color(0xFFC9343A),
-    ok = Color(0xFF7FE0A8),
+    action = Brand.Cobalt,
+    onAction = Color.White,
+    route = Brand.CyanGlow,
+    onRoute = Brand.Midnight,
+    trafficSlow = Brand.Amber,
+    trafficStopped = Brand.Coral,
+    danger = Color(0xFFDC2626),
+    ok = Color(0xFF34D399),
+    caution = Color(0xFFFBBF24),
+    alarm = Color(0xFFFCA5A5),
+    violet = Color(0xFFC4B5FD),
     dark = true, map = com.drivemate.app.map.MapEngine.Look.Night,
 )
 
-/** Night on true black: a screen that can switch black off saves power and does not glow in a dark car. */
-val Black = NightBlue.copy(ground = Color.Black, surface = Color(0xFF0A0F18), surfaceLine = Color(0xFF2C4468), brand = Color(0xFF152A47), map = com.drivemate.app.map.MapEngine.Look.Black)
+/** Night on true black: a screen that can switch black off saves power and does not glow in a dark car. The cards stay a shade up. */
+val Black = NightBlue.copy(ground = Color.Black, surface = Brand.Slate, sheet = Color.Black, surfaceLine = Color(0xFF334155), textMuted = Color(0xFFB6C2D2),
+    map = com.drivemate.app.map.MapEngine.Look.Black)
 
 val Day = DmColors(
-    ground = Color(0xFFEEF2F8),
+    ground = Brand.IceWhite,
     surface = Color.White,
-    surfaceLine = Color(0xFFC9D5E4),
-    text = Color(0xFF0B1B33),
-    textMuted = Color(0xFF4A5B75),
-    brand = Color(0xFF1F3A5F),
+    sheet = Color.White.copy(alpha = 0.96f),
+    surfaceLine = Color(0xFFCBD5E1),
+    text = Brand.Slate,
+    textMuted = Color(0xFF475569),
+    brand = Brand.Sapphire,
     onBrand = Color.White,
-    route = Color(0xFF2F7BFF),
-    trafficSlow = Color(0xFFF0A020),
-    trafficStopped = Color(0xFFB3261E),
-    danger = Color(0xFFC9343A),
-    ok = Color(0xFF1E7A45),
+    action = Brand.Cobalt,
+    onAction = Color.White,
+    route = Brand.Cobalt,
+    onRoute = Color.White,
+    trafficSlow = Brand.Amber,
+    trafficStopped = Brand.Coral,
+    danger = Color(0xFFDC2626),
+    ok = Color(0xFF047857),
+    caution = Color(0xFF9A4A06),
+    alarm = Color(0xFFB91C1C),
+    violet = Color(0xFF6D28D9),
     dark = false, map = com.drivemate.app.map.MapEngine.Look.Day,
 )
 
-/** Day for bright sunshine: black on white, and darker blues. */
-val Sun = Day.copy(ground = Color.White, surfaceLine = Color(0xFF5B6B82), text = Color.Black, textMuted = Color(0xFF26344A), brand = Color(0xFF0B2350), route = Color(0xFF0B57E3), map = com.drivemate.app.map.MapEngine.Look.Sun)
+/** Day for bright sunshine: pure black on solid white, and deeper colours. */
+val Sun = Day.copy(ground = Color.White, sheet = Color.White, surfaceLine = Color(0xFF7588A3), text = Color.Black, textMuted = Color(0xFF1E293B),
+    route = Color(0xFF1E40AF), action = Color(0xFF1E40AF), ok = Color(0xFF065F46), caution = Color(0xFF78350F), alarm = Color(0xFF991B1B), violet = Color(0xFF5B21B6),
+    map = com.drivemate.app.map.MapEngine.Look.Sun)
 
 /** UK road-number chip colours, as on road signs. */
 object RoadSign {
@@ -89,9 +121,11 @@ fun DriveMateTheme(choice: ThemeChoice = ThemeChoice.Auto, daylight: Boolean? = 
     }
     val c = if (night) (if (black) Black else NightBlue) else if (sunny) Sun else Day
     val scheme = if (night) {
-        darkColorScheme(primary = c.brand, background = c.ground, surface = c.surface, onBackground = c.text, onSurface = c.text)
+        darkColorScheme(primary = c.route, onPrimary = c.onRoute, background = c.ground, surface = c.surface, onBackground = c.text, onSurface = c.text,
+            onSurfaceVariant = c.textMuted, surfaceContainer = c.surface, surfaceContainerHigh = c.surface, surfaceContainerHighest = c.surface)
     } else {
-        lightColorScheme(primary = c.brand, background = c.ground, surface = c.surface, onBackground = c.text, onSurface = c.text)
+        lightColorScheme(primary = c.route, onPrimary = c.onRoute, background = c.ground, surface = c.surface, onBackground = c.text, onSurface = c.text,
+            onSurfaceVariant = c.textMuted, surfaceContainer = c.surface, surfaceContainerHigh = c.surface, surfaceContainerHighest = c.surface)
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalDmColors provides c) {
         MaterialTheme(colorScheme = scheme, content = content)

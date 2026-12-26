@@ -276,12 +276,12 @@ private fun DriveCards(
     val messages: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (mic?.listening == true) StatusLine("Listening…", c.text)
-            if (ui.state?.arrived != true && (ui.speedMph < 45 || ui.state?.stepIndex == 0)) ui.weather.firstOrNull()?.let { StatusLine(it.text, c.trafficSlow) }
-            if (ui.limitText != null && ui.state?.arrived != true) StatusLine("${ui.limitText} on this route", c.danger)
+            if (ui.state?.arrived != true && (ui.speedMph < 45 || ui.state?.stepIndex == 0)) ui.weather.firstOrNull()?.let { StatusLine(it.text, c.caution) }
+            if (ui.limitText != null && ui.state?.arrived != true) StatusLine("${ui.limitText} on this route", c.alarm)
             when {
-                ui.gpsOff -> StatusLine("Location is off: turn it on to keep your place", c.trafficSlow)
-                ui.gpsDenied -> StatusLine("Location permission is off: allow it in Settings", c.trafficSlow)
-                ui.gpsLost -> StatusLine("No GPS signal: estimating your position", c.trafficSlow)
+                ui.gpsOff -> StatusLine("Location is off: turn it on to keep your place", c.caution)
+                ui.gpsDenied -> StatusLine("Location permission is off: allow it in Settings", c.caution)
+                ui.gpsLost -> StatusLine("No GPS signal: estimating your position", c.caution)
                 s != null && nowMs < ui.newRouteUntil -> StatusLine("New route", c.text)
             }
             ui.faster?.let { FasterCard(it, onFaster) }
@@ -289,13 +289,13 @@ private fun DriveCards(
             if (s?.arrived == true && onParking != null) {
                 Button(
                     onClick = onParking, modifier = Modifier.heightIn(min = 52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
                 ) { Text("Parking near here", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             }
             // There already: nothing to ask, as the cross does.
             if (s?.arrived == true) Button(
                 onClick = onDone, modifier = Modifier.heightIn(min = 52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.brand, contentColor = c.onBrand),
+                colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
             ) { Text("Done", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
@@ -649,9 +649,9 @@ private fun FasterCard(f: DriveController.FasterWay, onFaster: (Boolean) -> Unit
         Text(if (f.closed) "There is a way round" + (mins?.let { ", $it min quicker" } ?: "") else "Saves about $mins min", color = c.text, fontSize = 17.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for ((yes, label) in listOf(true to "Take it", false to "Stay")) Box(
-                Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(16.dp)).background(if (yes) c.brand else c.surfaceLine)
+                Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(16.dp)).background(if (yes) c.action else c.surfaceLine)
                     .clickable { onFaster(yes) }, contentAlignment = Alignment.Center,
-            ) { Text(label, color = if (yes) c.onBrand else c.text, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+            ) { Text(label, color = if (yes) c.onAction else c.text, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -852,7 +852,7 @@ private fun TripBar(
             if (delay == null) {
                 Text("Traffic unavailable", color = c.textMuted, fontSize = 12.sp)
             } else if (delay >= 60) {
-                Text("Traffic +${(delay / 60).roundToInt()} min", color = if (delay >= 300) c.trafficSlow else c.textMuted, fontSize = 12.sp)
+                Text("Traffic +${(delay / 60).roundToInt()} min", color = if (delay >= 300) c.caution else c.textMuted, fontSize = 12.sp)
             }
         } }
         BarButton(Glyph.Close, "End drive", onEnd)
@@ -917,7 +917,7 @@ private fun TripSheet(
                     ) { Text("${r.name}${if (r.area.isBlank()) "" else ", ${r.area}"}", fontSize = 15.sp) }
                 }
                 if (query.isNotBlank() && results.isEmpty()) Text("No match", color = c.textMuted, fontSize = 14.sp)
-                problem?.let { Text(it, color = c.trafficSlow, fontSize = 14.sp) }
+                problem?.let { Text(it, color = c.caution, fontSize = 14.sp) }
                 Button(
                     onClick = { searching = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
@@ -942,7 +942,7 @@ private fun TripSheet(
                     ) { Text(name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 }
                 if (working) Text("Looking for a way round…", color = c.textMuted, fontSize = 15.sp)
-                outcome?.takeIf { it.isNotEmpty() }?.let { Text(it, color = c.trafficSlow, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                outcome?.takeIf { it.isNotEmpty() }?.let { Text(it, color = c.caution, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
             } else if (!confirming) {
                 if (onBlock != null) Button(
                     onClick = { blocking = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
