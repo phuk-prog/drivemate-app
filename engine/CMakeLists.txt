@@ -16,6 +16,7 @@ add_library(dm_engine STATIC
   src/gps_filter.cpp
   src/motion_sensors.cpp
   src/route_matcher.cpp
+  src/road_tracker.cpp
   src/routing_core.cpp
   src/way_tags.cpp
   src/data_delta.cpp
@@ -139,6 +140,8 @@ add_executable(dm_route_eval tools/route_eval.cpp)
   target_link_libraries(dm_track_eval PRIVATE dm_engine)
   add_executable(dm_gps_check tools/gps_check.cpp)
   target_link_libraries(dm_gps_check PRIVATE dm_engine)
+  add_executable(dm_beside_eval tools/beside_eval.cpp)
+  target_link_libraries(dm_beside_eval PRIVATE dm_engine)
   add_executable(dm_section_eval tools/section_eval.cpp)
   target_link_libraries(dm_section_eval PRIVATE dm_engine)
   add_executable(dm_motion_eval tools/motion_eval.cpp)

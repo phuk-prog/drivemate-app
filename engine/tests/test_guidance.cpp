@@ -207,6 +207,35 @@ TEST(guidance_arrival_side) {
   CHECK_EQ(g.steps.back().text, std::string("You have arrived. Your destination is on the left"));
 }
 
+TEST(guidance_lanes_painted_on_the_roundabout) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}});
+  t.way(10, {{"highway", "primary"}, {"junction", "roundabout"}, {"oneway", "yes"}, {"turn:lanes", "through|through;right|right"}});
+  t.way(11, {{"highway", "primary"}, {"junction", "roundabout"}, {"oneway", "yes"}});
+  t.way(2, {{"highway", "secondary"}, {"name", "West Street"}});
+  t.way(4, {{"highway", "secondary"}, {"name", "East Road"}});
+  // South in, past West Street straight on out of the ring, and off to the east by a stretch with nothing painted.
+  auto r = route({at(180, 300), at(180, 60), at(225, 60), at(270, 60), at(0, 60), at(90, 60), at(90, 300)}, {1, 10, 10, 11, 11, 4});
+  r.exits[3] = {{2, 330.0}};
+  r.choices[3] = 2;
+  r.choices[5] = 2;
+  auto ring = [&] {
+    std::vector<dm::LanePass> out;
+    for (const auto& p : dm::buildGuidance(r, t, at(90, 300)).passes)
+      if (p.ring) out.push_back(p);
+    return out;
+  };
+  auto p = ring();
+  CHECK_EQ(p.size(), static_cast<size_t>(1));
+  if (p.empty()) return;
+  CHECK_EQ(p[0].ring, 1);
+  CHECK(p[0].lanes.use == std::vector<bool>({false, true, true}));
+  CHECK(p[0].fromM > 240.0);  // not before the car is on it
+  // Arrows that would have it stay on in the left lane while the right one leaves: about something else, so nothing.
+  t.way(10, {{"highway", "primary"}, {"junction", "roundabout"}, {"oneway", "yes"}, {"turn:lanes", "right|through|through"}});
+  CHECK(ring().empty());
+}
+
 TEST(guidance_unnamed_roundabout_link_resolves_road_without_guessing_exit) {
   FakeTags t;
   t.way(1, {{"highway", "primary"}});

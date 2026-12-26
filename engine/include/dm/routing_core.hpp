@@ -149,6 +149,17 @@ class RoutingCore {
   };
   bool nearestRoad(LatLon p, double headingDeg, double maxM, NearRoad* out) const;
 
+  // One way along a piece of road (piece * 2, or + 1 against the way it is drawn), and the place on it nearest to a point.
+  struct OnPiece {
+    int32_t state = -1;
+    LatLon foot;
+    double bearingDeg = 0.0, distanceM = 1e9;
+    double fromStartM = 0.0, lengthM = 0.0;
+  };
+  OnPiece onPiece(int32_t state, LatLon p) const;
+  std::vector<OnPiece> roadsAt(LatLon p, double maxM) const;           // each way a car may drive, within maxM
+  void leadsTo(int32_t state, std::vector<int32_t>& next) const;       // by legal moves; not turning round on the spot
+
   // For tests: a road point on a big connected network, picked from segment i.
   bool roadPoint(int64_t segment, LatLon* out) const;
 

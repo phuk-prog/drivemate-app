@@ -22,6 +22,7 @@
 
 #include "dm/gps_filter.hpp"
 #include "dm/guidance.hpp"
+#include "dm/road_tracker.hpp"
 #include "dm/route_matcher.hpp"
 #include "dm/provider.hpp"
 #include "dm/road_rules.hpp"
@@ -186,6 +187,7 @@ class Navigator {
   Guidance guidance_;
   std::unique_ptr<RouteLine> line_;
   std::unique_ptr<RouteMatcher> matcher_;
+  RoadTracker tracker_{core_};
   bool active_ = false;
   bool arrived_ = false;
   bool departSaid_ = false;

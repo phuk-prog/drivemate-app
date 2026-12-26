@@ -404,7 +404,7 @@ private fun GuidancePanel(
             val to = if (pass != null) s.toPassM else s.toStepM
             if (!ui.gpsLost && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
             if (pass != null) {
-                if (step.type != Navigation.Maneuver.Arrive) ThenRow(step, s.toStepM - s.toPassM)
+                if (step.type != Navigation.Maneuver.Arrive && pass.ring == 0) ThenRow(step, s.toStepM - s.toPassM)
                 return@Column
             }
         } else {
@@ -472,6 +472,7 @@ private fun LanePanel(lanes: Navigation.Lanes, s: Navigation.State, step: Naviga
         // What does not fit beside the distance goes under it, whole.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
             val ring = step.type == Navigation.Maneuver.Roundabout
+            if (pass != null && pass.ring > 0 && step.roundaboutExit > 0) RoundaboutIcon(step, c.onBrand, 52.dp)
             if (pass == null) when {
                 ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, c.onBrand, 52.dp)
                 gantry || !lanesShowTurn(lanes, step) -> ManeuverIcon(step.type, step.turnDeg, c.onBrand, 40.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
@@ -568,7 +569,7 @@ private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigatio
                 c.onBrand, 68.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(turnDistanceText(s.toStepM), color = c.onBrand, fontSize = 42.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            OneLine(turnDistanceText(s.toStepM), c.onBrand, 42, 46, FontWeight.Bold)
             if (action.isNotBlank()) Text(action, color = c.onBrand, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!cruise && (ui.gpsLost || !hasGantry(s, step))) {
                 val label = when {
@@ -723,7 +724,8 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
     Row(
         modifier.clip(RoundedCornerShape(50)).background(if (w.urgent) c.trafficSlow else c.surface)
             .border(1.5.dp, if (w.urgent) c.trafficSlow else c.surfaceLine, RoundedCornerShape(50))
-            .padding(start = 10.dp, end = 18.dp, top = 8.dp, bottom = 8.dp)
+            // Two lines are high enough by themselves: on a small phone the card would come up to the car.
+            .padding(start = 10.dp, end = 18.dp, top = if (w.trouble.isNotEmpty()) 4.dp else 8.dp, bottom = if (w.trouble.isNotEmpty()) 4.dp else 8.dp)
             .semantics { contentDescription = name },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

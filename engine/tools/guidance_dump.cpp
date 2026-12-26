@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
       out << "],\"passes\":[";
       for (size_t k = 0; k < g.passes.size(); ++k) {
         const dm::LanePass& p = g.passes[k];
-        out << (k ? "," : "") << "{\"at\":" << p.atM << ",\"point\":" << p.point << ",\"say\":" << (p.say ? 1 : 0) << ",\"road\":" << quoted(p.road) << ",\"lanes\":[";
+        out << (k ? "," : "") << "{\"at\":" << p.atM << ",\"point\":" << p.point << ",\"ring\":" << p.ring << ",\"say\":" << (p.say ? 1 : 0) << ",\"road\":" << quoted(p.road) << ",\"lanes\":[";
         writeLanes(p.lanes);
         out << "],\"stages\":[";
         writeStages(p.stages);

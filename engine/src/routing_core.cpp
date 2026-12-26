@@ -1456,6 +1456,43 @@ bool RoutingCore::nearestRoad(LatLon p, double headingDeg, double maxM, NearRoad
   return found;
 }
 
+RoutingCore::OnPiece RoutingCore::onPiece(int32_t state, LatLon p) const {
+  const Impl& m = *impl_;
+  OnPiece r;
+  r.state = m.base(state);
+  const int32_t n = m.length(m.segmentOf(state));
+  LatLon a = m.point(m.pointOf(state, 0));
+  for (int32_t k = 1; k < n; ++k) {
+    const LatLon b = m.point(m.pointOf(state, k));
+    const double len = distanceM(a, b);
+    const SegmentProjection q = projectOntoSegment(p, a, b);
+    if (q.distanceM < r.distanceM && len > 0.05) r.distanceM = q.distanceM, r.foot = q.point, r.bearingDeg = bearingDeg(a, b), r.fromStartM = r.lengthM + q.fraction * len;
+    r.lengthM += len;
+    a = b;
+  }
+  return r;
+}
+
+std::vector<RoutingCore::OnPiece> RoutingCore::roadsAt(LatLon p, double maxM) const {
+  std::vector<OnPiece> out;
+  for (const int32_t seg : piecesNear({p, p}))
+    for (int32_t way = 0; way < 2; ++way) {
+      if (!impl_->open(seg * 2 + way)) continue;
+      const OnPiece r = onPiece(seg * 2 + way, p);
+      if (r.distanceM <= maxM) out.push_back(r);
+    }
+  return out;
+}
+
+void RoutingCore::leadsTo(int32_t state, std::vector<int32_t>& next) const {
+  const Impl& m = *impl_;
+  next.clear();
+  for (int32_t i = m.i32(m.moveFirst, state), e = m.i32(m.moveFirst, int64_t(state) + 1); i < e; ++i) {
+    const int32_t to = m.base(m.moveTo(i));
+    if ((to >> 1) != (state >> 1)) next.push_back(to);
+  }
+}
+
 bool RoutingCore::roadPoint(int64_t segment, LatLon* out) const {
   const Impl& m = *impl_;
   if (segment < 0 || segment >= m.segmentCount) return false;

@@ -55,11 +55,13 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     )
 
     /** A junction to go straight through where some lanes leave the road: nothing to do, only the right lanes to be in. */
-    data class Pass(val road: String, val lanes: Lanes, val stages: List<Lanes> = emptyList()) {
+    data class Pass(val road: String, val lanes: Lanes, val stages: List<Lanes> = emptyList(),
+        /** On a roundabout, at one of its ways out: 1 stay on it, 2 leave here; else 0. */
+        val ring: Int = 0) {
         fun lanesAt(stage: Int): Lanes = stages.getOrNull(stage) ?: lanes
 
         /** "Stay on the M6" on a motorway, where lanes peel off to an exit; "Straight on" at any other junction. */
-        fun label(motorway: Boolean) = if (motorway && road.isNotBlank()) "Stay on $road" else "Straight on"
+        fun label(motorway: Boolean) = if (ring == 1) "Stay on the roundabout" else if (ring == 2) "Leave here" else if (motorway && road.isNotBlank()) "Stay on $road" else "Straight on"
     }
 
     /** Somewhere on this drive where our map and the online service disagree. Only what our map says is kept. */
@@ -276,7 +278,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         if (text.isEmpty()) emptyList() else text.split('#').map { s -> readLanes(s.substringBefore('~'), s.substringAfter('~')) }
 
     private fun readSteps(): List<Step> {
-        passes = nativePasses(handle).map { line -> line.split('\t').let { Pass(it[0], readLanes(it[1], it[2]), readStages(it.getOrElse(3) { "" })) } }
+        passes = nativePasses(handle).map { line -> line.split('\t').let { Pass(it[0], readLanes(it[1], it[2]), readStages(it.getOrElse(3) { "" }), it.getOrNull(4)?.toIntOrNull() ?: 0) } }
         return nativeSteps(handle).map(::readStep)
     }
 
