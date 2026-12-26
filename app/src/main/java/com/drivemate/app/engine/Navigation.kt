@@ -172,12 +172,12 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** Drops the stop; the next reroute goes straight to the destination. */
     fun clearStop() = nativeClearStop(handle)
 
-    private var speech: Pair<Double, Boolean>? = null
+    private var speech: Triple<Double, Boolean, Boolean>? = null
 
-    /** How many seconds late the car plays the voice, and whether very sharp bends are said. */
-    fun setSpeech(leadS: Double, sayBends: Boolean) {
-        val now = leadS to sayBends
-        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends) }
+    /** How many seconds late the car plays the voice, and whether very sharp bends are said and speed cameras are warned of. */
+    fun setSpeech(leadS: Double, sayBends: Boolean, cameras: Boolean = true) {
+        val now = Triple(leadS, sayBends, cameras)
+        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras) }
     }
 
     fun update(e: GpsFilter.Estimate): State {
@@ -385,5 +385,5 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)
-    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean)
+    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean)
 }

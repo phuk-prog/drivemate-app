@@ -599,7 +599,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
   for (double c : guidance_.camerasAtM) {
     const double d = c - along;
     if (d < 0.0) continue;
-    if (d > 2000.0) break;
+    if (d > 2000.0 || !cfg_.warnCameras) break;
     if (s.nextCameraM < 0.0) s.nextCameraM = d;
     ++s.camerasAhead;
   }
@@ -791,6 +791,7 @@ void Navigator::passes(const GpsEstimate& est, NavState& s) {
 // A speed camera on the route: warned once, about 20 s ahead (150 to 650 m), and only
 // when the prompt gap allows. A camera that is passed without a warning is marked done.
 void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
+  if (!cfg_.warnCameras) return;
   const auto& cams = guidance_.camerasAtM;  // along the route, in order
   if (cameraSaid_.size() != cams.size()) cameraSaid_.assign(cams.size(), 0);
   const double reach = std::clamp(std::max(est.speedMps, 8.0) * (20.0 + cfg_.speechLeadS), 150.0, 650.0);

@@ -228,6 +228,29 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_map_MapEngine_nativePointA
   return out;
 }
 
+// Where places (lat, lon, ...) are on the screen, in pixels: x, y, ...; NaN behind the viewer. Null before the first picture.
+JNIEXPORT jfloatArray JNICALL Java_com_drivemate_app_map_MapEngine_nativeScreenAt(JNIEnv* env, jclass, jlong h, jdoubleArray latLon) {
+  auto* m = holder(h);
+  const jsize n = env->GetArrayLength(latLon) / 2 * 2;
+  std::vector<double> v(static_cast<size_t>(n));
+  env->GetDoubleArrayRegion(latLon, 0, n, v.data());
+  std::vector<jfloat> out(v.size(), std::nanf(""));
+  {
+    std::lock_guard<std::mutex> l(m->viewMutex);
+    if (!m->ready) return nullptr;
+    const auto& cam = m->screen;
+    for (size_t i = 0; i + 1 < v.size(); i += 2) {
+      double x, y;
+      if (!cam.project(dm::map::Camera::mercX(v[i + 1]) * cam.worldSize, dm::map::Camera::mercY(v[i]) * cam.worldSize, &x, &y)) continue;
+      out[i] = static_cast<jfloat>(x);
+      out[i + 1] = static_cast<jfloat>(y);
+    }
+  }
+  auto a = env->NewFloatArray(n);
+  if (a) env->SetFloatArrayRegion(a, 0, n, out.data());
+  return a;
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeGesture(
     JNIEnv*, jclass, jlong h, jfloat x, jfloat y, jfloat dx, jfloat dy, jfloat scale) {
   auto* m = holder(h);

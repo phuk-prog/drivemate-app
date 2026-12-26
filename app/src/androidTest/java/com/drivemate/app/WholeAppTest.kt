@@ -177,15 +177,24 @@ class WholeAppTest {
 
     @Test fun from_home_to_arrival_with_every_interruption() {
         wait("Home") { has("Drive to Home") }
-        score("App: Home: zoom in, zoom out, back to where I am") { tap("Zoom in"); tap("Zoom out"); tap("Back to where I am") }
+        score("App: Home: moved with a finger, and back to where I am") {
+            rule.onNodeWithContentDescription("Back to where I am").assertDoesNotExist()
+            rule.onRoot().performTouchInput { swipe(Offset(width * 0.5f, height * 0.3f), Offset(width * 0.7f, height * 0.4f), 300) }
+            wait("the way back") { has("Back to where I am") }; tap("Back to where I am"); wait("back") { !has("Back to where I am") }
+        }
+        score("App: Home: zoom from TalkBack's menu of the map") {
+            val does = rule.onNodeWithContentDescription("Map").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+            for (a in listOf("Zoom in", "Zoom out")) assertTrue(a, main { does.first { it.label == a }.action() })
+            rule.waitForIdle()
+        }
         score("App: Home, then the routes, then Back") {
-            tap("Drive to Home"); wait("Go") { shows("Go") }
+            tap("Drive to Home"); wait("Go") { shows("GO") }
             rule.onNodeWithText("Work Yard").assertIsDisplayed()
             screenshot("preview")
             tap("Back"); wait("Home again") { has("Drive to Home") }
             assertNull(app.routing.preview.value)
         }
-        score("App: Go starts the drive") { tap("Drive to Home"); wait("Go") { shows("Go") }; rule.onNodeWithText("Go").performClick(); wait("the drive") { has("End drive") } }
+        score("App: Go starts the drive") { tap("Drive to Home"); wait("Go") { shows("GO") }; rule.onNodeWithText("GO").performClick(); wait("the drive") { has("End drive") } }
         val all = seconds(app.routing.drive.value!!.routePoints())
         assertTrue("a drive worth the name: ${all.size} s", all.size > 60)
         drive(all.take(20))

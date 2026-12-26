@@ -95,6 +95,7 @@ struct NavigatorConfig {
   double turnRoundSavesS = 180.0;  // after a wrong turn, turning round must save this much to be suggested
   double speechLeadS = 0.0;     // the car plays the voice this much late: everything is said this much sooner
   bool sayBends = true;         // hairpins and the like, aloud; they are on the screen anyway
+  bool warnCameras = true;      // speed cameras ahead, on the screen and aloud
   double remindM = 23.0;        // in town, a turn is said once more this far before it (25 yards)
 };
 
@@ -122,6 +123,7 @@ class Navigator {
   void setJunctions(const JunctionSource* j) { junctions_ = j; }
   void setRoadside(const Roadside* r) { roadside_ = r; }
   void setSpeech(double leadS, bool sayBends) { cfg_.speechLeadS = leadS; cfg_.sayBends = sayBends; }
+  void setCameraWarnings(bool on) { cfg_.warnCameras = on; }
   // What the arrival time allows for (trip_time.hpp).
   void setConditions(const TripConditions& c);
   // Live trouble on the current route (layIncidents); replaces the last list. A new route drops it.
