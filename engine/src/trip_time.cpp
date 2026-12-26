@@ -74,44 +74,50 @@ double learnedPace(const std::vector<double>& ratios) {
 }
 
 std::vector<double> driveTiming(const Route& r, const Guidance& g, const TripConditions& c) {
-  const double busyness = c.busyness;
+  const auto busyAt = [&](double s) {
+    if (c.minute < 0.0) return c.busyness;
+    const double m = std::fmod(c.minute + s / 60.0, 7 * 1440.0);
+    return typicalBusyness(static_cast<int>(m / 1440.0), std::fmod(m, 1440.0) / 60.0);
+  };
   auto elapsed = r.elapsedS;
   if (elapsed.size() != g.pointAtM.size() || g.pieces.size() + 1 != elapsed.size()) return elapsed;
-  std::vector<double> pause(elapsed.size(), 0.0);
+  std::vector<double> pause(elapsed.size(), 0.0), wait(elapsed.size(), 0.0);  // the same at any hour; longer when it is busy
   auto pointNear = [&](double atM) {
     const auto it = std::lower_bound(g.pointAtM.begin(), g.pointAtM.end(), atM - 0.01);
     return static_cast<size_t>(std::min<std::ptrdiff_t>(it - g.pointAtM.begin(), static_cast<std::ptrdiff_t>(pause.size()) - 1));
   };
   for (const Step& s : g.steps) {
-    double wait = 0.0, slow = 0.0;
+    double held = 0.0, slow = 0.0;
     switch (s.type) {
-      case Maneuver::Roundabout: wait = kRoundaboutS; slow = kTurnSlowS; break;
-      case Maneuver::MiniRoundabout: wait = kMiniRoundaboutS; slow = kTurnSlowS; break;
-      case Maneuver::Left: case Maneuver::SharpLeft: wait = kLeftS; slow = kTurnSlowS; break;
-      case Maneuver::Right: case Maneuver::SharpRight: case Maneuver::UTurn: wait = kRightS; slow = kTurnSlowS; break;
+      case Maneuver::Roundabout: held = kRoundaboutS; slow = kTurnSlowS; break;
+      case Maneuver::MiniRoundabout: held = kMiniRoundaboutS; slow = kTurnSlowS; break;
+      case Maneuver::Left: case Maneuver::SharpLeft: held = kLeftS; slow = kTurnSlowS; break;
+      case Maneuver::Right: case Maneuver::SharpRight: case Maneuver::UTurn: held = kRightS; slow = kTurnSlowS; break;
       default: break;
     }
     // At lights the wait is the lights'.
     for (double at : g.signalsAtM)
-      if (at > s.atM - 40.0 && at < std::max(s.atM, s.leaveAtM) + 20.0) wait = 0.0;
-    pause[static_cast<size_t>(s.point)] += wait * busyness + slow;
+      if (at > s.atM - 40.0 && at < std::max(s.atM, s.leaveAtM) + 20.0) held = 0.0;
+    wait[static_cast<size_t>(s.point)] += held;
+    pause[static_cast<size_t>(s.point)] += slow;
   }
   // A junction has a light for each stop line; within 60 m they are one wait.
   double last = -1e9;
   for (double at : g.signalsAtM) {
     if (at - last < 60.0) continue;
     last = at;
-    pause[pointNear(at)] += kLightsS * busyness;
+    wait[pointNear(at)] += kLightsS;
   }
-  for (double at : g.crossingsAtM) pause[pointNear(at)] += kCrossingS * busyness;
+  for (double at : g.crossingsAtM) wait[pointNear(at)] += kCrossingS;
   for (double at : g.humpsAtM) pause[pointNear(at)] += kHumpS;
   for (size_t i = 1; i < elapsed.size(); ++i) {
     const RoadPiece& p = g.pieces[i - 1];
     const double miles = (g.pointAtM[i] - g.pointAtM[i - 1]) / kMile;
+    const double busyness = busyAt(elapsed[i - 1]);
     const double router = r.elapsedS[i] - r.elapsedS[i - 1];
     // The router knows slow tracks and ferries; anything it has slower stays.
     const double moving = std::max(router, miles * (3600.0 / freeMph(p) + trafficDelayPerMile(p) * busyness));
-    elapsed[i] = elapsed[i - 1] + (moving + pause[i]) * c.pace;
+    elapsed[i] = elapsed[i - 1] + (moving + pause[i] + wait[i] * busyness) * c.pace;
   }
   return elapsed;
 }

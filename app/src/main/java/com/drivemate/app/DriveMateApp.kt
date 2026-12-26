@@ -75,9 +75,10 @@ class DriveMateApp : Application() {
         reviews = com.drivemate.app.data.RoadReviews(this)
         val used = getSharedPreferences("key-use", MODE_PRIVATE)
         online = Online({ settings.values.value.tomtomKey }, { settings.values.value.hereKey },
-            use = com.drivemate.app.online.KeyUse(load = { used.getString("month", null) }, save = { used.edit().putString("month", it).apply() }))
+            use = com.drivemate.app.online.KeyUse(load = { used.getString("month", null) }, save = { used.edit().putString("month", it).apply() }),
+            london = { settings.values.value.londonNews })
         routing = RoutingController(this, scope, online, pace = { settings.values.value.pace },
-            onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } })
+            onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } }, onArrived = { d -> scope.launch(Dispatchers.IO) { arrivals.add(d) } })
         voice = Voice(this, carSound = { settings.values.value.sound(it) }, pauseSpeech = { settings.values.value.pausePodcasts }, inCalls = { settings.values.value.inCalls })
         music = com.drivemate.app.voice.Music(this)
         trips = TripKeeper(this)
@@ -358,13 +359,13 @@ class DriveMateApp : Application() {
             val worth = (d.ui.value.state?.remainingM ?: 1e9) > 1_500 && d.ui.value.state?.arrived != true
             val since = now - lastFetch
             val due = if (newRoute) lastFetch == 0L || since > 20_000 else since > (if (failed) 45_000L else 180_000L * online.use.stretch(com.drivemate.app.online.KeyUse.Service.Incidents))
-            if (online.canTraffic && worth && due) {
+            if (online.canTrouble && worth && due) {
                 lastRoute = pts
                 lastFetch = now
                 val along = d.alongM()
                 val rest = restOfRoute(pts, along)
                 val t = if (rest.size >= 4) withContext(Dispatchers.IO) { online.traffic(rest) } else null
-                failed = t == null
+                failed = t == null && online.canTraffic
                 // Limits and lanes do not change on a drive: once for each route.
                 if (rest.size >= 4 && (factsFor == null || !pts.contentEquals(factsFor))) {
                     val facts = withContext(Dispatchers.IO) { online.roadFacts(rest)?.let { TrafficLayer.layFacts(pts, it) } }
@@ -397,7 +398,7 @@ class DriveMateApp : Application() {
                         d.offer(f.copy(untilMs = at + 30_000), at)
                     }
                 }
-            } else if (!online.canTraffic && lastRoute != null) {
+            } else if (!online.canTrouble && lastRoute != null) {
                 lastRoute = null
                 withContext(Dispatchers.Default) { routing.goRound(emptyList()) } // only what the driver has blocked
                 d.useLive()
@@ -413,6 +414,9 @@ class DriveMateApp : Application() {
     private val driveLog by lazy { com.drivemate.app.diagnostics.DriveLog(File(filesDir, TraceRecorder.DIR)).also { log -> voice.asked = { log.event("Said: $it") } } }
 
     private fun battery(): Int = getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: -1
+
+    /** The times said against the times it took. */
+    val arrivals by lazy { com.drivemate.app.data.ArrivalLog(this) }
 
     private var weatherJob: Job? = null
     @Volatile private var movedAt = 0L

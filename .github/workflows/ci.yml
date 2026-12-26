@@ -25,6 +25,9 @@ jobs:
           cmake -S engine -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
           cmake --build build/asan
           ctest --test-dir build/asan --output-on-failure
+      - name: London's live road news, still in the shape the app reads (never stops a merge)
+        continue-on-error: true
+        run: curl -sS --max-time 60 https://api.tfl.gov.uk/Road/all/Disruption | python3 tools/online/tfl_shape.py
 
   routing:
     name: Routing and guidance on the UK core

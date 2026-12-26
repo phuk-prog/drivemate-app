@@ -3,14 +3,45 @@ package com.drivemate.app.engine
 import java.io.IOException
 
 /** What a journey time allows for: the usual delay for the time of day, and this driver's own pace. */
-data class TripConditions(val busyness: Double = 1.0, val pace: Double = 1.0) {
+data class TripConditions(
+    val busyness: Double = 1.0, val pace: Double = 1.0,
+    /** The minute of the week it is, Monday 00:00 being 0: the roads get busier and quieter on the way. Below 0: as busy all the way as [busyness] says. */
+    val minute: Double = -1.0,
+) {
     companion object {
         /** Clear roads: for adding a live traffic delay to. */
         const val QUIET = 0.44
 
         /** Now, on this phone's clock, to the nearest ten minutes. */
         fun now(pace: Double, at: java.time.LocalDateTime = java.time.LocalDateTime.now()) =
-            TripConditions(Engine.typicalBusyness(at.dayOfWeek.value - 1, (at.hour * 6 + at.minute / 10) / 6.0), pace)
+            (if (bankHoliday(at.toLocalDate())) SUNDAY else at.dayOfWeek.value - 1).let { day ->
+                TripConditions(Engine.typicalBusyness(day, (at.hour * 6 + at.minute / 10) / 6.0), pace, day * 1440.0 + at.hour * 60 + at.minute / 10 * 10)
+            }
+
+        /** On clear roads the whole way, for a live delay to be added. */
+        fun quiet(pace: Double) = TripConditions(QUIET, pace)
+
+        private const val SUNDAY = 6
+
+        /** A bank holiday in England and Wales: the roads are as on a Sunday. Scotland and Northern Ireland share most of them. */
+        fun bankHoliday(d: java.time.LocalDate): Boolean {
+            val y = d.year
+            fun day(m: Int, n: Int) = java.time.LocalDate.of(y, m, n)
+            fun monday(from: java.time.LocalDate) = from.plusDays(((8 - from.dayOfWeek.value) % 7).toLong())
+            // Easter Sunday (Butcher).
+            val a = y % 19; val b = y / 100; val c = y % 100
+            val h = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30
+            val l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7
+            val m = (a + 11 * h + 22 * l) / 451
+            val easter = day((h + l - 7 * m + 114) / 31, (h + l - 7 * m + 114) % 31 + 1)
+            // At a weekend the day off is the next working day; after Christmas on a Saturday or a Sunday both move on.
+            fun off(x: java.time.LocalDate) = when (x.dayOfWeek.value) { 6 -> x.plusDays(2); 7 -> x.plusDays(1); else -> x }
+            val christmas = off(day(12, 25))
+            val boxing = day(12, 26).let { if (it.dayOfWeek.value >= 6) it.plusDays(2) else if (it.dayOfWeek.value == 1) it.plusDays(1) else it }
+            return d == day(12, 25) || d == day(12, 26) || d == day(1, 1) || d in setOf(
+                off(day(1, 1)), easter.minusDays(2), easter.plusDays(1), monday(day(5, 1)), monday(day(5, 25)), monday(day(8, 25)), christmas, boxing,
+            )
+        }
     }
 }
 
@@ -66,7 +97,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
             stopLat: Double = Double.NaN, stopLon: Double = Double.NaN,
         ): Planner = Planner(
             nativePlan(core.nativeHandle, ways.nativeHandle, fromLat, fromLon, toLat, toLon, headingDeg, avoid,
-                conditions.busyness, conditions.pace, stopLat, stopLon, RoadRules.minute(java.time.LocalDateTime.now())), toLat, toLon,
+                conditions.busyness, conditions.pace, stopLat, stopLon, RoadRules.minute(java.time.LocalDateTime.now()), conditions.minute), toLat, toLon,
         )
 
         /** [order]: the stops' places in the quickest order; driving time in the order given and in that one. */
@@ -81,7 +112,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         @JvmStatic private external fun nativeBestOrder(core: Long, fromLat: Double, fromLon: Double, stops: DoubleArray, toLat: Double, toLon: Double, avoid: Int): DoubleArray
         @JvmStatic private external fun nativePlan(
             core: Long, ways: Long, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, heading: Double, avoid: Int,
-            busyness: Double, pace: Double, stopLat: Double, stopLon: Double, minute: Int,
+            busyness: Double, pace: Double, stopLat: Double, stopLon: Double, minute: Int, weekMinute: Double,
         ): Long
         @JvmStatic private external fun nativeRules(h: Long, i: Int, minute: Int, day: Int): Array<String>
         @JvmStatic private external fun nativeFree(h: Long)

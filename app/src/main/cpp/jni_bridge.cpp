@@ -377,8 +377,8 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetMapFile
 
 // What the arrival time allows for: the usual delay for the time, and the driver's own pace.
 JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetConditions(JNIEnv*, jobject, jlong h, jdouble busyness,
-                                                                                  jdouble pace) {
-  holder(h)->nav.setConditions({busyness, pace});
+                                                                                  jdouble pace, jdouble minute) {
+  holder(h)->nav.setConditions({busyness, pace, minute});
 }
 
 JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Engine_nativeTypicalBusyness(JNIEnv*, jobject, jint weekday, jdouble hour) {
@@ -704,7 +704,7 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
                                                                         jdouble fromLat, jdouble fromLon, jdouble toLat,
                                                                         jdouble toLon, jdouble heading, jint avoid,
                                                                         jdouble busyness, jdouble pace,
-                                                                        jdouble stopLat, jdouble stopLon, jint minute) {
+                                                                        jdouble stopLat, jdouble stopLon, jint minute, jdouble weekMinute) {
   auto p = std::make_unique<PlanHolder>();
   p->to = {toLat, toLon};
   dm::RouteOptions o = avoidOptions(avoid);
@@ -723,7 +723,7 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
     const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
     std::vector<std::pair<dm::RouteSummary, dm::Route>> all;
     for (auto& r : p->routes) {
-      auto s = dm::summarizeRoute(r, *tags, {busyness, pace}, vehicle());
+      auto s = dm::summarizeRoute(r, *tags, {busyness, pace, weekMinute}, vehicle());
       all.emplace_back(std::move(s), std::move(r));
     }
     // Quickest first by the time it really takes: lights and busy roads can make the router's favourite slower.
