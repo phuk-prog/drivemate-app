@@ -188,4 +188,10 @@ tasks.withType<Test>().configureEach {
     systemProperty("java.library.path", System.getenv("DM_HOST_JNI_DIR") ?: "")
     systemProperty("robolectric.dependency.dir", robolectricRuntimeDir.get().asFile.absolutePath)
     systemProperty("robolectric.offline", "true")
+    // Each test as it starts, and what it prints (the SCORE lines), so a run that stops says where.
+    testLogging {
+        events("started", "failed")
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }

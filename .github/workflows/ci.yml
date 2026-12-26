@@ -168,15 +168,13 @@ jobs:
           cmake --build build/engine --target dm_engine
           tools/ci/build_host_jni.sh build/hostjni
       - name: Screen tests on the JVM (Robolectric, no emulator)
+        timeout-minutes: 15
         run: |
           # Every button is pressed only when a screen, or a test of one, has changed.
           git fetch -q --depth 1 origin main
           buttons=$(git diff --quiet origin/main HEAD -- app/src/main/java/com/drivemate/app/ui app/src/test/java/com/drivemate/app/ui && echo false || echo true)
           echo "every button: $buttons"
           DM_HOST_JNI_DIR="$PWD/build/hostjni" ./gradlew :app:testDebugUnitTest -PdmButtons=$buttons --stacktrace
-      - name: The score of the screen tests, check by check
-        if: always()
-        run: grep -rhoP "(SCORE|DRIVES|HOSTS|BOX)\t.*" app/build/test-results/testDebugUnitTest | sort | uniq || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -198,6 +196,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Start the app on an Android 14 emulator
+        timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

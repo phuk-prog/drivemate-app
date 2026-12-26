@@ -1,5 +1,6 @@
 package com.drivemate.app.map
 
+import android.os.Looper
 import com.drivemate.app.routing.CoreDownloader
 import com.drivemate.app.search.SearchData
 import com.drivemate.app.ui.ScreenTestApp
@@ -27,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Downloads that go wrong: cut off, damaged, stopped, and the app closed at the worst moment. A small server plays the internet. */
@@ -69,7 +71,12 @@ class DownloadTest {
     }
     @After fun stop() = server.stop(0)
 
-    private fun get(p: MapPacks.Pack = pack): MapPacks.Status { runBlocking { packs.replace(p) }; return packs.ui.value.status.getValue("test") }
+    private fun get(p: MapPacks.Pack = pack): MapPacks.Status {
+        // A finished map is told to the main thread, which is this one: it must not stand and wait.
+        val job = CoroutineScope(Dispatchers.IO).launch { packs.replace(p) }
+        while (!job.isCompleted) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(2) }
+        return packs.ui.value.status.getValue("test")
+    }
 
     @Test fun a_map_cut_off_carries_on_from_where_it_stopped() = score("Detailed map: cut off, then carries on") {
         cutAfter = 1_200_000
