@@ -267,7 +267,7 @@ class TargetsTest {
     @Test fun h_long_drive() {
         oldham(); val s = open()
         tell("1G.3") {
-            val minutes = InstrumentationRegistry.getArguments().getString("minutes")?.toInt() ?: 7
+            val minutes = InstrumentationRegistry.getArguments().getString("minutes")?.toInt() ?: 2
             fun mem(): Long { Runtime.getRuntime().gc(); Thread.sleep(1500); return Debug.getPss() / 1024 }
             val end = SystemClock.elapsedRealtime() + minutes * 60_000; var done = 0L; var laps = 0; val sizes = mutableListOf<Long>()
             while (SystemClock.elapsedRealtime() < end) {

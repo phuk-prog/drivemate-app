@@ -130,15 +130,17 @@ private class MapViews(context: Context, private val engine: MapEngine) {
  */
 private class TidyContext(private val last: () -> Unit) : GLSurfaceView.EGLContextFactory {
     override fun createContext(egl: EGL10, display: EGLDisplay, config: EGLConfig): EGLContext =
-        egl.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, intArrayOf(0x3098 /* EGL_CONTEXT_CLIENT_VERSION */, 3, EGL10.EGL_NONE))
+        egl.also { android.util.Log.i("GLCOUNT", "createContext; GL threads now ${Thread.getAllStackTraces().keys.count { t -> t.name.startsWith("GLThread") }}") }.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, intArrayOf(0x3098 /* EGL_CONTEXT_CLIENT_VERSION */, 3, EGL10.EGL_NONE))
 
     override fun destroyContext(egl: EGL10, display: EGLDisplay, context: EGLContext) {
         // Its window is gone by now; a context can be used without one (EGL_KHR_surfaceless_context).
+        android.util.Log.i("GLCOUNT", "destroyContext on ${Thread.currentThread().name}; extensions surfaceless: ${"surfaceless" in (egl.eglQueryString(display, EGL10.EGL_EXTENSIONS) ?: "")}")
         if (egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, context)) {
             last()
             egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
         }
-        egl.eglDestroyContext(display, context)
+        else android.util.Log.i("GLCOUNT", "refused: 0x${Integer.toHexString(egl.eglGetError())}")
+        android.util.Log.i("GLCOUNT", "destroyed: ${egl.eglDestroyContext(display, context)}")
     }
 }
 

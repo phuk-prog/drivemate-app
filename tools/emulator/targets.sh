@@ -88,7 +88,7 @@ case $PART in
   drive) measure b_routes_and_no_signal c_drive_once_a_second e_heat ;;
   map) measure f_map_offscreen g_car_screen i_first_fix ;;
   voice) measure d_voice_and_music ;;
-  long) measure h_long_drive; adb logcat -d -s GLCOUNT | tail -90 ;;
+  long) measure h_long_drive; adb logcat -d -s GLCOUNT | head -60 ;;
   whole) whole ;;
   recovery) recovery ;;
   taps) taps ;;
