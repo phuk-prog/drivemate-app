@@ -126,6 +126,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) take(intent)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
+            // Back, with nowhere in the app to go back to: out of sight but kept, so that it is there at once next time.
+            BackHandler { moveTaskToBack(true) }
             var allowed by remember { mutableStateOf(hasLocation()) }
             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
                 allowed = hasLocation()

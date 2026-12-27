@@ -176,8 +176,12 @@ class Voice(
                 override fun onStop(utteranceId: String?, interrupted: Boolean) { main.post { finished(utteranceId) } }
             })
             ready = true
-            // The first line of all takes most of a second longer, while the voice is fetched: so one word is made now that nobody hears.
-            if (queue.isEmpty()) tts.synthesizeToFile("Ready", null, File(app.cacheDir, "warm.wav"), "warm")
+            // The first line of all takes most of a second longer, while the voice is fetched: so one word is said now that nobody hears.
+            // (Said, not made into a file: opening the way to the speaker is part of it. Music plays on.)
+            if (queue.isEmpty() && !inCall()) {
+                tts.setAudioAttributes(GUIDANCE)
+                tts.speak("Ready", TextToSpeech.QUEUE_ADD, android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0f) }, "warm")
+            }
             next()
         }
     }
