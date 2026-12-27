@@ -40,6 +40,7 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             app/build/outputs/apk/phone/app-x86_64-phone.apk
+            app/build/intermediates/cxx/**/obj/x86_64/libdrivemate_jni.so
   phone:
     name: Pretend phone (${{ matrix.part }})
     needs: build
@@ -48,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [search, long, recovery]
+        part: [heap, crash]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -56,10 +57,11 @@ jobs:
       - run: |
           mkdir -p app/build/outputs/apk
           for f in $(cd apks && find . -name '*.apk'); do echo "$f"; done
-          cp -r apks/apk-debug/. app/build/outputs/apk/ && P=$(find apks/apk-phone -name '*.apk') && mkdir -p app/build/outputs/apk/phone && cp "$P" app/build/outputs/apk/phone/app-x86_64-phone.apk
+          cp -r $(dirname $(dirname $(find apks/apk-debug -name app-debug.apk)))/. app/build/outputs/apk/ && P=$(find apks/apk-phone -name '*.apk') && mkdir -p app/build/outputs/apk/phone && cp "$P" app/build/outputs/apk/phone/app-x86_64-phone.apk
           find app/build/outputs -name '*.apk'
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: echo "ANDROID_HOME=$ANDROID_HOME"; ls $ANDROID_HOME/ndk
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

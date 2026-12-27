@@ -66,7 +66,21 @@ adb shell monkey -p $PKG --pct-syskeys 0 --pct-appswitch 2 --throttle 60 --ignor
 echo "T	1G.1	5,000 random taps and swipes: $(grep -c '// CRASH' monkey.log) crashes, $(grep -c 'NOT RESPONDING' monkey.log) freezes; $(tail -1 monkey.log)"
 adb logcat -d | grep -E -A12 "FATAL EXCEPTION|Fatal signal|ANR in com.drivemate" | head -60
 }
+heap() {
+measure k_memory_parts
+adb root; sleep 5; adb wait-for-device
+adb shell "setprop wrap.$PKG 'LIBC_DEBUG_MALLOC_OPTIONS=backtrace=24'"
+adb shell am force-stop $PKG
+timeout 600 adb shell am instrument -w -e class "$PKG.TargetsTest#l_heap_dumps" "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tail -5
+adb shell ls -la /data/local/tmp/; adb pull /data/local/tmp/h1.txt; adb pull /data/local/tmp/h2.txt
+SO=$(find apks -path '*x86_64*' -name libdrivemate_jni.so | head -1); python3 tools/emulator/heap.py h1.txt h2.txt app/build/outputs/apk/debug/app-debug.apk "$SO"
+}
+crash() {
+for k in 1 2 3 4 5 6 7 8; do adb shell pm clear $PKG > /dev/null; echo "try $k"; measure a_search; done
+}
 case $PART in
+  heap) heap ;;
+  crash) crash ;;
   search) measure a_search ;;
   drive) measure b_routes_and_no_signal c_drive_once_a_second e_heat ;;
   map) measure f_map_offscreen g_car_screen i_first_fix ;;

@@ -297,4 +297,34 @@ class TargetsTest {
         all.take(25).forEach { place(it); Thread.sleep(1000) }
         val p = all[24]; out("1G.10", "left a drive under way at ${p[0]},${p[1]}; kept: ${app.trips.left() != null}")
     }
+
+    // --- Where memory goes: each part by itself.
+    private fun native(): Long { Runtime.getRuntime().gc(); Runtime.getRuntime().runFinalization(); Thread.sleep(1500); return Debug.getNativeHeapAllocatedSize() / 100_000 }
+    private fun dump(name: String) { sh("am dumpheap -n ${app.packageName} /data/local/tmp/$name.txt"); Thread.sleep(6000) }
+
+    @Test fun k_memory_parts() {
+        oldham()
+        val s = open(); Thread.sleep(3000)
+        fun part(name: String, times: Int, what: () -> Unit) { what(); val a = native(); repeat(times) { what() }; val b = native(); out("MEM", "$name x$times: ${(b - a) / 10.0} MB more") }
+        tell("MEM") {
+            part("plans only", 20) { plan(); main { app.routing.closePreview() } }
+            part("plans left a while", 6) { plan(); Thread.sleep(3000); main { app.routing.closePreview() } }
+            part("start and end a drive", 10) { startDrive(); main { app.routing.endDrive() } }
+            val all = startDrive()
+            part("the same drive's places again, no pause", 3) { all.forEach { place(it) } }
+            part("standing still for 15 s", 2) { repeat(15) { place(all[5], 0.0); Thread.sleep(1000) } }
+            main { app.routing.endDrive() }
+        }
+        s.moveToState(Lifecycle.State.CREATED); Thread.sleep(2000)
+        tell("MEM") { part("whole drives with the map off the screen", 3) { startDrive().forEach { place(it) }; main { app.routing.endDrive() } } }
+        s.moveToState(Lifecycle.State.RESUMED); Thread.sleep(2000)
+        tell("MEM") { part("whole drives with the map on the screen", 3) { startDrive().forEach { place(it) }; main { app.routing.endDrive() } } }
+    }
+
+    @Test fun l_heap_dumps() {
+        oldham(); val s = open()
+        repeat(2) { startDrive().forEach { place(it) }; main { app.routing.endDrive() } }; native(); dump("h1")
+        repeat(3) { startDrive().forEach { place(it) }; main { app.routing.endDrive() } }; native(); dump("h2")
+        s.close()
+    }
 }
