@@ -210,9 +210,9 @@ class MainActivity : ComponentActivity() {
             }
             // Home: how long to Home, Work and the last places from here. Worked out again after two minutes or 300 m.
             var times by remember { mutableStateOf<Map<SavedPlace, com.drivemate.app.ui.TripTime>>(emptyMap()) }
-            LaunchedEffect(dataReady, screen, drive == null, v.home, v.work, v.recents, v.avoid) {
+            LaunchedEffect(dataReady, screen, drive == null, v.home, v.work, v.recents, v.favourites, v.avoid) {
                 if (!dataReady || screen != Screen.Home || drive != null) return@LaunchedEffect
-                val places = (listOfNotNull(v.home, v.work) + v.recents.take(4)).distinct()
+                val places = (listOfNotNull(v.home, v.work) + v.favourites.take(4) + v.recents.take(4)).distinct()
                 var atLat = 0.0
                 var atLon = 0.0
                 var atMs = 0L
@@ -352,6 +352,11 @@ class MainActivity : ComponentActivity() {
                 if ((screen == Screen.Home || screen == Screen.Walk) && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
             DriveMateTheme(choice = v.theme, daylight = daylight, black = v.blackNight, sunny = v.sunTheme && sunny) {
+                val show = remember(v.showSpeed, v.showLimit, v.mapView) {
+                    com.drivemate.app.ui.DriveShow(v.showSpeed, v.showLimit, v.mapView == com.drivemate.app.data.MapView.North) {
+                        if (!app.phoneMap.moved.value) settings.update { it.copy(mapView = it.mapView.next) }
+                    }
+                }
                 val night = LocalDmColors.current.dark
                 androidx.compose.runtime.SideEffect {
                     androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
@@ -386,7 +391,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val offline: @Composable () -> Unit = {
                     OfflineDataCard(
-                        coreState, searchState, routing.core.onWifi(), routing::download,
+                        coreState, searchState, routing.core.onWifi(), { mobile -> routing.download(mobile && !v.wifiOnly) },
                         sizeBytes = routing.core.sizeBytes() + routing.searchData.sizeBytes(),
                         onDelete = { routing.deleteOffline() },
                         onStop = routing::stopDownload,
@@ -406,7 +411,7 @@ class MainActivity : ComponentActivity() {
                         com.drivemate.app.ui.HudScreen(ui, v.hudMirrored, { on -> settings.update { it.copy(hudMirrored = on) } }) { hud = false }
                         return@DriveMateTheme
                     }
-                    DriveScreen(
+                    androidx.compose.runtime.CompositionLocalProvider(com.drivemate.app.ui.LocalDriveShow provides show) { DriveScreen(
                         ui, d.destinationName, System.currentTimeMillis(), app.phoneMap,
                         voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
                         routePoints = d::routePoints,
@@ -453,7 +458,7 @@ class MainActivity : ComponentActivity() {
                             nearbyAt = NearbyAt(NearbyKind.Parking, ui.toLat, ui.toLon, "Near ${d.destinationName}")
                             screen = Screen.Nearby
                         },
-                    )
+                    ) }
                     return@DriveMateTheme
                 }
                 if (!v.setupDone) {
@@ -529,7 +534,7 @@ class MainActivity : ComponentActivity() {
                             // Two taps come closer at that place, as everywhere; pinching does the rest.
                             detectTapGestures(onDoubleTap = { p -> app.phoneMap.gesture(p.x, p.y, 0f, 0f, 2f) }, onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
                         }, 0.48f, keep) },
-                        home = v.home, work = v.work, recents = v.recents, times = times, estimate = gpsState.estimate,
+                        home = v.home, work = v.work, recents = v.recents, favourites = v.favourites, times = times, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
                         whereLine = roadHere, roughLine = roughWords(gpsState), roughOld = gpsState.rough?.old == true, moved = app.phoneMap.moved.collectAsState().value,
                         mic = if (!ear.available) null else com.drivemate.app.ui.Mic(ear.state.collectAsState().value == com.drivemate.app.voice.Listener.State.Listening) {
@@ -653,6 +658,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onParkingThere = wanted?.let { to -> { nearbyAt = NearbyAt(NearbyKind.Parking, to.lat, to.lon, "Near ${to.name}"); screen = Screen.Nearby } },
                             leaveBy = p?.let { now -> { at -> leaveWords(routing.leaveBy(now, nextAt(at)), at) } },
+                            arriveIf = p?.let { now -> { at -> nextAt(at).let { leave -> arriveWords(leave, routing.secondsAt(now, leave)) } } },
+                            favourite = wanted?.let { to -> v.favourites.any(to::samePlace).let { kept -> kept to { settings.favourite(to, !kept) } } },
                             goal = wanted?.let { to -> com.drivemate.app.ui.GoalChoice(tv.goal) { g -> routing.trip.value = com.drivemate.app.data.TripOptions.of(app.choices()).copy(goal = g); plan(to, p?.wayIn) } },
                             onWayIn = { i -> wanted?.let { plan(it, i) } },
                             charging = p?.takeIf { v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric && v.ev.set }?.let { now ->
@@ -698,11 +705,11 @@ class MainActivity : ComponentActivity() {
                     }
                     Screen.Free -> {
                         val f = free
-                        if (f == null) goHome() else com.drivemate.app.ui.FreeDriveScreen(
-                            f.ui.collectAsState().value, map = { m, keep -> mapView(m, 0.68f, keep) }, voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
+                        if (f == null) goHome() else androidx.compose.runtime.CompositionLocalProvider(com.drivemate.app.ui.LocalDriveShow provides show) { com.drivemate.app.ui.FreeDriveScreen(
+                            f.ui.collectAsState().value, map = { m, keep -> mapView(m, if (show.north) 0.5f else 0.68f, keep) }, voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
                             moved = app.phoneMap.moved.collectAsState().value, onRecentre = app.phoneMap::recentre,
                             onMark = { app.markHere("Marked on a drive").substringBefore(".") }, onSearch = { said = ""; screen = Screen.Search }, onEnd = { app.stopFreeDrive(); goHome() },
-                        )
+                        ) }
                     }
                     Screen.Settings -> SettingsScreen(
                         onReplay = { rare = true; settingsPart = com.drivemate.app.ui.SettingsPart.System; screen = Screen.Replay }, startAdvanced = rare, start = settingsPart, onPart = { settingsPart = it; if (it == null) rare = false },
@@ -724,7 +731,7 @@ class MainActivity : ComponentActivity() {
                             com.drivemate.app.ui.PrivacyCard(
                                 v, settings::update,
                                 listOf(
-                                    kept("Home, Work, recent and saved places", "${listOfNotNull(v.home, v.work).size + v.recents.size + v.addresses.size} places", { settings.update { it.copy(home = null, work = null, recents = emptyList(), addresses = emptyList(), sectionFrom = null, sectionTo = null) } }),
+                                    kept("Home, Work, recent and saved places", "${listOfNotNull(v.home, v.work).size + v.recents.size + v.addresses.size + v.favourites.size} places", { settings.update { it.copy(home = null, work = null, recents = emptyList(), favourites = emptyList(), addresses = emptyList(), sectionFrom = null, sectionTo = null) } }),
                                     kept("Your phone's contacts", if (app.contacts.allowed) "Read when you search, never kept. To stop: Android settings, Apps, DriveMate, Permissions" else "Not read", null),
                                     kept("Where cars were left", "${maxOf(v.carsLeft.size, if (v.parked != null) 1 else 0)}", { settings.update { it.copy(parked = null, walkTo = null, carsLeft = emptyMap()) } }),
                                     kept("Where you stopped at places", "${v.stoppedAt.size}", { settings.update { it.copy(stoppedAt = emptyList()) } }),
@@ -746,7 +753,10 @@ class MainActivity : ComponentActivity() {
                             val e = gpsState.estimate
                             val updating by app.updates.ui.collectAsState()
                             if (dataReady || mapPacks.installedIds().isNotEmpty())
-                                MapUpdatesCard(updating, routing.core.mapDate, onCheck = { app.updates.check() }, onWhole = { app.updates.check(whole = true) },
+                                MapUpdatesCard(updating, routing.core.mapDate, onCheck = { app.updates.check() }, onWhole = {
+                                        if (v.wifiOnly && !routing.core.onWifi()) android.widget.Toast.makeText(this@MainActivity, "Waiting for Wi-Fi, as set in Settings", android.widget.Toast.LENGTH_LONG).show()
+                                        else app.updates.check(whole = true)
+                                    },
                                     previousDate = routing.core.previousDate, onBack = { app.updates.goBack() })
                             val mistakes by app.mistakes.all.collectAsState()
                             val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -769,7 +779,7 @@ class MainActivity : ComponentActivity() {
                                 reviews.count { it.state == com.drivemate.app.data.RoadReviews.State.Answered },
                                 moving = (e?.speedMps ?: 0.0) > 2.0, onOpen = { reviewOf = null; screen = Screen.Review }, onForget = app.reviews::forget,
                             )
-                            MapsCard(packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh, onDownload = mapPacks::download, onDelete = mapPacks::delete)
+                            MapsCard(packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh, onDownload = { p, mobile -> mapPacks.download(p, mobile && !v.wifiOnly) }, onDelete = mapPacks::delete, wifiOnly = v.wifiOnly)
                         },
                         dashcamCard = {
                             com.drivemate.app.ui.DashcamCard(
@@ -808,6 +818,15 @@ internal fun leaveWords(leave: java.time.LocalDateTime?, at: java.time.LocalTime
     if (leave == null) return "There is not enough time left to be there at ${at.format(said)}."
     val day = if (leave.toLocalDate() == java.time.LocalDate.now()) "" else " tomorrow"
     return "Leave by ${leave.format(said)}$day, by the usual traffic at that time. Give yourself some more."
+}
+
+/** When one is there, setting off at [leave] and on the way for [seconds]. */
+internal fun arriveWords(leave: java.time.LocalDateTime, seconds: Double?): String {
+    if (seconds == null) return "It could not be worked out."
+    val there = leave.plusSeconds(seconds.toLong())
+    val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), there.toLocalDate())
+    val day = if (days == 0L) "" else if (days == 1L) " tomorrow" else " in $days days"
+    return "There at about ${there.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}$day: ${com.drivemate.app.ui.durationText(seconds)}, by the usual traffic at that time."
 }
 
 /** "Left 2 h ago, to within 10 yds". */

@@ -45,6 +45,7 @@ enum class NearbyKind(val label: String, val offlineKinds: List<String>, val tom
     Charging("Charging", listOf("EV charging"), "7309", "700-7600-0322"),
     // From our own map only: no code of an online provider has been checked for these.
     Food("Food", listOf("Restaurant", "Café", "Fast food", "Pub"), "", ""),
+    Rest("Services", listOf("Services"), "", ""),
     Shops("Supermarkets", listOf("Supermarket"), "", ""),
     Garage("Garages", listOf("Garage"), "", "");
 

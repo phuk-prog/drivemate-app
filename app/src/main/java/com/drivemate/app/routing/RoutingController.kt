@@ -165,6 +165,15 @@ class RoutingController(
         }.getOrNull()
     }
 
+    /** How long it takes when setting off at [leave], in seconds, by the usual traffic of that time; null when there is no way. */
+    suspend fun secondsAt(p: Preview, leave: java.time.LocalDateTime): Double? = withContext(Dispatchers.Default) {
+        if (p.from.size < 2) return@withContext null
+        runCatching {
+            val (c, w) = openRouting()
+            Planner.plan(c, w, p.from[0], p.from[1], p.aim.lat, p.aim.lon, Double.NaN, avoidNow(), com.drivemate.app.engine.TripConditions.now(pace(), leave), p.stops.places()).use { it.options.first().seconds }
+        }.getOrNull()
+    }
+
     /** A place on the way with what stopping there really costs: the drive through it against the drive without it, by our own router. */
     data class OnTheWay(val place: Search.Result, /** Along the way from here. */ val aheadM: Double, val extraS: Double, val extraM: Double)
 
@@ -219,7 +228,7 @@ class RoutingController(
      * It must save three minutes and a twentieth of the time left, by the same live figures for both, or get round a closed road.
      */
     fun fasterWay(e: com.drivemate.app.engine.GpsFilter.Estimate, to: DoubleArray, stops: DoubleArray, avoid: Int, rest: DoubleArray,
-        now: com.drivemate.app.online.TrafficResult?, closedAhead: Boolean, nowMs: Long): DriveController.FasterWay? {
+        now: com.drivemate.app.online.TrafficResult?, closedAhead: Boolean, nowMs: Long, /** What it has to save, in minutes; 0: nothing is offered for time alone. */ fromMin: Int = 3): DriveController.FasterWay? {
         val best = runCatching {
             val (c, w) = openRouting()
             useRules(e.lat, e.lon)
@@ -229,7 +238,7 @@ class RoutingController(
         val saves = now?.let { n -> online.traffic(best.points)?.let { n.travelS - it.travelS } }
         val until = nowMs + 30_000
         if (closedAhead) return DriveController.FasterWay(saves?.takeIf { it >= 60 }, true, until)
-        return if (saves != null && saves >= maxOf(180.0, (now?.travelS ?: 0.0) * 0.05)) DriveController.FasterWay(saves, false, until) else null
+        return if (fromMin > 0 && saves != null && saves >= maxOf(fromMin * 60.0, (now?.travelS ?: 0.0) * 0.05)) DriveController.FasterWay(saves, false, until) else null
     }
 
     val core = CoreDownloader(context).also { c ->

@@ -85,16 +85,17 @@ fun FreeDriveScreen(
             }
             Box(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
+                val show = LocalDriveShow.current
+                if (show.speed || show.limit) Row(
                     Modifier.covers("speed").heightIn(min = 72.dp).background(if (ui.overLimit) RoadSign.limitRing else c.surface, RoundedCornerShape(50)).padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     val ink = if (ui.overLimit) Color.White else c.text
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (show.speed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("${ui.speedMph}", color = ink, fontSize = 34.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
                         Text("mph", color = ink, fontSize = 13.sp, lineHeight = 14.sp)
                     }
-                    LimitOrNone(s.limitMph, 50)
+                    if (show.limit) LimitOrNone(s.limitMph, 50)
                 }
                 if (s.nextCameraM >= 0) Column(Modifier.covers("camera").background(c.trafficSlow, RoundedCornerShape(20.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Text(if (s.averageCameras) "Average speed cameras" else "Speed camera", color = Color(0xFF0B1B33), fontSize = 16.sp, fontWeight = FontWeight.Bold)

@@ -1,0 +1,25 @@
+package com.drivemate.app.data
+
+import kotlin.math.roundToInt
+
+/** From what speed on the driver is told of being too fast. */
+enum class SpeedWarning(val label: String) {
+    AtLimit("Just over the limit"), FivePercent("5% over"), TenPercent("10% over"), FiveMph("5 mph over"), Off("No warning");
+
+    /** The fastest that brings no warning yet, where the limit is [limit]. One mile an hour is always left for the GPS. */
+    fun allowed(limit: Int): Int = when (this) {
+        AtLimit -> limit + 1
+        FivePercent -> limit + maxOf(1, (limit * 0.05).roundToInt())
+        TenPercent -> limit + maxOf(1, (limit * 0.10).roundToInt())
+        FiveMph -> limit + 5
+        Off -> 1000
+    }
+}
+
+/** How the map lies on a drive. The order is the engine's (dm::map::FollowView). */
+enum class MapView(val label: String) {
+    Tilted("3D, the way you drive"), Flat("2D, the way you drive"), North("2D, north at the top");
+
+    /** The one after it, for the compass. */
+    val next: MapView get() = entries[(ordinal + 1) % entries.size]
+}

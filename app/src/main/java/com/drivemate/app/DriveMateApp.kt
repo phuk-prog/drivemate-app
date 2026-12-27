@@ -152,6 +152,10 @@ class DriveMateApp : Application() {
             settings.values.collect {
                 voice.muted = !it.voice
                 voice.brief = it.brief
+                voice.alertsOnly = it.alertsOnly
+                voice.volume = it.voiceVolume / 100f
+                voice.speedWarning = it.speedWarning
+                phoneMap.setView(it.mapView)
                 voice.sayBends = it.sayBends
                 voice.cameras = it.cameraWarnings
                 if (com.drivemate.app.engine.Engine.kilometres != it.kilometres) com.drivemate.app.engine.Engine.kilometres = it.kilometres
@@ -622,7 +626,7 @@ class DriveMateApp : Application() {
                     val stop = d.stops()
                     val f = withContext(Dispatchers.Default) {
                         routing.fasterWay(from, doubleArrayOf(ui.toLat, ui.toLon), stop, d.avoid, rest, t,
-                            TrafficLayer.closed(ahead), System.currentTimeMillis())
+                            TrafficLayer.closed(ahead), System.currentTimeMillis(), settings.values.value.fasterFromMin)
                     }
                     if (f != null && routing.drive.value === d && pts.contentEquals(d.routePoints())) {
                         val at = System.currentTimeMillis()

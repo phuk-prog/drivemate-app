@@ -37,6 +37,9 @@ enum class CameraMode {
   Arrival,   // the last 150 metres
 };
 struct FollowPose;
+
+// How the map lies while it follows the car, by the driver's choice: tilted or flat with the way ahead at the top, or flat with north there.
+enum class FollowView { Tilted, Flat, North };
 CameraMode cameraMode(bool byHand, bool wholeRoute, bool browsing, bool driving, const FollowPose& pose);
 
 struct FollowPose {
@@ -89,6 +92,7 @@ class FollowCamera {
   void setBrowse(bool on) { browse_ = on; }
   // For those whom a swooping map makes ill: one tilt all the way, and half as quick to zoom. Following the car stays as it is.
   void setCalm(bool on) { calm_ = on; }
+  void setView(FollowView v) { view_ = v; }
 
  private:
   LatLon routeAt(double alongM, double* headingDeg) const;
@@ -107,6 +111,7 @@ class FollowCamera {
   double zoomOverride_ = std::nan("");
   bool browse_ = false;
   bool calm_ = false;
+  FollowView view_ = FollowView::Tilted;
   double zoomV_ = 0, pitchV_ = 0;  // how fast they are changing
   double cruiseZoom_ = -1, outT_ = -1;  // the open road's zoom as held, and since when a wider one is wanted
 };

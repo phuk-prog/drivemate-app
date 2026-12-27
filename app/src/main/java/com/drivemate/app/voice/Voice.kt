@@ -98,6 +98,12 @@ class Voice(
     @Volatile var cameras = true
     /** Only what has to be heard. */
     @Volatile var brief = false
+    /** Of a drive's lines only the warnings. */
+    @Volatile var alertsOnly = false
+    /** From when on a speed is too fast. */
+    @Volatile var speedWarning = com.drivemate.app.data.SpeedWarning.AtLimit
+    /** 0 to 1, of the phone's own volume for directions. */
+    @Volatile var volume = 1f
 
     /** How late the first word is heard, in seconds: directions are given that much sooner. */
     val leadS: Double get() = carSound(_car.value).lead / 1000.0
@@ -252,7 +258,7 @@ class Voice(
         if (way.device == null) {
             tts.setAudioAttributes(GUIDANCE)
             if (lead > 0) tts.playSilentUtterance(lead.toLong(), TextToSpeech.QUEUE_ADD, "lead")
-            if (tts.speak(line.text, TextToSpeech.QUEUE_ADD, null, line.id) != TextToSpeech.SUCCESS) finished(line.id)
+            if (tts.speak(line.text, TextToSpeech.QUEUE_ADD, android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }, line.id) != TextToSpeech.SUCCESS) finished(line.id)
         } else {
             val f = File(app.cacheDir, "voice.wav")
             made = f
@@ -275,6 +281,7 @@ class Voice(
             p.setAudioAttributes(if (way.output == Output.BluetoothCall) CALL else GUIDANCE)
             p.setDataSource(f.path)
             p.prepare()
+            p.setVolume(volume, volume)
             if (to != null) p.setPreferredDevice(to)
             p.setOnCompletionListener { finished(line.id) }
             p.setOnErrorListener { _, _, _ -> finished(line.id); true }

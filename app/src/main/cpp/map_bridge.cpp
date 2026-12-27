@@ -357,6 +357,12 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetCalm(JNIEnv
   holder(h)->follow.setCalm(on == JNI_TRUE);
 }
 
+// How the map lies on a drive, in the order of MapView (dm::map::FollowView).
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetView(JNIEnv*, jclass, jlong h, jint view) {
+  std::lock_guard<std::mutex> l(holder(h)->followMutex);
+  holder(h)->follow.setView(static_cast<dm::map::FollowView>(view));
+}
+
 // What the camera did in the last picture, in the order of MapEngine.CameraMode.
 JNIEXPORT jint JNICALL Java_com_drivemate_app_map_MapEngine_nativeMode(JNIEnv*, jclass, jlong h) { return holder(h)->mode; }
 

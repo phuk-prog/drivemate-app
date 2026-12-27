@@ -114,6 +114,7 @@ class DriveController(
 
     /** A direction holds until its turn is behind the car; a notice for as long as the route it was for. */
     private fun speak(line: String, cue: Navigation.Cue?) {
+        if (voice.alertsOnly && cue?.warning != true) return
         val mine = routeNo
         val until = cue?.untilM?.takeIf { cue.step >= 0 && it >= 0 }
         val urgent = line.startsWith("Speed camera") || line.startsWith("Average speed cameras") || line.startsWith("Road closed")
@@ -257,7 +258,7 @@ class DriveController(
         val now = com.drivemate.app.engine.TripConditions.now(pace)
         navigation.setConditions(if (trafficAt == 0L) now else com.drivemate.app.engine.TripConditions.quiet(pace))
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
-        navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras, voice.brief)
+        navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras, voice.brief && !voice.alertsOnly)
         val s = navigation.update(e)
         if (s.rerouted) {
             voice.cancel() // what was still to be said was for the old route
@@ -271,11 +272,11 @@ class DriveController(
             onDifferences(navigation.differences())
         }
         val mph = (e.speedMps * 2.236936).toInt()
-        // Over the limit: speed shown red, one soft chime when it starts. Allow for speedometer error (+1 mph).
+        // Over the limit: speed shown red, one soft chime when it starts. From when on is the driver's choice.
         // Only a speed that can be relied on, and that has lasted: one fix over the line is as likely the GPS as the car.
-        val above = s.speedLimitMph > 0 && mph > s.speedLimitMph + 1 && e.track == GpsFilter.Track.Tracked
+        val above = s.speedLimitMph > 0 && mph > voice.speedWarning.allowed(s.speedLimitMph) && e.track == GpsFilter.Track.Tracked
         overSince = if (!above) -1.0 else if (overSince < 0) e.tSeconds else overSince
-        val over = above && (wasOver || e.tSeconds - overSince >= OVER_FOR_S || mph > s.speedLimitMph + 5)
+        val over = above && (wasOver || e.tSeconds - overSince >= OVER_FOR_S || mph > voice.speedWarning.allowed(s.speedLimitMph) + 4)
         if (over && !wasOver) voice.chime()
         wasOver = over
         last = e
