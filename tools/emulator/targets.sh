@@ -42,12 +42,12 @@ starts() { # name, how
   local all=""
   for k in 1 2 3 4 5 6 7 8 9 10; do
     case $2 in cold) adb shell am force-stop $PKG; sleep 2;; warm) adb shell input keyevent 4; adb shell input keyevent 4; sleep 2;; hot) adb shell input keyevent 3; sleep 2;; esac
-    all="$all $(adb shell am start -W -n $PKG/.MainActivity | sed -n 's/^TotalTime: \([0-9]*\).*/\1/p')"
+    all="$all $(adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/.MainActivity | sed -n 's/^TotalTime: \([0-9]*\).*/\1/p')"
   done
   echo "T	$1	$2, $3:$all ms"
   adb logcat -d | grep -E "am_proc_died|am_kill|Displayed com.drivemate|Killing.*drivemate|GC freed|Skipped .* frames" | tail -4
   case $2 in cold) adb shell am force-stop $PKG; sleep 2;; warm) adb shell input keyevent 4; adb shell input keyevent 4; sleep 2;; hot) adb shell input keyevent 3; sleep 2;; esac
-  adb shell pidof $PKG; adb shell am start -W -n $PKG/.MainActivity
+  adb shell pidof $PKG; adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/.MainActivity
 }
 starts 1A.1 cold "as installed"
 adb shell cmd package compile -m speed-profile -f $PKG | tail -1; starts 1A.1 cold "after Android has made it ready overnight"
@@ -62,7 +62,7 @@ adb shell dumpsys location | sed -n '/gps provider/,/fused provider/p' | grep -i
 taps() {
 adb install -r app/build/outputs/apk/phone/app-x86_64-phone.apk
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p; done
-adb shell am start -W -n $PKG/.MainActivity | grep TotalTime; sleep 5
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $PKG/.MainActivity | grep TotalTime; sleep 5
 echo "== random taps"
 adb logcat -c || true
 adb shell monkey -p $PKG --pct-syskeys 0 --pct-appswitch 2 --throttle 60 --ignore-crashes --ignore-timeouts --ignore-security-exceptions -s 42 5000 > monkey.log 2>&1
