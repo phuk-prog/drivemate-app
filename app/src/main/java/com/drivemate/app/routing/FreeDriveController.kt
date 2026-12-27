@@ -19,6 +19,7 @@ class FreeDriveController(private val engine: FreeDrive, private val voice: Voic
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var last: GpsFilter.Estimate? = null
     private var overSince = -1.0
+    private val spotVoice = com.drivemate.app.data.SpotVoice()
 
     fun onEstimate(e: GpsFilter.Estimate) {
         val s = engine.update(e, voice.leadS, voice.cameras)
@@ -29,6 +30,7 @@ class FreeDriveController(private val engine: FreeDrive, private val voice: Voic
         val over = above && (was.overLimit || e.tSeconds - overSince >= 2.0)
         if (over && !was.overLimit) voice.chime()
         for (line in s.say) voice.say(line, priority = Priority.Urgent)
+        if (s.say.isEmpty() && s.sure) spotVoice.next(s.spots, e.speedMps, voice.quiet)?.let { voice.say(it) }
         val l = last
         val moved = if (l != null && !e.coasting && !l.coasting && e.speedMps > 1.5) com.drivemate.app.engine.Engine.distanceM(l.lat, l.lon, e.lat, e.lon) else 0.0
         last = e

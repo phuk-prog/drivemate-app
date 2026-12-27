@@ -130,12 +130,19 @@ FreeDriveState FreeDrive::update(const GpsEstimate& est) {
     s.limitMph = vehicleLimitMph(vehicle_, sign, motorway, sign >= 50 && t->get("oneway") == "yes", vehicle_.kind == Vehicle::Lorry && lowerLorryLimits(est.pos));
   }
 
-  if (roadside_ && cfg_.warnCameras) {
+  if (roadside_) {
     const Route road = ahead(on);
     if (road.points.size() >= 2) {
       std::vector<double> at(road.points.size(), 0.0);
       for (size_t i = 1; i < at.size(); ++i) at[i] = at[i - 1] + distanceM(road.points[i - 1], road.points[i]);
-      const auto cams = roadside_->camerasOn(road, at);
+      uint32_t seen = 0;
+      for (const Roadside::Passed& p : roadside_->spotsOn(road, at)) {
+        // Whether the lights a camera watches are on this road is not known here: only one that is right beside it.
+        if (seen >> p.kind & 1 || !spotMatters(p, vehicle_) || (p.kind == Roadside::Spot::RedLight && p.offM > 15.0)) continue;
+        seen |= 1u << p.kind;
+        s.spots.push_back(p);
+      }
+      const auto cams = cfg_.warnCameras ? roadside_->camerasOn(road, at) : std::vector<double>{};
       if (!cams.empty()) {
         s.nextCameraM = cams.front();
         for (const auto& z : roadside_->zonesOn(road, at)) s.averageCameras = s.averageCameras || std::fabs(z.first - cams.front()) < 60.0;

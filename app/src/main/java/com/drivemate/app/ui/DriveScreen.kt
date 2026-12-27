@@ -836,6 +836,8 @@ internal data class Warning(
     val bend: Int = 0,
     /** An average-speed section: the average so far as a part of its limit (1: just at it); below zero: not known. */
     val average: Float = -1f,
+    /** For a screen reader, where the picture does not say it. */
+    val name: String = "",
 )
 
 /**
@@ -851,15 +853,26 @@ internal fun warningFor(
         Warning(RouteMarkers.CAMERA, cameraDistanceText(s.nextCameraM), urgent = true)
     s.lowerLimitMph > 0 && com.drivemate.app.data.Alert.LowerLimit !in quiet -> Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph)
     s.bendKind > 0 -> Warning(0, turnDistanceText(s.bendInM), urgent = s.bendKind >= 3, bend = if (s.bendRight) s.bendKind else -s.bendKind)
-    com.drivemate.app.data.Alert.LevelCrossing !in quiet && s.nextLevelCrossingM in 0.0..SPOT_M -> Warning(RouteMarkers.LEVEL_CROSSING, turnDistanceText(s.nextLevelCrossingM))
-    com.drivemate.app.data.Alert.RedLight !in quiet && s.nextRedLightM in 0.0..SPOT_M -> Warning(RouteMarkers.SIGNAL, turnDistanceText(s.nextRedLightM))
-    school && com.drivemate.app.data.Alert.School !in quiet && s.nextSchoolM in 0.0..SPOT_M -> Warning(RouteMarkers.SCHOOL, turnDistanceText(s.nextSchoolM))
+    com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = false) != null -> spotWarning(com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = false)!!)
     s.sectionActive -> Warning(RouteMarkers.CAMERA, sectionText(s), urgent = s.sectionLimitMph > 0 && s.sectionMph.roundToInt() > s.sectionLimitMph,
         average = if (s.sectionLimitMph > 0 && s.sectionMph > 0 && !s.sectionWaiting) (s.sectionMph / s.sectionLimitMph).toFloat() else -1f)
     s.trouble.isNotEmpty() && (s.roadClosed || com.drivemate.app.data.Alert.Trouble !in quiet) && s.troubleInM >= 0 -> troubleWarning(s)
     s.humpsAhead > 0 && com.drivemate.app.data.Alert.Bump !in quiet && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
+    com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = true) != null -> spotWarning(com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = true)!!)
     else -> null
 }
+
+/** Its picture where there is one, else the sign for any other danger; always with its name, as nobody should have to guess. */
+internal fun spotWarning(s: com.drivemate.app.data.RoadSpot): Warning = Warning(
+    when (s.kind) {
+        com.drivemate.app.data.RoadSpot.Kind.Crossing -> RouteMarkers.LEVEL_CROSSING
+        com.drivemate.app.data.RoadSpot.Kind.RedLight -> RouteMarkers.SIGNAL
+        com.drivemate.app.data.RoadSpot.Kind.School -> RouteMarkers.SCHOOL
+        com.drivemate.app.data.RoadSpot.Kind.Hump -> RouteMarkers.HUMP
+        else -> RouteMarkers.DANGER
+    },
+    "${s.words} · ${turnDistanceText(s.inM)}", urgent = s.kind.alert == com.drivemate.app.data.Alert.Size, name = s.words,
+)
 
 /**
  * The average so far and how much of the section is left. "About" when it could not be measured from the start: the cameras saw more of
@@ -884,23 +897,20 @@ private fun troubleWarning(s: Navigation.State): Warning {
 private const val TROUBLE_NEAR_M = 804.672 // half a mile
 private const val CAMERA_M = 804.672 // half a mile
 private const val HUMP_M = 183.0     // 200 yards
-private const val SPOT_M = 402.336   // a quarter of a mile
 
 /** As for turns: one way of saying how far, everywhere (decision 6 of 26 December 2026; it was in feet when close). */
 internal fun cameraDistanceText(metres: Double): String = turnDistanceText(metres)
 
 @Composable
-private fun WarningPill(w: Warning, modifier: Modifier) {
+internal fun WarningPill(w: Warning, modifier: Modifier) {
     val c = LocalDmColors.current
     val brush = remember { RouteMarkers.Brush() }
     val name = when {
+        w.name.isNotEmpty() -> w.name
         w.trouble.isNotEmpty() -> "Trouble ahead"
         w.limitMph > 0 -> "Lower limit"
         w.bend != 0 -> "Sharp bend to the " + if (w.bend > 0) "right" else "left"
         w.kind == RouteMarkers.HUMP -> "Speed bump"
-        w.kind == RouteMarkers.LEVEL_CROSSING -> "Level crossing"
-        w.kind == RouteMarkers.SIGNAL -> "Red-light camera"
-        w.kind == RouteMarkers.SCHOOL -> "School"
         else -> "Speed camera"
     }
     Row(

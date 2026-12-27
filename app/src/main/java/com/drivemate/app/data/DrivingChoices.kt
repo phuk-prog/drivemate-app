@@ -32,7 +32,9 @@ enum class Rerouting(val label: String) {
 /** Warnings that can be left out one by one. Closed roads always come through; cameras and bends have switches of their own. */
 enum class Alert(val label: String) {
     LowerLimit("A lower speed limit ahead"), Trouble("Queues, crashes and roadworks"), Bump("Speed bumps"),
-    LevelCrossing("Level crossings"), RedLight("Red-light cameras"), School("Schools, at school times"), MobileCamera("Mobile cameras that drivers report")
+    LevelCrossing("Level crossings"), RedLight("Red-light cameras"), School("Schools, at school times"), MobileCamera("Mobile cameras that drivers report"),
+    Calming("Narrowed roads, chicanes and rumble strips"), Pedestrian("Pedestrian crossings"), Ford("Fords"), CattleGrid("Cattle grids"), Steep("Steep hills"),
+    HumpBridge("Hump bridges"), Animals("Animals on the road"), Size("Height, width and weight limits your vehicle may not fit")
 }
 
 /** When children are on their way to or from school: weekdays, in the morning and in the afternoon. Holidays are not known. */

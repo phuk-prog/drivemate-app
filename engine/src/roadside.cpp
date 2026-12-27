@@ -96,7 +96,19 @@ Roadside Roadside::parse(const std::string& text) {
     } else if ((line[0] == 'X' || line[0] == 'R' || line[0] == 'S') && v.size() >= 2) {
       const LatLon at{v[0], v[1]};
       r.spotCells_[cellKey(cellOf(at.lat), cellOf(at.lon))].push_back(static_cast<int>(r.spots_.size()));
-      r.spots_.push_back({line[0] == 'X' ? Spot::Crossing : line[0] == 'R' ? Spot::RedLight : Spot::School, at});
+      Spot s;
+      s.pos = at;
+      s.kind = line[0] == 'X' ? Spot::Crossing : line[0] == 'R' ? Spot::RedLight : Spot::School;
+      r.spots_.push_back(s);
+    } else if (line[0] == 'Y' && v.size() >= 5) {
+      if (v[0] < 0 || v[0] >= Spot::kKinds) continue;  // a newer file
+      Spot s;
+      s.kind = static_cast<Spot::Kind>(static_cast<int>(v[0]));
+      s.pos = {v[1], v[2]};
+      s.value = static_cast<float>(v[3]);
+      s.bearing = static_cast<int16_t>(v[4]);
+      r.spotCells_[cellKey(cellOf(s.pos.lat), cellOf(s.pos.lon))].push_back(static_cast<int>(r.spots_.size()));
+      r.spots_.push_back(s);
     } else if (line[0] == 'Z' && v.size() >= 5) {
       r.zones_.push_back({{v[0], v[1]}, {v[2], v[3]}, static_cast<int>(v[4])});
     }
@@ -191,31 +203,38 @@ std::vector<double> Roadside::camerasOn(const Route& route, const std::vector<do
   return out;
 }
 
-std::vector<std::pair<Roadside::Spot::Kind, double>> Roadside::spotsOn(const Route& route, const std::vector<double>& pointAtM) const {
-  // How near the route must come: a crossing is on the road, a school's place too (the map can have moved a little); a camera stands beside it.
-  constexpr double kNear[] = {6.0, 35.0, 10.0};
-  constexpr double kSameM[] = {80.0, 100.0, 300.0};  // two tracks, two cameras, two gates: one warning
-  std::vector<std::pair<Spot::Kind, double>> all, out;
+std::vector<Roadside::Passed> Roadside::spotsOn(const Route& route, const std::vector<double>& pointAtM) const {
+  // How near the route must come. Most are on the road itself; a side road's own begin a few metres into it. A camera stands beside it.
+  const auto near = [](Spot::Kind k) { return k == Spot::RedLight ? 35.0 : k == Spot::School ? 10.0 : k == Spot::Crossing ? 6.0 : 3.5; };
+  // One warning for two tracks, two gates, or a limit that is mapped on several pieces of one road.
+  const auto same = [](Spot::Kind k) { return k == Spot::Pedestrian || k == Spot::Narrowing ? 40.0 : k == Spot::Hump ? 1.0 : k == Spot::School || k >= Spot::Steep ? 300.0 : 100.0; };
+  std::vector<Passed> all, out;
   if (spots_.empty()) return out;
   for (size_t i = 0; i + 1 < route.points.size(); ++i) {
     const LatLon a = route.points[i], b = route.points[i + 1];
-    const double pad = 0.0006;
+    const double pad = 0.0006, heading = bearingDeg(a, b);
     for (int64_t y = cellOf(std::min(a.lat, b.lat) - pad); y <= cellOf(std::max(a.lat, b.lat) + pad); ++y)
       for (int64_t x = cellOf(std::min(a.lon, b.lon) - pad); x <= cellOf(std::max(a.lon, b.lon) + pad); ++x) {
         const auto cell = spotCells_.find(cellKey(y, x));
         if (cell == spotCells_.end()) continue;
         for (int id : cell->second) {
           const Spot& s = spots_[static_cast<size_t>(id)];
+          if (std::fabs(s.pos.lat - a.lat) > std::fabs(b.lat - a.lat) + pad || std::fabs(s.pos.lon - a.lon) > std::fabs(b.lon - a.lon) + 2 * pad) continue;
+          if (s.bearing >= 0 && angleBetween(heading, s.bearing) > 40.0) continue;
           double f;
-          if (distanceToPieceM(s.pos, a, b, &f) <= kNear[s.kind]) all.emplace_back(s.kind, pointAtM[i] + f * (pointAtM[i + 1] - pointAtM[i]));
+          const double d = distanceToPieceM(s.pos, a, b, &f);
+          if (d <= near(s.kind)) all.push_back({s.kind, pointAtM[i] + f * (pointAtM[i + 1] - pointAtM[i]), s.value, s.pos, d});
         }
       }
   }
-  std::sort(all.begin(), all.end(), [](const auto& p, const auto& q) { return p.second < q.second; });
-  double last[] = {-1e9, -1e9, -1e9};
-  for (const auto& [kind, at] : all) {
-    if (at - last[kind] >= kSameM[kind]) out.emplace_back(kind, at);
-    last[kind] = at;
+  std::sort(all.begin(), all.end(), [](const Passed& p, const Passed& q) { return p.atM < q.atM; });
+  struct Last {
+    double atM = -1e9, value = 0;
+  } last[Spot::kKinds];
+  for (const Passed& p : all) {
+    Last& l = last[p.kind];
+    if (p.atM - l.atM >= same(p.kind) || p.value != l.value) out.push_back(p);
+    l = {p.atM, p.value};
   }
   return out;
 }

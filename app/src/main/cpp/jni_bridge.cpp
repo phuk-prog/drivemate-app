@@ -62,6 +62,18 @@ jstring toJava(JNIEnv* env, const std::string& s) {
 
 }  // namespace
 
+namespace {
+// The numbers of [v], then five for each spot: kind, metres ahead, value, latitude, longitude (com.drivemate.app.data.RoadSpot).
+template <size_t N>
+jdoubleArray withSpots(JNIEnv* env, const jdouble (&v)[N], const std::vector<dm::Roadside::Passed>& spots) {
+  std::vector<jdouble> all(v, v + N);
+  for (const auto& p : spots) all.insert(all.end(), {static_cast<double>(p.kind), p.atM, p.value, p.place.lat, p.place.lon});
+  jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(all.size()));
+  env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(all.size()), all.data());
+  return out;
+}
+}  // namespace
+
 extern "C" {
 
 JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Engine_nativeVersion(JNIEnv* env, jobject) {
@@ -618,12 +630,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
                          double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage),
                          double(s.bendKind), s.bendRight ? 1.0 : 0.0, s.bendInM, double(s.stopsLeft), s.toStopM, s.toStopS,
-                         s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0,
-                         s.nextLevelCrossingM, s.nextRedLightM, s.nextSchoolM};
-  constexpr jsize kCount = sizeof v / sizeof v[0];
-  jdoubleArray out = env->NewDoubleArray(kCount);
-  env->SetDoubleArrayRegion(out, 0, kCount, v);
-  return out;
+                         s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0};
+  return withSpots(env, v, s.spots);
 }
 
 // Things on the current route for the map: MarkerKind and metres along it, in pairs.
@@ -1118,10 +1126,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_FreeDrive_nativeUpd
   }
   const dm::FreeDriveState& s = f->last;
   const jdouble v[] = {s.sure ? 1.0 : 0.0, double(refStyle(s.refStyle)), double(s.limitMph), s.place.lat, s.place.lon, s.nextCameraM, s.averageCameras ? 1.0 : 0.0};
-  constexpr jsize kCount = sizeof v / sizeof v[0];
-  jdoubleArray out = env->NewDoubleArray(kCount);
-  env->SetDoubleArrayRegion(out, 0, kCount, v);
-  return out;
+  return withSpots(env, v, s.spots);
 }
 
 // [road name, road number, then what to say].

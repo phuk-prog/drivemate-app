@@ -27,6 +27,7 @@ struct FreeDriveState {
   LatLon place;            // on the road
   double nextCameraM = -1.0;  // along the road, or -1
   bool averageCameras = false;  // that camera begins an average-speed section
+  std::vector<Roadside::Passed> spots;  // what else is ahead on this road, the nearest of each kind; `atM`: from the car
   std::vector<std::string> say;
 };
 

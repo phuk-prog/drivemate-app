@@ -56,8 +56,8 @@ struct NavState {
   int signalsAhead = 0;        // traffic lights ahead within 1 km
   double nextHumpM = -1;       // to the nearest speed hump or bump ahead (within 500 m), or -1
   int humpsAhead = 0;          // humps and bumps ahead within 500 m
-  // To the nearest of each ahead (within 800 m), or -1.
-  double nextLevelCrossingM = -1, nextRedLightM = -1, nextSchoolM = -1;
+  // The nearest of each kind ahead, within 800 m; `atM` is how far it is from the car.
+  std::vector<Roadside::Passed> spots;
   // The next bend that is too tight for the speed the car is going (within 400 m); kind 0 when there is none.
   int bendKind = 0;            // Bend::Kind
   bool bendRight = false;

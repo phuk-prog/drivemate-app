@@ -101,7 +101,6 @@ class DriveController(
     /** A new route is on: to the map, and a word if it goes through a limit that this vehicle is over (there was no other way). */
     private fun newRoute() {
         routeNo++
-        spotsSaid.clear()
         onRoute(navigation.routePoints(), navigation.routeMarkers(), navigation.routeLanes())
         val over = navigation.limitsOver().firstOrNull()?.text
         limitText = over
@@ -129,23 +128,12 @@ class DriveController(
             holds = { routeNo == mine && (until == null || along <= until) })
     }
 
-    private val spotsSaid = mutableListOf<Pair<com.drivemate.app.data.Alert, Double>>()
+    private val spotVoice = com.drivemate.app.data.SpotVoice()
 
-    /** A level crossing or a camera at traffic lights: said once, when nothing else is being said. Schools are only shown: there are too many to say. */
+    /** What the map says to look out for: each said once, and not on top of a direction. */
     private fun spots(s: Navigation.State, speedMps: Double) {
-        if (!s.onRoute || s.offRoute || s.say.isNotEmpty()) return
-        val reach = (speedMps * 15).coerceIn(150.0, 400.0)
-        // Not on top of a direction: the turn is told first.
-        if (s.stepIndex >= 0 && s.toStepM < 150.0) return
-        val a = com.drivemate.app.data.Alert.LevelCrossing to s.nextLevelCrossingM
-        val b = com.drivemate.app.data.Alert.RedLight to s.nextRedLightM
-        for ((kind, inM) in listOf(a, b)) {
-            if (inM < 40.0 || inM > reach || kind in voice.quiet) continue
-            if (spotsSaid.any { it.first == kind && kotlin.math.abs(it.second - (s.alongM + inM)) < 60.0 }) continue
-            spotsSaid += kind to s.alongM + inM
-            voice.say(if (kind == com.drivemate.app.data.Alert.LevelCrossing) "Level crossing ahead" else "Red-light camera ahead")
-            return
-        }
+        if (!s.onRoute || s.offRoute || s.say.isNotEmpty() || s.stepIndex >= 0 && s.toStepM < 150.0) return
+        spotVoice.next(s.spots, speedMps, voice.quiet)?.let { voice.say(it) }
     }
 
     private var weatherSaid = setOf<com.drivemate.app.online.Weather.Kind>()

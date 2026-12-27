@@ -76,7 +76,18 @@ bool lowerLorryLimits(LatLon p) {
   return p.lat > 54.99 + (p.lon + 3.05) / (3.05 - 2.03) * (55.81 - 54.99);
 }
 
+bool spotMatters(const Roadside::Passed& p, const Vehicle& v) {
+  using Spot = Roadside::Spot;
+  if (p.kind != Spot::Height && p.kind != Spot::Width && p.kind != Spot::Weight) return true;
+  if (v.kind == Vehicle::Motorbike) return p.kind == Spot::Height && p.value < 1.9;
+  // A car whose size was not given: as big as they come, with something on the roof.
+  if (p.kind == Spot::Height) return p.value < (v.heightM > 0 ? v.heightM + 0.25 : 2.2);
+  if (p.kind == Spot::Width) return p.value < (v.widthM > 0 ? v.widthM + 0.2 : 2.15);
+  return p.value < (v.weightT > 0 ? v.weightT + 0.01 : 2.5);
+}
+
 void useVehicle(const Route& route, Guidance& g, const Vehicle& v) {
+  g.spots.erase(std::remove_if(g.spots.begin(), g.spots.end(), [&](const Roadside::Passed& p) { return !spotMatters(p, v); }), g.spots.end());
   if (v.kind == Vehicle::Car || v.kind == Vehicle::Motorbike) return;
   for (size_t i = 0; i < g.pieces.size() && i < route.points.size(); ++i) {
     RoadPiece& p = g.pieces[i];

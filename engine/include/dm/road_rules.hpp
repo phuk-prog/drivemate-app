@@ -29,6 +29,9 @@ struct Vehicle {
 // The lower of the sign and what this kind of vehicle may do there (gov.uk/speed-limits). 0 stays 0: not known.
 int vehicleLimitMph(const Vehicle& v, int signMph, bool motorway, bool dual, bool scotland);
 
+// Whether a height, width or weight limit is something for this vehicle to look out for: it does not fit, or only just. Anything else: yes.
+bool spotMatters(const Roadside::Passed& p, const Vehicle& v);
+
 // Puts them on a route: what is shown, warned about and timed from then on.
 void useVehicle(const Route& route, Guidance& g, const Vehicle& v);
 // Scotland and Northern Ireland, where a heavy lorry may do less. By the border as a few straight lines.
