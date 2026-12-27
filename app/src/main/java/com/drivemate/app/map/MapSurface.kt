@@ -59,7 +59,7 @@ fun DriveMap(
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) holder.resume()
         onDispose {
             lifecycle.removeObserver(obs)
-            holder.pause()
+            holder.leave()
         }
     }
     val position = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
@@ -119,6 +119,12 @@ private class MapViews(context: Context, private val engine: MapEngine) {
     fun pause() {
         going = false
         gl.onPause()
+    }
+
+    /** Off the screen for good. What is asked of the drawing thread it does before it stops. */
+    fun leave() {
+        gl.queueEvent { engine.leave(renderer) }
+        pause()
     }
 }
 
