@@ -128,6 +128,8 @@ fun HomeScreen(
     parkedNote: String = "",
     /** Drive with no destination: null while that cannot be done. */
     onJustDrive: (() -> Unit)? = null,
+    /** Planned drives, saved routes and past drives. */
+    onTrips: (() -> Unit)? = null,
     walkTo: SavedPlace? = null, onWalkThere: () -> Unit = {}, onForgetWalk: () -> Unit = {},
 ) {
     val c = LocalDmColors.current
@@ -188,9 +190,10 @@ fun HomeScreen(
                         PlaceTile(Glyph.Home, "Home", home, home?.let { times[it] }, HOME, Modifier.weight(1f)) { if (home != null) onGo(home) else onSetHome() }
                         PlaceTile(Glyph.Work, "Work", work, work?.let { times[it] }, WORK, Modifier.weight(1f)) { if (work != null) onGo(work) else onSetWork() }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (onJustDrive != null) ColourPill(Glyph.Car, "Just drive", if (c.dark) c.route else Brand.Cobalt, c.route, Modifier.weight(1f), onClick = onJustDrive)
                         ColourPill(Glyph.Pin, "Food and more", Brand.Violet, c.violet, Modifier.weight(1f)) { onNearby(NearbyKind.Food) }
+                        if (onTrips != null) ColourPill(Glyph.Route, "Trips", Brand.Emerald, c.ok, Modifier.weight(1f), onClick = onTrips)
                     }
                     for (p in if (level == 2) all.take(kept.size + MOST_RECENTS) else all.take(rows)) RecentRow(p, times[p], p in kept) { onGo(p) }
                 }

@@ -29,6 +29,8 @@
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Finds people in the phone's contacts by name, to drive to their address: only after the driver turns it on in search. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Sets the "time to leave" reminders again after the phone has restarted. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Android Auto: a navigation app that draws its own map. -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
@@ -58,6 +60,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- A route in a GPX file. -->
+            <intent-filter android:label="DriveMate">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/gpx+xml" />
+            </intent-filter>
+            <intent-filter android:label="DriveMate">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/gpx+xml" />
+            </intent-filter>
         </activity>
 
         <receiver
@@ -65,6 +78,15 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".TripAlarm"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

@@ -187,6 +187,9 @@ class DriveController(
     private val _ui = MutableStateFlow(Ui(stops = stops, steps = navigation.steps, passes = navigation.passes, toLat = toLat, toLon = toLon))
     private val startMs = android.os.SystemClock.elapsedRealtime()
 
+    /** How long this drive has been going on. */
+    val minutes: Int get() = ((android.os.SystemClock.elapsedRealtime() - startMs) / 60_000).toInt()
+
     /** The route's points now (for the traffic refresh). */
     fun routePoints(): DoubleArray = navigation.routePoints()
 

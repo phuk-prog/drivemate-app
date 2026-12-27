@@ -165,6 +165,7 @@ class DriveMateApp : Application() {
                 feed.setCalm(it.calmMap || !android.animation.ValueAnimator.areAnimatorsEnabled())
             }
         }
+        scope.launch(Dispatchers.IO) { TripAlarm.schedule(this@DriveMateApp) }
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
         var gpsOffSaid = false
@@ -524,6 +525,10 @@ class DriveMateApp : Application() {
             val walk = SavedPlace(name, "", u.toLat, u.toLon).takeIf { com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, u.toLat, u.toLon) > 60 }
             leaveCar(voice.car.value.orEmpty(), SavedPlace(road.ifBlank { "Where you left it" }, "", e.lat, e.lon), e.accuracyM, walk)
         }
+        val d = routing.drive.value
+        val to = d?.asked
+        if (settings.values.value.keepTrips && d != null && to != null && d.minutes >= 1)
+            book.add(com.drivemate.app.data.PastTrip(to, System.currentTimeMillis(), (u?.actualS?.let { (it / 60).toInt() } ?: d.minutes), u?.state?.arrived == true))
         routing.endDrive()
         trips.forget()
     }
@@ -658,6 +663,7 @@ class DriveMateApp : Application() {
 
     /** The times said against the times it took. */
     val contacts by lazy { com.drivemate.app.data.Contacts(this) }
+    val book by lazy { com.drivemate.app.data.TripBook(this) }
     val arrivals by lazy { com.drivemate.app.data.ArrivalLog(this) }
 
     private var weatherJob: Job? = null

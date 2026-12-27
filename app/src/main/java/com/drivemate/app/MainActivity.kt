@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private val feed get() = app.feed
 
     /** Which screen shows when not driving. */
-    private enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, Settings, Free, Nearby, Review, Replay, Walk, Dashcam }
+    private enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, Settings, Free, Nearby, Review, Replay, Walk, Dashcam, Trips, PickStart }
 
     /** Where to look for fuel, parking or charging, and what first. */
     private data class NearbyAt(val kind: NearbyKind, val lat: Double, val lon: Double, val title: String)
@@ -89,12 +89,50 @@ class MainActivity : ComponentActivity() {
         startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), "Send my arrival time"))
     }
 
+    /** A route to show, as soon as the car stands still and no drive is on: from a file, or from a "time to leave". */
+    private val opened = kotlinx.coroutines.flow.MutableStateFlow<com.drivemate.app.data.SavedRoute?>(null)
+
+    /** Reads a GPX file that the driver picked or shared, keeps its route and shows it. */
+    private fun readGpx(uri: android.net.Uri) {
+        app.scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+                    contentResolver.openInputStream(uri)?.use { com.drivemate.app.location.GpxRoute.read(it, name) }
+                }.getOrNull()
+            }
+            if (r == null) android.widget.Toast.makeText(app, "There is no route in that file that DriveMate can read", android.widget.Toast.LENGTH_LONG).show()
+            else {
+                app.book.save(r)
+                opened.value = r
+            }
+        }
+    }
+
+    private fun sendRoute(r: com.drivemate.app.data.SavedRoute) =
+        startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, r.text()), "Send this route"))
+
+    private fun sendGpx(r: com.drivemate.app.data.SavedRoute) {
+        runCatching {
+            val dir = java.io.File(filesDir, com.drivemate.app.location.TraceRecorder.DIR).apply { mkdirs() }
+            val file = java.io.File(dir, "route-${r.name.filter { it.isLetterOrDigit() || it == ' ' }.trim().take(40).ifBlank { "DriveMate" }}.gpx")
+            file.writeText(com.drivemate.app.location.GpxRoute.write(r))
+            com.drivemate.app.ui.shareFile(this, file, "application/gpx+xml", "Send this route")
+        }
+    }
+
     /** Text shared to DriveMate from another app, not looked at yet. */
     private val shared = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     private fun take(i: android.content.Intent?) {
-        if (i?.action != android.content.Intent.ACTION_SEND || i.type != "text/plain") return
-        shared.value = i.getStringExtra(android.content.Intent.EXTRA_TEXT)?.take(2000)?.takeIf { it.isNotBlank() }
+        if (i == null) return
+        i.getStringExtra(TripAlarm.PLAN)?.let { id -> opened.value = app.book.all.value.planned.firstOrNull { it.id == id }?.route }
+        if (i.type == "application/gpx+xml") {
+            val file = if (i.action == android.content.Intent.ACTION_VIEW) i.data else i.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
+            file?.let(::readGpx)
+        }
+        if (i.action != android.content.Intent.ACTION_SEND || i.type != "text/plain") return
+        shared.value = i.getStringExtra(android.content.Intent.EXTRA_TEXT)?.take(8000)?.takeIf { it.isNotBlank() }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -154,6 +192,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val pickPerson = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> person = r.data?.data?.let(::personAt) }
+            val pickGpx = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::readGpx) }
             // The phone's contacts, for search. Refused for good, Android no longer asks: then its own settings page is the only way.
             var readsContacts by remember { mutableStateOf(app.contacts.allowed) }
             var askedBefore by remember { mutableStateOf(false) }
@@ -263,6 +302,8 @@ class MainActivity : ComponentActivity() {
             var plannedFrom by remember { mutableStateOf<com.drivemate.app.engine.GpsFilter.Estimate?>(null) }
 
             var stops by remember { mutableStateOf<List<SavedPlace>>(emptyList()) }
+            // Where the route starts, when that is not where the car is: for looking, and for drives that are planned.
+            var fromPlace by remember { mutableStateOf<SavedPlace?>(null) }
             var settingsPart by remember { mutableStateOf<com.drivemate.app.ui.SettingsPart?>(null) }
             val free by app.free.collectAsState()
 
@@ -273,7 +314,9 @@ class MainActivity : ComponentActivity() {
                 val e = gps.state.value.here
                 plannedFrom = e
                 startError = null
-                if (e == null) {
+                val start = fromPlace
+                if (start != null) routing.showPreview(p, start.lat, start.lon, null, app.choices().avoid, stops, wayIn)
+                else if (e == null) {
                     routing.closePreview()
                     startError = WAITING
                 } else routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, app.choices().avoid, stops, wayIn)
@@ -300,14 +343,37 @@ class MainActivity : ComponentActivity() {
 
             fun preview(p: SavedPlace) {
                 stops = emptyList()
+                fromPlace = null
                 routing.trip.value = null // another trip: as in Settings
                 wanted = p
                 screen = Screen.Preview
                 plan(p)
             }
+
+            /** A route that was kept: from its own start, unless the car is there. */
+            fun openRoute(r: com.drivemate.app.data.SavedRoute) {
+                val e = gps.state.value.here
+                stops = r.stops
+                fromPlace = r.from?.takeIf { e == null || Engine.distanceM(it.lat, it.lon, e.lat, e.lon) > 300.0 }
+                routing.trip.value = null
+                wanted = r.to
+                screen = Screen.Preview
+                plan(r.to)
+            }
+
+            /** The route in the preview, to keep or to send. Where the car is now is not in it. */
+            fun routeNow(): com.drivemate.app.data.SavedRoute? = wanted?.let { to -> com.drivemate.app.data.SavedRoute(fromPlace?.let { "${it.name} to ${to.name}" } ?: to.name, fromPlace, stops, to) }
+
+            val toOpen by opened.collectAsState()
+            LaunchedEffect(toOpen, drive == null, (gpsState.estimate?.speedMps ?: 0.0) < 2.0) {
+                val r = toOpen ?: return@LaunchedEffect
+                if (routing.drive.value != null || app.free.value != null || (gps.state.value.estimate?.speedMps ?: 0.0) >= 2.0) return@LaunchedEffect
+                opened.value = null
+                openRoute(r)
+            }
             val firstFix = gpsState.estimate != null
             LaunchedEffect(gpsState.rough, firstFix) {
-                val p = wanted?.takeIf { screen == Screen.Preview && routing.drive.value == null } ?: return@LaunchedEffect
+                val p = wanted?.takeIf { screen == Screen.Preview && routing.drive.value == null && fromPlace == null } ?: return@LaunchedEffect
                 val e = gps.state.value.here ?: return@LaunchedEffect
                 val from = plannedFrom
                 if (from == null || Engine.distanceM(from.lat, from.lon, e.lat, e.lon) > 100.0) plan(p, preview?.wayIn)
@@ -374,7 +440,14 @@ class MainActivity : ComponentActivity() {
                 val came by shared.collectAsState()
                 came?.takeIf { (gpsState.estimate?.speedMps ?: 0.0) < 2.0 }?.let { text ->
                     val hazard = remember(text) { com.drivemate.app.routing.SharedHazards.read(text, System.currentTimeMillis()) }
-                    if (hazard != null) androidx.compose.material3.AlertDialog(
+                    val route = remember(text) { com.drivemate.app.data.SavedRoute.read(text) }
+                    if (route != null) androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { shared.value = null },
+                        title = { androidx.compose.material3.Text("Keep this route?") },
+                        text = { androidx.compose.material3.Text("${route.name}, to ${route.to.name}" + (if (route.stops.isEmpty()) "" else " with ${route.stops.size} on the way") + ". It goes under Trips.") },
+                        confirmButton = { androidx.compose.material3.TextButton(onClick = { app.book.save(route); if (drive == null) opened.value = route; shared.value = null }) { androidx.compose.material3.Text("Keep it") } },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { shared.value = null }) { androidx.compose.material3.Text("No") } },
+                    ) else if (hazard != null) androidx.compose.material3.AlertDialog(
                         onDismissRequest = { shared.value = null },
                         title = { androidx.compose.material3.Text("Be warned of this?") },
                         text = { androidx.compose.material3.Text("${com.drivemate.app.routing.SharedHazards.words(hazard, System.currentTimeMillis())}.\n\nDriveMate will say so when it is ahead of you. It is one person's word: routes stay as they are. It goes by itself when it is likely to be over.") },
@@ -529,7 +602,7 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                BackHandler(enabled = screen != Screen.Home && screen != Screen.Free) { if (screen == Screen.AddStop) screen = Screen.Preview else goHome() }
+                BackHandler(enabled = screen != Screen.Home && screen != Screen.Free) { if (screen == Screen.AddStop || screen == Screen.PickStart) screen = Screen.Preview else goHome() }
                 when (screen) {
                     Screen.Home -> HomeScreen(
                         map = { m, keep -> mapView(m.pointerInput(app.phoneMap) {
@@ -552,6 +625,7 @@ class MainActivity : ComponentActivity() {
                         onForgetCar = { settings.update { it.copy(parked = null, walkTo = null, carsLeft = it.carsLeft.filterValues { p -> p.place.lat != it.parked?.lat || p.place.lon != it.parked?.lon }) } },
                         parkedNote = v.pin?.takeIf { it.atMs == v.parkedMs }?.let(::pinWords).orEmpty(),
                         onJustDrive = if (!dataReady || !allowed) null else app::startFreeDrive,
+                        onTrips = { screen = Screen.Trips },
                         onRecentre = { app.phoneMap.recentre(); homeZoom = 15.8 },
                         onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
@@ -576,7 +650,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                     )
-                    Screen.Search, Screen.SetHome, Screen.SetWork, Screen.AddStop -> {
+                    Screen.Search, Screen.SetHome, Screen.SetWork, Screen.AddStop, Screen.PickStart -> {
                         val mode = screen
                         var people by remember { mutableStateOf<List<com.drivemate.app.data.Contact>>(emptyList()) }
                         LaunchedEffect(readsContacts) { people = withContext(Dispatchers.IO) { app.contacts.read() } }
@@ -586,7 +660,7 @@ class MainActivity : ComponentActivity() {
                                 askedBefore = shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)
                                 askContacts.launch(Manifest.permission.READ_CONTACTS)
                             }),
-                            title = when (mode) { Screen.SetHome -> "Search for your home"; Screen.SetWork -> "Search for work"; Screen.AddStop -> "Stop on the way"; else -> "Where to?" },
+                            title = when (mode) { Screen.SetHome -> "Search for your home"; Screen.SetWork -> "Search for work"; Screen.AddStop -> "Stop on the way"; Screen.PickStart -> "Start from where?"; else -> "Where to?" },
                             recents = v.recents, start = if (mode == Screen.Search) said else "",
                             online = if (online.canSearch) { q ->
                                 val e = gps.state.value.here
@@ -596,10 +670,11 @@ class MainActivity : ComponentActivity() {
                                 val e = gps.state.value.here
                                 routing.search(q, e?.lat, e?.lon, v.addresses)
                             },
-                            onBack = { if (mode == Screen.AddStop) screen = Screen.Preview else goHome() },
+                            onBack = { if (mode == Screen.AddStop || mode == Screen.PickStart) screen = Screen.Preview else goHome() },
                             onPick = { p ->
                                 when (mode) {
                                     Screen.AddStop -> { stops = stops + p; screen = Screen.Preview; wanted?.let { w -> plan(w, preview?.wayIn) } }
+                                    Screen.PickStart -> { fromPlace = p; screen = Screen.Preview; wanted?.let { w -> plan(w, preview?.wayIn) } }
                                     Screen.SetHome -> { settings.update { it.copy(home = p) }; goHome() }
                                     Screen.SetWork -> { settings.update { it.copy(work = p) }; goHome() }
                                     else -> preview(p)
@@ -617,6 +692,13 @@ class MainActivity : ComponentActivity() {
                             onRecentre = { app.phoneMap.recentre(); homeZoom = 17.0 }, onEnd = { goHome() },
                         )
                     }
+                    Screen.Trips -> com.drivemate.app.ui.TripsScreen(
+                        app.book.all.collectAsState().value, onOpen = { openRoute(it) },
+                        onDropPlan = { p -> TripAlarm.cancel(this@MainActivity, p); app.book.drop(p) }, onDropRoute = { r -> app.book.drop(r) },
+                        onShare = { r -> sendRoute(r) }, onGpx = { r -> sendGpx(r) }, onImport = { pickGpx.launch(arrayOf("*/*")) },
+                        keepPast = v.keepTrips, onKeepPast = { on -> settings.update { it.copy(keepTrips = on) } }, onForgetPast = { app.book.forgetPast() },
+                        onGo = { preview(it) }, onBack = { goHome() },
+                    )
                     Screen.Replay -> com.drivemate.app.diagnostics.ReplayScreen(
                         java.io.File(filesDir, com.drivemate.app.location.TraceRecorder.DIR),
                         onShare = { com.drivemate.app.ui.shareFile(this@MainActivity, it, "application/json", "Share this drive") }, onBack = { screen = Screen.Settings },
@@ -663,6 +745,31 @@ class MainActivity : ComponentActivity() {
                             arriveIf = p?.let { now -> { at -> nextAt(at).let { leave -> arriveWords(leave, routing.secondsAt(now, leave)) } } },
                             favourite = wanted?.let { to -> v.favourites.any(to::samePlace).let { kept -> kept to { settings.favourite(to, !kept) } } },
                             goal = wanted?.let { to -> com.drivemate.app.ui.GoalChoice(tv.goal) { g -> routing.trip.value = com.drivemate.app.data.TripOptions.of(app.choices()).copy(goal = g); plan(to, p?.wayIn) } },
+                            keeping = wanted?.let { to ->
+                                com.drivemate.app.ui.TripKeeping(
+                                    start = fromPlace?.name, onStart = { screen = Screen.PickStart },
+                                    onSwap = {
+                                        val e = gps.state.value.here
+                                        val end = fromPlace ?: e?.let { SavedPlace(roadHere.ifBlank { "Where I was" }, "", it.lat, it.lon) }
+                                        if (end != null) { fromPlace = to; wanted = end; stops = stops.reversed(); plan(end) }
+                                    },
+                                    onHere = { fromPlace = null; plan(to, p?.wayIn) },
+                                    onSave = { routeNow()?.let { app.book.save(it); "Saved under Trips as ${it.name}" }.orEmpty() },
+                                    onShare = { routeNow()?.let { sendRoute(it) } },
+                                    plan = { day, at, arrive ->
+                                        val time = day.atTime(at)
+                                        val route = routeNow()
+                                        val leave = if (p == null || route == null || !time.isAfter(java.time.LocalDateTime.now())) null else if (arrive) routing.leaveBy(p, time) else time
+                                        if (leave == null || route == null) "That is too soon, or past." else {
+                                            fun ms(t: java.time.LocalDateTime) = t.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                            app.book.plan(com.drivemate.app.data.PlannedDrive(java.util.UUID.randomUUID().toString(), route, ms(leave), if (arrive) ms(time) else null))
+                                            TripAlarm.schedule(app)
+                                            "Kept under Trips. Leave ${leave.format(java.time.format.DateTimeFormatter.ofPattern("EEEE HH:mm", java.util.Locale.UK))}, by the usual traffic. " +
+                                                if (getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) "A reminder comes about 15 minutes before." else "Notifications are off for DriveMate: allow them in Android's settings to be reminded."
+                                        }
+                                    },
+                                )
+                            },
                             onWayIn = { i -> wanted?.let { plan(it, i) } },
                             charging = p?.takeIf { v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric && v.ev.set }?.let { now ->
                                 com.drivemate.app.ui.ChargeWays(plan = { routing.chargePlan(now, v.ev) }, use = { c -> charge = c; stops = c.places; wanted?.let { plan(it, now.wayIn) } },
@@ -673,7 +780,7 @@ class MainActivity : ComponentActivity() {
                             fromWhere = roughWords(gpsState),
                             startError = startError,
                             onSelect = routing::select,
-                            onGo = {
+                            onGo = if (fromPlace != null) ({ fromPlace = null; wanted?.let { plan(it, p?.wayIn) } }) else ({
                                 val to = p?.to
                                 startError = routing.startDrive(voice, tv.avoid, v.sectionFrom, v.sectionTo) { pts, marks, lanes -> feed.setRoute(pts, marks, lanes) }
                                 if (startError == null) {
@@ -682,7 +789,7 @@ class MainActivity : ComponentActivity() {
                                     feed.follow()
                                     screen = Screen.Home
                                 }
-                            },
+                            }),
                             onBack = { goHome() },
                         )
                     }
@@ -735,6 +842,8 @@ class MainActivity : ComponentActivity() {
                                 listOf(
                                     kept("Home, Work, recent and saved places", "${listOfNotNull(v.home, v.work).size + v.recents.size + v.addresses.size + v.favourites.size} places", { settings.update { it.copy(home = null, work = null, recents = emptyList(), favourites = emptyList(), addresses = emptyList(), sectionFrom = null, sectionTo = null) } }),
                                     kept("Your phone's contacts", if (app.contacts.allowed) "Read when you search, never kept. To stop: Android settings, Apps, DriveMate, Permissions" else "Not read", null),
+                                    app.book.all.collectAsState().value.let { b -> kept("Saved routes and planned drives", "${b.routes.size + b.planned.size}", { b.planned.forEach { TripAlarm.cancel(this@MainActivity, it) }; app.book.forgetRoutes() }) },
+                                    app.book.all.collectAsState().value.let { b -> kept("Where you drove", if (b.past.isEmpty()) "None" else "${b.past.size} drives", app.book::forgetPast) },
                                     kept("Where cars were left", "${maxOf(v.carsLeft.size, if (v.parked != null) 1 else 0)}", { settings.update { it.copy(parked = null, walkTo = null, carsLeft = emptyMap()) } }),
                                     kept("Where you stopped at places", "${v.stoppedAt.size}", { settings.update { it.copy(stoppedAt = emptyList()) } }),
                                     kept("Hazards others sent you", "${app.friends.all.collectAsState().value.size}", app.friends::clear),
