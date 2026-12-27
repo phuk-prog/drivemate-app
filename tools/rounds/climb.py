@@ -107,13 +107,13 @@ def climb(level):
     for gone, name, silent, early, most in ((False, "GPS working", 0.3, 0, 0.5), (True, "GPS taken away", 1.5, 1, 1)):
         d, e, false, dumb = sums[gone]
         rows.append((f"drives, {name}: turns not said", f"{dumb / max(1, d):.2f}% of {d} drives", f"{silent}%", dumb <= silent * d and d > 0))
-        rows.append((f"drives, {name}: arrived too early", str(e), f"{early * d // 200}", e <= early * d // 200))
-        rows.append((f"drives, {name}: new routes for nothing", f"{false} of {d}", f"{most}%", false <= most * d / 100))
+        rows.append((f"drives, {name}: arrived too early", str(e), f"{early * d // 200}", e <= early * d // 200 and d > 0))
+        rows.append((f"drives, {name}: new routes for nothing", f"{false} of {d}", f"{most}%", false <= most * d / 100 and d > 0))
     for m in re.findall(r"TARGET MISSED: (.*)", whole):
         if not re.search("turns spoken|for nothing", m):
             rows.append(("whole journeys", m, "", False))
     summary = re.search(r"(?m)^all: .*$", whole)
-    rows.append(("whole journeys, drives", re.sub(r"^all: ", "", summary[0])[:230] if summary else "none", "", bool(summary)))
+    rows.append(("whole journeys, drives", re.sub(r"^all: ", "", summary[0])[:230] if summary else "none", "", bool(summary) and not summary[0].startswith("all: 0 drives")))
 
     faults = [r for r in rows if r[3] is False]
     # The journeys that show a fault of the counted kind.

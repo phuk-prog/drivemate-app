@@ -1310,7 +1310,8 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     const Tags* named = &out;
     if (ontoName(out).empty())
       for (size_t k = i + 1; k + 1 < n && c.d[k] - c.d[i] < 90.0; ++k) {
-        if (isRoundabout(*c.piece[k]) || highway(*c.piece[k]).empty() || std::fabs(norm180(c.outBearing(k) - c.inBearing(k, 10.0))) > 45.0) break;
+        // (A bend with no other way out is the rest of this turn: the road after it is still the one it leads to.)
+        if (isRoundabout(*c.piece[k]) || highway(*c.piece[k]).empty() || (c.choicesAt(k) > 1 && std::fabs(norm180(c.outBearing(k) - c.inBearing(k, 10.0))) > 45.0)) break;
         if (!ontoName(*c.piece[k]).empty()) {
           named = c.piece[k];
           break;
