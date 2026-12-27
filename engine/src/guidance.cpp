@@ -1310,7 +1310,8 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     const Tags* named = &out;
     if (ontoName(out).empty())
       for (size_t k = i + 1; k + 1 < n && c.d[k] - c.d[i] < 90.0; ++k) {
-        if (isRoundabout(*c.piece[k]) || highway(*c.piece[k]).empty() || std::fabs(norm180(c.outBearing(k) - c.inBearing(k, 10.0))) > 45.0) break;
+        // (A bend with no other way out is the rest of this turn: the road after it is still the one it leads to.)
+        if (isRoundabout(*c.piece[k]) || highway(*c.piece[k]).empty() || (c.choicesAt(k) > 1 && std::fabs(norm180(c.outBearing(k) - c.inBearing(k, 10.0))) > 45.0)) break;
         if (!ontoName(*c.piece[k]).empty()) {
           named = c.piece[k];
           break;
@@ -1399,7 +1400,9 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
       continue;
     }
-    if (side(a.type) != 0 && side(a.type) == side(b.type) && b.atM - a.atM < 40.0 &&
+    // A nameless link to the road that both of them name is one turn, also when it is a little longer.
+    const bool link = !a.road.empty() && a.road == b.road && a.point > 0 && ontoName(*c.piece[static_cast<size_t>(a.point)]).empty();
+    if (side(a.type) != 0 && side(a.type) == side(b.type) && b.atM - a.atM < (link ? 75.0 : 40.0) &&
         (a.road == b.road || a.road.empty() || b.road.empty() || leadsIn(a, b) ||
          a.road == displayRoad(*c.piece[static_cast<size_t>(a.point) - 1]))) {  // the slip still has the old road's name
       a.road = b.road.empty() ? a.road : b.road;

@@ -192,8 +192,20 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** GL thread: [view] has a new GL context and draws from now on. */
     internal fun claim(view: Any) = synchronized(renderLock) {
         owner = view
-        if (handle != 0L) nativeContextLost(handle)
+        if (handle != 0L) nativeContextLost(handle, number(view))
     }
+
+    /** GL thread of [view], for the last time: what it has on the GPU goes. [current]: its context can still be used. */
+    internal fun leave(view: Any, current: Boolean = true) = synchronized(renderLock) {
+        if (handle != 0L && current) nativeLeave(handle, number(view))
+        if (owner === view) owner = null
+        views.remove(view)
+        Unit
+    }
+
+    private val views = java.util.IdentityHashMap<Any, Long>()
+    private var viewCount = 0L
+    private fun number(view: Any): Long = views.getOrPut(view) { ++viewCount }
 
     /** GL thread. Fills [into] with the labels to draw; false when another view owns the map, or it is closed. */
     internal fun render(
@@ -272,7 +284,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetRoadTraffic(h: Long, roads: DoubleArray)
         @JvmStatic private external fun nativeSetCalm(h: Long, on: Boolean)
         @JvmStatic private external fun nativeMode(h: Long): Int
-        @JvmStatic private external fun nativeContextLost(h: Long)
+        @JvmStatic private external fun nativeContextLost(h: Long, who: Long)
+        @JvmStatic private external fun nativeLeave(h: Long, who: Long)
         @JvmStatic private external fun nativeRender(
             h: Long, t: Double, width: Int, height: Int, density: Float, centerY: Float, keepClear: FloatArray, centerX: Float,
         ): Boolean

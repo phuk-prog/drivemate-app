@@ -79,7 +79,10 @@ class MapView {
 
   // The GL context was lost (Android may drop it when the app is paused):
   // forget every GL object without deleting it. The next render starts again.
-  void contextLost();
+  // [who]: whose new context it is (any number but 0), so that the one before can still tidy up its own: see leave.
+  void contextLost(int64_t who = 0);
+  // GL thread of [who], its context still current: takes what it has on the GPU away. The driver need not do it by itself.
+  void leave(int64_t who);
 
   // Blocks until the background loader is idle (tests and snapshots).
   void waitIdle();

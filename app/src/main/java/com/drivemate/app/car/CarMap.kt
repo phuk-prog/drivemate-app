@@ -180,6 +180,7 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
             if (spent < each) Thread.sleep(each - spent)
         }
         overlay.release()
+        engine.leave(this)
         EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         EGL14.eglDestroySurface(dpy, win)
         EGL14.eglDestroyContext(dpy, ctx)

@@ -103,8 +103,9 @@ int main(int argc, char** argv) {
           // The camera's own limit names the right road where two run side by side.
           const int limit = dm::speedLimitMph(*tags);
           if (cam.limit && limit && limit != cam.limit) score += 10;
-          const double bearing = dm::bearingDeg(a, b);
-          const bool roadOneWay = tags->get("oneway") == "yes" || hw == "motorway" || tags->get("junction") == "roundabout";
+          // The way the traffic goes, which on a one-way road need not be the way it is drawn.
+          const double bearing = s.back && !s.along ? dm::bearingDeg(b, a) : dm::bearingDeg(a, b);
+          const bool roadOneWay = s.along != s.back || tags->get("oneway") == "yes" || hw == "motorway" || tags->get("junction") == "roundabout";
           double want = bearing;
           bool only = roadOneWay;
           if (cam.hasWay) {

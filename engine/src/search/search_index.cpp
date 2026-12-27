@@ -362,7 +362,8 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
     const size_t m = words(text, more);
     if (have.size() < n + m) have.resize(n + m);
     for (size_t i = 0; i < m; ++i) have[n + i] = more[i];
-    return n + m;
+    // The list may have moved: never ask for its place in the same breath as adding to it.
+    return Words(have.data(), n + m);
   };
   for (size_t oi = 0; oi < order.size(); ++oi) {
     const Way& w = ways[order[oi]];
@@ -395,13 +396,13 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
         int tier = nameTier(q, Words(have.data(), nameCount), &lastExact);
         if (tier < 0 && !what.empty()) {
           // "paddington station": the name and what it is.
-          const Words both(have.data(), append(nameCount, what));
+          const Words both = append(nameCount, what);
           // Just that, and no more: as good as its name (the station, not "Paddington Station Car Park").
           if (covers(q, both, &lastExact)) tier = std::equal(both.begin(), both.end(), qw.begin(), qw.end()) ? 0 : 2;
         }
         if (tier < 0) {
           // The rest may name the area ("high st bath").
-          if (!covers(q, Words(have.data(), append(nameCount, area)), &lastExact)) continue;
+          if (!covers(q, append(nameCount, area), &lastExact)) continue;
           tier = 3;
         }
         static constexpr double kTierCost[] = {0, 4, 8, 14};

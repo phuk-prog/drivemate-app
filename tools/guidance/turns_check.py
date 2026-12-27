@@ -239,7 +239,9 @@ class Check:
                         come = bearing(j.place(at - 40), j.points[i])
                         left = norm(bearing(j.points[i], j.place(at + 40)) - on[0][2]) < 0
                         side = side_of(s["text"]) or (-1 if KINDS[s["type"]] == "exit_left" else 0)
-                        if side and (side < 0) != left:
+                        # Where every way on goes to the same hand, "bear right" for the lesser turn is what a driver sees.
+                        turn = norm(bearing(j.points[i], j.place(at + 40)) - come)
+                        if side and (side < 0) != left and not (abs(turn) > 30 and (turn < 0) == (side < 0)):
                             self.note("slip road", j, i, f"{s['text']}: it is on the {'left' if left else 'right'}")
                     if a["highway"] == "motorway" or tags.get("ref"):
                         n["numbered"] += bool(tags.get("ref"))

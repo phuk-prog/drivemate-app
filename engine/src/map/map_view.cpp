@@ -308,6 +308,7 @@ struct MapView::Impl {
   bool roadsDirty = false;
   std::unordered_map<TileKey, Entry, TileKeyHash> entries;
   std::unordered_map<const BuiltTile*, GlTile> gl;
+  size_t glBytes = 0;  // what they take
   uint64_t frame = 0, seenVersion = 0;
   std::shared_ptr<BuiltTile> target;  // the building driven to
   bool targetLooked = false;
@@ -361,6 +362,34 @@ struct MapView::Impl {
     const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 3u);
     for (unsigned i = 0; i < n; ++i) workers.emplace_back([this] { loop(); });
   }
+  // Everything on the GPU, by name. A name means something in its own drawing context only.
+  struct Names {
+    std::vector<GLuint> vaos, buffers, programs;
+    void remove() {
+      for (const GLuint p : programs) glDeleteProgram(p);
+      glDeleteVertexArrays(static_cast<GLsizei>(vaos.size()), vaos.data());
+      glDeleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
+    }
+  };
+  int64_t owner = 0;                           // whose drawing context the names below belong to; 0: nobody told us
+  std::unordered_map<int64_t, Names> behind;   // what is still in the contexts of others, until they leave
+  Names names() const {
+    Names n;
+    for (const auto& [p, g] : gl) {
+      n.vaos.insert(n.vaos.end(), g.vao, g.vao + 3);
+      n.buffers.insert(n.buffers.end(), g.vbo, g.vbo + 3);
+      n.buffers.insert(n.buffers.end(), g.ibo, g.ibo + 3);
+    }
+    n.programs = {fill.id, line.id, route.id, haze.id, high.id, hill.id};
+    n.vaos.insert(n.vaos.end(), {quadVao, carVao, haloVao, chevVao, routeVao, altVao, arrowVao, deckVao, hillVao});
+    n.buffers.insert(n.buffers.end(), {quadVbo, carVbo, haloVbo, chevVbo, chevIbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo, deckVbo, deckIbo, hillVbo, hillIbo});
+    for (int k = 0; k < kLevels; ++k) {
+      n.vaos.insert(n.vaos.end(), {trafficVao[k], roadsVao[k]});
+      n.buffers.insert(n.buffers.end(), {trafficVbo[k], trafficIbo[k], roadsVbo[k], roadsIbo[k]});
+    }
+    return n;
+  }
+
   ~Impl() {
     {
       std::lock_guard<std::mutex> l(mutex);
@@ -368,20 +397,7 @@ struct MapView::Impl {
     }
     wake.notify_all();
     for (auto& w : workers) w.join();
-    if (glReady) {
-      for (auto& [p, g] : gl) freeGl(g);
-      glDeleteProgram(fill.id);
-      glDeleteProgram(line.id);
-      glDeleteProgram(route.id);
-      glDeleteProgram(haze.id);
-      glDeleteProgram(high.id);
-      GLuint vaos[] = {quadVao, carVao, haloVao, chevVao, routeVao, altVao, arrowVao, deckVao, trafficVao[0], trafficVao[1], trafficVao[2], roadsVao[0], roadsVao[1], roadsVao[2]};
-      glDeleteVertexArrays(static_cast<GLsizei>(std::size(vaos)), vaos);
-      GLuint bufs[] = {quadVbo, carVbo, haloVbo, chevVbo, chevIbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo, deckVbo, deckIbo,
-                       trafficVbo[0], trafficVbo[1], trafficVbo[2], trafficIbo[0], trafficIbo[1], trafficIbo[2],
-                       roadsVbo[0], roadsVbo[1], roadsVbo[2], roadsIbo[0], roadsIbo[1], roadsIbo[2]};
-      glDeleteBuffers(static_cast<GLsizei>(std::size(bufs)), bufs);
-    }
+    if (glReady) names().remove();
   }
 
   // ------------------------------------------------------------ loader
@@ -458,7 +474,10 @@ struct MapView::Impl {
       t->x = dk.x;
       t->y = dk.y;
       std::lock_guard<std::mutex> l(cacheMutex);
-      dataCache[sk] = t;
+      // Another worker may have made the same one meanwhile, for a neighbour: one of them is enough.
+      auto& known = dataCache[sk];
+      if (auto first = known.lock(); first && first->z == t->z) return first;
+      known = t;
       return t;
     }
     return nullptr;
@@ -609,6 +628,15 @@ struct MapView::Impl {
   }
 
   static void freeGl(GlTile& g) {
+    // Emptied first: some drivers hold on to a deleted buffer's contents.
+    glBindVertexArray(0);
+    for (const auto* names : {g.vbo, g.ibo})
+      for (int k = 0; k < 3; ++k)
+        if (names[k]) {
+          glBindBuffer(GL_ARRAY_BUFFER, names[k]);
+          glBufferData(GL_ARRAY_BUFFER, 0, nullptr, GL_STATIC_DRAW);
+        }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
     glDeleteVertexArrays(3, g.vao);
     glDeleteBuffers(3, g.vbo);
     glDeleteBuffers(3, g.ibo);
@@ -663,6 +691,7 @@ struct MapView::Impl {
     std::vector<uint32_t>().swap(mut.fillIdx);
     std::vector<LineVertex>().swap(mut.line);
     std::vector<uint32_t>().swap(mut.lineIdx);
+    glBytes += g.bytes;
     gl[t.get()] = std::move(g);
   }
 
@@ -815,12 +844,14 @@ struct MapView::Impl {
   bool render(const Camera& cam) {
     if (!glReady) initGl();
     ++frame;
+    bool drop = false;
     {
       std::lock_guard<std::mutex> l(mutex);
       srcs = sources;
       if (seenVersion != sourcesVersion) {
         // Map files changed: start again.
         entries.clear();
+        drop = true;
         queue.clear();
         results.clear();
         targetLooked = target != nullptr;  // a new map may have it
@@ -829,6 +860,7 @@ struct MapView::Impl {
       for (auto& [k, t] : results) entries[k] = Entry{std::move(t), frame};
       results.clear();
     }
+    if (drop) freeUnused();
     Theme th;
     {
       std::lock_guard<std::mutex> l(stateMutex);
@@ -1201,20 +1233,12 @@ struct MapView::Impl {
     glDrawArrays(GL_TRIANGLES, 0, 6);
   }
 
-  void evict(const std::vector<TileKey>& wanted) {
-    const size_t limit = 400;
-    if (entries.size() <= limit) return;
-    std::unordered_set<TileKey, TileKeyHash> keep(wanted.begin(), wanted.end());
-    std::vector<std::pair<uint64_t, TileKey>> old;
-    for (const auto& [k, e] : entries)
-      if (!keep.count(k)) old.emplace_back(e.lastUsed, k);
-    std::sort(old.begin(), old.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    const size_t drop = std::min(old.size(), entries.size() - limit * 3 / 4);
-    for (size_t i = 0; i < drop; ++i) entries.erase(old[i].second);
-    // GL objects for data tiles no longer used by any entry.
+  // The triangles of pieces that no place on the map uses any more.
+  void freeUnused() {
     std::lock_guard<std::mutex> l(cacheMutex);
     for (auto it = gl.begin(); it != gl.end();) {
       if (it->second.keep.use_count() == 1) {
+        glBytes -= std::min(glBytes, it->second.bytes);
         freeGl(it->second);
         it = gl.erase(it);
       } else {
@@ -1225,6 +1249,30 @@ struct MapView::Impl {
       if (it->second.expired()) it = dataCache.erase(it);
       else ++it;
     }
+  }
+
+  void evict(const std::vector<TileKey>& wanted) {
+    // By number, and by what they take: a piece of a city centre is 4 MB, one of the moors next to nothing.
+    const size_t limit = 400;
+    constexpr size_t kMostBytes = 96'000'000;
+    if (entries.size() <= limit && glBytes <= kMostBytes) return;
+    if (glBytes > kMostBytes) freeUnused();
+    if (entries.size() <= limit && glBytes <= kMostBytes) return;
+    std::unordered_set<TileKey, TileKeyHash> keep(wanted.begin(), wanted.end());
+    std::vector<std::pair<uint64_t, TileKey>> old;
+    for (const auto& [k, e] : entries)
+      if (!keep.count(k)) old.emplace_back(e.lastUsed, k);
+    std::sort(old.begin(), old.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    size_t bytes = glBytes;
+    for (const auto& [used, key] : old) {
+      if (entries.size() <= limit * 3 / 4 && bytes <= kMostBytes * 3 / 4) break;
+      const auto it = entries.find(key);
+      // Held by nobody but this place and its own triangles: they go with it.
+      if (it->second.tile && it->second.tile.use_count() == 2)
+        if (const auto g = gl.find(it->second.tile.get()); g != gl.end()) bytes -= std::min(bytes, g->second.bytes);
+      entries.erase(it);
+    }
+    freeUnused();
   }
 };
 
@@ -1519,10 +1567,27 @@ void MapView::setCar(bool visible, double lat, double lon, double heading) {
 
 bool MapView::render(const Camera& cam) { return d_->render(cam); }
 
-void MapView::contextLost() {
+void MapView::leave(int64_t who) {
   Impl& d = *d_;
+  if (d.glReady && d.owner == who) {
+    d.names().remove();
+    d.glReady = false;
+    contextLost();
+  } else if (const auto it = d.behind.find(who); it != d.behind.end()) {
+    it->second.remove();
+    d.behind.erase(it);
+  }
+}
+
+void MapView::contextLost(int64_t who) {
+  Impl& d = *d_;
+  // The one before still has everything in its own context, and lets it go when it leaves.
+  if (d.glReady && d.owner != 0 && who != 0 && d.owner != who) d.behind[d.owner] = d.names();
+  d.behind.erase(who);  // a new context of its own: the old one is gone, and all in it
+  d.owner = who;
   d.glReady = false;
   d.gl.clear();
+  d.glBytes = 0;
   d.target.reset();
   d.targetLooked = false;
   d.entries.clear();  // their triangles were only on the GPU

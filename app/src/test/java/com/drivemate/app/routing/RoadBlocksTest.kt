@@ -47,7 +47,8 @@ class RoadBlocksTest {
 
     @Test fun a_hot_phone_draws_less_but_never_stops() {
         assertEquals(60, Heat.fps(MapEngine.Pace.Busy, false, 0, false))
-        assertEquals(20, Heat.fps(MapEngine.Pace.Straight, false, 0, false))
+        assertEquals(60, Heat.fps(MapEngine.Pace.Straight, false, 0, false))
+        assertEquals("saving the battery", 30, Heat.fps(MapEngine.Pace.Driving, false, 0, true))
         assertEquals(15, Heat.fps(MapEngine.Pace.Busy, false, 3, false))
         assertEquals(10, Heat.fps(MapEngine.Pace.Still, false, 3, true))
         assertEquals("moved by hand", 60, Heat.fps(MapEngine.Pace.Still, true, 1, false))
