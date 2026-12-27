@@ -45,6 +45,9 @@ starts() { # name, how
     all="$all $(adb shell am start -W -n $PKG/.MainActivity | sed -n 's/^TotalTime: \([0-9]*\).*/\1/p')"
   done
   echo "T	$1	$2, $3:$all ms"
+  adb logcat -d | grep -E "am_proc_died|am_kill|Displayed com.drivemate|Killing.*drivemate|GC freed|Skipped .* frames" | tail -4
+  case $2 in cold) adb shell am force-stop $PKG; sleep 2;; warm) adb shell input keyevent 4; adb shell input keyevent 4; sleep 2;; hot) adb shell input keyevent 3; sleep 2;; esac
+  adb shell pidof $PKG; adb shell am start -W -n $PKG/.MainActivity
 }
 starts 1A.1 cold "as installed"
 adb shell cmd package compile -m speed-profile -f $PKG | tail -1; starts 1A.1 cold "after Android has made it ready overnight"
