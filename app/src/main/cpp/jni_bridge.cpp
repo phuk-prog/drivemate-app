@@ -895,9 +895,10 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
       p->routes = {dm::joinRoutes(whole, core(coreH)->routes(at, {toLat, toLon}, o).front())};
     }
     const auto* tags = reinterpret_cast<dm::WayTagsFile*>(waysH);
+    const auto side = roadside();
     std::vector<std::pair<dm::RouteSummary, dm::Route>> all;
     for (auto& r : p->routes) {
-      auto s = dm::summarizeRoute(r, *tags, {busyness, pace, weekMinute}, vehicle());
+      auto s = dm::summarizeRoute(r, *tags, {busyness, pace, weekMinute}, vehicle(), side.get());
       all.emplace_back(std::move(s), std::move(r));
     }
     // Quickest first by the time it really takes: lights and busy roads can make the router's favourite slower.
@@ -1000,14 +1001,15 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Planner_nativeCount(JNIEnv*
   return static_cast<jint>(plan(h)->routes.size());
 }
 
-// metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads, closed (0/1), what it was chosen for
+// metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads, closed (0/1), what it was chosen for, cameras, humps, traffic lights
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeInfo(JNIEnv* env, jclass, jlong h, jint i) {
   const auto& s = plan(h)->summaries.at(static_cast<size_t>(i));
   const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0, s.quietSeconds,
                        plan(h)->routes.at(static_cast<size_t>(i)).closed ? 1.0 : 0.0,
-                       static_cast<double>(plan(h)->routes.at(static_cast<size_t>(i)).goal)};
-  jdoubleArray out = env->NewDoubleArray(8);
-  env->SetDoubleArrayRegion(out, 0, 8, v);
+                       static_cast<double>(plan(h)->routes.at(static_cast<size_t>(i)).goal),
+                       static_cast<double>(s.cameras), static_cast<double>(s.humps), static_cast<double>(s.lights)};
+  jdoubleArray out = env->NewDoubleArray(11);
+  env->SetDoubleArrayRegion(out, 0, 11, v);
   return out;
 }
 
