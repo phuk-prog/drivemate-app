@@ -60,6 +60,9 @@ Rgba background(Theme t);
 
 // The route and what is drawn on it (Redesign Guide 3.3): cobalt by day with a light edge, glowing cyan by night. Amber is slow and
 // coral is stopped or closed, nothing else.
+// The colour of the light over the lanes to use, 0xRRGGBB: the route's.
+uint32_t laneLight(Theme t);
+
 struct RouteLook {
   Rgba line, edge, passed, passedEdge;
   Rgba glow;                   // a wide soft light under the line; alpha 0: none

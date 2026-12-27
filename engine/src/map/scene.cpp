@@ -1,7 +1,11 @@
 #include "dm/map/scene.hpp"
 
+#include "dm/map/lane_deck.hpp"
+
 #include <algorithm>
 #include <cmath>
+#include <sstream>
+#include <string>
 
 namespace dm::map {
 namespace {
@@ -139,6 +143,7 @@ SceneMesh buildScene(const std::vector<SceneItem>& items, LatLon origin, SceneSc
     const double l = std::clamp(h / it.halfM, 1.0, 3.0);
     // Where a driver waits: before the crossing or the junction, across their own side of the road.
     const auto stopLine = [&](double before) {
+      if (it.leftM > 0) return;
       const P mid = at - ahead * before;
       flat(m, it.oneWay ? mid : mid + left * (h / 2), ahead, 0.22 * l, left, it.oneWay ? h : h / 2 - 0.1, kWhite);
     };
@@ -158,11 +163,105 @@ SceneMesh buildScene(const std::vector<SceneItem>& items, LatLon origin, SceneSc
       }
       const double back = it.kind == SceneItem::SignalCrossing ? 2.6 * l : 0.0;
       stopLine(back);
-      trafficLight(m, at + left * (h + 0.3 * s) - ahead * (back - 0.5), ahead, s);
-      trafficLight(m, at - left * (h + 0.3 * s) - ahead * (back - 0.5), ahead, s);
+      trafficLight(m, at + left * (std::max(h, it.leftM) + 0.3 * s) - ahead * (back - 0.5), ahead, s);
+      trafficLight(m, at - left * (std::max(h, it.rightM) + 0.3 * s) - ahead * (back - 0.5), ahead, s);
     }
   }
   return m;
+}
+
+namespace {
+double turnOf(const std::string& a) {
+  if (a == "left") return -90;
+  if (a == "right") return 90;
+  if (a == "slight_left") return -45;
+  if (a == "slight_right") return 45;
+  if (a == "sharp_left") return -135;
+  if (a == "sharp_right" || a == "reverse") return 135;
+  return 0;
+}
+
+// An arrow on an upright board: `foot` the middle of its lower edge, `right` along it, `size` as high as the arrow is.
+void boardArrow(SceneMesh& m, P foot, P right, double up, double size, double deg, Colour k) {
+  const auto at = [&](double x, double y) { return Corner{foot + right * (x * size), up + y * size}; };
+  const auto bar = [&](double x0, double y0, double x1, double y1, double half) {
+    const double dx = x1 - x0, dy = y1 - y0, l = std::hypot(dx, dy), nx = -dy / l * half, ny = dx / l * half;
+    quad(m, m.solid, at(x0 - nx, y0 - ny), at(x1 - nx, y1 - ny), at(x1 + nx, y1 + ny), at(x0 + nx, y0 + ny), k);
+  };
+  const double a = deg * kPi / 180, side = deg < 0 ? -1 : 1, off = std::fabs(deg), w = 0.075;
+  // Up to the knee, on the way it goes, and the head.
+  const double kx = off > 100 ? -side * 0.12 : off > 10 ? -side * 0.1 : 0.0, ky = off < 10 ? 0.55 : 0.52, reach = off < 10 ? 0.12 : off > 100 ? 0.30 : 0.22;
+  const double tx = kx + std::sin(a) * reach, ty = ky + std::cos(a) * reach;
+  bar(kx, 0.02, kx, ky + (off > 10 ? w : 0), w);
+  if (off > 10) bar(kx, ky, tx, ty, w);
+  const double hx = std::sin(a), hy = std::cos(a), head = 0.27;
+  const double bx = off < 10 ? kx : tx, by = off < 10 ? ky : ty;
+  quad(m, m.solid, at(bx - hy * 0.21, by + hx * 0.21), at(bx + hy * 0.21, by - hx * 0.21), at(bx + hx * head, by + hy * head), at(bx + hx * head, by + hy * head), k);
+}
+}  // namespace
+
+void addLanes(SceneMesh& m, const std::vector<LatLon>& line, const LaneHint& lanes, bool twoWay, double laneM, uint32_t light) {
+  const size_t n = lanes.arrows.size();
+  if (line.size() < 2 || n < 2 || lanes.use.size() != n) return;
+  const double kx = metresAcross(m.origin.lat), ky = 111'195.0;
+  std::vector<P> p;
+  for (const LatLon& q : line) {
+    const P at{(q.lon - m.origin.lon) * kx, (m.origin.lat - q.lat) * ky};
+    if (p.empty() || length(at - p.back()) > 0.3) p.push_back(at);
+  }
+  if (p.size() < 2) return;
+  const double first = deckLeft(lanes, twoWay);
+  const Colour glow{static_cast<uint8_t>(light >> 16), static_cast<uint8_t>(light >> 8), static_cast<uint8_t>(light)};
+  // The walls of light: strongest at the road, gone at the top, and coming up over their first metres.
+  const double high = 0.8 * laneM;
+  for (size_t k = 0; k < n;) {
+    size_t e = k;
+    while (e < n && lanes.use[e] == lanes.use[k]) ++e;
+    if (lanes.use[k])
+      for (const double at : {first + static_cast<double>(k), first + static_cast<double>(e)}) {
+        const auto side = edge(p, -at * laneM);
+        double along = 0;
+        const auto strength = [&](double s) { return static_cast<uint8_t>(235 * std::clamp(s / 20.0, 0.0, 1.0)); };
+        for (size_t i = 0; i + 1 < side.size(); ++i) {
+          const double len = length(p[i + 1] - p[i]);
+          // Long pieces in steps, so that the light comes up evenly.
+          const int steps = std::max(1, static_cast<int>(len / 10));
+          for (int j = 0; j < steps; ++j) {
+            const P a = side[i] + (side[i + 1] - side[i]) * (static_cast<double>(j) / steps), b = side[i] + (side[i + 1] - side[i]) * (static_cast<double>(j + 1) / steps);
+            const auto v = static_cast<uint32_t>(m.verts.size());
+            const auto put = [&](P q, double up, uint8_t alpha) { m.verts.push_back({static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(up), glow.r, glow.g, glow.b, alpha}); };
+            put(a, 0, strength(along + len * j / steps)), put(b, 0, strength(along + len * (j + 1) / steps)), put(b, high, 0), put(a, high, 0);
+            m.glow.insert(m.glow.end(), {v, v + 1, v + 2, v, v + 2, v + 3});
+          }
+          along += len;
+        }
+      }
+    k = e;
+  }
+  // The boards, a little before the end of the lanes.
+  const P end = p.back();
+  P ahead = end - p[p.size() - 2];
+  for (size_t i = p.size() - 1; i-- > 0 && length(end - p[i]) < 12;) ahead = end - p[i];
+  ahead = ahead * (1 / std::max(1e-6, length(ahead)));
+  const P right = leftOf(ahead) * -1.0;
+  const double size = 0.86 * laneM, up = 0.95 * laneM;
+  constexpr Colour kOff{38, 48, 66}, kOffInk{150, 162, 182}, kEdge{255, 255, 255};
+  for (size_t k = 0; k < n; ++k) {
+    const P mid = end + right * ((first + static_cast<double>(k) + 0.5) * laneM);
+    const bool use = lanes.use[k];
+    box(m, mid, ahead, 0.10, right, size / 2, up, up + size, use ? kEdge : shade(kOffInk, 0.7));
+    box(m, mid - ahead * 0.12, ahead, 0.05, right, size / 2 - 0.05 * laneM, up + 0.05 * laneM, up + size - 0.05 * laneM, use ? glow : kOff);
+    const P face = mid - ahead * 0.22;
+    const std::string follow = use && k < lanes.follow.size() ? lanes.follow[k] : "";
+    std::stringstream in(lanes.arrows[k]);
+    bool any = false;
+    for (std::string a; std::getline(in, a, ';');) {
+      if (a == "bus" || a.rfind("merge", 0) == 0 || (!follow.empty() && a != follow)) continue;
+      any = true;
+      boardArrow(m, face, right, up + 0.10 * laneM, 0.66 * laneM, turnOf(a), use ? kEdge : kOffInk);
+    }
+    if (!any && use) boardArrow(m, face, right, up + 0.10 * laneM, 0.66 * laneM, turnOf(follow), kEdge);
+  }
 }
 
 void addBridges(SceneMesh& m, const std::vector<BridgeLine>& bridges, const std::vector<P>& route) {

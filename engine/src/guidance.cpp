@@ -676,15 +676,25 @@ void addDeck(const Ctx& c, Guidance& g, size_t point, const LaneHint& lanes) {
   const double end = c.d[painted.until];
   if (c.d[point] - end > 25.0) return;  // painted for something before the junction
   size_t from = painted.until;
+  if (from == 0) return;
+  // On a two-way road the arrows are those for this direction, on the last stretch of it alone. With fewer lanes in all than they
+  // are and one to come back on, something is wrong.
+  const bool twoWay = !isOneway(*c.piece[from - 1]);
   while (from > 0 && end - c.d[from] < kMost) {
     const Tags& t = *c.piece[from - 1];
-    if (!isOneway(t) || isRoundabout(t) || c.lanesOn(from - 1) != painted.lanes || t.get("lanes") != std::to_string(n)) break;
+    if (isOneway(t) == twoWay || isRoundabout(t)) break;
+    if (twoWay) {
+      const int all = laneCount(t);
+      if (c.r.ways[from - 1] != c.r.ways[painted.until - 1] || (all > 0 && all < static_cast<int>(n) + 1)) break;
+    } else if (c.lanesOn(from - 1) != painted.lanes || t.get("lanes") != std::to_string(n)) {
+      break;
+    }
     --from;
   }
   const double start = std::max(c.d[from], end - kMost);
   if (end - start < kLeast) return;
   if (!g.decks.empty() && std::fabs(g.decks.back().toM - end) < 1.0) return;
-  g.decks.push_back({start, end, lanes});
+  g.decks.push_back({start, end, lanes, twoWay});
 }
 }  // namespace
 

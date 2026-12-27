@@ -93,6 +93,8 @@ class FollowCamera {
   // For those whom a swooping map makes ill: one tilt all the way, and half as quick to zoom. Following the car stays as it is.
   void setCalm(bool on) { calm_ = on; }
   void setView(FollowView v) { view_ = v; }
+  // Lanes to be seen in space, from here to there along the route: the view goes down low and close behind the car for them. -1: none.
+  void setLanes(double fromM, double toM) { lanesFrom_ = fromM, lanesTo_ = toM; }
 
  private:
   LatLon routeAt(double alongM, double* headingDeg) const;
@@ -112,6 +114,7 @@ class FollowCamera {
   bool browse_ = false;
   bool calm_ = false;
   FollowView view_ = FollowView::Tilted;
+  double lanesFrom_ = -1, lanesTo_ = -1;
   double zoomV_ = 0, pitchV_ = 0;  // how fast they are changing
   double cruiseZoom_ = -1, outT_ = -1;  // the open road's zoom as held, and since when a wider one is wanted
 };

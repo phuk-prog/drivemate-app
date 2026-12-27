@@ -67,6 +67,8 @@ class MapView {
   void setScene(SceneMesh mesh);
   // How wide the route's line is on the screen, in pixels.
   static double routePx(double zoom, double density);
+  // How wide a painted lane is drawn, in metres, where a metre is `metrePx` pixels: wider in the immersive view, which comes closer.
+  static double laneM(double metrePx, double density, double immersive);
   // The next turn drawn on the route as a white arrow (the route from a little
   // before the turn to a little after, the head at the end); empty: none.
   void setTurnArrow(const std::vector<LatLon>& points);

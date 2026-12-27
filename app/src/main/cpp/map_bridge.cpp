@@ -39,6 +39,7 @@ struct MapHolder {
   std::vector<Prop> props;                    // what stands on the road; under followMutex
   bool propsNew = false;                      // under followMutex
   int64_t propsAt = -1;                       // GL thread only: the stretch they are drawn for
+  dm::LaneDeck lanes;                         // GL thread only: the one drawn
   double deckAt = -1;                         // GL thread only: where the one drawn ends (-1 none)
   std::string nextRoad;                       // named on the plate after the turn; under followMutex
   double lastProgress = -1;
@@ -57,6 +58,7 @@ struct MapHolder {
   std::atomic<bool> buildings{true};  // may be drawn with their height: not while the phone is hot
   float raised = 0;                   // GL thread only: how plain they are now, and when that was
   double raisedT = 0;
+  std::atomic<int> theme{1};
   std::atomic<bool> immersive{false};  // wanted, and the phone is cool enough
   float standing = 0;                  // GL thread only: how plain what stands on the road is
 };
@@ -107,6 +109,7 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeClearFiles(JNI
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTheme(JNIEnv*, jclass, jlong h, jint theme) {
+  holder(h)->theme = theme < 0 || theme > 3 ? 1 : theme;
   holder(h)->view.setTheme(static_cast<dm::map::Theme>(theme < 0 || theme > 3 ? 1 : theme));  // the order of MapEngine.Look
 }
 
@@ -451,14 +454,18 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     double deckEnd = -1;
     {
       dm::map::DeckMesh deck;
+      const dm::LaneDeck* shown = nullptr;
       std::unique_lock<std::mutex> l(m->followMutex);
       for (const dm::LaneDeck& d : m->decks) {
         if (d.toM + 8 < pose.alongM) continue;
         if (d.fromM - pose.alongM > 400) break;
         deckEnd = d.toM;
-        if (std::fabs(deckEnd - m->deckAt) > 0.5) deck = dm::map::buildDeck(m->follow.routeSlice(d.fromM, d.toM), d.lanes);
+        shown = &d;
+        if (std::fabs(deckEnd - m->deckAt) > 0.5) deck = dm::map::buildDeck(m->follow.routeSlice(d.fromM, d.toM), d.lanes, d.twoWay);
         break;
       }
+      if (shown) m->lanes = *shown;
+      m->follow.setLanes(shown && m->immersive ? shown->fromM : -1, shown && m->immersive ? shown->toM : -1);
       l.unlock();
       if (std::fabs(deckEnd - m->deckAt) > 0.5) {
         m->view.setLaneDeck(deck);
@@ -544,20 +551,28 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     std::vector<dm::map::SceneItem> items;
     // Their size goes with the zoom, in steps of a tenth.
     const double zoom = std::round(cam.zoom * 10) / 10;
-    const auto stretch = static_cast<int64_t>(pose.alongM / 50) * 1000 + static_cast<int64_t>(zoom * 10);
+    const bool lanesUp = m->deckAt > 0 && cam.zoom > dm::map::MapView::kDeckZoom;
+    const auto stretch = (static_cast<int64_t>(pose.alongM / 50) * 1000 + static_cast<int64_t>(zoom * 10)) * 2 + (lanesUp ? 1 : 0) + static_cast<int64_t>(lanesUp ? m->deckAt : 0) * 100'000'000;
     std::unique_lock<std::mutex> l(m->followMutex);
     if (m->propsNew || stretch != m->propsAt) {
       m->propsNew = false;
       m->propsAt = stretch;
+      const double metrePx = 512.0 * std::exp2(zoom) / (40075016.7 * std::cos(pose.pos.lat * 3.14159265358979 / 180));
+      const double laneM = dm::map::MapView::laneM(metrePx, density, 1), firstLane = dm::map::deckLeft(m->lanes.lanes, m->lanes.twoWay);
+      const double lastLane = firstLane + static_cast<double>(m->lanes.lanes.arrows.size()) + (m->lanes.twoWay ? 1.0 : 0.0);
       for (const MapHolder::Prop& p : m->props) {
         if (p.alongM < pose.alongM - 40 || p.alongM > pose.alongM + 500) continue;
         const auto at = m->follow.routeSlice(p.alongM - 4, p.alongM);
         if (at.size() < 2) continue;
         items.push_back({p.kind, at.back(), dm::bearingDeg(at.front(), at.back()), p.halfM, p.oneWay});
+        // Clear of the lanes, where they are drawn.
+        if (lanesUp && p.alongM > m->lanes.fromM - 5 && p.alongM < m->lanes.toM + 25) items.back().leftM = std::max(0.1, -firstLane * laneM), items.back().rightM = std::max(0.1, lastLane * laneM);
       }
+      const auto laneLine = lanesUp ? m->follow.routeSlice(m->lanes.fromM, m->lanes.toM) : std::vector<dm::LatLon>{};
       l.unlock();
-      const double metrePx = 512.0 * std::exp2(zoom) / (40075016.7 * std::cos(pose.pos.lat * 3.14159265358979 / 180));
-      m->view.setScene(dm::map::buildScene(items, pose.pos, dm::map::sceneScale(metrePx, density, dm::map::MapView::routePx(zoom, density))));
+      dm::map::SceneMesh mesh = dm::map::buildScene(items, pose.pos, dm::map::sceneScale(metrePx, density, dm::map::MapView::routePx(zoom, density)));
+      if (lanesUp) dm::map::addLanes(mesh, laneLine, m->lanes.lanes, m->lanes.twoWay, laneM, dm::map::laneLight(static_cast<dm::map::Theme>(m->theme.load())));
+      m->view.setScene(std::move(mesh));
     }
   }
   m->view.setBuildings(m->raised);
