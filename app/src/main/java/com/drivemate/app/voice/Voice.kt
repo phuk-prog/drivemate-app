@@ -176,6 +176,8 @@ class Voice(
                 override fun onStop(utteranceId: String?, interrupted: Boolean) { main.post { finished(utteranceId) } }
             })
             ready = true
+            // The first line of all takes most of a second longer, while the voice is fetched: so one word is made now that nobody hears.
+            if (queue.isEmpty()) tts.synthesizeToFile("Ready", null, File(app.cacheDir, "warm.wav"), "warm")
             next()
         }
     }

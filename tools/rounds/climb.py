@@ -28,7 +28,7 @@ DATA, BUILD = Path(opt("--data", "/tmp/dm-round")).resolve(), Path(opt("--build"
 WORK = Path(opt("--work", "/tmp/dm-climb")).resolve()
 SEED = int(opt("--seed", 100))
 CORE, WAYS = DATA / "uk.dmcore", DATA / "uk.dmcore.ways"
-SIDE = f"{DATA}/uk-cameras.tsv,{DATA}/uk-lanes.tsv"
+SIDE = f"{opt(chr(45)*2+'cameras', DATA / 'uk-cameras.tsv')},{DATA}/uk-lanes.tsv"
 # Checks of single things: at most this many in a hundred. 0: never.
 MOST = {"left and right": 0, "missed turn": 0.5, "nothing to do": 1, "one junction twice": 2, "exit number": 1, "no exit number": 0, "mini-roundabout": 5, "road name": 1, "slip road": 0, "lit lane": 2,
         "lanes not shown": 5, "said before the junction": 0, "time to act, town": 2, "time to act, fast road": 2, "last word in time": 1, "early call": 1, "reminder missing": 5, "reminder muddled": 0,

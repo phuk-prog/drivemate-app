@@ -2249,6 +2249,8 @@ bool RoutingCore::segment(int32_t seg, SegmentInfo* out) const {
   out->way = m.way(seg);
   out->avoid = m.avoidFlags(seg);
   out->connected = m.i32(m.partSizes, m.part(seg * 2)) > kMainRoadPart;
+  out->along = m.open(seg * 2);
+  out->back = m.open(seg * 2 + 1);
   out->points.clear();
   const int32_t first = m.firstPoint(seg), n = m.length(seg);
   for (int32_t k = 0; k < n; ++k) out->points.push_back(m.point(first + k));
