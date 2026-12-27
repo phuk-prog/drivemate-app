@@ -37,6 +37,9 @@ class RoutingController(
     private val onLearned: (Double) -> Unit = {},
     private val onArrived: (com.drivemate.app.data.ArrivalLog.Drive) -> Unit = {},
 ) {
+    /** What was chosen in the preview for this trip alone; null: it goes by Settings. */
+    val trip = MutableStateFlow<com.drivemate.app.data.TripOptions?>(null)
+
     private fun conditions() = com.drivemate.app.engine.TripConditions.now(pace())
 
     /** Where exactly to go at a place that is large, and what that is. */
@@ -514,6 +517,7 @@ class RoutingController(
     fun endDrive() {
         _drive.value?.close()
         _drive.value = null
+        trip.value = null
     }
 
     private companion object {

@@ -3,7 +3,7 @@
 ## What it does
 - **Plans routes offline** on the UK routing core (`uk.dmcore`, release 5), in `engine/src/routing_core.cpp`. It's DriveMate's own C++ port of the previous app's `DmCoreEngine.java`, reading the same file: format 3, and format 4 for when that is published.
 - **Contraction hierarchy**, bidirectional search with stall-on-demand. Turn bans and no-U-turn rules hold exactly, because each state is one direction of one road segment.
-- **Avoid options**: motorways, tolls, ferries, unpaved. Gated and private roads are used only to reach a place on them.
+- **Avoid options**: motorways, tolls, ferries, unpaved. Changed in the route preview they hold for that trip only (`TripOptions.kt`); Settings has the usual ones. Gated and private roads are used only to reach a place on them.
 - **Heading-aware starts**: the route sets off the way the car is pointing when it can.
 - **Up to 2 alternatives**: clearly different (at most 70% shared). Improvement over the previous app: they are also at most 25% slower in real driving time, plus a minute's slack on short trips. Before, the 25% applied only to the search's internal cost, so the driver could be offered a route 29–34% slower.
 - **Junction details** for guidance (step 4): the other ways out at each junction and how many legal choices there were.

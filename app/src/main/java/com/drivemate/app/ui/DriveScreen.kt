@@ -1002,7 +1002,8 @@ private fun TripSheet(
 ) {
     // Typing is for a car that stands still, or for a passenger, who says so once a drive.
     var passenger by rememberSaveable { mutableStateOf(false) }
-    var onTheWay by remember { mutableStateOf(false) }
+    // The magnifier: what is along the way first, which needs no typing. By name is one tap further.
+    var onTheWay by remember { mutableStateOf(startSearching && trip.onTheWay != null) }
     val c = LocalDmColors.current
     var reporting by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf(false) }
@@ -1010,7 +1011,7 @@ private fun TripSheet(
     var outcome by remember { mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var confirming by remember { mutableStateOf(startEnding) }
-    var searching by remember { mutableStateOf(startSearching) }
+    var searching by remember { mutableStateOf(startSearching && trip.onTheWay == null) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Search.Result>>(emptyList()) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -1054,6 +1055,10 @@ private fun TripSheet(
                 ) { Text("Back", fontSize = 15.sp) }
             } else if (onTheWay && trip.onTheWay != null) {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { OnTheWayList(trip.onTheWay, onDone = onDismiss) }
+                Button(
+                    onClick = { onTheWay = false; searching = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Search by name", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             } else if (reporting) {
                 ReportPage(report, moving)
             } else if (blocking && onBlock != null) {

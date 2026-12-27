@@ -214,6 +214,7 @@ fun PreviewScreen(
                 if (preview.waysIn.size > 1) WaysIn(preview, onWayIn)
                 if (preview.stops.isNotEmpty()) Stops(preview.stops, preview.planning, onStops, onBestOrder)
                 if (options) {
+                    Text("For this trip only. Settings has the usual ones.", color = c.textMuted, fontSize = 14.sp)
                     if (goal != null) Column {
                         Text("Choose the way by", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         Choice(com.drivemate.app.data.RouteGoal.entries.map { it to it.label }, goal.now, onPick = goal.pick)

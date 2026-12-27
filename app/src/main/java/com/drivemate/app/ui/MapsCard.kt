@@ -65,7 +65,7 @@ fun MapsCard(
                         is MapPacks.Status.Downloading -> "Downloading ${st.done * 100 / maxOf(st.total, 1)}% of ${p.bytes / 1_000_000} MB"
                         MapPacks.Status.Checking -> "Checking…"
                         MapPacks.Status.OnPhone -> if (armed == p.id) "Tap again to delete this map" else "On this phone · ${p.bytes / 1_000_000} MB"
-                        MapPacks.Status.WaitingForWifi -> "Waiting for Wi-Fi · ${p.bytes / 1_000_000} MB"
+                        MapPacks.Status.WaitingForWifi -> "You're on mobile data: Wi-Fi is cheaper · ${p.bytes / 1_000_000} MB"
                         is MapPacks.Status.Failed -> st.message
                         MapPacks.Status.NotOnPhone -> "${p.bytes / 1_000_000} MB"
                     }
@@ -80,8 +80,9 @@ fun MapsCard(
                         onClick = { onDownload(p, true) }, modifier = Modifier.heightIn(min = 44.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
                     ) { Text("Use mobile data") }
+                    // On mobile data it asks first; Wi-Fi is never required.
                     else -> Button(
-                        onClick = { onDownload(p, true) }, modifier = Modifier.heightIn(min = 44.dp),
+                        onClick = { onDownload(p, false) }, modifier = Modifier.heightIn(min = 44.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
                     ) { Text("Download") }
                 }

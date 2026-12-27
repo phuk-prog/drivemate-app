@@ -105,7 +105,7 @@ class DriveMateApp : Application() {
         blocks = com.drivemate.app.routing.RoadBlocks(this)
         routing.blocked = blocks::incidents
         routing.wantsWeather = { settings.values.value.let { it.weather && !it.offlineOnly } }
-        routing.avoidNow = { settings.values.value.avoid }
+        routing.avoidNow = { choices().avoid }
         routing.lastStop = { p -> settings.values.value.stoppedAt.firstOrNull { it.place.samePlace(p) } }
         // Android Auto comes and goes: directions on "Car speakers" follow it.
         runCatching { androidx.car.app.connection.CarConnection(this).type.observeForever { carScreen.value = it == androidx.car.app.connection.CarConnection.CONNECTION_TYPE_PROJECTION } }
@@ -117,7 +117,7 @@ class DriveMateApp : Application() {
                 if (gone != null && now == null) carGone(gone)
             }
         }
-        routing.vehicle = { settings.values.value.vehicle }
+        routing.vehicle = { choices().vehicle }
         scope.launch(Dispatchers.IO) { com.drivemate.app.engine.RoadRules.load(assets); while (!routing.core.installed()) delay(5_000); routing.bindRules() }
         com.drivemate.app.map.Heat.watch(this)
         // The building driven to stands out; not for a postcode, which is many houses.
@@ -254,6 +254,9 @@ class DriveMateApp : Application() {
         }
     }
 
+    /** The settings as they hold now: with what was chosen for this trip alone, if anything was. */
+    fun choices(): com.drivemate.app.data.Settings.Values = settings.values.value.let { v -> routing.trip.value?.on(v) ?: v }
+
     /** Keeps the drive on the phone, so that it can carry on after a crash: every ten seconds, and at once when a stop is added or made. */
     private suspend fun keepLoop(d: com.drivemate.app.routing.DriveController, startMs: Long) {
         val to = SavedPlace(d.destinationName, "", d.ui.value.toLat, d.ui.value.toLon)
@@ -267,7 +270,7 @@ class DriveMateApp : Application() {
             if (s != null && (stop != stopWas || now - saved >= 10_000)) {
                 stopWas = stop
                 saved = now
-                val t = TripKeeper.Trip(to, stop, d.avoid, startMs, now, s.snappedLat, s.snappedLon, s.sectionActive)
+                val t = TripKeeper.Trip(to, stop, d.avoid, startMs, now, s.snappedLat, s.snappedLon, s.sectionActive, routing.trip.value)
                 withContext(Dispatchers.IO) { trips.save(t) }
             }
             delay(1_000)
@@ -538,11 +541,12 @@ class DriveMateApp : Application() {
             val moved = com.drivemate.app.engine.Engine.distanceM(e.lat, e.lon, t.lat, t.lon)
             if (left < 80 || moved > 60_000) return@launch trips.forget()
             val v = settings.values.value
+            routing.trip.value = t.options
             val on = routing.resume(t, e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN, voice, v.sectionFrom, v.sectionTo) { pts, marks, lanes -> feed.setRoute(pts, marks, lanes) }
             if (on) {
                 feed.setAlternatives(null)
                 feed.follow()
-            }
+            } else if (routing.trip.value === t.options) routing.trip.value = null
         }
     }
 
@@ -617,7 +621,7 @@ class DriveMateApp : Application() {
                     val ahead = laid.toList().chunked(5).filter { it[0] > d.alongM() }.flatten().toDoubleArray()
                     val stop = d.stops()
                     val f = withContext(Dispatchers.Default) {
-                        routing.fasterWay(from, doubleArrayOf(ui.toLat, ui.toLon), stop, settings.values.value.avoid, rest, t,
+                        routing.fasterWay(from, doubleArrayOf(ui.toLat, ui.toLon), stop, d.avoid, rest, t,
                             TrafficLayer.closed(ahead), System.currentTimeMillis())
                     }
                     if (f != null && routing.drive.value === d && pts.contentEquals(d.routePoints())) {
