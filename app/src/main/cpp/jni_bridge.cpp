@@ -659,6 +659,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRo
   for (double at : g.camerasAtM) add(dm::map::MarkerKind::Camera, at);
   for (double at : g.signalsAtM) add(dm::map::MarkerKind::Signal, at);
   for (double at : g.humpsAtM) add(dm::map::MarkerKind::Hump, at);
+  // For the immersive view, in one number with what it is: thousands, 1 to 3; five hundreds, one way; and half the road's width in decimetres.
+  for (const dm::RoadProp& p : g.props) v.insert(v.end(), {1000.0 * (1 + p.kind) + (p.oneWay ? 500 : 0) + std::round(p.halfM * 10), p.atM});
   if (!g.pointAtM.empty()) add(dm::map::MarkerKind::Destination, g.pointAtM.back());
   jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
   env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());

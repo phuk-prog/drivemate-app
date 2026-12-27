@@ -145,6 +145,14 @@ inline const LaneHint* lanesAt(const LaneHint& all, const std::vector<LaneStage>
   return now;
 }
 
+// What stands on the road in the immersive map (map/scene.hpp).
+struct RoadProp {
+  enum Kind { Signal, Zebra, SignalCrossing } kind = Signal;
+  double atM = 0;      // where the driver stops for lights, or the middle of a crossing
+  double halfM = 3.2;  // from the middle of the road to its edge: by its lanes, else what is usual
+  bool oneWay = false;
+};
+
 struct Guidance {
   std::vector<Step> steps;            // Depart first, Arrive last
   std::vector<LanePass> passes;       // in order
@@ -157,6 +165,7 @@ struct Guidance {
   std::vector<double> crossingsAtM;   // pedestrian crossings on the route
   std::vector<Bend> bends;            // away from the junctions of the steps
   std::vector<Roadside::Passed> spots;  // what else to look out for, in order: not the humps, which have a list of their own
+  std::vector<RoadProp> props;        // for the picture only
   std::vector<double> averageFromM;   // where average-speed zones start (also in camerasAtM)
 };
 

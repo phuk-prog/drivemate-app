@@ -14,6 +14,7 @@
 #include "dm/map/label_frame.hpp"
 #include "dm/map/map_view.hpp"
 #include "dm/map/route_markers.hpp"
+#include "dm/map/scene.hpp"
 
 namespace {
 
@@ -30,6 +31,14 @@ struct MapHolder {
   std::vector<float> keepClear;
   std::vector<dm::map::RouteMarker> markers;  // on the route; under followMutex
   std::vector<dm::LaneDeck> decks;            // lanes to draw on the road; under followMutex
+  struct Prop {
+    dm::map::SceneItem::Kind kind;
+    double alongM, halfM;
+    bool oneWay;
+  };
+  std::vector<Prop> props;                    // what stands on the road; under followMutex
+  bool propsNew = false;                      // under followMutex
+  int64_t propsAt = -1;                       // GL thread only: the stretch they are drawn for
   double deckAt = -1;                         // GL thread only: where the one drawn ends (-1 none)
   std::string nextRoad;                       // named on the plate after the turn; under followMutex
   double lastProgress = -1;
@@ -48,6 +57,8 @@ struct MapHolder {
   std::atomic<bool> buildings{true};  // may be drawn with their height: not while the phone is hot
   float raised = 0;                   // GL thread only: how plain they are now, and when that was
   double raisedT = 0;
+  std::atomic<bool> immersive{false};  // wanted, and the phone is cool enough
+  float standing = 0;                  // GL thread only: how plain what stands on the road is
 };
 
 MapHolder* holder(jlong h) { return reinterpret_cast<MapHolder*>(h); }
@@ -126,6 +137,12 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeAddPicture(JNI
   holder(h)->view.addPicture(z, x, y, width, height, std::move(v));
 }
 
+// guess: buildings without a known height get a usual one; the tiles are built again when it changes. now: lights, crossings and bridges are drawn.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetImmersive(JNIEnv*, jclass, jlong h, jboolean guess, jboolean now) {
+  holder(h)->view.setGuessHeights(guess == JNI_TRUE);
+  holder(h)->immersive = now == JNI_TRUE;
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetBuildings(JNIEnv*, jclass, jlong h, jboolean on) { holder(h)->buildings = on == JNI_TRUE; }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTarget(JNIEnv*, jclass, jlong h, jdouble lat, jdouble lon) {
@@ -175,7 +192,13 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetMarkers(JNI
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);
   m->markers.clear();
+  m->props.clear();
+  m->propsNew = true;
   for (size_t i = 0; i < k.size(); ++i) {
+    if (k[i] >= 1000 && k[i] < 4000) {
+      m->props.push_back({static_cast<dm::map::SceneItem::Kind>(k[i] / 1000 - 1), a[i], k[i] % 500 / 10.0, k[i] % 1000 >= 500});
+      continue;
+    }
     const auto at = m->follow.routeSlice(a[i] - 0.5, a[i] + 0.5);
     if (!at.empty()) m->markers.push_back({static_cast<dm::map::MarkerKind>(k[i]), a[i], at.back(), {}});
   }
@@ -405,7 +428,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     pose = m->follow.frame(t);
   }
   dm::map::Camera cam;
-  bool plain = false;
+  bool plain = false, faint = false, stands = false;
   cam.width = width;
   cam.height = height;
   cam.centerY = centerY;
@@ -460,6 +483,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     }
     // Buildings with their height, along a plain stretch only: gone well before a turn or painted lanes, and until they are behind.
     plain = deckEnd < 0 && pose.toTurnM > 350;
+    faint = deckEnd < 0;
     if (turnAt < 0 && m->arrowAt >= 0) {
       m->view.setTurnArrow({});
       m->arrowPts.clear();
@@ -502,12 +526,40 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
   {
     std::lock_guard<std::mutex> l(m->viewMutex);
     m->mode = static_cast<int>(dm::map::cameraMode(m->exploring, m->overview, m->browsing, m->driving, pose));
-    plain = plain && m->buildings && !m->overview && !m->exploring;
+    const bool follows = !m->overview && !m->exploring && pose.valid;
+    plain = plain && m->buildings && follows;
+    // In the immersive view they stay near a turn, but faint enough to see through.
+    faint = faint && !plain && m->buildings && m->immersive && follows;
+    stands = m->immersive && follows && cam.zoom > 15.9 && cam.pitchDeg > 25;
   }
   // They fade in and out over half a second.
   const auto step = static_cast<float>(std::clamp((t - m->raisedT) * 2.0, 0.0, 1.0));
   m->raisedT = t;
-  m->raised = plain ? std::min(1.0f, m->raised + step) : std::max(0.0f, m->raised - step);
+  const float raiseTo = plain ? 1.0f : faint ? 0.35f : 0.0f;
+  m->raised = m->raised < raiseTo ? std::min(raiseTo, m->raised + step) : std::max(raiseTo, m->raised - step);
+  m->standing = stands ? std::min(1.0f, m->standing + step) : std::max(0.0f, m->standing - step);
+  m->view.setImmersive(m->standing);
+  // What stands on the next few hundred metres, made anew every fifty.
+  if (m->standing > 0) {
+    std::vector<dm::map::SceneItem> items;
+    // Their size goes with the zoom, in steps of a tenth.
+    const double zoom = std::round(cam.zoom * 10) / 10;
+    const auto stretch = static_cast<int64_t>(pose.alongM / 50) * 1000 + static_cast<int64_t>(zoom * 10);
+    std::unique_lock<std::mutex> l(m->followMutex);
+    if (m->propsNew || stretch != m->propsAt) {
+      m->propsNew = false;
+      m->propsAt = stretch;
+      for (const MapHolder::Prop& p : m->props) {
+        if (p.alongM < pose.alongM - 40 || p.alongM > pose.alongM + 500) continue;
+        const auto at = m->follow.routeSlice(p.alongM - 4, p.alongM);
+        if (at.size() < 2) continue;
+        items.push_back({p.kind, at.back(), dm::bearingDeg(at.front(), at.back()), p.halfM, p.oneWay});
+      }
+      l.unlock();
+      const double metrePx = 512.0 * std::exp2(zoom) / (40075016.7 * std::cos(pose.pos.lat * 3.14159265358979 / 180));
+      m->view.setScene(dm::map::buildScene(items, pose.pos, dm::map::sceneScale(metrePx, density, dm::map::MapView::routePx(zoom, density))));
+    }
+  }
   m->view.setBuildings(m->raised);
   m->view.setDensity(density);
   dm::map::LabelOptions& lo = m->labelOptions;
@@ -562,8 +614,11 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
       overview = m->overview;
     }
     std::lock_guard<std::mutex> l(m->followMutex);
-    for (const auto& k : m->markers)
+    for (const auto& k : m->markers) {
+      // The light itself stands there: no picture of one as well.
+      if (k.kind == dm::map::MarkerKind::Signal && m->standing > 0.5f && k.alongM - pose.alongM < 200) continue;
       if (!overview || k.kind == dm::map::MarkerKind::Destination) show(k.kind, k.alongM, k.pos, k.text);
+    }
     if (!overview && !m->nextRoad.empty() && pose.toTurnM > 0 && pose.toTurnM < 500) {
       const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
       const double at = pose.alongM + pose.toTurnM + pose.turnLengthM + 70 * scale;

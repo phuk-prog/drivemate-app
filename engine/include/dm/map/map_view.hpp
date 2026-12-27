@@ -12,6 +12,7 @@
 #include "dm/map/camera.hpp"
 #include "dm/map/labels.hpp"
 #include "dm/map/lane_deck.hpp"
+#include "dm/map/scene.hpp"
 #include "dm/map/style.hpp"
 #include "dm/traffic.hpp"
 
@@ -58,6 +59,14 @@ class MapView {
   // What stands for the car: 0 an arrow, 1 a car, 2 a van, 3 a motorbike, seen from above.
   void setCarIcon(int icon);
   void setBuildings(float strength);
+  // The immersive view (scene.hpp). Buildings without a known height get a usual one; the tiles are built again when this changes.
+  void setGuessHeights(bool on);
+  // How plain what stands on the road is, and the bridges over it: 0 (not drawn) to 1.
+  void setImmersive(float strength);
+  // Traffic lights and crossings on the next stretch of the route. The bridges come from the map itself.
+  void setScene(SceneMesh mesh);
+  // How wide the route's line is on the screen, in pixels.
+  static double routePx(double zoom, double density);
   // The next turn drawn on the route as a white arrow (the route from a little
   // before the turn to a little after, the head at the end); empty: none.
   void setTurnArrow(const std::vector<LatLon>& points);

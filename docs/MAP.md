@@ -48,3 +48,11 @@ the GPU; CPU copies are dropped after upload.
 - Outside downloaded regions the street detail is the UK overview's (main roads only).
 - Zoomed right out, the sea is only drawn inside the UK file's outline.
 - Labels: straight road names (no curved text yet); no motorway junction numbers.
+
+## Immersive 3D
+A switch in Map layers, on as installed. It takes away what stands when the phone is warm (`Heat.level`), and draws nothing while the map is moved by hand or shows the whole route.
+- **Every building has a height** (`usualHeightM` in `heights.cpp`): from OpenStreetMap where it says, else a usual one for its size on the ground. A guess, for the look of a street. Near a turn they stay, but faint.
+- **Traffic lights, zebra and signal crossings, stop lines** (`scene.cpp`, `Guidance::props`), on the route only. Bigger than life, clear of the route's line, some 30 dp high. All three lamps are lit alike: the app does not know which is on. Only a crossing that the map calls a zebra gets stripes.
+- **Bridges over the route are raised**, see-through; one the route is on gets low walls. A bridge that only touches the route, or runs beside it, stays flat. The ground is flat, so a raised bridge has no ramps.
+
+To look at it without a phone: `dm_map_snapshot --immersive` with `--core`, `--ways` and `--to`.

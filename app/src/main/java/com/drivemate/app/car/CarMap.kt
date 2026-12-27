@@ -171,6 +171,7 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
                 keep.box(12, 0f, 0f, w, v.top.toFloat())
                 keep.box(16, 0f, v.bottom.toFloat(), w, h)
             }
+            engine.setBuildings(com.drivemate.app.map.Heat.level == 0)
             if (engine.render(this, SystemClock.elapsedRealtimeNanos() / 1e9, width, height, density, centerY, keep, midX, labels))
                 overlay.draw(labels, density)
             EGL14.eglSwapBuffers(dpy, win)
