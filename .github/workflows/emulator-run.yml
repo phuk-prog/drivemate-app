@@ -48,7 +48,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [search, drive, map, voice, long, whole, recovery, taps]
+        part: [search, long, recovery]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

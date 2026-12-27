@@ -12,7 +12,7 @@ measure() {
 for t in "$@"; do
   echo "== $t"; adb logcat -c || true
   timeout 900 adb shell am instrument -w -e class "$PKG.TargetsTest#$t" "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tail -25
-  adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal|ANR in com.drivemate" && echo "T	1G.1	CRASH or freeze in $t"
+  adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal|ANR in com.drivemate" && echo "T	1G.1	CRASH or freeze in $t" && { adb logcat -d | grep TARGETS | tail -5; adb logcat -b crash -d | grep -E "DEBUG|signal|backtrace|#[0-9][0-9]" | head -50; }
 done
 adb exec-out run-as $PKG cat files/targets.tsv; adb shell run-as $PKG rm -f files/targets.tsv
 echo "PICTURE drive $(adb exec-out run-as $PKG cat files/shot.jpg | base64 -w 0)"
@@ -33,7 +33,10 @@ adb install -r app/build/outputs/apk/phone/app-x86_64-phone.apk
 adb shell am force-stop $PKG; sleep 2
 echo "T	1G.10	closed, opened again, until the drive is under way: $(adb shell 'a=$(date +%s%N); am start -n com.drivemate.app/.MainActivity > /dev/null; n=0; while ! dumpsys activity services com.drivemate.app | grep -q "isForeground=true"; do n=$((n+1)); [ $n -gt 400 ] && echo never && break; sleep 0.02; done; b=$(date +%s%N); echo $(( (b-a)/1000000 )) ms')"
 sleep 3; adb shell uiautomator dump /sdcard/r.xml > /dev/null 2>&1; echo "T	1G.10	on the screen then: $(adb shell cat /sdcard/r.xml | grep -o 'content-desc="End drive"\|text="Where to?"' | head -1)"
-adb shell am force-stop $PKG; adb shell run-as $PKG rm -f files/trip.json 2>/dev/null
+adb shell am force-stop $PKG
+# Only the test build lets the kept drive be taken away.
+adb install -r app/build/outputs/apk/debug/app-debug.apk; adb shell run-as $PKG rm -f files/trip.json files/trip.json.bak; adb shell run-as $PKG ls files
+adb install -r app/build/outputs/apk/phone/app-x86_64-phone.apk
 sleep 2
 starts() { # name, how
   local all=""
@@ -48,6 +51,7 @@ adb shell cmd package compile -m speed-profile -f $PKG | tail -1; starts 1A.1 co
 starts 1A.2 warm "same"; starts 1A.2 hot "same"
 sleep 20
 echo "T	1G.6	Home, map standing still: $(adb shell dumpsys meminfo $PKG | grep -E 'TOTAL PSS' | head -1)"
+adb shell dumpsys activity services $PKG | grep -c "isForeground=true"
 adb shell input keyevent 3; sleep 45
 echo "T	1H.7	away from the app for 45 s with no drive, GPS asked for by it: $(adb shell dumpsys location | sed -n '/gps provider:/,/^  [a-z]* provider:/p' | grep -c "$PKG.*@\|$PKG.*Request") lines"
 adb shell dumpsys location | sed -n '/gps provider/,/fused provider/p' | grep -i "drivemate\|registrations\|listeners\|service:" | head -12

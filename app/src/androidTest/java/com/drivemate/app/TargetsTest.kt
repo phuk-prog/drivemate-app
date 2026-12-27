@@ -102,10 +102,10 @@ class TargetsTest {
         tell("1A.3") {
             runBlocking { app.routing.searchData.download() }
             check(app.routing.searchData.installed()) { "the search file did not download: ${app.routing.searchData.state.value}" }
-            val first = ms { app.routing.search("ol", 53.517, -2.105) }
+            android.util.Log.i("TARGETS", "downloaded ${app.routing.searchData.file.length()}"); val first = ms { app.routing.search("ol", 53.517, -2.105) }
             val keys = mutableListOf<Double>()
             for (w in listOf("Hemel Hempstead", "Uxbridge", "High Street Bath", "Manchester Airport", "Tesco Oldham", "King Street Leeds", "Birmingham", "Rochdale Road"))
-                for (n in 2..w.length) keys += ms { app.routing.search(w.take(n), 53.517, -2.105) }
+                for (n in 2..w.length) { android.util.Log.i("TARGETS", "asking ${w.take(n)}"); keys += ms { app.routing.search(w.take(n), 53.517, -2.105) } }
             out("1A.3", "offline search for each letter: ${spread(keys)}; the very first, opening the file: ${f(first)} ms")
         }
         tell("1A.6") {
@@ -272,8 +272,11 @@ class TargetsTest {
             val end = SystemClock.elapsedRealtime() + minutes * 60_000; var done = 0L; var laps = 0; val sizes = mutableListOf<Long>()
             while (SystemClock.elapsedRealtime() < end) {
                 val all = startDrive(); all.forEach { place(it) }; done += all.size; main { app.routing.endDrive() }; laps++
-                if (laps % 5 == 0 || laps == 2) sizes += mem()
+                if (laps % 5 == 0 || laps == 2) { sizes += mem()
+                    val m = Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }
+                    out("1G.3", "after $laps drives: native in use ${Debug.getNativeHeapAllocatedSize() / 1_000_000} MB, java in use ${Runtime.getRuntime().let { (it.totalMemory() - it.freeMemory()) / 1_000_000 }} MB; " + m.memoryStats.filter { it.key.startsWith("summary") }.entries.joinToString { "${it.key.removePrefix("summary.")} ${it.value.toLong() / 1024}" }) }
             }
+            Thread.sleep(20_000); sizes += mem()
             out("1G.3", "$laps drives, ${f(done / 3600.0)} hours of positions in $minutes minutes, no crash; memory along the way, MB: $sizes")
         }
         main { app.routing.endDrive() }; s.close()
