@@ -86,6 +86,7 @@ struct NavigatorConfig {
   double rerouteMaxWaitS = 30.0;  // the wait doubles up to this
   double arriveWithinM = 30.0;  // arrived when this close to the end of the route
   double reactS = 4.0;          // a new route's first turn must be this far off for a driver to hear of it and take it
+  double blindArriveM = 150.0;  // ...and how far it may have come like that and still be told that it is there
   double blindSureS = 30.0;     // without GPS, how long the car's place along the route is still trusted
   double blindSayS = 12.0;      // ... and from when a direction says that it is a guess
   double biasMaxM = 80.0;       // the most a GPS is taken to slide

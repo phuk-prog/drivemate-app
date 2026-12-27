@@ -536,9 +536,9 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
         const double gap = std::min(dm::distanceM(car, to), dm::distanceM(car, nav.route().points.back()));
         // Or right beside it, but with the way in still to drive round to.
         // (Standing for minutes a street away is as good as there.)
-        if (gap > (shortM > 0 || (v < 0.1 && parkLeft > 0) ? 170 : 80) || (onRoute && path.length() - along > 150 && v > 1)) {
+        if (gap > (shortM > 0 || v < 0.1 ? 170 : 80) || (onRoute && path.length() - along > 150 && v > 1)) {
           ++sc.earlyArrival;
-          say("t=" + std::to_string(int(t)) + " ARRIVED " + std::to_string(int(gap)) + " m away");
+          say("t=" + std::to_string(int(t)) + " ARRIVED " + std::to_string(int(gap)) + " m away at " + std::to_string(int(v * 2.237)) + " mph, no GPS for " + std::to_string(int(std::max(0.0, t - lastFixT))) + " s");
         }
       }
       // Where the arrow is. Not in the seconds after a mistake: the app cannot know yet.
@@ -715,6 +715,11 @@ int main(int argc, char** argv) {
             got = true;
             needed += static_cast<int>(n);
           }
+        // "Old Town": there are dozens. Then a driver says which.
+        if (!got)
+          for (const auto& r : find->search(name, t.to, 3))
+            if (dm::distanceM(r.pos, t.to) < 12000 && !got)
+              for (std::string w = r.context; !w.empty() && !got; w = w.find(", ") == std::string::npos ? "" : w.substr(w.find(", ") + 2)) got = look(name + " " + w.substr(0, w.find(", ")));
         foundPlace += got;
         // (Unless the middle of that town is where the journey starts: then nothing would be driven at all.)
         if (got && dm::distanceM(t.from, at) > 0.8 * dm::distanceM(t.from, t.to) && dm::distanceM(t.from, at) > 2000) t.to = at;
