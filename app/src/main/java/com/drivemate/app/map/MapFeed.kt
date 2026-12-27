@@ -25,16 +25,18 @@ class MapFeed {
         maps += m
         m.loadFiles(files)
         m.setHeights(heights)
-        m.setTerrain(terrain)
+        m.setTerrain(terrain.takeIf { layers.hills })
+        m.wantsBuildings = layers.buildings
+        m.setCarIcon(icon)
         m.setCalm(calm)
         m.setRoute(route)
-        m.setMarkers(if (route == null) DoubleArray(0) else markers)
+        m.setMarkers(if (route == null) DoubleArray(0) else shown(markers))
         m.setLanes(lanes)
         m.setNextRoad(nextRoad)
         m.setTarget(target.first, target.second)
         m.setAlternatives(alternatives)
-        m.setTraffic(traffic)
-        m.setRoadTraffic(roadTraffic)
+        m.setTraffic(if (layers.traffic) traffic else DoubleArray(0))
+        m.setRoadTraffic(if (layers.traffic) roadTraffic else DoubleArray(0))
         overview?.let { (r, f) -> m.showRoutes(r, f[0], f[1], f[2]) } ?: m.follow()
         car(m)
     }
@@ -59,7 +61,7 @@ class MapFeed {
         traffic = DoubleArray(0)
         maps.forEach {
             it.setRoute(latLon)
-            it.setMarkers(if (latLon == null) DoubleArray(0) else marks)
+            it.setMarkers(if (latLon == null) DoubleArray(0) else shown(marks))
             it.setLanes(lanes)
         }
     }
@@ -81,7 +83,36 @@ class MapFeed {
     fun setTerrain(file: File?) {
         if (file == terrain) return
         terrain = file
-        maps.forEach { it.setTerrain(file) }
+        maps.forEach { it.setTerrain(file.takeIf { layers.hills }) }
+    }
+
+    private var icon = com.drivemate.app.data.CarIcon.Arrow
+
+    @Synchronized
+    fun setCarIcon(i: com.drivemate.app.data.CarIcon) {
+        if (i == icon) return
+        icon = i
+        maps.forEach { it.setCarIcon(i) }
+    }
+
+    private var layers = com.drivemate.app.data.MapLayers()
+
+    /** The markers, without the cameras where the driver does not want them drawn. */
+    private fun shown(m: DoubleArray): DoubleArray =
+        if (layers.cameras) m else (0 until m.size / 2).filter { m[2 * it].toInt() != RouteMarkers.CAMERA }.flatMap { listOf(m[2 * it], m[2 * it + 1]) }.toDoubleArray()
+
+    /** What the driver wants to see over the roads: at once, on every map. */
+    @Synchronized
+    fun setLayers(l: com.drivemate.app.data.MapLayers) {
+        if (l == layers) return
+        layers = l
+        maps.forEach {
+            it.wantsBuildings = l.buildings
+            it.setTerrain(terrain.takeIf { l.hills })
+            it.setMarkers(if (route == null) DoubleArray(0) else shown(markers))
+            it.setTraffic(if (l.traffic) traffic else DoubleArray(0))
+            it.setRoadTraffic(if (l.traffic) roadTraffic else DoubleArray(0))
+        }
     }
 
     private var calm = false
@@ -120,7 +151,7 @@ class MapFeed {
     @Synchronized
     fun setTraffic(stretches: DoubleArray) {
         traffic = stretches
-        maps.forEach { it.setTraffic(stretches) }
+        if (layers.traffic) maps.forEach { it.setTraffic(stretches) }
     }
 
     /** Troubled roads round about; they stay when the route changes. */
@@ -128,7 +159,7 @@ class MapFeed {
     fun setRoadTraffic(roads: DoubleArray) {
         if (roads.contentEquals(roadTraffic)) return
         roadTraffic = roads
-        maps.forEach { it.setRoadTraffic(roads) }
+        if (layers.traffic) maps.forEach { it.setRoadTraffic(roads) }
     }
 
     @Synchronized

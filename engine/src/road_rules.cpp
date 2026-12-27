@@ -262,8 +262,8 @@ bool RoadRules::applies(const Rule& r, const Vehicle& v) {
     case 'W': return v.widthM > 0 && v.widthM > r.value - 0.001;
     case 'L': return v.lengthM > 0 && v.lengthM > r.value + 0.001;
     case 'T': return v.weightT > 0 && v.weightT > r.value + 0.001;
-    // The weight on one axle is not asked for: a lorry's heaviest is about 40% of a small one, and never above 11.5 t.
-    case 'A': return v.weightT > 0 && std::min(11.5, v.weightT * 0.4) > r.value + 0.001;
+    // The weight on one axle, where the driver has not given it: a lorry's heaviest is about 40% of a small one, and never above 11.5 t.
+    case 'A': return (v.axleT > 0 ? v.axleT : std::min(11.5, v.weightT * 0.4)) > r.value + 0.001;
     case 'X': return true;
     default: return false;
   }

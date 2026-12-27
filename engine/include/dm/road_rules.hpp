@@ -23,6 +23,7 @@ struct Vehicle {
   double heightM = 0, widthM = 0, lengthM = 0, weightT = 0;  // 0: not checked
   bool clean = true;       // meets the standard of the clean air zones
   bool avoidZones = false;  // rather a longer way than pay to drive in a zone
+  double axleT = 0;         // the most on one axle; 0: worked out from the weight
 };
 
 // The lower of the sign and what this kind of vehicle may do there (gov.uk/speed-limits). 0 stays 0: not known.

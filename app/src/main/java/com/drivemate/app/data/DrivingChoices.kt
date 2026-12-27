@@ -33,3 +33,9 @@ enum class Rerouting(val label: String) {
 enum class Alert(val label: String) {
     LowerLimit("A lower speed limit ahead"), Trouble("Queues, crashes and roadworks"), Bump("Speed bumps")
 }
+
+/** What stands for the car on the map. The order is the engine's. */
+enum class CarIcon(val label: String) { Arrow("Arrow"), Car("Car"), Van("Van"), Motorbike("Motorbike") }
+
+/** What the map shows over the roads. */
+data class MapLayers(val traffic: Boolean = true, val buildings: Boolean = true, val hills: Boolean = true, val cameras: Boolean = true)

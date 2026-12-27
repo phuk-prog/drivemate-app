@@ -562,6 +562,13 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
+                var layers by remember { mutableStateOf(false) }
+                if (layers) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { layers = false },
+                    title = { androidx.compose.material3.Text("On the map") },
+                    text = { com.drivemate.app.ui.LayerToggles(v, settings::update) },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { layers = false }) { androidx.compose.material3.Text("Done") } },
+                )
                 var pin by remember { mutableStateOf<DoubleArray?>(null) }
                 pin?.let { point ->
                     var address by remember(point) { mutableStateOf("") }
@@ -625,7 +632,7 @@ class MainActivity : ComponentActivity() {
                         onForgetCar = { settings.update { it.copy(parked = null, walkTo = null, carsLeft = it.carsLeft.filterValues { p -> p.place.lat != it.parked?.lat || p.place.lon != it.parked?.lon }) } },
                         parkedNote = v.pin?.takeIf { it.atMs == v.parkedMs }?.let(::pinWords).orEmpty(),
                         onJustDrive = if (!dataReady || !allowed) null else app::startFreeDrive,
-                        onTrips = { screen = Screen.Trips },
+                        onTrips = { screen = Screen.Trips }, onLayers = { layers = true },
                         onRecentre = { app.phoneMap.recentre(); homeZoom = 15.8 },
                         onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
