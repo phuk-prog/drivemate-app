@@ -195,9 +195,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
         if (handle != 0L) nativeContextLost(handle, number(view))
     }
 
-    /** GL thread of [view], for the last time: what it has on the GPU goes. */
-    internal fun leave(view: Any) = synchronized(renderLock) {
-        if (handle != 0L) nativeLeave(handle, number(view))
+    /** GL thread of [view], for the last time: what it has on the GPU goes. [current]: its context can still be used. */
+    internal fun leave(view: Any, current: Boolean = true) = synchronized(renderLock) {
+        if (handle != 0L && current) nativeLeave(handle, number(view))
         if (owner === view) owner = null
         views.remove(view)
         Unit
