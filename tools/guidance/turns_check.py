@@ -147,7 +147,8 @@ class Check:
                     if norm(near + come - o[2]) * said < 0:
                         self.note("left and right", j, i, f"{text}: ours {near:.0f}, the other {norm(o[2] - come):.0f}")
             # Something to do? A card where no other road leaves, or straight on.
-            if kind == "continue" or (kind not in ("roundabout", "join") and not [a for a in arms if not a[3]] and abs(real) < 45):
+            # (Over a crossroads there is: one gives way.)
+            if (kind == "continue" and not ("crossroads" in text and arms) and "middle" not in text) or (kind not in ("roundabout", "join") and not [a for a in arms if not a[3]] and abs(real) < 45):
                 self.note("nothing to do", j, i, f"{text}: bend {real:.0f}, {len(arms)} other ways")
             # Roundabouts, counted again.
             if kind == "roundabout" and s["leave"] > s["at"]:

@@ -74,6 +74,8 @@ def main():
         if t.get("type") != "restriction":
             continue
         rule = t.get("restriction:motorcar") or t.get("restriction:motor_vehicle") or t.get("restriction")
+        if rule and not rule.startswith(("no_", "only_")):
+            rule = None  # "give_way" bans nothing
         timed = next((t[k] for k in ("restriction:motorcar:conditional", "restriction:motor_vehicle:conditional", "restriction:conditional") if k in t), None)
         if not rule and timed:
             rule = timed.split("@")[0].strip()
