@@ -17,9 +17,14 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool && pip install --break-system-packages -q "osmium==4.*"
       - name: The map
         run: |
+          # Geofabrik, checked by its MD5; when it does not answer, OpenStreetMap France's file of the same.
           url=https://download.geofabrik.de/europe/united-kingdom-latest.osm.pbf
-          curl -fsSL --retry 3 -o uk.osm.pbf "$url"
-          echo "$(curl -fsSL "$url.md5" | cut -d' ' -f1)  uk.osm.pbf" | md5sum -c
+          if curl -fsSL --retry 3 --retry-connrefused --retry-delay 20 -o uk.osm.pbf "$url"; then
+            echo "$(curl -fsSL --retry 3 "$url.md5" | cut -d' ' -f1)  uk.osm.pbf" | md5sum -c
+          else
+            curl -fsSL --retry 3 --retry-connrefused --retry-delay 20 -o uk.osm.pbf https://download.openstreetmap.fr/extracts/europe/united_kingdom-latest.osm.pbf
+          fi
+          osmium fileinfo -e uk.osm.pbf | grep -E 'Number of|Bounding'
           osmium tags-filter uk.osm.pbf n/railway=level_crossing n/highway=speed_camera n/enforcement r/enforcement nwr/amenity=school \
             w/highway=trunk,primary,secondary,tertiary,unclassified,residential,living_street -o some.osm.pbf
           rm uk.osm.pbf

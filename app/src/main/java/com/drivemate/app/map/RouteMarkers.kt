@@ -17,6 +17,9 @@ object RouteMarkers {
     const val HUMP = 12
     const val DESTINATION = 13
     const val NEXT_ROAD = 14
+    // Only in the warning on the driving screen, not on the map.
+    const val LEVEL_CROSSING = 15
+    const val SCHOOL = 16
 
     private const val NAVY = 0xFF0B1B33.toInt()
     private const val AMBER = 0xFFF59E0B.toInt()
@@ -41,6 +44,8 @@ object RouteMarkers {
             SIGNAL -> signal(canvas, p, size)
             HUMP -> hump(canvas, p, brush.shape, size)
             DESTINATION -> pin(canvas, p, brush.shape, size)
+            LEVEL_CROSSING -> levelCrossing(canvas, p, brush.shape, size)
+            SCHOOL -> school(canvas, p, brush.shape, size)
             NEXT_ROAD -> plate(canvas, p, text, size, night)
         }
         canvas.restoreToCount(save)
@@ -75,12 +80,33 @@ object RouteMarkers {
     }
 
     // Like the UK road sign: a red-edged triangle with the bump in it.
-    private fun hump(c: Canvas, p: Paint, t: Path, s: Float) {
+    private fun triangle(c: Canvas, p: Paint, t: Path, s: Float) {
         t.rewind()
         t.moveTo(0f, -s * 0.42f); t.lineTo(s * 0.46f, s * 0.38f); t.lineTo(-s * 0.46f, s * 0.38f); t.close()
         c.drawPath(t, p.line(Color.WHITE, s * 0.24f))
         c.drawPath(t, p.fill(Color.WHITE))
         c.drawPath(t, p.line(RED, s * 0.12f))
+    }
+
+    // A gate: two posts and three rails.
+    private fun levelCrossing(c: Canvas, p: Paint, t: Path, s: Float) {
+        triangle(c, p, t, s)
+        p.line(NAVY, s * 0.055f)
+        for (x in listOf(-0.19f, 0f, 0.19f)) c.drawLine(x * s, s * 0.04f, x * s, s * 0.26f, p)
+        for (y in listOf(0.08f, 0.2f)) c.drawLine(-s * 0.19f, y * s, s * 0.19f, y * s, p)
+    }
+
+    // Two children, one taller.
+    private fun school(c: Canvas, p: Paint, t: Path, s: Float) {
+        triangle(c, p, t, s)
+        for ((x, top) in listOf(-0.09f to -0.04f, 0.1f to 0.05f)) {
+            c.drawCircle(x * s, top * s, s * 0.055f, p.fill(NAVY))
+            c.drawLine(x * s, (top + 0.09f) * s, x * s, s * 0.24f, p.line(NAVY, s * 0.09f))
+        }
+    }
+
+    private fun hump(c: Canvas, p: Paint, t: Path, s: Float) {
+        triangle(c, p, t, s)
         t.rewind()
         t.moveTo(-s * 0.25f, s * 0.24f); t.cubicTo(-s * 0.1f, s * 0.24f, -s * 0.12f, s * 0.03f, 0f, s * 0.03f)
         t.cubicTo(s * 0.12f, s * 0.03f, s * 0.1f, s * 0.24f, s * 0.25f, s * 0.24f); t.close()

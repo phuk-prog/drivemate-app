@@ -93,6 +93,10 @@ Roadside Roadside::parse(const std::string& text) {
       const LatLon at{v[0], v[1]};
       r.cells_[cellKey(cellOf(at.lat), cellOf(at.lon))].push_back(static_cast<int>(r.cameras_.size()));
       r.cameras_.push_back({at, v[2], v[3] != 0.0, static_cast<int>(v[4])});
+    } else if ((line[0] == 'X' || line[0] == 'R' || line[0] == 'S') && v.size() >= 2) {
+      const LatLon at{v[0], v[1]};
+      r.spotCells_[cellKey(cellOf(at.lat), cellOf(at.lon))].push_back(static_cast<int>(r.spots_.size()));
+      r.spots_.push_back({line[0] == 'X' ? Spot::Crossing : line[0] == 'R' ? Spot::RedLight : Spot::School, at});
     } else if (line[0] == 'Z' && v.size() >= 5) {
       r.zones_.push_back({{v[0], v[1]}, {v[2], v[3]}, static_cast<int>(v[4])});
     }
@@ -184,6 +188,35 @@ std::vector<double> Roadside::camerasOn(const Route& route, const std::vector<do
   std::sort(out.begin(), out.end());
   // Two cameras on one pole are one warning.
   out.erase(std::unique(out.begin(), out.end(), [](double a, double b) { return b - a < 60.0; }), out.end());
+  return out;
+}
+
+std::vector<std::pair<Roadside::Spot::Kind, double>> Roadside::spotsOn(const Route& route, const std::vector<double>& pointAtM) const {
+  // How near the route must come: a crossing is on the road, a school's place too (the map can have moved a little); a camera stands beside it.
+  constexpr double kNear[] = {6.0, 35.0, 10.0};
+  constexpr double kSameM[] = {80.0, 100.0, 300.0};  // two tracks, two cameras, two gates: one warning
+  std::vector<std::pair<Spot::Kind, double>> all, out;
+  if (spots_.empty()) return out;
+  for (size_t i = 0; i + 1 < route.points.size(); ++i) {
+    const LatLon a = route.points[i], b = route.points[i + 1];
+    const double pad = 0.0006;
+    for (int64_t y = cellOf(std::min(a.lat, b.lat) - pad); y <= cellOf(std::max(a.lat, b.lat) + pad); ++y)
+      for (int64_t x = cellOf(std::min(a.lon, b.lon) - pad); x <= cellOf(std::max(a.lon, b.lon) + pad); ++x) {
+        const auto cell = spotCells_.find(cellKey(y, x));
+        if (cell == spotCells_.end()) continue;
+        for (int id : cell->second) {
+          const Spot& s = spots_[static_cast<size_t>(id)];
+          double f;
+          if (distanceToPieceM(s.pos, a, b, &f) <= kNear[s.kind]) all.emplace_back(s.kind, pointAtM[i] + f * (pointAtM[i + 1] - pointAtM[i]));
+        }
+      }
+  }
+  std::sort(all.begin(), all.end(), [](const auto& p, const auto& q) { return p.second < q.second; });
+  double last[] = {-1e9, -1e9, -1e9};
+  for (const auto& [kind, at] : all) {
+    if (at - last[kind] >= kSameM[kind]) out.emplace_back(kind, at);
+    last[kind] = at;
+  }
   return out;
 }
 

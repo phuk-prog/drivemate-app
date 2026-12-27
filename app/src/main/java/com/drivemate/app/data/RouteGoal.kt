@@ -5,5 +5,7 @@ enum class RouteGoal(val label: String, val bit: Int) { Quickest("The quickest",
 
 /** Of the numbers that say what routes keep off, only those: for what is about time alone. */
 const val AVOID_ONLY = 15
+/** Of the ways found, the ones with easier junctions come first. */
+const val EASY_BIT = 128
 /** The car is electric: it gets some of a hill back on the way down. */
 const val ELECTRIC_BIT = 64

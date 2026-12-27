@@ -108,6 +108,8 @@ class Settings(context: Context) {
         val avoidFerries: Boolean = false,
         /** Tracks, gravel and the like. */
         val avoidUnpaved: Boolean = false,
+        /** Right turns over a main road without traffic lights count against a way. */
+        val avoidHard: Boolean = false,
         val home: SavedPlace? = null,
         val work: SavedPlace? = null,
         val recents: List<SavedPlace> = emptyList(),
@@ -151,7 +153,7 @@ class Settings(context: Context) {
 
         val pace: Double get() = if (driveRatios.isEmpty()) 1.0 else com.drivemate.app.engine.Engine.learnedPace(driveRatios)
         /** For the engine: 1 motorways, 2 tolls, 4 ferries, 8 unpaved roads, and what the way is chosen for ([RouteGoal.bit]). */
-        val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0) or (if (avoidUnpaved) 8 else 0) or goal.bit or
+        val avoid: Int get() = (if (avoidMotorways) 1 else 0) or (if (avoidTolls) 2 else 0) or (if (avoidFerries) 4 else 0) or (if (avoidUnpaved) 8 else 0) or (if (avoidHard) EASY_BIT else 0) or goal.bit or
             (if (goal == RouteGoal.LeastFuel && vehicle.kind == VehicleKind.Electric) ELECTRIC_BIT else 0)
     }
 
@@ -198,7 +200,7 @@ class Settings(context: Context) {
             avoidMotorways = prefs.getBoolean("avoidMotorways", false),
             avoidTolls = prefs.getBoolean("avoidTolls", false),
             avoidFerries = prefs.getBoolean("avoidFerries", false),
-            avoidUnpaved = prefs.getBoolean("avoidUnpaved", false),
+            avoidUnpaved = prefs.getBoolean("avoidUnpaved", false), avoidHard = prefs.getBoolean("avoidHard", false),
             sectionFrom = place("sectionFrom"), sectionTo = place("sectionTo"),
             home = place("home"), work = place("work"), recents = recents,
             driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
@@ -260,7 +262,7 @@ class Settings(context: Context) {
             .putBoolean("avoidMotorways", v.avoidMotorways)
             .putBoolean("avoidTolls", v.avoidTolls)
             .putBoolean("avoidFerries", v.avoidFerries)
-            .putBoolean("avoidUnpaved", v.avoidUnpaved)
+            .putBoolean("avoidUnpaved", v.avoidUnpaved).putBoolean("avoidHard", v.avoidHard)
             .putString("sectionFrom", v.sectionFrom?.toJson()?.toString())
             .putString("sectionTo", v.sectionTo?.toJson()?.toString())
             .putString("home", v.home?.toJson()?.toString())

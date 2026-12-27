@@ -19,6 +19,12 @@ RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripCon
     if (g.steps.size() >= 3 && g.steps[1].atM <= 30.0) s.firstAction = g.steps[1].text;
     s.cameras = static_cast<int>(g.camerasAtM.size());
     s.humps = static_cast<int>(g.humpsAtM.size());
+    for (const Step& t : g.steps) {
+      if (t.type == Maneuver::UTurn) ++s.hard;
+      if ((t.type != Maneuver::Right && t.type != Maneuver::SharpRight) || t.atLights) continue;
+      const auto main = [&](int i) { return i >= 0 && i < static_cast<int>(g.pieces.size()) && g.pieces[static_cast<size_t>(i)].kind != RoadKind::Minor; };
+      s.hard += main(t.point - 1) || main(t.point);
+    }
     // One big junction has several sets, one after the other: a driver counts it once.
     double last = -1e9;
     for (const double at : g.signalsAtM) {

@@ -155,6 +155,9 @@ struct Guidance {
   std::vector<double> humpsAtM;       // speed humps, cushions, tables and bumps on the route
   std::vector<double> crossingsAtM;   // pedestrian crossings on the route
   std::vector<Bend> bends;            // away from the junctions of the steps
+  std::vector<double> levelCrossingsAtM;  // railways crossed on the level
+  std::vector<double> redLightsAtM;   // traffic lights with a camera that watches them
+  std::vector<double> schoolsAtM;     // where the road is nearest to a school's grounds
   std::vector<double> averageFromM;   // where average-speed zones start (also in camerasAtM)
 };
 

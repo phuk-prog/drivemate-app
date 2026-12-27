@@ -37,6 +37,16 @@ class Roadside {
   std::vector<double> camerasOn(const Route& route, const std::vector<double>& pointAtM) const;
   std::vector<std::pair<double, double>> zonesOn(const Route& route, const std::vector<double>& pointAtM) const;
 
+  // A level crossing, a camera that watches traffic lights, or a road past a school (uk-spots.tsv, tools/roadside/spots.py).
+  struct Spot {
+    enum Kind { Crossing, RedLight, School };
+    Kind kind = Crossing;
+    LatLon pos;
+  };
+  // Those the route passes, in order: what, and metres along it.
+  std::vector<std::pair<Spot::Kind, double>> spotsOn(const Route& route, const std::vector<double>& pointAtM) const;
+  size_t spotCount() const { return spots_.size(); }
+
   // The turn lanes (as in OpenStreetMap's turn:lanes) facing a driver who comes
   // to `node` along the two-way road `way`; "" when not known.
   const std::string& lanesTowards(int64_t way, int64_t node) const;
@@ -92,6 +102,8 @@ class Roadside {
   std::vector<Camera> cameras_;
   std::vector<Zone> zones_;
   std::unordered_map<int64_t, std::vector<int>> cells_;  // cameras by 0.01 degree square
+  std::vector<Spot> spots_;
+  std::unordered_map<int64_t, std::vector<int>> spotCells_;  // the same for these
 };
 
 // How far `p` is from the piece a-b, and where along it (0..1) the nearest point is.

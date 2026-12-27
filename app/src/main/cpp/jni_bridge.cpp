@@ -618,7 +618,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
                          double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage),
                          double(s.bendKind), s.bendRight ? 1.0 : 0.0, s.bendInM, double(s.stopsLeft), s.toStopM, s.toStopS,
-                         s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0};
+                         s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0,
+                         s.nextLevelCrossingM, s.nextRedLightM, s.nextSchoolM};
   constexpr jsize kCount = sizeof v / sizeof v[0];
   jdoubleArray out = env->NewDoubleArray(kCount);
   env->SetDoubleArrayRegion(out, 0, kCount, v);
@@ -758,7 +759,7 @@ std::string bytesOf(JNIEnv* env, jbyteArray text) {
   return s;
 }
 
-// 1 motorways, 2 tolls, 4 ferries, 8 unpaved; 16 the shortest, 32 the least fuel, 64 it is electric.
+// 1 motorways, 2 tolls, 4 ferries, 8 unpaved; 16 the shortest, 32 the least fuel, 64 it is electric; 128 the easier junctions (nativePlan only).
 dm::RouteOptions avoidOptions(int avoid) {
   dm::RouteOptions o;
   o.avoidMotorways = (avoid & 1) != 0;
@@ -874,7 +875,11 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
   p->to = {toLat, toLon};
   dm::RouteOptions o = avoidOptions(avoid);
   o.headingDeg = heading;
-  o.wanted = 3;
+  // The easier junctions: more ways to choose from, and each hard one counts as minutes.
+  const bool easy = (avoid & 128) != 0;
+  constexpr double kHardS = 180.0;
+  constexpr size_t kShown = 3;
+  o.wanted = easy ? 6 : static_cast<int>(kShown);
   const dm::RouteGoal goal = o.goal;
   o.live = live();
   o.departUtcS = static_cast<int64_t>(std::time(nullptr));
@@ -913,9 +918,10 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
     // The shortest or the thriftiest, when that was asked for, stays first unless it is shut or too low.
     auto time = [&](const auto& x) {
       const auto o = over.find(x.second.points.data());
-      return (goal != dm::RouteGoal::Quickest && x.second.goal == goal ? 0.0 : x.first.seconds) + x.second.liveDelayS + (x.second.closed ? 1e6 : 0.0) + (o == over.end() ? 0.0 : 1e5 * o->second);
+      return (goal != dm::RouteGoal::Quickest && x.second.goal == goal ? 0.0 : x.first.seconds) + (easy ? kHardS * x.first.hard : 0.0) + x.second.liveDelayS + (x.second.closed ? 1e6 : 0.0) + (o == over.end() ? 0.0 : 1e5 * o->second);
     };
     std::stable_sort(all.begin(), all.end(), [&](const auto& a, const auto& b) { return time(a) < time(b); });
+    if (all.size() > kShown) all.resize(kShown);
     p->routes.clear();
     for (auto& [s, r] : all) {
       p->summaries.push_back(std::move(s));
@@ -1002,15 +1008,15 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Planner_nativeCount(JNIEnv*
   return static_cast<jint>(plan(h)->routes.size());
 }
 
-// metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads, closed (0/1), what it was chosen for, cameras, humps, traffic lights
+// metres, seconds, motorway metres, toll (0/1), ferry (0/1), seconds on clear roads, closed (0/1), what it was chosen for, cameras, humps, traffic lights, hard junctions
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeInfo(JNIEnv* env, jclass, jlong h, jint i) {
   const auto& s = plan(h)->summaries.at(static_cast<size_t>(i));
   const jdouble v[] = {s.metres, s.seconds, s.motorwayM, s.toll ? 1.0 : 0.0, s.ferry ? 1.0 : 0.0, s.quietSeconds,
                        plan(h)->routes.at(static_cast<size_t>(i)).closed ? 1.0 : 0.0,
                        static_cast<double>(plan(h)->routes.at(static_cast<size_t>(i)).goal),
-                       static_cast<double>(s.cameras), static_cast<double>(s.humps), static_cast<double>(s.lights)};
-  jdoubleArray out = env->NewDoubleArray(11);
-  env->SetDoubleArrayRegion(out, 0, 11, v);
+                       static_cast<double>(s.cameras), static_cast<double>(s.humps), static_cast<double>(s.lights), static_cast<double>(s.hard)};
+  jdoubleArray out = env->NewDoubleArray(12);
+  env->SetDoubleArrayRegion(out, 0, 12, v);
   return out;
 }
 
