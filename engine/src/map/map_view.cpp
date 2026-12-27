@@ -1,5 +1,9 @@
 #include "dm/map/map_view.hpp"
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#include <malloc.h>
+#endif
 #include <GLES3/gl3.h>
 
 #include <algorithm>
@@ -692,6 +696,17 @@ struct MapView::Impl {
     std::vector<LineVertex>().swap(mut.line);
     std::vector<uint32_t>().swap(mut.lineIdx);
     glBytes += g.bytes;
+#ifdef __ANDROID__
+    static size_t ups = 0, sent = 0;
+    sent += g.bytes;
+    if (++ups % 100 == 0) {
+      GLuint probe[2]; glGenBuffers(1, probe); glGenVertexArrays(1, probe + 1);
+      size_t held = 0; for (const auto& [k, e] : entries) held += e.tile != nullptr;
+      __android_log_print(ANDROID_LOG_INFO, "GLCOUNT", "uploads %zu, %zu MB sent in all; %zu MB in %zu pieces now, %zu places, %zu with a tile, next names %u %u, others' contexts %zu, native %zu MB",
+        ups, sent / 1000000, glBytes / 1000000, gl.size() + 1, entries.size(), held, probe[0], probe[1], behind.size(), static_cast<size_t>(mallinfo().uordblks) / 1000000);
+      glDeleteBuffers(1, probe); glDeleteVertexArrays(1, probe + 1);
+    }
+#endif
     gl[t.get()] = std::move(g);
   }
 
