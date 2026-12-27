@@ -72,9 +72,17 @@ std::vector<Heights::Known> Heights::tile(int x, int y) const {
   return out;
 }
 
-HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known) {
+float usualHeightM(double m2) {
+  if (m2 < 12) return 0;       // a shed
+  if (m2 < 45) return 2.6f;    // a garage
+  if (m2 < 260) return 7.0f;   // a house of two floors with its roof
+  if (m2 < 900) return 8.5f;   // a terrace, a block of a few shops
+  return 9.5f;                 // a hall, a supermarket, a school
+}
+
+HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known, double tileM) {
   HighMesh m;
-  if (known.empty()) return m;
+  if (known.empty() && tileM <= 0) return m;
   for (const Layer& layer : tile.layers) {
     if (layer.name != "buildings") continue;
     const float scale = 1.0f / static_cast<float>(layer.extent ? layer.extent : 4096);
@@ -99,6 +107,12 @@ HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known) {
             for (size_t i = 0, j = v.size() - 1; i < v.size(); j = i++)
               if ((v[i].y > k->y) != (v[j].y > k->y) && k->x < (v[j].x - v[i].x) * (k->y - v[i].y) / (v[j].y - v[i].y) + v[i].x) in = !in;
           if (in) high = std::max(high, k->metres);
+        }
+        if (high <= 0 && tileM > 0 && !rings.empty()) {
+          double twice = 0;
+          const auto& v = rings[0];
+          for (size_t i = 0, j = v.size() - 1; i < v.size(); j = i++) twice += static_cast<double>(v[j].x) * v[i].y - static_cast<double>(v[i].x) * v[j].y;
+          high = usualHeightM(std::fabs(twice) / 2 * tileM * tileM);
         }
         if (high < kLeastM) continue;
         for (const auto& v : rings) {

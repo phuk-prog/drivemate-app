@@ -12,6 +12,8 @@
 // --heights uk-heights.dmhigh stands buildings up where their height is known, as on a plain stretch of road (--raise 0.5: half
 // faded); the time of a frame is then given with and without them.
 //
+// --immersive draws lights, crossings and bridges on the route (with --ways), and gives every building a height.
+//
 // --slow lat,lon,lat,lon colours the roads between two places as live traffic
 // (amber; --stopped red; with --one-side only that direction). May be repeated.
 //
@@ -138,7 +140,7 @@ int main(int argc, char** argv) {
     cam.width = 1080;
     cam.height = 2160;
     double toLat = NAN, toLon = NAN, drive = 0, arrowAt = -1, arrowLen = 0;
-    bool car = false;
+    bool car = false, immersive = false;
     int frames = 0;
     double mostAsked = -1;
     bool tooMuch = false;
@@ -160,6 +162,7 @@ int main(int argc, char** argv) {
       else if (a == "--ways") ways = next();
       else if (a == "--roadside") roadside = next();
       else if (a == "--heights") heights = next();
+      else if (a == "--immersive") immersive = true;
       else if (a == "--raise") raise = static_cast<float>(std::atof(next()));
       else if (a == "--mph") mph = std::atof(next());
       else if (a == "--clear") {  // a card, in pixels: no names under it (may be repeated)
@@ -233,6 +236,7 @@ int main(int argc, char** argv) {
     view.setDensity(static_cast<float>(density));
     for (const auto& m : maps) view.addSource(m);
     if (!heights.empty()) view.setHeights(heights);
+    view.setGuessHeights(immersive);
     view.setTarget(target.lat, target.lon);
     view.setTheme(theme == "day" ? dm::map::Theme::Day : theme == "black" ? dm::map::Theme::Black : theme == "sun" ? dm::map::Theme::Sun : dm::map::Theme::Night);
 
@@ -319,7 +323,20 @@ int main(int argc, char** argv) {
           if (!p.empty()) markers.push_back({kind, at, p.back(), text});
         };
         for (double at : g.camerasAtM) add(dm::map::MarkerKind::Camera, at);
-        for (double at : g.signalsAtM) add(dm::map::MarkerKind::Signal, at);
+        for (double at : g.signalsAtM)
+          if (!immersive || at - drive > 200) add(dm::map::MarkerKind::Signal, at);
+        if (immersive) {
+          std::vector<dm::map::SceneItem> items;
+          for (const dm::RoadProp& p : g.props) {
+            if (p.atM < drive - 40 || p.atM > drive + 500) continue;
+            const auto at = follow.routeSlice(p.atM - 4, p.atM);
+            if (at.size() < 2) continue;
+            std::printf("on the road %5.0f m: %s, %.1f m to the edge%s\n", p.atM - drive, p.kind == dm::RoadProp::Signal ? "lights" : p.kind == dm::RoadProp::Zebra ? "zebra" : "signal crossing", p.halfM, p.oneWay ? ", one way" : "");
+            items.push_back({static_cast<dm::map::SceneItem::Kind>(p.kind), at.back(), dm::bearingDeg(at.front(), at.back()), p.halfM, p.oneWay});
+          }
+          view.setScene(dm::map::buildScene(items, {cam.lat, cam.lon}, dm::map::sceneScale(512.0 * std::exp2(cam.zoom) / (40075016.7 * std::cos(cam.lat * 3.14159265358979 / 180)), density, dm::map::MapView::routePx(cam.zoom, density))));
+          view.setImmersive(1);
+        }
         for (double at : g.humpsAtM) add(dm::map::MarkerKind::Hump, at);
         add(dm::map::MarkerKind::Destination, g.pointAtM.back());
         if (turn && turn->atM - drive < 500) {
@@ -383,8 +400,8 @@ int main(int argc, char** argv) {
       std::sort(took.begin(), took.end());
       return took[4];
     };
-    const double flat = frame(0), ms = heights.empty() ? flat : frame(raise);
-    if (!heights.empty()) std::printf("buildings: frame %.1f ms flat, %.1f ms with heights (software GL)\n", flat, ms);
+    const double flat = frame(0), ms = heights.empty() && !immersive ? flat : frame(raise);
+    if (!heights.empty() || immersive) std::printf("buildings: frame %.1f ms flat, %.1f ms with heights (software GL)\n", flat, ms);
 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, msFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);

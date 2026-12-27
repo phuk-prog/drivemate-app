@@ -91,7 +91,13 @@ class MapEngine(private val context: Context) : AutoCloseable {
     fun setView(v: com.drivemate.app.data.MapView) = nativeSetView(handle, v.ordinal)
 
     /** Whether buildings may stand up at all now. The engine takes them away near turns and painted lanes by itself. */
-    fun setBuildings(on: Boolean) = nativeSetBuildings(handle, on && wantsBuildings)
+    fun setBuildings(on: Boolean) {
+        nativeSetBuildings(handle, on && wantsBuildings)
+        nativeSetImmersive(handle, wantsImmersive && wantsBuildings, on && wantsImmersive)
+    }
+
+    /** Lights, crossings and bridges stand on the road, and every building has a height. */
+    @Volatile var wantsImmersive = true
 
     /** The driver wants them at all. */
     @Volatile var wantsBuildings = true
@@ -298,6 +304,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeFollow(h: Long)
         @JvmStatic private external fun nativeSetBrowse(h: Long, browse: Boolean, zoom: Double)
         @JvmStatic private external fun nativeSetTraffic(h: Long, from: DoubleArray, to: DoubleArray, levels: IntArray)
+        @JvmStatic private external fun nativeSetImmersive(h: Long, guess: Boolean, now: Boolean)
         @JvmStatic private external fun nativeSetPictures(h: Long, on: Boolean)
         @JvmStatic private external fun nativeWantedPictures(h: Long): IntArray
         @JvmStatic private external fun nativeAddPicture(h: Long, z: Int, x: Int, y: Int, width: Int, height: Int, rgba: ByteArray)

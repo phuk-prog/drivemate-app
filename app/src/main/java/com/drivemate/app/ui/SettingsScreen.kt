@@ -88,7 +88,7 @@ internal class SettingsEntry(val label: String, val part: SettingsPart, val adva
 internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
     fun add(part: SettingsPart, advanced: Boolean, vararg e: Pair<String, String>) = e.forEach { (l, w) -> add(SettingsEntry(l, part, advanced, w)) }
     add(SettingsPart.Display, false, "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
-        "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
+        "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay immersive lights bridges", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
     add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough difficult hard junctions right turns easy", "Home and Work" to "places address recent saved favourites favorites")
     add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "New routes" to "reroute rerouting wrong turn automatic manual ask", "Faster ways" to "traffic offer save minutes", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
@@ -633,6 +633,8 @@ internal fun LayerToggles(v: Settings.Values, onChange: ((Settings.Values) -> Se
     val l = v.layers
     Toggle("Live traffic", l.traffic) { on -> onChange { it.copy(layers = it.layers.copy(traffic = on)) } }
     Toggle("Speed cameras", l.cameras) { on -> onChange { it.copy(layers = it.layers.copy(cameras = on)) } }
+    Toggle("Immersive 3D", l.immersive) { on -> onChange { it.copy(layers = it.layers.copy(immersive = on)) } }
+    if (l.immersive) Text("Traffic lights, crossings and bridges stand on the road while you follow a route, and every building has a height. It takes more battery, and stops by itself when the phone gets warm. The lamps of a light do not show which is on.", color = LocalDmColors.current.textMuted, fontSize = 13.sp)
     Toggle("Buildings in 3D", l.buildings) { on -> onChange { it.copy(layers = it.layers.copy(buildings = on)) } }
     Toggle("Hills", l.hills) { on -> onChange { it.copy(layers = it.layers.copy(hills = on)) } }
     if (v.tomtomKey.isNotBlank()) Toggle("Where TomTom's map differs", l.differs) { on -> onChange { it.copy(layers = it.layers.copy(differs = on)) } }

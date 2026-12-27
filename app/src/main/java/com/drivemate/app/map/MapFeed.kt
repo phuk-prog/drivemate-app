@@ -27,6 +27,7 @@ class MapFeed {
         m.setHeights(heights)
         m.setTerrain(terrain.takeIf { layers.hills })
         m.wantsBuildings = layers.buildings
+        m.wantsImmersive = layers.immersive
         m.setCarIcon(icon)
         m.setCalm(calm)
         m.setRoute(route)
@@ -125,6 +126,7 @@ class MapFeed {
         layers = l
         maps.forEach {
             it.wantsBuildings = l.buildings
+            it.wantsImmersive = l.immersive
             it.setTerrain(terrain.takeIf { l.hills })
             it.setMarkers(if (route == null) DoubleArray(0) else shown(markers))
             it.setTraffic(lines())

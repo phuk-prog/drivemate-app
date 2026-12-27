@@ -745,6 +745,27 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     if (nt && nt->get("highway") == "speed_camera") g.camerasAtM.push_back(c.d[i]);
     if (nt && nt->get("highway") == "traffic_signals") g.signalsAtM.push_back(c.d[i]);
     if (nt && nt->get("highway") == "crossing") g.crossingsAtM.push_back(c.d[i]);
+    if (nt && (nt->get("highway") == "crossing" || nt->get("highway") == "traffic_signals") && !g.pieces.empty()) {
+      RoadProp p;
+      const RoadPiece& road = g.pieces[i > 0 ? i - 1 : 0];  // the one it is met on
+      const int lanes = laneCount(*c.piece[i > 0 ? i - 1 : 0]);
+      p.oneWay = road.oneWay;
+      p.halfM = lanes > 0 ? std::clamp(lanes * 1.6 + 0.2, 2.5, 8.0) : road.kind == RoadKind::ARoad ? 3.6 : 3.0;
+      p.atM = c.d[i];
+      if (nt->get("highway") == "traffic_signals") {
+        // Mapped in the middle of the junction, the line to stop at is some way before it. One junction has several sets: the first is met.
+        const auto ways = route.choices.find(static_cast<int>(i));
+        if (route.exits.count(static_cast<int>(i)) || (ways != route.choices.end() && ways->second > 1)) p.atM -= 9.0;
+        if (p.atM > 5.0 && std::none_of(g.props.begin(), g.props.end(), [&](const RoadProp& o) { return o.kind == RoadProp::Signal && p.atM - o.atM < 45.0; })) g.props.push_back(p);
+      } else {
+        const std::string &kind = nt->get("crossing"), &ref = nt->get("crossing_ref");
+        const bool lights = kind == "traffic_signals" || nt->get("crossing:signals") == "yes" || ref == "pelican" || ref == "puffin" || ref == "toucan" || ref == "pegasus";
+        // Only a crossing that is said to be a zebra gets stripes.
+        const bool zebra = !lights && (kind == "zebra" || kind == "uncontrolled" || ref == "zebra");
+        p.kind = lights ? RoadProp::SignalCrossing : RoadProp::Zebra;
+        if (p.atM > 5.0 && (lights || zebra) && std::none_of(g.props.begin(), g.props.end(), [&](const RoadProp& o) { return p.atM - o.atM < (lights && o.kind != RoadProp::Zebra ? 30.0 : 12.0); })) g.props.push_back(p);
+      }
+    }
     // A25: speed humps, tables and bumps (OSM traffic_calming on the node).
     if (nt) {
       const std::string calming = nt->get("traffic_calming");

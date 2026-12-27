@@ -42,7 +42,11 @@ class Heights {
   int32_t tiles_ = 0;
 };
 
-// Walls and roofs of the buildings of a tile that have a height.
-HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known);
+// Walls and roofs of the buildings of a tile that have a height. `tileM`: how many metres the tile is across; above 0, buildings without a
+// height get one that is usual in Britain for their size on the ground (the immersive view). It is a guess, for the look of a street.
+HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known, double tileM = 0);
+
+// What is usual for a building of so many square metres; 0: too small to be one.
+float usualHeightM(double groundM2);
 
 }  // namespace dm::map
