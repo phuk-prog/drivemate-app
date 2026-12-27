@@ -131,7 +131,8 @@ class Navigator {
   void setSpeech(double leadS, bool sayBends) { cfg_.speechLeadS = leadS; cfg_.sayBends = sayBends; }
   void setBrief(bool on) { cfg_.brief = on; }
   // What a line of the last update's `say` is about, so that it can be dropped when it no longer holds: a direction is for one step of
-  // one route, and is worth nothing once the car is past `untilM` along it. Anything else is a notice (step -1).
+  // one route, and is worth nothing once the car is past `untilM` along it. A warning (camera, bend, limit, trouble) is step -2; anything
+  // else is a notice (step -1).
   struct Cue {
     int route = 0;        // counts up with every new route
     int step = -1;
@@ -258,6 +259,7 @@ class Navigator {
   int onIt_ = 0;         // fixes in a row on the route, going its way
   double lastRerouteTry_ = -1e9;
   double lastPromptT_ = -1e9;
+  std::string lastAlert_;   // the last warning said (see Cue)
   std::string lastSpoken_;  // the last instruction said, to avoid repeating it
   double lastSpokenT_ = -1e9;
   LatLon lastSpokenPlace_;  // the junction it was for

@@ -79,6 +79,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** One tilt all the way and slower zooming, for those whom a moving map makes ill. */
     fun setCalm(on: Boolean) = nativeSetCalm(handle, on)
 
+    /** Tilted or flat, with the way ahead or north at the top. */
+    fun setView(v: com.drivemate.app.data.MapView) = nativeSetView(handle, v.ordinal)
+
     /** Whether buildings may stand up at all now. The engine takes them away near turns and painted lanes by itself. */
     fun setBuildings(on: Boolean) = nativeSetBuildings(handle, on)
 
@@ -283,6 +286,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetTraffic(h: Long, from: DoubleArray, to: DoubleArray, levels: IntArray)
         @JvmStatic private external fun nativeSetRoadTraffic(h: Long, roads: DoubleArray)
         @JvmStatic private external fun nativeSetCalm(h: Long, on: Boolean)
+        @JvmStatic private external fun nativeSetView(h: Long, view: Int)
         @JvmStatic private external fun nativeMode(h: Long): Int
         @JvmStatic private external fun nativeContextLost(h: Long, who: Long)
         @JvmStatic private external fun nativeLeave(h: Long, who: Long)

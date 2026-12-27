@@ -24,7 +24,7 @@ class FreeDriveController(private val engine: FreeDrive, private val voice: Voic
         val s = engine.update(e, voice.leadS, voice.cameras)
         val was = _ui.value
         val mph = (e.speedMps * 2.236936).toInt()
-        val above = s.limitMph > 0 && mph > s.limitMph + 1 && e.track == GpsFilter.Track.Tracked
+        val above = s.limitMph > 0 && mph > voice.speedWarning.allowed(s.limitMph) && e.track == GpsFilter.Track.Tracked
         overSince = if (!above) -1.0 else if (overSince < 0) e.tSeconds else overSince
         val over = above && (was.overLimit || e.tSeconds - overSince >= 2.0)
         if (over && !was.overLimit) voice.chime()

@@ -34,6 +34,8 @@ fun MapsCard(
     onRefresh: () -> Unit,
     onDownload: (MapPacks.Pack, Boolean) -> Unit,
     onDelete: (MapPacks.Pack) -> Unit,
+    /** The driver wants no map over mobile data. */
+    wifiOnly: Boolean = false,
 ) {
     val c = LocalDmColors.current
     Column(
@@ -65,7 +67,7 @@ fun MapsCard(
                         is MapPacks.Status.Downloading -> "Downloading ${st.done * 100 / maxOf(st.total, 1)}% of ${p.bytes / 1_000_000} MB"
                         MapPacks.Status.Checking -> "Checking…"
                         MapPacks.Status.OnPhone -> if (armed == p.id) "Tap again to delete this map" else "On this phone · ${p.bytes / 1_000_000} MB"
-                        MapPacks.Status.WaitingForWifi -> "You're on mobile data: Wi-Fi is cheaper · ${p.bytes / 1_000_000} MB"
+                        MapPacks.Status.WaitingForWifi -> (if (wifiOnly) "Only on Wi-Fi, as set below" else "You're on mobile data: Wi-Fi is cheaper") + " · ${p.bytes / 1_000_000} MB"
                         is MapPacks.Status.Failed -> st.message
                         MapPacks.Status.NotOnPhone -> "${p.bytes / 1_000_000} MB"
                     }
@@ -77,9 +79,9 @@ fun MapsCard(
                     ) { Text(if (armed == p.id) "Tap again" else "Delete", color = c.text) }
                     is MapPacks.Status.Downloading, MapPacks.Status.Checking -> OutlinedButton(onClick = { onDelete(p) }, modifier = Modifier.heightIn(min = 44.dp)) { Text("Stop", color = c.text) }
                     MapPacks.Status.WaitingForWifi -> Button(
-                        onClick = { onDownload(p, true) }, modifier = Modifier.heightIn(min = 44.dp),
+                        onClick = { onDownload(p, !wifiOnly) }, modifier = Modifier.heightIn(min = 44.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
-                    ) { Text("Use mobile data") }
+                    ) { Text(if (wifiOnly) "Try again" else "Use mobile data") }
                     // On mobile data it asks first; Wi-Fi is never required.
                     else -> Button(
                         onClick = { onDownload(p, false) }, modifier = Modifier.heightIn(min = 44.dp),

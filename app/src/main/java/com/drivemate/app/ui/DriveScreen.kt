@@ -168,11 +168,8 @@ fun DriveScreen(
         ui, destinationName, nowMs, onEnd, voiceOn, toggleVoice, onParking, searchStops, onAddStop,
         follow = { map.follow() },
         showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock, onStops = onStops, onBestOrder = onBestOrder, report = report, onHud = onHud, phoneOnRight = phoneOnRight, mic = mic, dashcam = dashcam, trip = trip,
-    ) { keep -> DriveMap(map, look = look, centerY = CAR_AT, modifier = Modifier.fillMaxSize(), keepClear = keep) }
+    ) { keep -> DriveMap(map, look = look, centerY = LocalDriveShow.current.carAt, modifier = Modifier.fillMaxSize(), keepClear = keep) }
 }
-
-/** Where the car sits, as a fraction of the screen's height: low, so more road ahead shows. */
-private const val CAR_AT = 0.72f
 
 /** The driving screen over any map ([map] gets the boxes the cards cover), so it can be drawn in tests without one. */
 @Composable
@@ -187,6 +184,7 @@ internal fun DriveLayout(
     map: @Composable (FloatArray) -> Unit,
 ) {
     val c = LocalDmColors.current
+    val carAt = LocalDriveShow.current.carAt
     val s = ui.state
     val step = s?.stepIndex?.takeIf { it >= 0 && it < ui.steps.size }?.let { ui.steps[it] }
     val then = s?.thenIndex?.takeIf { it >= 0 && it < ui.steps.size }?.let { ui.steps[it] }
@@ -213,7 +211,7 @@ internal fun DriveLayout(
                 val at = with(LocalDensity.current) {
                     val w = minOf(text.width + 26.dp.toPx(), 220.dp.toPx())
                     val h = text.height + 8.dp.toPx()
-                    val y = maxHeight.toPx() * (CAR_AT + 0.032f)
+                    val y = maxHeight.toPx() * (carAt + 0.032f)
                     val gap = 6.dp.toPx()
                     val dial = boxes["speed"]?.takeIf { it.top < y + h && it.bottom > y }
                     val x = maxOf((maxWidth.toPx() - w) / 2, (dial?.right ?: 0f) + gap)
@@ -238,7 +236,8 @@ internal fun DriveLayout(
             onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music, phoneOnRight = phoneOnRight, mic = mic, dashcam = dashcam,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
         if (tripSheet) CompositionLocalProvider(LocalDensity provides density) {
-            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock, ui.stops, onStops, onBestOrder, report, ui.speedMph >= 3, onHud, trip)
+            TripSheet(destinationName, onEnd, { tripSheet = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock, ui.stops, onStops, onBestOrder, report, ui.speedMph >= 3, onHud, trip,
+                if (s == null || s.arrived || s.offRoute || s.stepIndex < 0) emptyList() else ui.steps.drop(s.stepIndex), s?.alongM ?: 0.0)
         }
         LaunchedEffect(overview, s?.stepIndex, s?.offRoute, s?.rerouted) {
             if (overview) {
@@ -301,7 +300,9 @@ private fun DriveCards(
 ) {
     val c = LocalDmColors.current
     val panel: @Composable (Modifier, Shape, PaddingValues) -> Unit = { m, shape, room -> GuidancePanel(ui, s, step, then, destinationName, m.reportBox("turn", report), shape, room) }
-    val compass: @Composable () -> Unit = { Compass(ui.headingDeg, Modifier.reportBox("compass", report), follow) }
+    val show = LocalDriveShow.current
+    // Moved by hand or looking at the whole way: back to the car. Following it already: the next way the map can lie.
+    val compass: @Composable () -> Unit = { Compass(if (show.north) 0.0 else ui.headingDeg, Modifier.reportBox("compass", report)) { if (!overview) show.onCompass(); follow() } }
     val film: @Composable () -> Unit = { if (dashcam != null) KeepButton(dashcam, Modifier.reportBox("film", report)) }
     // Under the compass, beside the map buttons: no room is taken from anything.
     val compassAndFilm: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { compass(); film() } }
@@ -349,7 +350,10 @@ private fun DriveCards(
         if (warning != null) WarningPill(warning, Modifier.reportBox("warning", report))
         else DisposableEffect(Unit) { report("warning", null); onDispose {} }
     }
-    val dial: @Composable () -> Unit = { SpeedDial(ui, s, Modifier.reportBox("speed", report)) }
+    val dial: @Composable () -> Unit = {
+        if (show.speed || show.limit) SpeedDial(ui, s, Modifier.reportBox("speed", report))
+        else DisposableEffect(Unit) { report("speed", null); onDispose {} }
+    }
     val bar: @Composable (Shape, PaddingValues, Boolean) -> Unit = { shape, room, low -> TripBar(ui, s, onTrip, onSearch, onEnd, Modifier.reportBox("arrival", report), shape, room, low) }
 
     // The whole drive on one line under the map buttons, on their side: only where it has room, and never over anything else.
@@ -694,7 +698,7 @@ private fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigatio
     }
 }
 
-/** North, seen from the driver's seat: the red half points to it. Tap to go back to following the car. */
+/** North on the map as it lies: the red half points to it. */
 @Composable
 private fun Compass(headingDeg: Double, modifier: Modifier, onClick: () -> Unit) {
     val c = LocalDmColors.current
@@ -915,18 +919,19 @@ private fun SpeedDial(ui: DriveController.Ui, s: Navigation.State?, modifier: Mo
     val c = LocalDmColors.current
     val limit = if (ui.gpsLost) 0 else s?.speedLimitMph ?: 0
     val shape = RoundedCornerShape(50)
+    val show = LocalDriveShow.current
     Row(
         modifier.heightIn(min = 64.dp).clip(shape).background(if (ui.overLimit) RoadSign.limitRing else c.surface)
             .border(2.dp, if (ui.overLimit) Color.White else c.surfaceLine, shape)
             .padding(start = 14.dp, end = if (limit > 0) 8.dp else 14.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(Modifier.widthIn(min = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (show.speed) Column(Modifier.widthIn(min = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${ui.speedMph}", color = if (ui.overLimit) Color.White else c.text, fontSize = 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             Text("mph", color = if (ui.overLimit) Color.White else c.textMuted, fontSize = 13.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         // White round the red ring: it would be lost on the red of too fast.
-        if (limit > 0 || (s != null && s.onRoute && !s.arrived && !ui.gpsLost)) LimitOrNone(limit, 44)
+        if (show.limit && (limit > 0 || (s != null && s.onRoute && !s.arrived && !ui.gpsLost))) LimitOrNone(limit, 44)
     }
 }
 
@@ -999,6 +1004,7 @@ private fun TripSheet(
     onBlock: (suspend (Double) -> String)?, onUnblock: (() -> Unit)?,
     stops: List<SavedPlace>, onStops: (List<SavedPlace>) -> String?, onBestOrder: suspend () -> String,
     report: Report, moving: Boolean, onHud: (() -> Unit)?, trip: Trip,
+    /** The turns still to come, and how far along the way the car is. */ turns: List<Navigation.Step> = emptyList(), alongM: Double = 0.0,
 ) {
     // Typing is for a car that stands still, or for a passenger, who says so once a drive.
     var passenger by rememberSaveable { mutableStateOf(false) }
@@ -1006,6 +1012,7 @@ private fun TripSheet(
     var onTheWay by remember { mutableStateOf(startSearching && trip.onTheWay != null) }
     val c = LocalDmColors.current
     var reporting by remember { mutableStateOf(false) }
+    var listing by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<String?>(null) }
@@ -1023,7 +1030,7 @@ private fun TripSheet(
         }
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.surface) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Trip to $destinationName", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             if (searching) {
                 // A18: add a stop. Search while driving is for the passenger; the stop is added when chosen.
@@ -1059,6 +1066,8 @@ private fun TripSheet(
                     onClick = { onTheWay = false; searching = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Search by name", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+            } else if (listing) {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { TurnList(turns, alongM) }
             } else if (reporting) {
                 ReportPage(report, moving)
             } else if (blocking && onBlock != null) {
@@ -1085,6 +1094,10 @@ private fun TripSheet(
                     onClick = { onTheWay = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Fuel, food and more on the way", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (turns.isNotEmpty()) Button(
+                    onClick = { listing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Every turn", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 if (trip.onShare != null) Button(
                     onClick = { trip.onShare.invoke(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),

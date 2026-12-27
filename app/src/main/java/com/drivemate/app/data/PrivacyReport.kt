@@ -20,15 +20,15 @@ object PrivacyReport {
         fun key(k: String) = if (k.isBlank()) "not set" else "set (left out)"
         val o = JSONObject()
             .put("about", "What DriveMate keeps on this phone. Keys are never in here." + if (withPlaces) "" else " Places are counted, not named.")
-            .put("settings", JSONObject().put("theme", v.theme.name).put("distances", if (v.kilometres) "kilometres" else "miles").put("voice", if (!v.voice) "mute" else if (v.brief) "brief" else "all")
+            .put("settings", JSONObject().put("theme", v.theme.name).put("distances", if (v.kilometres) "kilometres" else "miles").put("voice", if (!v.voice) "mute" else if (v.alertsOnly) "alerts only" else if (v.brief) "brief" else "all")
                 .put("avoidMotorways", v.avoidMotorways).put("avoidTolls", v.avoidTolls).put("avoidFerries", v.avoidFerries).put("avoidUnpaved", v.avoidUnpaved).put("vehicle", v.vehicle.toJson()).put("range", v.ev.toJson()))
             .put("online", JSONObject().put("offlineOnly", v.offlineOnly).put("traffic", v.onlineTraffic).put("search", v.onlineSearch).put("chargers", v.onlineChargers).put("weather", v.weather).put("londonNews", v.londonNews)
                 .put("tomtomKey", key(v.tomtomKey)).put("hereKey", key(v.hereKey)).put("nationalHighwaysKey", key(v.highwaysKey)))
-            .put("places", JSONObject().put("home", v.home != null).put("work", v.work != null).put("recent", v.recents.size).put("addresses", v.addresses.size).put("carsLeft", v.carsLeft.size).put("stoppedAt", v.stoppedAt.size))
+            .put("places", JSONObject().put("home", v.home != null).put("work", v.work != null).put("recent", v.recents.size).put("addresses", v.addresses.size).put("favourites", v.favourites.size).put("carsLeft", v.carsLeft.size).put("stoppedAt", v.stoppedAt.size))
             .put("cars", v.cars.size).put("drivesLearnedFrom", v.driveRatios.size).put("arrivalTimes", arrivals).put("placesMarked", mistakes).put("roadAnswers", reviews)
             .put("recordedDrives", files(traces, ".csv", ".jsonl", ".json").size)
         if (withPlaces) o.put("placesInFull", JSONObject().put("home", v.home?.toJson()).put("work", v.work?.toJson())
-            .put("recent", JSONArray(v.recents.map { it.toJson() })).put("addresses", JSONArray(v.addresses.map { it.toJson() })).put("carsLeft", JSONArray(v.carsLeft.values.map { it.place.toJson() })).put("stoppedAt", JSONArray(v.stoppedAt.map { it.toJson() })))
+            .put("recent", JSONArray(v.recents.map { it.toJson() })).put("addresses", JSONArray(v.addresses.map { it.toJson() })).put("favourites", JSONArray(v.favourites.map { it.toJson() })).put("carsLeft", JSONArray(v.carsLeft.values.map { it.place.toJson() })).put("stoppedAt", JSONArray(v.stoppedAt.map { it.toJson() })))
         return o.toString(2)
     }
 

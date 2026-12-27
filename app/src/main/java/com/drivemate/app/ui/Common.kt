@@ -81,7 +81,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron, Sun, Moon, SunMoon, Screen, Car, Film, Person }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron, Sun, Moon, SunMoon, Screen, Car, Film, Person, Star }
 
 /** A moon in a box of side [w]. */
 private fun crescent(w: Float) = androidx.compose.ui.graphics.Path().apply {
@@ -262,6 +262,18 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
             Glyph.Person -> {
                 drawCircle(color, radius = w * 0.17f, center = Offset(w / 2, w * 0.3f), style = st)
                 drawArc(color, 180f, 180f, false, Offset(w * 0.18f, w * 0.58f), androidx.compose.ui.geometry.Size(w * 0.64f, w * 0.56f), style = st)
+            }
+            Glyph.Star -> {
+                val p = androidx.compose.ui.graphics.Path()
+                for (i in 0 until 10) {
+                    val a = Math.toRadians(i * 36.0)
+                    val r = w * if (i % 2 == 0) 0.42 else 0.18
+                    val x = (w * 0.5 + r * kotlin.math.sin(a)).toFloat()
+                    val y = (w * 0.52 - r * kotlin.math.cos(a)).toFloat()
+                    if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                }
+                p.close()
+                drawPath(p, color, style = Stroke(width = st.width, join = androidx.compose.ui.graphics.StrokeJoin.Round))
             }
             Glyph.Pin -> {
                 drawCircle(color, radius = w * 0.26f, center = Offset(w / 2, w * 0.38f), style = st)

@@ -114,9 +114,10 @@ void FollowCamera::update(const FollowInput& in) {
     have_ = true;
     pose_.valid = true;
     pose_.pos = in.pos;
-    pose_.headingDeg = pose_.bearingDeg = in.headingDeg;
+    pose_.headingDeg = in.headingDeg;
+    pose_.bearingDeg = view_ == FollowView::North ? 0.0 : in.headingDeg;
     pose_.zoom = std::isnan(zoomOverride_) ? zoomForSpeed(in.speedMps, in.limitMph) : zoomOverride_;
-    pose_.pitchDeg = browse_ ? 20.0 : pitchForSpeed(in.speedMps, in.limitMph);
+    pose_.pitchDeg = browse_ ? 20.0 : view_ != FollowView::Tilted ? 0.0 : pitchForSpeed(in.speedMps, in.limitMph);
     pose_.alongM = in.alongM;
     lastT_ = in.t;
   }
@@ -174,7 +175,7 @@ FollowPose FollowCamera::frame(double t) {
   pose_.alongM = drawn;
   const double kh = ease(dt, cfg_.headingTimeS);
   pose_.headingDeg = std::fmod(pose_.headingDeg + wrap180(heading - pose_.headingDeg) * kh + 360.0, 360.0);
-  pose_.bearingDeg = pose_.headingDeg;
+  pose_.bearingDeg = view_ == FollowView::North ? 0.0 : pose_.headingDeg;
   // Closer in as a turn comes up, like a junction close-up; back out after it.
   pose_.toTurnM = in_.nextTurnAtM >= 0 && in_.onRoute ? in_.nextTurnAtM - along : -1;
   pose_.turnLengthM = in_.nextTurnEndM > in_.nextTurnAtM ? in_.nextTurnEndM - in_.nextTurnAtM : 0.0;
@@ -219,7 +220,7 @@ FollowPose FollowCamera::frame(double t) {
   const double open = std::isnan(cfg_.pitchDeg) ? pitchForSpeed(in_.speedMps, in_.limitMph) : cfg_.pitchDeg;
   const bool ring = pose_.turnLengthM > 30.0 && !in_.closeUp;
   const double turnPitch = !std::isnan(cfg_.junctionPitchDeg) ? cfg_.junctionPitchDeg : in_.closeUp ? std::max(open, 50.0) : ring ? 27.0 : 34.0;
-  const double wantPitch = browse_ ? 20.0 : calm_ ? 38.0 : open + (turnPitch - open) * near;
+  const double wantPitch = browse_ ? 20.0 : view_ != FollowView::Tilted ? 0.0 : calm_ ? 38.0 : open + (turnPitch - open) * near;
 
   // The road bends before the turn, which would be past the side of the screen: further out, until it is on it.
   if (near > 0 && byRoad && pose_.toTurnM > 0) {

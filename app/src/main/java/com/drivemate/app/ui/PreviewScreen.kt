@@ -141,6 +141,10 @@ fun PreviewScreen(
     onParkingThere: (() -> Unit)? = null,
     /** When to set off to be there at a time, in words. */
     leaveBy: (suspend (java.time.LocalTime) -> String)? = null,
+    /** When one would be there, setting off at a time, in words. */
+    arriveIf: (suspend (java.time.LocalTime) -> String)? = null,
+    /** Whether the place is a favourite, and how to change that. Null: there is no place yet. */
+    favourite: Pair<Boolean, () -> Unit>? = null,
     /** An electric car's range, as its driver gave it; null for any other vehicle. */
     range: com.drivemate.app.data.EvRange? = null,
     goal: GoalChoice? = null,
@@ -220,7 +224,9 @@ fun PreviewScreen(
                         Choice(com.drivemate.app.data.RouteGoal.entries.map { it to it.label }, goal.now, onPick = goal.pick)
                     }
                     for (x in choices) ChoiceRow(x)
-                    if (plan != null && leaveBy != null) LeaveBy(leaveBy, preview)
+                    if (plan != null && leaveBy != null) AtTime("I want to be there at…", "Be there at", leaveBy, preview)
+                    if (plan != null && arriveIf != null) AtTime("I want to leave at…", "Leave at", arriveIf, preview)
+                    if (favourite != null) TextLine(Glyph.Star, if (favourite.first) "Take ${preview.to.name} out of favourites" else "Keep ${preview.to.name} as a favourite", favourite.second)
                     if (onParkingThere != null) TextLine(Glyph.Parking, "Parking near ${preview.to.name}", onParkingThere)
                 }
                 if (along && plan != null && onTheWay != null) OnTheWayList(onTheWay, if (reach?.short == true) com.drivemate.app.online.NearbyKind.Charging else com.drivemate.app.online.NearbyKind.Fuel,
@@ -473,15 +479,15 @@ private fun ChargeStops(w: ChargeWays, planner: Planner) {
     }
 }
 
-/** "I want to be there at": when to set off, by the usual traffic of that time. */
+/** "I want to be there at", "I want to leave at": the driver picks a time and [work] says what comes of it, by the usual traffic then. */
 @Composable
-private fun LeaveBy(leaveBy: suspend (java.time.LocalTime) -> String, preview: RoutingController.Preview) {
+private fun AtTime(ask: String, set: String, work: suspend (java.time.LocalTime) -> String, preview: RoutingController.Preview) {
     val c = LocalDmColors.current
     val context = androidx.compose.ui.platform.LocalContext.current
     var at by remember { mutableStateOf<java.time.LocalTime?>(null) }
     var said by remember { mutableStateOf("") }
-    LaunchedEffect(at, preview.plan, preview.stops) { at?.let { said = "Working it out…"; said = leaveBy(it) } }
-    TextLine(Glyph.Clock, at?.let { "Be there at %02d:%02d".format(it.hour, it.minute) } ?: "I want to be there at…") {
+    LaunchedEffect(at, preview.plan, preview.stops) { at?.let { said = "Working it out…"; said = work(it) } }
+    TextLine(Glyph.Clock, at?.let { "$set %02d:%02d".format(it.hour, it.minute) } ?: ask) {
         val now = java.time.LocalTime.now().plusHours(1)
         android.app.TimePickerDialog(context, { _, h, m -> at = java.time.LocalTime.of(h, m) }, now.hour, 0, true).show()
     }
@@ -497,13 +503,13 @@ private fun ChoiceRow(x: RouteChoice) {
     }
 }
 
-/** Every turn, with how far along the way it is. */
+/** Every turn, with how far it is from [fromM] along the way. */
 @Composable
-private fun TurnList(steps: List<Navigation.Step>) {
+internal fun TurnList(steps: List<Navigation.Step>, fromM: Double = 0.0) {
     val c = LocalDmColors.current
     for (s in steps) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ManeuverIcon(s.type, s.turnDeg, c.text, 30.dp, "", s.ringArmsDeg, s.ringExitDeg)
         Text(s.text, color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        if (s.atM > 0) Text(turnDistanceText(s.atM), color = c.textMuted, fontSize = 14.sp)
+        if (s.atM > fromM) Text(turnDistanceText(s.atM - fromM), color = c.textMuted, fontSize = 14.sp)
     }
 }

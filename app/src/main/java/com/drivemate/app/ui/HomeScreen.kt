@@ -91,6 +91,8 @@ fun HomeScreen(
     home: SavedPlace?,
     work: SavedPlace?,
     recents: List<SavedPlace> = emptyList(),
+    /** Kept by the driver: before the recent ones. */
+    favourites: List<SavedPlace> = emptyList(),
     /** Times from here, for the places worked out so far. */
     times: Map<SavedPlace, TripTime> = emptyMap(),
     estimate: GpsFilter.Estimate?,
@@ -155,7 +157,8 @@ fun HomeScreen(
         }
     }
     val sheet: @Composable (Modifier, Int) -> Unit = { m, rows ->
-        val all = recentsToShow(home, work, recents)
+        val kept = recentsToShow(home, work, favourites)
+        val all = kept + recentsToShow(home, work, recents).filter { p -> kept.none(p::samePlace) }
         val more = all.size > rows
         DockedSheet(m.covers("places").then(sheetPull({ level = if (level == 0) 1 else if (more) 2 else 1 }, { level = maxOf(0, level - 1) })), spacing = 6.dp) {
             SheetHandle(if (level == 0 || (level == 1 && more)) "Show more" else "Show less") { level = if (level == 1) (if (more) 2 else 0) else 1 }
@@ -189,7 +192,7 @@ fun HomeScreen(
                         if (onJustDrive != null) ColourPill(Glyph.Car, "Just drive", if (c.dark) c.route else Brand.Cobalt, c.route, Modifier.weight(1f), onClick = onJustDrive)
                         ColourPill(Glyph.Pin, "Food and more", Brand.Violet, c.violet, Modifier.weight(1f)) { onNearby(NearbyKind.Food) }
                     }
-                    for (p in if (level == 2) all.take(MOST_RECENTS) else all.take(rows)) RecentRow(p, times[p]) { onGo(p) }
+                    for (p in if (level == 2) all.take(kept.size + MOST_RECENTS) else all.take(rows)) RecentRow(p, times[p], p in kept) { onGo(p) }
                 }
             }
         }
@@ -362,13 +365,13 @@ internal fun pointOfCompass(lat: Double, lon: Double, toLat: Double, toLon: Doub
 }
 
 @Composable
-private fun RecentRow(p: SavedPlace, time: TripTime?, onClick: () -> Unit) {
+private fun RecentRow(p: SavedPlace, time: TripTime?, favourite: Boolean, onClick: () -> Unit) {
     val c = LocalDmColors.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        GlyphIcon(Glyph.Clock, c.textMuted, 22.dp)
+        GlyphIcon(if (favourite) Glyph.Star else Glyph.Clock, if (favourite) c.caution else c.textMuted, 22.dp)
         Column(Modifier.weight(1f)) {
             Text(p.name, color = c.text, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (p.area.isNotEmpty()) Text(p.area, color = c.textMuted, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

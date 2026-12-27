@@ -50,6 +50,21 @@ class Settings(context: Context) {
         val voice: Boolean = true,
         /** Of the spoken directions only what has to be heard. */
         val brief: Boolean = false,
+        /** No directions, only what warns: cameras, lower limits, sharp bends, trouble ahead. */
+        val alertsOnly: Boolean = false,
+        /** How loud directions are, in hundredths of the phone's own volume for them. */
+        val voiceVolume: Int = 100,
+        /** From when on a speed is too fast. */
+        val speedWarning: SpeedWarning = SpeedWarning.AtLimit,
+        /** On the phone's driving screens. */
+        val showSpeed: Boolean = true, val showLimit: Boolean = true,
+        val mapView: MapView = MapView.Tilted,
+        /** A faster way is offered when it saves this many minutes; 0: only round a closed road. */
+        val fasterFromMin: Int = 3,
+        /** Maps and routing data never start to come over mobile data. */
+        val wifiOnly: Boolean = false,
+        /** Places kept by the driver, the newest first. */
+        val favourites: List<SavedPlace> = emptyList(),
         /** Kilometres and metres instead of miles and yards. Speeds stay in mph. */
         val kilometres: Boolean = false,
         /** Less movement of the map itself. */
@@ -152,6 +167,11 @@ class Settings(context: Context) {
             setupDone = prefs.getBoolean("setupDone", prefs.contains("voice")),
             voice = prefs.getBoolean("voice", true),
             recordDrives = prefs.getBoolean("recordDrives", false),
+            alertsOnly = prefs.getBoolean("alertsOnly", false), voiceVolume = prefs.getInt("voiceVolume", 100).coerceIn(10, 100),
+            speedWarning = runCatching { SpeedWarning.valueOf(prefs.getString("speedWarning", "AtLimit")!!) }.getOrDefault(SpeedWarning.AtLimit),
+            showSpeed = prefs.getBoolean("showSpeed", true), showLimit = prefs.getBoolean("showLimit", true),
+            mapView = runCatching { MapView.valueOf(prefs.getString("mapView", "Tilted")!!) }.getOrDefault(MapView.Tilted),
+            fasterFromMin = prefs.getInt("fasterFromMin", 3), wifiOnly = prefs.getBoolean("wifiOnly", false), favourites = places("favourites"),
             brief = prefs.getBoolean("brief", false), kilometres = prefs.getBoolean("kilometres", false), calmMap = prefs.getBoolean("calmMap", false),
             offlineOnly = prefs.getBoolean("offlineOnly", false), onlineTraffic = prefs.getBoolean("onlineTraffic", true),
             onlineSearch = prefs.getBoolean("onlineSearch", true), onlineChargers = prefs.getBoolean("onlineChargers", true),
@@ -209,6 +229,9 @@ class Settings(context: Context) {
             .putString("theme", v.theme.name)
             .putBoolean("voice", v.voice)
             .putBoolean("recordDrives", v.recordDrives)
+            .putBoolean("alertsOnly", v.alertsOnly).putInt("voiceVolume", v.voiceVolume).putString("speedWarning", v.speedWarning.name)
+            .putBoolean("showSpeed", v.showSpeed).putBoolean("showLimit", v.showLimit).putString("mapView", v.mapView.name)
+            .putInt("fasterFromMin", v.fasterFromMin).putBoolean("wifiOnly", v.wifiOnly).putString("favourites", JSONArray(v.favourites.map { it.toJson() }).toString())
             .putBoolean("brief", v.brief).putBoolean("kilometres", v.kilometres).putBoolean("calmMap", v.calmMap)
             .putBoolean("offlineOnly", v.offlineOnly).putBoolean("onlineTraffic", v.onlineTraffic).putBoolean("onlineSearch", v.onlineSearch).putBoolean("onlineChargers", v.onlineChargers)
             .putBoolean("rememberCar", v.rememberCar).putBoolean("parkOnDisconnect", v.parkOnDisconnect).putStringSet("askWhenConnected", v.askWhenConnected).putString("goal", v.goal.name).putBoolean("breakReminder", v.breakReminder)
@@ -244,6 +267,9 @@ class Settings(context: Context) {
 
     /** The car was left at [lat], [lon] for [place]. */
     fun stoppedAt(place: SavedPlace, lat: Double, lon: Double) = update { v -> v.copy(stoppedAt = (listOf(StoppedAt(place, lat, lon)) + v.stoppedAt.filterNot { it.place.samePlace(place) }).take(60)) }
+
+    /** Keeps [p] as a favourite, or lets it go. */
+    fun favourite(p: SavedPlace, keep: Boolean) = update { v -> v.copy(favourites = (if (keep) listOf(p) else emptyList()) + v.favourites.filterNot(p::samePlace)) }
 
     /** Puts [p] first in the recent destinations (at most 12, no repeats). */
     fun addRecent(p: SavedPlace) = update { v ->

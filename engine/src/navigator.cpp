@@ -50,6 +50,10 @@ Navigator::Navigator(const RoutingCore& core, const TagSource& tags, RouteOption
 Navigator::Cue Navigator::cueOf(const std::string& said) const {
   Cue c;
   c.route = routeNo_;
+  if (!said.empty() && said == lastAlert_) {
+    c.step = -2;
+    return c;
+  }
   if (said == lastSpoken_ && lastSpokenStep_ >= 0 && lastSpokenStep_ < static_cast<int>(guidance_.steps.size())) {
     c.step = lastSpokenStep_;
     // On a roundabout the exit is still to come after its start.
@@ -879,7 +883,7 @@ void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
     for (size_t j = i + 1; j < cams.size() && cams[j] - cams[i] < 250.0; ++j) cameraSaid_[j] = 1;
     const auto& zones = guidance_.averageFromM;
     const bool average = std::any_of(zones.begin(), zones.end(), [&](double z) { return std::fabs(z - cams[i]) < 60.0; });
-    s.say.push_back(average ? "Average speed cameras ahead" : "Speed camera ahead");
+    s.say.push_back(lastAlert_ = average ? "Average speed cameras ahead" : "Speed camera ahead");
     lastPromptT_ = est.t;
     return;
   }
@@ -908,7 +912,7 @@ void Navigator::bends(const GpsEstimate& est, NavState& s, double alongM) {
     bendSaidAtM_ = b.atM;
     if (b.kind != Bend::Hairpin || !cfg_.sayBends || cfg_.brief || !s.say.empty() || est.t - lastPromptT_ < cfg_.minPromptGapS) return;
     if (d < v * 2.0 || (s.stepIndex >= 0 && s.toStepM < v * 12.0)) return;
-    s.say.push_back(b.right() ? "Very sharp bend to the right" : "Very sharp bend to the left");
+    s.say.push_back(lastAlert_ = b.right() ? "Very sharp bend to the right" : "Very sharp bend to the left");
     lastPromptT_ = est.t;
     return;
   }
@@ -933,7 +937,7 @@ void Navigator::trouble(const GpsEstimate& est, NavState& s, double alongM) {
     // Too close to be any use, or a turn is coming up first.
     if (d < v * 4.0 || (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive && s.toStepM < v * 12.0)) return;
     incidentsSaid_.push_back(i);
-    s.say.push_back(incidentSpoken(i, d));
+    s.say.push_back(lastAlert_ = incidentSpoken(i, d));
     lastPromptT_ = est.t;
     return;
   }
@@ -966,7 +970,7 @@ void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
   const double talking = lastSpokenT_ == lastPromptT_ ? 0.5 + static_cast<double>(lastSpoken_.size()) / 14.0 : 0.0;
   if (est.t - lastPromptT_ < std::max(cfg_.minPromptGapS, talking)) return;
   limitWarnedAtM_ = changeAt;
-  s.say.push_back("Speed limit " + std::to_string(lower) + " miles per hour ahead");
+  s.say.push_back(lastAlert_ = "Speed limit " + std::to_string(lower) + " miles per hour ahead");
   lastPromptT_ = est.t;
 }
 

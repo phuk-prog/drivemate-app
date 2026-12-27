@@ -78,8 +78,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val metres: Double get() = points.split(';').mapNotNull { p -> p.split(',').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 2 } }.zipWithNext { a, b -> Engine.distanceM(a[0], a[1], b[0], b[1]) }.sum()
     }
 
-    /** What a line to say is about: a direction for [step] of the [route]th route, of no use past [untilM] along it; or a notice (step -1). */
-    data class Cue(val route: Int, val step: Int, val untilM: Double)
+    /** What a line to say is about: a direction for [step] of the [route]th route, of no use past [untilM] along it; a warning (step -2), or a notice (step -1). */
+    data class Cue(val route: Int, val step: Int, val untilM: Double) {
+        val warning: Boolean get() = step == -2
+    }
 
     data class State(
         val active: Boolean,

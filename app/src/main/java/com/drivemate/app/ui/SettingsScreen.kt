@@ -88,16 +88,16 @@ internal class SettingsEntry(val label: String, val part: SettingsPart, val adva
 internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
     fun add(part: SettingsPart, advanced: Boolean, vararg e: Pair<String, String>) = e.forEach { (l, w) -> add(SettingsEntry(l, part, advanced, w)) }
     add(SettingsPart.Display, false, "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
-        "Phone is on my right" to "buttons left hand side layout passenger mirror")
+        "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
-    add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough", "Home and Work" to "places address recent saved")
-    add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
+    add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough", "Home and Work" to "places address recent saved favourites favorites")
+    add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "Faster ways" to "reroute rerouting traffic offer save minutes", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
         "Free traffic news: London" to "tfl crash closure", "Saved addresses" to "house number pin", "Average speed" to "section camera", "Arrival times" to "eta learn pace")
-    add(SettingsPart.Voice, false, "Spoken directions" to "voice mute all brief speech guidance quiet talk", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
+    add(SettingsPart.Voice, false, "Spoken directions" to "voice mute all brief speech guidance quiet talk alerts only warnings", "How loud" to "volume louder softer quieter voice", "Too fast" to "speeding warning threshold over limit chime", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
     add(SettingsPart.Voice, true, "Say very sharp bends" to "hairpin corner curve", "Weather on the way" to "ice snow wind rain fog forecast", "Remind me to take a break" to "rest tired sleepy pause two hours", "During a phone call" to "call vibrate silent")
     add(SettingsPart.Car, false, "Navigation voice output" to "speaker bluetooth android auto handset hands-free sound audio car directions test hear", "Music" to "podcast pause spotify buttons quieter duck")
     add(SettingsPart.Car, true, "Wait before speaking" to "delay cut off first word lead", "When it is not connected" to "fallback disconnect", "Where you park" to "parking car find remember bluetooth", "Ask when this car connects" to "start open automatically bluetooth", "Dashcam" to "video camera record film")
-    add(SettingsPart.System, false, "Maps on this phone" to "download offline update region storage space delete", "Privacy" to "data online offline delete export consent private")
+    add(SettingsPart.System, false, "Maps on this phone" to "download offline update region storage space delete", "Only on Wi-Fi" to "mobile data download cellular", "Privacy" to "data online offline delete export consent private")
     add(SettingsPart.System, true, "GPS check" to "location satellites accuracy signal", "Drive logs" to "record replay gpx trace crash share test", "About" to "version licence credits openstreetmap")
 }
 
@@ -202,6 +202,14 @@ fun SettingsScreen(
                         Choice(listOf(false to "Miles and yards", true to "Kilometres and metres"), v.kilometres) { x -> onChange { it.copy(kilometres = x) } }
                         Text("On the screen, in the voice and in the car. Speeds stay in miles an hour, as on the signs.", color = c.textMuted, fontSize = 13.sp)
                     }
+                    Section("How the map lies", Glyph.Recentre, Brand.Cobalt) {
+                        Choice(com.drivemate.app.data.MapView.entries.map { it to it.label }, v.mapView) { x -> onChange { it.copy(mapView = x) } }
+                        Text("On this phone while driving. A tap on the compass goes to the next one.", color = c.textMuted, fontSize = 13.sp)
+                    }
+                    Section("Speed on the screen", Glyph.Screen, Brand.Cobalt) {
+                        Toggle("Show my speed", v.showSpeed) { on -> onChange { it.copy(showSpeed = on) } }
+                        Toggle("Show the speed limit", v.showLimit) { on -> onChange { it.copy(showLimit = on) } }
+                    }
                     Section("Phone is on my right", untitled = true) {
                         Toggle("Phone is on my right", v.sound(car).phoneOnRight) { on -> onChange { it.copy(cars = it.cars + (car.orEmpty() to it.sound(car).copy(phoneOnRight = on))) } }
                         Text("Puts the driving buttons on its left, where your hand is." + if (car == null) "" else " For $car.", color = c.textMuted, fontSize = 13.sp)
@@ -227,6 +235,7 @@ fun SettingsScreen(
                     Section("Home and Work", Glyph.Pin, Brand.Cobalt) {
                         SavedLine("Home", v.home?.let { "${it.name}${if (it.area.isNotEmpty()) ", " + it.area else ""}" }) { onChange { it.copy(home = null) } }
                         SavedLine("Work", v.work?.let { "${it.name}${if (it.area.isNotEmpty()) ", " + it.area else ""}" }) { onChange { it.copy(work = null) } }
+                        for (p in v.favourites) SavedLine("Favourite", p.name + if (p.area.isNotEmpty()) ", ${p.area}" else "") { onChange { it.copy(favourites = it.favourites - p) } }
                         if (v.recents.isNotEmpty()) {
                             TextButton(onClick = { onChange { it.copy(recents = emptyList()) } }) { Text("Clear recent places", color = c.route) }
                         }
@@ -235,6 +244,10 @@ fun SettingsScreen(
                         Section("Which way is picked first") {
                             Choice(com.drivemate.app.data.RouteGoal.entries.map { it to it.label }, v.goal) { x -> onChange { it.copy(goal = x) } }
                             Text("The shortest and the thriftiest are looked for road by road, among ways that take no more than two fifths longer, and ten minutes. The fuel is worked out from speed, bends, hills and the kind of vehicle: an estimate to choose by, not litres. For a very long trip it can be too much to look at: then you get the quickest, and it says so.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        Section("Faster ways") {
+                            Choice(listOf(3 to "Offer one that saves 3 minutes", 5 to "Offer one that saves 5 minutes", 10 to "Offer one that saves 10 minutes", 0 to "Only round a closed road"), v.fasterFromMin) { x -> onChange { it.copy(fasterFromMin = x) } }
+                            Text("Needs live traffic. On a long trip it has to save 5% as well. You are always asked first. After a wrong turn there is a new route at once.", color = c.textMuted, fontSize = 13.sp)
                         }
                         EvSection(v.ev) { x -> onChange { it.copy(ev = x) } }
                         Section("Live traffic keys") {
@@ -292,13 +305,23 @@ fun SettingsScreen(
                 }
                 SettingsPart.Voice -> {
                     Section("Spoken directions", Glyph.Sound, Brand.EmeraldDeep) {
-                        val now = if (!v.voice) 2 else if (v.brief) 1 else 0
-                        Choice(listOf(0 to "All", 1 to "Brief", 2 to "Mute"), now) { x -> onChange { it.copy(voice = x != 2, brief = if (x == 2) it.brief else x == 1) } }
+                        val now = if (!v.voice) 2 else if (v.alertsOnly) 3 else if (v.brief) 1 else 0
+                        Choice(listOf(0 to "All", 1 to "Brief", 3 to "Alerts only", 2 to "Mute"), now) { x -> onChange { if (x == 2) it.copy(voice = false) else it.copy(voice = true, brief = x == 1, alertsOnly = x == 3) } }
                         Text(when (now) {
                             0 -> "Everything: early calls, lanes, lower limits and long stretches."
                             1 -> "One call to get ready and one at the turn, with the lanes, cameras, queues and closed roads. The rest is on the screen."
+                            3 -> "No directions. Cameras, lower limits, sharp bends, queues and closed roads are said, and messages about the trip."
                             else -> "Nothing is said and nothing chimes, warnings too. All of it stays on the screen."
                         }, color = c.textMuted, fontSize = 13.sp)
+                    }
+                    Section("How loud", Glyph.Sound, Brand.EmeraldDeep) {
+                        Choice(listOf(100 to "Full", 70 to "Softer", 40 to "Softest"), v.voiceVolume) { x -> onChange { it.copy(voiceVolume = x) } }
+                        Text("Full is as loud as the phone or the car is turned up.", color = c.textMuted, fontSize = 13.sp)
+                        TextButton(onClick = onTrySound) { Text("Hear how loud it is", color = c.route) }
+                    }
+                    Section("Too fast", Glyph.Screen, Brand.Coral) {
+                        Choice(com.drivemate.app.data.SpeedWarning.entries.map { it to it.label }, v.speedWarning) { x -> onChange { it.copy(speedWarning = x) } }
+                        Text("Your speed turns red, with one chime unless directions are muted. The limit on the sign is still the law.", color = c.textMuted, fontSize = 13.sp)
                     }
                     Section("Speed camera warnings", untitled = true) {
                         Toggle("Speed camera warnings", v.cameraWarnings) { on -> onChange { it.copy(cameraWarnings = on) } }
@@ -374,6 +397,10 @@ fun SettingsScreen(
                 }
                 SettingsPart.System -> {
                     Sought("Maps on this phone") { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { offlineCard(); mapsCard() } }
+                    Section("Only on Wi-Fi", untitled = true) {
+                        Toggle("Only on Wi-Fi", v.wifiOnly) { on -> onChange { it.copy(wifiOnly = on) } }
+                        Text("Map and routing downloads start only on Wi-Fi. One that is under way when Wi-Fi goes can carry on over mobile data: tap Stop.", color = c.textMuted, fontSize = 13.sp)
+                    }
                     Sought("Privacy") { privacyCard() }
                     Advanced(advanced, { advanced = !advanced }) {
                         Sought("GPS check") { gpsCard() }
