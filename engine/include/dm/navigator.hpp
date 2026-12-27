@@ -243,6 +243,7 @@ class Navigator {
   bool longSaid_ = false;
   double passSaidAtM_ = -1e9;  // the last junction whose lanes were said
   double sayStop_ = -1.0;   // a stop was reached then, not yet said
+  std::optional<LatLon> stoodAt_;  // the stop on the way that the car has not left yet
   double stoppedT_ = -1.0;  // when the car last moved
   double drivenM_ = 1e9, drivenT_ = 0.0;  // driven since last on the line
   int other_ = 0;      // fixes in a row where the GPS as it is, not as put right, is on another road

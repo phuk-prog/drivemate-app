@@ -24,6 +24,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLContext
 import javax.microedition.khronos.egl.EGLDisplay
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.max
@@ -59,7 +60,7 @@ fun DriveMap(
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) holder.resume()
         onDispose {
             lifecycle.removeObserver(obs)
-            holder.leave()
+            holder.pause()
         }
     }
     val position = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
@@ -85,6 +86,7 @@ private class MapViews(context: Context, private val engine: MapEngine) {
     val gl = GLSurfaceView(context).apply {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(MsaaConfigChooser())
+        setEGLContextFactory(TidyContext { engine.leave(renderer) })
         preserveEGLContextOnPause = true
         setRenderer(renderer)
         renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
@@ -120,11 +122,23 @@ private class MapViews(context: Context, private val engine: MapEngine) {
         going = false
         gl.onPause()
     }
+}
 
-    /** Off the screen for good. What is asked of the drawing thread it does before it stops. */
-    fun leave() {
-        gl.queueEvent { engine.leave(renderer) }
-        pause()
+/**
+ * Before a drawing context goes, [last] runs in it, on its own thread, to take away what the map has there.
+ * (By the time a screen says that it closes, its drawing thread has ended already.)
+ */
+private class TidyContext(private val last: () -> Unit) : GLSurfaceView.EGLContextFactory {
+    override fun createContext(egl: EGL10, display: EGLDisplay, config: EGLConfig): EGLContext =
+        egl.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, intArrayOf(0x3098 /* EGL_CONTEXT_CLIENT_VERSION */, 3, EGL10.EGL_NONE))
+
+    override fun destroyContext(egl: EGL10, display: EGLDisplay, context: EGLContext) {
+        // Its window is gone by now; a context can be used without one (EGL_KHR_surfaceless_context).
+        if (egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, context)) {
+            last()
+            egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
+        }
+        egl.eglDestroyContext(display, context)
     }
 }
 

@@ -1400,7 +1400,9 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
       continue;
     }
-    if (side(a.type) != 0 && side(a.type) == side(b.type) && b.atM - a.atM < 40.0 &&
+    // A nameless link to the road that both of them name is one turn, also when it is a little longer.
+    const bool link = !a.road.empty() && a.road == b.road && a.point > 0 && ontoName(*c.piece[static_cast<size_t>(a.point)]).empty();
+    if (side(a.type) != 0 && side(a.type) == side(b.type) && b.atM - a.atM < (link ? 75.0 : 40.0) &&
         (a.road == b.road || a.road.empty() || b.road.empty() || leadsIn(a, b) ||
          a.road == displayRoad(*c.piece[static_cast<size_t>(a.point) - 1]))) {  // the slip still has the old road's name
       a.road = b.road.empty() ? a.road : b.road;
