@@ -344,7 +344,19 @@ bool Navigator::routeUsesWayNear(int64_t way, double alongM) const {
 
 std::string Navigator::spoken(int k, bool withChain, double speed) const {
   const Step& s = guidance_.steps[k];
-  std::string text = s.atLights ? "At the lights, " + lowerFirst(s.text) : s.text;
+  std::string own = s.text;
+  // Word for word what the step before it was, a moment ago: without a word more it sounds like the old one said twice.
+  if (k > 1 && guidance_.steps[k - 1].text == s.text) {
+    const Step& p = guidance_.steps[k - 1];
+    const double since = s.atM - std::max(p.atM, p.leaveAtM);
+    if (s.type == Maneuver::Roundabout && since < 800.0 && own.rfind("At the roundabout", 0) == 0) {
+      own = "At the next roundabout" + own.substr(17);
+    } else if (since > 30.0 && since < 200.0) {
+      for (const char* move : {"Bear left", "Bear right", "Keep left", "Keep right", "Turn left", "Turn right"})
+        if (own.rfind(move, 0) == 0) own.insert(std::string(move).size(), " again");
+    }
+  }
+  std::string text = s.atLights ? "At the lights, " + lowerFirst(own) : own;
   if (withChain && k + 1 < static_cast<int>(guidance_.steps.size())) {
     const Step& n = guidance_.steps[k + 1];
     const double end = std::max(s.atM, s.leaveAtM);
@@ -857,6 +869,8 @@ void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
     if (d > reach) return;  // the rest are further on
     if (est.t - lastPromptT_ < cfg_.minPromptGapS) return;
     cameraSaid_[i] = 1;
+    // Others a few yards further on (one for each direction, or each side of the junction) are the same warning.
+    for (size_t j = i + 1; j < cams.size() && cams[j] - cams[i] < 250.0; ++j) cameraSaid_[j] = 1;
     const auto& zones = guidance_.averageFromM;
     const bool average = std::any_of(zones.begin(), zones.end(), [&](double z) { return std::fabs(z - cams[i]) < 60.0; });
     s.say.push_back(average ? "Average speed cameras ahead" : "Speed camera ahead");
@@ -1025,7 +1039,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const auto wayOffBefore = [&] {  // another street first: "turn left" would mean that one
     for (const auto& [i, exits] : route_.exits) {
       const double m = i >= 0 && i < static_cast<int>(guidance_.pointAtM.size()) ? guidance_.pointAtM[static_cast<size_t>(i)] : -1.0;
-      if (!exits.empty() && m > s.match.alongM && m < st.atM - 3.0) return true;
+      if (!exits.empty() && m > s.match.alongM - 8.0 && m < st.atM - 3.0) return true;  // (or only just passed)
     }
     return false;
   };
@@ -1033,8 +1047,9 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const bool alone = static_cast<size_t>(k) + 1 >= steps.size() || steps[k + 1].type == Maneuver::Arrive || steps[k + 1].atM - st.atM > 80.0;
   if (!cfg_.brief && alone && (said & kAct) && !(said & kNow) && k == lastSpokenStep_ && shortTurn(st.type) && !est.coasting && !fast && s.speedLimitMph <= 40 &&
       est.speedMps > 2.0 && d >= 12.0 && d <= cfg_.remindM + v * 0.7 && !wayOffBefore()) {
-    said |= kNow;
+    // (Too soon after the last words: in a moment, while there is still room.)
     if (est.t - lastPromptT_ >= std::max(4.0, 1.0 + static_cast<double>(lastSpoken_.size()) / 14.0)) {
+      said |= kNow;
       s.say.push_back(shortTurn(st.type));
       lastPromptT_ = est.t;
     }

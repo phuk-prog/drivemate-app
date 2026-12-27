@@ -98,8 +98,8 @@ def check(journeys):
                 note("under 1.5 s apart", b, f"{a['text']} / {b['text']}")
             if b["t"] < a["from"] + START + len(a["text"]) / RATE - 1.0:
                 note("starts before the last is done", b, f"{a['till'] - b['t']:.1f} s too soon: {a['text']} / {b['text']}")
-            if "camera" in b["text"] and b["along"] - a["along"] > 150 or "sharp bend" in a["text"]:
-                pass  # another camera; a bend, and then what comes after it
+            if re.search("camera|^Speed limit|use the", b["text"]) and b["along"] - a["along"] > 150 or "sharp bend" in a["text"]:
+                pass  # another camera, limit sign or place to choose a lane; a bend, and then what comes after it
             elif a["text"] == b["text"] and b["t"] - a["t"] < 60 and not (SHORT.match(b["text"]) and a["step"] == b["step"] and b["to"] <= 45):
                 note("said twice", b, a["text"])
             elif a["step"] == b["step"] and act(a) and act(b) and not SHORT.match(b["text"]):

@@ -731,7 +731,9 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       continue;
     }
     const bool blank = std::all_of(g.pieces.begin() + static_cast<long>(i), g.pieces.begin() + static_cast<long>(e), [](const RoadPiece& p) { return p.speedLimitMph == 0; });
-    if (e < g.pieces.size() && limit > 0 && c.d[e] - c.d[i] < (blank ? 150.0 : 40.0)) {
+    // A lower one is believed sooner: the sign must not show more than the road allows.
+    const bool lower = std::any_of(g.pieces.begin() + static_cast<long>(i), g.pieces.begin() + static_cast<long>(e), [&](const RoadPiece& p) { return p.speedLimitMph > 0 && p.speedLimitMph < limit; });
+    if (e < g.pieces.size() && limit > 0 && c.d[e] - c.d[i] < (blank ? 150.0 : lower ? 25.0 : 40.0)) {
       for (size_t k = i; k < e; ++k) g.pieces[k].speedLimitMph = limit;
       i = e + 1;
     } else {
@@ -894,6 +896,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       auto consider = [&](const RouteExit& e, size_t p, double nudge) {
         const Tags& t = c.wayTags(e.way);
         if (isRoundabout(t)) return;
+        if (const auto& kind = t.get("service"); kind == "driveway" || kind == "parking_aisle" || kind == "emergency_access") return;
         // Every arm a driver counts is an exit, from its geometry: the road's
         // class only decides whether it has a name. The way into a retail park
         // or services is one too; private drives, tracks and paths are not.
@@ -939,6 +942,11 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
           ++q;
           if (s.towards.empty()) s.towards = towardsOf(*c.piece[q]);
           if (s.road.empty() && !isRoundabout(*c.piece[q])) fillRoad(s, *c.piece[q]);
+        }
+        // Where the way out is split by an island, its first yards often have no name on the map: the road's own name follows.
+        for (size_t k = leave + 1; s.road.empty() && s.towards.empty() && k + 1 < n && c.d[k] - c.d[leave] < 90.0; ++k) {
+          if (isRoundabout(*c.piece[k]) || highway(*c.piece[k]).empty() || std::fabs(norm180(c.outBearing(k) - c.inBearing(k, 10.0))) > 45.0) break;
+          if (!ontoName(*c.piece[k]).empty()) fillRoad(s, *c.piece[k]);
         }
       }
       // Roundabout lane arrows show the exit's general direction: within 45 degrees is "ahead".
@@ -1042,7 +1050,9 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
           const double there = norm180(e.bearingDeg - inB);
           forbidden |= rank(c.wayTags(e.way)) >= 2 && there * turn < 0 && std::fabs(there) >= 45.0 && std::fabs(there) < 100.0;
         }
-      if ((!otherRoad && !(forbidden && rank(in) >= 2)) || std::fabs(turn) < 45.0) continue;
+      // Off a main road on to a slip road, the only way that is allowed: the driver sees more ways than that.
+      const bool ontoSlip = isLink(out) && !isLink(in) && rank(in) >= 3;
+      if ((!otherRoad && !(forbidden && rank(in) >= 2)) || std::fabs(turn) < (ontoSlip ? 30.0 : 45.0)) continue;
     }
 
     // The other ways out, relative to the way the car is heading.
@@ -1299,8 +1309,8 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     // The road taken, by the name the driver meets: a few metres of nameless link lead to it.
     const Tags* named = &out;
     if (ontoName(out).empty())
-      for (size_t k = i + 1; k + 1 < n && c.d[k] - c.d[i] < 60.0; ++k) {
-        if (isRoundabout(*c.piece[k]) || std::fabs(norm180(c.outBearing(k) - c.inBearing(k, 10.0))) > 45.0) break;
+      for (size_t k = i + 1; k + 1 < n && c.d[k] - c.d[i] < 90.0; ++k) {
+        if (isRoundabout(*c.piece[k]) || highway(*c.piece[k]).empty() || std::fabs(norm180(c.outBearing(k) - c.inBearing(k, 10.0))) > 45.0) break;
         if (!ontoName(*c.piece[k]).empty()) {
           named = c.piece[k];
           break;
@@ -1367,6 +1377,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       if (!a.lanes.arrows.empty()) merged.lanes = a.lanes;  // those the driver meets first
       g.steps[k] = merged;
       g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
+      if (k > 1) --k;  // now it may be the rest of the turn before it
       continue;
     }
     // The same side twice within a few car lengths: said once, for where it leads.
@@ -1484,7 +1495,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   // A turn to a side that no arrow points to: the paint is for something else (a filter lane left out, an old tag). Better none.
   for (Step& s : g.steps) {
     const int way = s.type == Maneuver::Left || s.type == Maneuver::SharpLeft ? -1 : s.type == Maneuver::Right || s.type == Maneuver::SharpRight ? 1 : 0;
-    if (way == 0 || std::fabs(s.turnDeg) < 60.0) continue;
+    if (way == 0 || std::fabs(s.turnDeg) < 45.0) continue;
     const bool any = std::any_of(s.lanes.arrows.begin(), s.lanes.arrows.end(), [&](const std::string& a) { return a.empty() || a == "none" || a.find(way < 0 ? "left" : "right") != std::string::npos; });
     if (!s.lanes.arrows.empty() && !any) s.lanes = {}, s.stages.clear();
   }
