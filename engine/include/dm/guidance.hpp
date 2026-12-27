@@ -119,6 +119,7 @@ struct RoadPiece {
 struct LaneDeck {
   double fromM = 0.0, toM = 0.0;
   LaneHint lanes;
+  bool twoWay = false;  // other traffic comes on its right: only the driver's own lanes are here
 };
 
 // A junction the route goes straight through, where some lanes do not: no instruction (there is nothing to do but

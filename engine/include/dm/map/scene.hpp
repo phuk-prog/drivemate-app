@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "dm/geo.hpp"
+#include "dm/guidance.hpp"
 
 namespace dm::map {
 
@@ -21,8 +22,9 @@ struct SceneMesh {
   std::vector<uint32_t> paint;    // flat on the road
   std::vector<uint32_t> solid;    // standing on it
   std::vector<uint32_t> bridges;  // over it: drawn see-through
+  std::vector<uint32_t> glow;     // light: hides nothing behind it
   LatLon origin;
-  bool empty() const { return paint.empty() && solid.empty() && bridges.empty(); }
+  bool empty() const { return paint.empty() && solid.empty() && bridges.empty() && glow.empty(); }
 };
 
 struct SceneItem {
@@ -32,6 +34,8 @@ struct SceneItem {
   double bearingDeg = 0;  // the way the car goes there
   double halfM = 3.2;     // from the middle of the road to its edge
   bool oneWay = false;    // all of the road goes that way: the stop line is across the whole of it
+  // Lanes are drawn there: the lights stand this far from the route's line, on its left and its right, and no line is painted. 0: they are not.
+  double leftM = 0, rightM = 0;
 };
 
 // How big things are drawn. The route is drawn wider than the road is, and from up there a light as high as it really is would be a dot.
@@ -43,6 +47,11 @@ struct SceneScale {
 SceneScale sceneScale(double metrePx, double density, double routePx);
 
 SceneMesh buildScene(const std::vector<SceneItem>& items, LatLon origin, SceneScale scale = {});
+
+// Lane guidance in space, over the lanes that lane_deck.hpp paints: a wall of light along the lanes to use, and over the end of each lane
+// a board with its arrow, lit for those to use. The boards hang in the air on purpose: they are the app's, not a sign that is there.
+// `laneM`: how wide a lane is drawn. `light`: the route's colour as 0xRRGGBB.
+void addLanes(SceneMesh& mesh, const std::vector<LatLon>& line, const LaneHint& lanes, bool twoWay, double laneM, uint32_t light);
 
 // A road on a bridge near the route, in metres from the mesh's origin (east, south).
 struct BridgeLine {

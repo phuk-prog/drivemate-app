@@ -87,7 +87,16 @@ double degrees(const std::string& a) {
 
 }  // namespace
 
-DeckMesh buildDeck(const std::vector<LatLon>& line, const LaneHint& lanes) {
+double deckLeft(const LaneHint& lanes, bool twoWay) {
+  const double n = static_cast<double>(lanes.use.size());
+  if (!twoWay) return -n / 2;
+  size_t first = lanes.use.size(), last = 0;
+  for (size_t k = 0; k < lanes.use.size(); ++k)
+    if (lanes.use[k]) first = std::min(first, k), last = k + 1;
+  return last > first ? -static_cast<double>(first + last) / 2 : -n / 2;
+}
+
+DeckMesh buildDeck(const std::vector<LatLon>& line, const LaneHint& lanes, bool twoWay) {
   DeckMesh m;
   const size_t n = lanes.arrows.size();
   if (line.size() < 2 || n < 2 || n > 8 || lanes.use.size() != n) return m;
@@ -121,9 +130,9 @@ DeckMesh buildDeck(const std::vector<LatLon>& line, const LaneHint& lanes) {
   }
   if (s < 15.0) return m = DeckMesh{}, m;
 
-  const double half = static_cast<double>(n) / 2;
-  const auto lane = [&](size_t k) { return static_cast<double>(k) - half; };  // its left edge
-  b.strip(DeckMesh::kRoad, -half - 0.12, half + 0.12, 0, s);
+  const double left = deckLeft(lanes, twoWay), right = left + static_cast<double>(n);
+  const auto lane = [&](size_t k) { return static_cast<double>(k) + left; };  // its left edge
+  b.strip(DeckMesh::kRoad, left - 0.12, right + (twoWay ? 1.0 : 0.12), 0, s);
   for (size_t k = 0; k < n;) {
     size_t e = k;
     while (e < n && lanes.use[e] == lanes.use[k]) ++e;
@@ -131,8 +140,8 @@ DeckMesh buildDeck(const std::vector<LatLon>& line, const LaneHint& lanes) {
     k = e;
   }
   constexpr double w = 0.03;
-  b.strip(DeckMesh::kLines, -half - w, -half + w, 0, s);
-  b.strip(DeckMesh::kLines, half - w, half + w, 0, s);
+  b.strip(DeckMesh::kLines, left - w, left + w, 0, s);
+  b.strip(DeckMesh::kLines, right - w, right + w, 0, s);
   for (size_t k = 1; k < n; ++k)
     for (double at = s; at > 1.0; at -= kDash + kGap) b.strip(DeckMesh::kLines, lane(k) - w, lane(k) + w, std::max(0.0, at - kDash), at);
   // The arrows, nearest the junction first.
@@ -154,7 +163,7 @@ DeckMesh buildDeck(const std::vector<LatLon>& line, const LaneHint& lanes) {
 std::string writeDecks(const std::vector<LaneDeck>& decks) {
   std::string out;
   for (const LaneDeck& d : decks) {
-    out += std::to_string(d.fromM) + "\t" + std::to_string(d.toM);
+    out += std::to_string(d.fromM) + "\t" + std::to_string(d.toM) + (d.twoWay ? "t" : "");
     for (size_t k = 0; k < d.lanes.arrows.size(); ++k)
       out += "\t" + d.lanes.arrows[k] + "," + (d.lanes.use[k] ? "1" : "0") + "," + (k < d.lanes.follow.size() ? d.lanes.follow[k] : "");
     out += "\n";
@@ -172,6 +181,7 @@ std::vector<LaneDeck> readDecks(const std::string& text) {
     LaneDeck d;
     d.fromM = std::atof(from.c_str());
     d.toM = std::atof(to.c_str());
+    d.twoWay = !to.empty() && to.back() == 't';
     bool good = d.toM > d.fromM;
     for (std::string f; std::getline(in, f, '\t');) {
       const size_t a = f.find(','), b = a == std::string::npos ? a : f.find(',', a + 1);

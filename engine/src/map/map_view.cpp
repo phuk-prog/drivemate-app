@@ -349,7 +349,7 @@ struct MapView::Impl {
   Program fill, line, route, haze, high, hill, picture, scene;
   // What stands on the road: [0] lights and crossings, [1] bridges.
   GLuint sceneVao[2] = {}, sceneVbo[2] = {}, sceneIbo[2] = {};
-  GLsizei scenePaint = 0, sceneSolid = 0, sceneBridges = 0;
+  GLsizei scenePaint = 0, sceneSolid = 0, sceneGlow = 0, sceneBridges = 0;
   LatLon sceneOrigin[2];
   double bridgesAtM = -1e9;     // where on the route the bridges were last looked for
   size_t bridgeTiles = 0;       // and in how many squares
@@ -610,7 +610,7 @@ struct MapView::Impl {
     glGenVertexArrays(2, sceneVao);
     glGenBuffers(2, sceneVbo);
     glGenBuffers(2, sceneIbo);
-    scenePaint = sceneSolid = sceneBridges = 0;
+    scenePaint = sceneSolid = sceneGlow = sceneBridges = 0;
     bridgesAtM = -1e9;
     initHills();
     const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};
@@ -1043,7 +1043,7 @@ struct MapView::Impl {
 
   void uploadScene(int k, const SceneMesh& m) {
     std::vector<uint32_t> all;
-    for (const auto* part : {&m.paint, &m.solid, &m.bridges}) all.insert(all.end(), part->begin(), part->end());
+    for (const auto* part : {&m.paint, &m.solid, &m.glow, &m.bridges}) all.insert(all.end(), part->begin(), part->end());
     glBindVertexArray(sceneVao[k]);
     glBindBuffer(GL_ARRAY_BUFFER, sceneVbo[k]);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m.verts.size() * sizeof(SceneVertex)), m.verts.data(), GL_DYNAMIC_DRAW);
@@ -1058,6 +1058,7 @@ struct MapView::Impl {
     if (k == 0) {
       scenePaint = static_cast<GLsizei>(m.paint.size());
       sceneSolid = static_cast<GLsizei>(m.solid.size());
+      sceneGlow = static_cast<GLsizei>(m.glow.size());
     } else {
       sceneBridges = static_cast<GLsizei>(m.bridges.size());
     }
@@ -1153,6 +1154,13 @@ struct MapView::Impl {
       useScene(cam, 0);
       glUniform4f(scene.color, std::min(1.0f, light + 0.2f), std::min(1.0f, light + 0.2f), std::min(1.0f, light + 0.2f), s);
       glDrawElements(GL_TRIANGLES, sceneSolid, GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<uintptr_t>(scenePaint) * 4));
+      if (sceneGlow) {
+        // Behind the boards, but it hides nothing itself.
+        glDepthMask(GL_FALSE);
+        glUniform4f(scene.color, 1, 1, 1, s);
+        glDrawElements(GL_TRIANGLES, sceneGlow, GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<uintptr_t>(scenePaint + sceneSolid) * 4));
+        glDepthMask(GL_TRUE);
+      }
     }
     if (sceneBridges) {
       useScene(cam, 1);
@@ -1419,7 +1427,7 @@ struct MapView::Impl {
     m = multiply(m, scaleMatrix(perM, perM, 1));
     glUseProgram(line.id);
     setMatrix(line.matrix, m);
-    glUniform1f(line.half, static_cast<float>(std::max(3.4, 13.0 * density / perM)));
+    glUniform1f(line.half, static_cast<float>(MapView::laneM(perM, density, immersive)));
     glBindVertexArray(deckVao);
     const Rgba colours[DeckMesh::kParts] = {look.laneRoad, look.lane, rgb(day ? 0xFFFFFF : 0xB9C6DA), rgb(day ? 0xE4EAF2 : 0x8595B5), look.laneInk};
     size_t first = 0;
@@ -1709,6 +1717,8 @@ void MapView::setHeights(const std::string& path) {
   d_->dataCache.clear();
   ++d_->sourcesVersion;  // the tiles are built again
 }
+
+double MapView::laneM(double metrePx, double density, double immersive) { return std::max(3.4, (13.0 + 13.0 * immersive) * density / metrePx); }
 
 double MapView::routePx(double zoom, double density) { return dm::map::routePx(zoom, density); }
 

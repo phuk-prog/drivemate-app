@@ -25,7 +25,12 @@ struct DeckMesh {
 };
 
 // `line`: the route from the start of the deck to its end, as driven; its middle is the middle of the road. Empty when there is too little.
-DeckMesh buildDeck(const std::vector<LatLon>& line, const LaneHint& lanes);
+// Two-way: the lanes to use lie on the route's line, with the rest of the road beside them, or the car would drive between the lanes and
+// the traffic that comes the other way.
+DeckMesh buildDeck(const std::vector<LatLon>& line, const LaneHint& lanes, bool twoWay = false);
+
+// The left edge of the first lane, in lanes from the route's line (below zero: to its left).
+double deckLeft(const LaneHint& lanes, bool twoWay);
 
 // The decks of a route as text, to hand from the guidance to the map; reading back anything else gives none.
 std::string writeDecks(const std::vector<LaneDeck>& decks);

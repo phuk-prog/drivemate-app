@@ -220,7 +220,11 @@ FollowPose FollowCamera::frame(double t) {
   const double open = std::isnan(cfg_.pitchDeg) ? pitchForSpeed(in_.speedMps, in_.limitMph) : cfg_.pitchDeg;
   const bool ring = pose_.turnLengthM > 30.0 && !in_.closeUp;
   const double turnPitch = !std::isnan(cfg_.junctionPitchDeg) ? cfg_.junctionPitchDeg : in_.closeUp ? std::max(open, 50.0) : ring ? 27.0 : 34.0;
-  const double wantPitch = browse_ ? 20.0 : view_ != FollowView::Tilted ? 0.0 : calm_ ? 38.0 : open + (turnPitch - open) * near;
+  // Lanes in space: seen from low down, until the car is nearly at their end; then the turn is what matters.
+  const bool lanes = lanesTo_ > 0 && byRoad && !browse_ && !calm_ && view_ == FollowView::Tilted && !arriving &&
+                     pose_.alongM > lanesFrom_ - std::max(120.0, in_.speedMps * 6) && pose_.alongM < lanesTo_ - 12;
+  if (lanes) want = std::max(want, std::clamp(18.6 - (mph - 25.0) * 0.022, 17.6, 18.6));
+  const double wantPitch = lanes ? 60.0 : browse_ ? 20.0 : view_ != FollowView::Tilted ? 0.0 : calm_ ? 38.0 : open + (turnPitch - open) * near;
 
   // The road bends before the turn, which would be past the side of the screen: further out, until it is on it.
   if (near > 0 && byRoad && pose_.toTurnM > 0) {

@@ -237,4 +237,10 @@ Classified classify(const Feature& f, std::string_view layer) {
   return c;
 }
 
+uint32_t laneLight(Theme t) {
+  const Rgba c = routeLook(t).line;
+  const auto b = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+  return b(c.r) << 16 | b(c.g) << 8 | b(c.b);
+}
+
 }  // namespace dm::map

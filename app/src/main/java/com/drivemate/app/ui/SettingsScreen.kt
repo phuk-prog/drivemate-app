@@ -634,7 +634,7 @@ internal fun LayerToggles(v: Settings.Values, onChange: ((Settings.Values) -> Se
     Toggle("Live traffic", l.traffic) { on -> onChange { it.copy(layers = it.layers.copy(traffic = on)) } }
     Toggle("Speed cameras", l.cameras) { on -> onChange { it.copy(layers = it.layers.copy(cameras = on)) } }
     Toggle("Immersive 3D", l.immersive) { on -> onChange { it.copy(layers = it.layers.copy(immersive = on)) } }
-    if (l.immersive) Text("Traffic lights, crossings and bridges stand on the road while you follow a route, and every building has a height. It takes more battery, and stops by itself when the phone gets warm. The lamps of a light do not show which is on.", color = LocalDmColors.current.textMuted, fontSize = 13.sp)
+    if (l.immersive) Text("The lanes before a junction light up in 3D, traffic lights, crossings and bridges stand on the road while you follow a route, and every building has a height. It takes more battery, and stops by itself when the phone gets warm. The lamps of a light do not show which is on.", color = LocalDmColors.current.textMuted, fontSize = 13.sp)
     Toggle("Buildings in 3D", l.buildings) { on -> onChange { it.copy(layers = it.layers.copy(buildings = on)) } }
     Toggle("Hills", l.hills) { on -> onChange { it.copy(layers = it.layers.copy(hills = on)) } }
     if (v.tomtomKey.isNotBlank()) Toggle("Where TomTom's map differs", l.differs) { on -> onChange { it.copy(layers = it.layers.copy(differs = on)) } }
