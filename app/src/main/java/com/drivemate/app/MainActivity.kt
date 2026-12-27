@@ -152,6 +152,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val pickPerson = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r -> person = r.data?.data?.let(::personAt) }
+            // The phone's contacts, for search. Refused for good, Android no longer asks: then its own settings page is the only way.
+            var readsContacts by remember { mutableStateOf(app.contacts.allowed) }
+            var askedBefore by remember { mutableStateOf(false) }
+            val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+                readsContacts = ok
+                if (!ok && !askedBefore && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS))
+                    startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+            }
             // "Where to?" said aloud on Home: into the search, for the driver to pick from.
             var said by remember { mutableStateOf("") }
             // Settings opens again on the page it was left from.
@@ -556,7 +564,14 @@ class MainActivity : ComponentActivity() {
                     )
                     Screen.Search, Screen.SetHome, Screen.SetWork, Screen.AddStop -> {
                         val mode = screen
+                        var people by remember { mutableStateOf<List<com.drivemate.app.data.Contact>>(emptyList()) }
+                        LaunchedEffect(readsContacts) { people = withContext(Dispatchers.IO) { app.contacts.read() } }
                         SearchScreen(
+                            contacts = people, locate = { routing.locate(it, online) },
+                            onAllowContacts = if (readsContacts || app.contacts.allowed) null else ({
+                                askedBefore = shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)
+                                askContacts.launch(Manifest.permission.READ_CONTACTS)
+                            }),
                             title = when (mode) { Screen.SetHome -> "Search for your home"; Screen.SetWork -> "Search for work"; Screen.AddStop -> "Stop on the way"; else -> "Where to?" },
                             recents = v.recents, start = if (mode == Screen.Search) said else "",
                             online = if (online.canSearch) { q ->
@@ -702,6 +717,7 @@ class MainActivity : ComponentActivity() {
                                 v, settings::update,
                                 listOf(
                                     kept("Home, Work, recent and saved places", "${listOfNotNull(v.home, v.work).size + v.recents.size + v.addresses.size} places", { settings.update { it.copy(home = null, work = null, recents = emptyList(), addresses = emptyList(), sectionFrom = null, sectionTo = null) } }),
+                                    kept("Your phone's contacts", if (app.contacts.allowed) "Read when you search, never kept. To stop: Android settings, Apps, DriveMate, Permissions" else "Not read", null),
                                     kept("Where cars were left", "${maxOf(v.carsLeft.size, if (v.parked != null) 1 else 0)}", { settings.update { it.copy(parked = null, walkTo = null, carsLeft = emptyMap()) } }),
                                     kept("Where you stopped at places", "${v.stoppedAt.size}", { settings.update { it.copy(stoppedAt = emptyList()) } }),
                                     kept("Hazards others sent you", "${app.friends.all.collectAsState().value.size}", app.friends::clear),

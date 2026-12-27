@@ -27,6 +27,8 @@
     <!-- Tells one person of a trip by text message: only after the driver asks for it on that trip and picks who. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- Finds people in the phone's contacts by name, to drive to their address: only after the driver turns it on in search. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Android Auto: a navigation app that draws its own map. -->
     <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />

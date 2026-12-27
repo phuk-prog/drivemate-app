@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drivemate.app.data.Contact
+import com.drivemate.app.data.Contacts
 import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.Search
 import com.drivemate.app.ui.theme.LocalDmColors
@@ -60,6 +62,12 @@ fun SearchScreen(
     onPick: (SavedPlace) -> Unit,
     /** What to look for to begin with: what the driver said. */
     start: String = "",
+    /** The phone's contacts who have an address. */
+    contacts: List<Contact> = emptyList(),
+    /** Where a contact lives, or null when the map does not know (called off the main thread). */
+    locate: (Contact) -> SavedPlace? = { null },
+    /** Asks to read the contacts; null when that is allowed already. */
+    onAllowContacts: (() -> Unit)? = null,
 ) {
     val c = LocalDmColors.current
     var text by remember { mutableStateOf(start) }
@@ -74,6 +82,15 @@ fun SearchScreen(
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val list = rememberLazyListState()
+    val people = remember(text, contacts) { if (text.trim().length < 2) emptyList() else Contacts.matching(contacts, text) }
+    var wanted by remember { mutableStateOf<Contact?>(null) } // being looked up on the map
+    var unknown by remember(text) { mutableStateOf<Contact?>(null) } // not on the map
+    LaunchedEffect(wanted) {
+        val who = wanted ?: return@LaunchedEffect
+        val place = withContext(Dispatchers.IO) { runCatching { locate(who) }.getOrNull() }
+        wanted = null
+        if (place != null) onPick(place) else unknown = who
+    }
     LaunchedEffect(Unit) { focus.requestFocus() }
     // Each key press cancels the search before it, so an old answer can never land on top of a newer one.
     LaunchedEffect(text) {
@@ -123,6 +140,9 @@ fun SearchScreen(
         }
         LazyColumn(Modifier.fillMaxSize(), state = list) {
             if (text.trim().length < 2) {
+                if (onAllowContacts != null) item {
+                    PlaceRow(Glyph.Person, "Search your contacts", "Find people by name and drive to their address. Contacts are not copied or kept.", onClick = onAllowContacts)
+                }
                 items(recents) { p -> PlaceRow(Glyph.Clock, p.name, p.area) { onPick(p) } }
             } else {
                 // With a house number: the house itself first (used before, then offline, then online), then the rest.
@@ -131,6 +151,14 @@ fun SearchScreen(
                     r.kind == Search.Kind.Address && isHouse(r.name, number) && saved.none { it.samePlace(SavedPlace(r.name, r.area, r.lat, r.lon)) }
                 }
                 val onlineHouses = if (number == null || houses.isNotEmpty()) emptyList() else onlineResults.filter { isHouse(it.name, number) }
+                items(people) { p ->
+                    val state = when (p) {
+                        wanted -> "Looking for the address…"
+                        unknown -> "This address is not on the map. Check that the contact has a postcode."
+                        else -> listOf(p.kind, p.line).filter { it.isNotEmpty() }.joinToString(" · ")
+                    }
+                    PlaceRow(Glyph.Person, p.name, state) { if (wanted == null) { unknown = null; wanted = p } }
+                }
                 items(saved) { p -> PlaceRow(Glyph.Clock, p.name, p.area) { onPick(p) } }
                 items(houses) { r ->
                     PlaceRow(Glyph.Pin, r.name, r.area, if (r.distanceM >= 0) distanceText(r.distanceM) else "") {
@@ -146,7 +174,7 @@ fun SearchScreen(
                             color = c.textMuted, fontSize = 15.sp, modifier = Modifier.padding(16.dp))
                     }
                 }
-                if (answered && results.isEmpty() && onlineResults.isEmpty() && saved.isEmpty()) {
+                if (answered && results.isEmpty() && onlineResults.isEmpty() && saved.isEmpty() && people.isEmpty()) {
                     item {
                         Text(
                             "Nothing found offline. Try a postcode, a street and town (\"high street bath\"), or a town.",

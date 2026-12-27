@@ -9,6 +9,8 @@ import androidx.car.app.model.SearchTemplate
 import androidx.car.app.model.Template
 import androidx.lifecycle.lifecycleScope
 import com.drivemate.app.DriveMateApp
+import com.drivemate.app.data.Contact
+import com.drivemate.app.data.Contacts
 import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.Search
 import com.drivemate.app.ui.distanceText
@@ -22,6 +24,9 @@ import kotlinx.coroutines.withContext
 class CarSearchScreen(car: CarContext) : Screen(car) {
     private val app = car.applicationContext as DriveMateApp
     private var results: List<Search.Result> = emptyList()
+    private var people: List<Contact> = emptyList()
+    /** Read once, the first time something is typed; empty when the driver has not allowed it on the phone. */
+    private var contacts: List<Contact>? = null
     private var job: Job? = null
     private var loading = false
 
@@ -29,7 +34,9 @@ class CarSearchScreen(car: CarContext) : Screen(car) {
         val list = ItemList.Builder()
         if (!app.routing.ready()) list.setNoItemsMessage("Download the offline data on the phone first")
         else list.setNoItemsMessage("Places, streets and postcodes, offline")
-        for (r in results.take(6)) {
+        val shown = people.take(3)
+        for (p in shown) list.addItem(Row.Builder().setTitle(p.name).addText(p.line).setOnClickListener { pick(p) }.build())
+        for (r in results.take(6 - shown.size)) {
             val row = Row.Builder().setTitle(r.name)
             val area = listOfNotNull(r.area.takeIf { it.isNotEmpty() }, r.distanceM.takeIf { it >= 0 }?.let { distanceText(it) })
             if (area.isNotEmpty()) row.addText(area.joinToString(" · "))
@@ -54,7 +61,19 @@ class CarSearchScreen(car: CarContext) : Screen(car) {
             delay(wait)
             val e = app.gps.state.value.here
             results = if (text.trim().length < 2) emptyList() else withContext(Dispatchers.Default) { app.routing.search(text, e?.lat, e?.lon, app.settings.values.value.addresses) }
+            people = if (text.trim().length < 2) emptyList() else withContext(Dispatchers.IO) {
+                Contacts.matching(contacts ?: app.contacts.read().also { contacts = it }, text)
+            }
             invalidate()
+        }
+    }
+
+    private fun pick(p: Contact) {
+        job?.cancel()
+        job = lifecycleScope.launch {
+            val place = withContext(Dispatchers.IO) { runCatching { app.routing.locate(p, app.online) }.getOrNull() }
+            if (place != null) pick(place)
+            else androidx.car.app.CarToast.makeText(carContext, "That address is not on the map", androidx.car.app.CarToast.LENGTH_LONG).show()
         }
     }
 

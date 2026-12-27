@@ -6,7 +6,7 @@ A UK driving navigation app, rebuilt from scratch. Everything runs offline on th
 - **Engine:** C++ that the app calls (and an iPhone version could reuse later). It handles GPS, routing, guidance and UK-style directions ("In 300 yards…").
 
 ## Test builds
-Each pull request builds a test APK. Open the CI run, go to Artifacts, and download `drivemate-phone-apk` (small, for phones; `drivemate-test-apk` is the larger one the emulator tests use). It installs next to the old DriveMate (`com.drivemate.app` vs `com.drivemate.android`), and every test build has the same signature, so it installs over the previous one.
+Test APKs are built by hand (`./gradlew :app:assemblePhone`); there are no automatic builds or tests on GitHub. A test APK installs next to the old DriveMate (`com.drivemate.app` vs `com.drivemate.android`), and every one has the same signature, so it installs over the previous one.
 
 ## Build
 ```
@@ -21,7 +21,7 @@ See `docs/ARCHITECTURE.md` for the plan.
 ## Keeping it up to date
 | To | Do |
 |---|---|
-| Change anything | Branch, pull request, merge when CI passes. Every pull request makes a test APK |
+| Change anything | Branch, pull request, merge. No automatic tests run on GitHub (removed 27 Dec 2026) |
 | Update maps and routes on phones | Nothing: Drivemate-map builds them about weekly |
 | Update the data the app starts with | `python3 tools/update_data.py routing_core RELEASE` (or `overview_map`, `search`) |
 | Compare with other services | `python3 tools/routing/fetch_core.py core`, then `python3 tools/compare.py core` |
