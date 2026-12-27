@@ -171,6 +171,10 @@ class Navigator {
   // A provider's limits and lanes for the current route, shown in place of the map's.
   void setProvider(const std::vector<LimitStretch>& limits, const std::vector<LaneStretch>& lanes);
   // Where our map said something else, only on roads this drive has gone along.
+  // What else it says: only compared, never shown in place of the map's. Call it after setProvider.
+  void compareRoads(const std::vector<FactStretch>& facts, bool toll, bool unpaved, bool numbers);
+  // Those still to come on this route.
+  const std::vector<Difference>& differencesAhead() const { return ahead_; }
   const std::vector<Difference>& differences() const { return passed_; }
 
   // One GPS estimate (about once a second, and between fixes from the filter's prediction).

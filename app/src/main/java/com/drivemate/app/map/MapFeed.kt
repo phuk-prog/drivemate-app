@@ -35,7 +35,7 @@ class MapFeed {
         m.setNextRoad(nextRoad)
         m.setTarget(target.first, target.second)
         m.setAlternatives(alternatives)
-        m.setTraffic(if (layers.traffic) traffic else DoubleArray(0))
+        m.setTraffic(lines())
         m.setRoadTraffic(if (layers.traffic) roadTraffic else DoubleArray(0))
         overview?.let { (r, f) -> m.showRoutes(r, f[0], f[1], f[2]) } ?: m.follow()
         car(m)
@@ -59,6 +59,7 @@ class MapFeed {
         markers = marks
         nextRoad = ""
         traffic = DoubleArray(0)
+        differs = emptyList()
         maps.forEach {
             it.setRoute(latLon)
             it.setMarkers(if (latLon == null) DoubleArray(0) else shown(marks))
@@ -96,10 +97,26 @@ class MapFeed {
     }
 
     private var layers = com.drivemate.app.data.MapLayers()
+    private var differs = emptyList<com.drivemate.app.engine.Navigation.Ahead>()
+
+    /** Where TomTom's map and ours disagree on this route: a sign at the start of each, and the stretch in violet. */
+    @Synchronized
+    fun setDiffers(l: List<com.drivemate.app.engine.Navigation.Ahead>) {
+        differs = l
+        maps.forEach {
+            it.setMarkers(if (route == null) DoubleArray(0) else shown(markers))
+            it.setTraffic(lines())
+        }
+    }
+
+    /** What is drawn on the route: the differences, and over them the traffic, which matters more. */
+    private fun lines(): DoubleArray =
+        (if (layers.differs) differs.flatMap { listOf(it.fromM, it.toM, DIFFERS_LEVEL) }.toDoubleArray() else DoubleArray(0)) + if (layers.traffic) traffic else DoubleArray(0)
 
     /** The markers, without the cameras where the driver does not want them drawn. */
     private fun shown(m: DoubleArray): DoubleArray =
-        if (layers.cameras) m else (0 until m.size / 2).filter { m[2 * it].toInt() != RouteMarkers.CAMERA }.flatMap { listOf(m[2 * it], m[2 * it + 1]) }.toDoubleArray()
+        (if (layers.cameras) m else (0 until m.size / 2).filter { m[2 * it].toInt() != RouteMarkers.CAMERA }.flatMap { listOf(m[2 * it], m[2 * it + 1]) }.toDoubleArray()) +
+            if (layers.differs) differs.flatMap { listOf(RouteMarkers.DIFFERS.toDouble(), it.fromM) }.toDoubleArray() else DoubleArray(0)
 
     /** What the driver wants to see over the roads: at once, on every map. */
     @Synchronized
@@ -110,7 +127,7 @@ class MapFeed {
             it.wantsBuildings = l.buildings
             it.setTerrain(terrain.takeIf { l.hills })
             it.setMarkers(if (route == null) DoubleArray(0) else shown(markers))
-            it.setTraffic(if (l.traffic) traffic else DoubleArray(0))
+            it.setTraffic(lines())
             it.setRoadTraffic(if (l.traffic) roadTraffic else DoubleArray(0))
         }
     }
@@ -151,7 +168,7 @@ class MapFeed {
     @Synchronized
     fun setTraffic(stretches: DoubleArray) {
         traffic = stretches
-        if (layers.traffic) maps.forEach { it.setTraffic(stretches) }
+        maps.forEach { it.setTraffic(lines()) }
     }
 
     /** Troubled roads round about; they stay when the route changes. */
@@ -188,6 +205,9 @@ class MapFeed {
     }
 
     private companion object {
+        /** The engine's colour for a difference, after slow, stopped and closed. */
+        const val DIFFERS_LEVEL = 4.0
+
         /** Just the pin at the end of the route (its distance is past any route's end). */
         val DESTINATION_ONLY = doubleArrayOf(RouteMarkers.DESTINATION.toDouble(), 1e8)
     }

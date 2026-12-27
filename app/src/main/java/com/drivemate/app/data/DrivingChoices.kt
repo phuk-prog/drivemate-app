@@ -34,7 +34,7 @@ enum class Alert(val label: String) {
     LowerLimit("A lower speed limit ahead"), Trouble("Queues, crashes and roadworks"), Bump("Speed bumps"),
     LevelCrossing("Level crossings"), RedLight("Red-light cameras"), School("Schools, at school times"), MobileCamera("Mobile cameras that drivers report"),
     Calming("Narrowed roads, chicanes and rumble strips"), Pedestrian("Pedestrian crossings"), Ford("Fords"), CattleGrid("Cattle grids"), Steep("Steep hills"),
-    HumpBridge("Hump bridges"), Animals("Animals on the road"), Size("Height, width and weight limits your vehicle may not fit")
+    HumpBridge("Hump bridges"), Animals("Animals on the road"), Size("Height, width and weight limits your vehicle may not fit"), MapsDiffer("Where TomTom's map differs from ours")
 }
 
 /** When children are on their way to or from school: weekdays, in the morning and in the afternoon. Holidays are not known. */
@@ -46,4 +46,5 @@ enum class CarIcon(val label: String) { Arrow("Arrow"), Car("Car"), Van("Van"), 
 
 /** What the map shows over the roads. */
 data class MapLayers(val traffic: Boolean = true, val buildings: Boolean = true, val hills: Boolean = true, val cameras: Boolean = true,
-    /** Pictures from above: online, with a TomTom key, on the phone and not on a drive. */ val satellite: Boolean = false)
+    /** Pictures from above: online, with a TomTom key, on the phone and not on a drive. */ val satellite: Boolean = false,
+    /** Where TomTom's map says something else than ours. */ val differs: Boolean = true)

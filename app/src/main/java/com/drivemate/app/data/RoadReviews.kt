@@ -18,10 +18,10 @@ class RoadReviews(context: Context) {
 
     data class Item(
         val place: Navigation.Difference, val timeMs: Long, val mapDate: String,
-        val state: State = State.Waiting, val mph: Int = 0, val lanes: String = "",
+        val state: State = State.Waiting, val mph: Int = 0, val lanes: String = "", /** Of a toll, an unpaved road or a number: which words were right. */ val said: String = "",
     ) {
         /** Our map was right: nothing to correct, and it is not asked again. */
-        val mapWasRight: Boolean get() = state == State.Answered && (if (place.lanes) lanes == place.mapLanes else mph == place.mapMph)
+        val mapWasRight: Boolean get() = state == State.Answered && (if (place.what.isNotEmpty()) said == place.mapSays else if (place.lanes) lanes == place.mapLanes else mph == place.mapMph)
     }
 
     private val file = File(context.filesDir, "road-reviews.json")
@@ -43,7 +43,7 @@ class RoadReviews(context: Context) {
     }
 
     @Synchronized
-    fun answer(item: Item, mph: Int = 0, lanes: String = "") = replace(item, item.copy(place = item.place.copy(theirMph = 0, theirLanes = ""), state = State.Answered, mph = mph, lanes = lanes))
+    fun answer(item: Item, mph: Int = 0, lanes: String = "", said: String = "") = replace(item, item.copy(place = item.place.copy(theirMph = 0, theirLanes = "", theirSays = ""), state = State.Answered, mph = mph, lanes = lanes, said = said))
 
     /** The driver put it right on the spot: an answer at once, in place of any other for the same road. */
     @Synchronized
@@ -55,7 +55,7 @@ class RoadReviews(context: Context) {
     fun takeBack(place: Navigation.Difference) = save(_all.value.filterNot { it.place == place })
 
     @Synchronized
-    fun notSure(item: Item) = replace(item, item.copy(place = item.place.copy(theirMph = 0, theirLanes = ""), state = State.NotSure))
+    fun notSure(item: Item) = replace(item, item.copy(place = item.place.copy(theirMph = 0, theirLanes = "", theirSays = ""), state = State.NotSure))
 
     @Synchronized
     fun forget() = save(emptyList())
@@ -63,13 +63,13 @@ class RoadReviews(context: Context) {
     private fun replace(old: Item, new: Item) = save(_all.value.map { if (it == old) new else it })
 
     /** The answers as the engine reads them. */
-    fun answers(): List<String> = _all.value.filter { it.state == State.Answered }.map { i ->
+    fun answers(): List<String> = _all.value.filter { it.state == State.Answered && it.place.what.isEmpty() }.map { i ->
         val p = i.place
         listOf(if (p.lanes) "1" else "0", if (p.oneWay || p.lanes) "0" else "1", "${i.mph}", i.lanes, p.points).joinToString("\t")
     }
 
     private fun same(a: Navigation.Difference, b: Navigation.Difference): Boolean {
-        if (a.lanes != b.lanes || a.way != b.way) return false
+        if (a.lanes != b.lanes || a.what != b.what || a.way != b.way) return false
         // A limit is asked once for a road, whichever way it was driven; lanes once for each way up to a junction.
         return !a.lanes || Math.abs((a.headingDeg - b.headingDeg + 540) % 360 - 180) < 60
     }
@@ -79,8 +79,9 @@ class RoadReviews(context: Context) {
         (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
             Item(
                 Navigation.Difference(o.getBoolean("lanes"), o.getInt("rank"), o.getString("road"), o.getLong("way"), o.getBoolean("oneWay"),
-                    o.getDouble("heading"), o.getInt("mapMph"), o.getString("mapLanes"), o.getString("points"), o.optInt("theirMph"), o.optString("theirLanes")),
-                o.getLong("time"), o.getString("map"), State.valueOf(o.getString("state")), o.getInt("mph"), o.getString("saidLanes"),
+                    o.getDouble("heading"), o.getInt("mapMph"), o.getString("mapLanes"), o.getString("points"), o.optInt("theirMph"), o.optString("theirLanes"),
+                    o.optString("what"), o.optString("mapSays"), o.optString("theirSays")),
+                o.getLong("time"), o.getString("map"), State.valueOf(o.getString("state")), o.getInt("mph"), o.getString("saidLanes"), o.optString("said"),
             )
         }
     }.getOrDefault(emptyList())
@@ -90,7 +91,8 @@ class RoadReviews(context: Context) {
         for (i in list) a.put(JSONObject().put("lanes", i.place.lanes).put("rank", i.place.rank).put("road", i.place.road).put("way", i.place.way)
             .put("oneWay", i.place.oneWay).put("heading", i.place.headingDeg).put("mapMph", i.place.mapMph).put("mapLanes", i.place.mapLanes)
             .put("points", i.place.points).put("time", i.timeMs).put("map", i.mapDate).put("state", i.state.name).put("mph", i.mph).put("saidLanes", i.lanes)
-            .put("theirMph", i.place.theirMph).put("theirLanes", i.place.theirLanes))
+            .put("theirMph", i.place.theirMph).put("theirLanes", i.place.theirLanes)
+            .put("what", i.place.what).put("mapSays", i.place.mapSays).put("theirSays", i.place.theirSays).put("said", i.said))
         file.writeText(a.toString())
         _all.value = list
     }

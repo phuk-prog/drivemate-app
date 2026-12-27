@@ -375,6 +375,7 @@ private fun DriveCards(
     }
     // The speed, and beside it the one warning that matters most now.
     val warning = if (s == null || s.arrived || ui.gpsLost) null else warningFor(s, show.quiet, com.drivemate.app.data.schoolTime(java.time.LocalDateTime.now()))
+        ?: ui.differs.firstOrNull { it.fromM - s.alongM in 0.0..300.0 }?.takeIf { com.drivemate.app.data.Alert.MapsDiffer !in show.quiet }?.let { differsWarning(it.what) }
     val pill: @Composable () -> Unit = {
         if (warning != null) WarningPill(warning, Modifier.reportBox("warning", report))
         else DisposableEffect(Unit) { report("warning", null); onDispose {} }
@@ -862,6 +863,10 @@ internal fun warningFor(
     else -> null
 }
 
+/** The last of all: TomTom's map says something else of the road ahead. */
+internal fun differsWarning(d: Navigation.Difference): Warning =
+    Warning(RouteMarkers.DIFFERS, "TomTom: ${d.theirs} · Our map: ${d.ours}", name = "The maps differ. TomTom says ${d.theirs}, ours says ${d.ours}")
+
 /** Its picture where there is one, else the sign for any other danger; always with its name, as nobody should have to guess. */
 internal fun spotWarning(s: com.drivemate.app.data.RoadSpot): Warning = Warning(
     when (s.kind) {
@@ -1105,6 +1110,7 @@ private fun TripSheet(
     val c = LocalDmColors.current
     var reporting by remember { mutableStateOf(false) }
     var listing by remember { mutableStateOf(false) }
+    var comparing by remember { mutableStateOf(false) }
     var quick by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
@@ -1161,6 +1167,14 @@ private fun TripSheet(
                 ) { Text("Search by name", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             } else if (quick && trip.quick != null) {
                 trip.quick.invoke()
+            } else if (comparing) {
+                Text("TomTom's map says something else here. After the drive you can say which is right.", color = c.textMuted, fontSize = 15.sp)
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for (a in trip.differs.filter { it.toM > alongM }) Column {
+                        Text((if (a.fromM > alongM) "${distanceText(a.fromM - alongM)} · " else "Here · ") + a.what.road.ifBlank { "A road with no name" }, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("TomTom: ${a.what.theirs}. Our map: ${a.what.ours}.", color = c.textMuted, fontSize = 15.sp)
+                    }
+                }
             } else if (listing) {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { TurnList(turns, alongM) }
             } else if (reporting) {
@@ -1193,6 +1207,11 @@ private fun TripSheet(
                     onClick = { listing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Every turn", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                val differ = trip.differs.count { it.toM > alongM }
+                if (differ > 0) Button(
+                    onClick = { comparing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Where TomTom's map differs: $differ", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 if (trip.onShare != null) Button(
                     onClick = { trip.onShare.invoke(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
@@ -1254,6 +1273,8 @@ class Trip(
     val textsTo: String? = null, val onTexts: (() -> Unit)? = null, val onStopTexts: () -> Unit = {},
     /** The few settings worth changing on the way. */
     val quick: (@Composable () -> Unit)? = null,
+    /** Where TomTom's map and ours disagree on this route. */
+    val differs: List<Navigation.Ahead> = emptyList(),
 )
 
 class Mic(val listening: Boolean, val tap: () -> Unit)

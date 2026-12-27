@@ -526,13 +526,30 @@ std::string lineOf(const dm::Difference& d) {
       std::snprintf(b, sizeof b, "%s%.6f,%.6f", i ? ";" : "", d.points[i].lat, d.points[i].lon);
       s += b;
     }
-    return s + "\t" + std::to_string(d.theirMph) + "\t" + d.theirLanes;
+    return s + "\t" + std::to_string(d.theirMph) + "\t" + d.theirLanes + "\t" + d.mapSays + "\t" + d.theirSays;
 }
 }  // namespace
 
 JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDifferences(JNIEnv* env, jobject, jlong h) {
   std::vector<std::string> v;
   for (const auto& d : holder(h)->nav.differences()) v.push_back(lineOf(d));
+  return strings(env, v);
+}
+
+// What else the provider says of our route: from, to and FactStretch::Kind in threes, and a text for each. asked: 1 tolls, 2 unpaved, 4 numbers.
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeCompareRoads(JNIEnv* env, jobject, jlong h, jdoubleArray at, jobjectArray texts, jint asked) {
+  std::vector<double> v(static_cast<size_t>(env->GetArrayLength(at)));
+  env->GetDoubleArrayRegion(at, 0, static_cast<jsize>(v.size()), v.data());
+  const auto t = fromJava(env, texts);
+  std::vector<dm::FactStretch> facts;
+  for (size_t i = 0; i < t.size() && 3 * i + 2 < v.size(); ++i) facts.push_back({v[3 * i], v[3 * i + 1], static_cast<dm::FactStretch::Kind>(static_cast<int>(v[3 * i + 2])), t[i]});
+  holder(h)->nav.compareRoads(facts, (asked & 1) != 0, (asked & 2) != 0, (asked & 4) != 0);
+}
+
+// Those still to come: where each begins and ends along the route, then as nativeDifferences.
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeDifferencesAhead(JNIEnv* env, jobject, jlong h) {
+  std::vector<std::string> v;
+  for (const auto& d : holder(h)->nav.differencesAhead()) v.push_back(std::to_string(d.fromM) + "\t" + std::to_string(d.toM) + "\t" + lineOf(d));
   return strings(env, v);
 }
 

@@ -30,15 +30,30 @@ object TrafficLayer {
     fun laneArrow(name: String): String = nativeLaneArrow(name)
 
     /** [RoadFacts] placed along our route: limits as from, to, mph; lanes as from, to with their arrows beside. */
-    class LaidFacts(val limits: DoubleArray, val laneAt: DoubleArray, val lanes: List<String>)
+    class LaidFacts(
+        val limits: DoubleArray, val laneAt: DoubleArray, val lanes: List<String>,
+        /** What else, only to compare: from, to and kind, a text for each, and what was asked. */
+        val roadAt: DoubleArray = DoubleArray(0), val roads: List<String> = emptyList(), val asked: Int = 0,
+    )
 
-    fun layFacts(ourRoute: DoubleArray, f: RoadFacts): LaidFacts {
-        fun lay(p: List<RoadFacts.Piece>, value: (Int) -> Int) =
-            nativeLay(ourRoute, f.points, IntArray(p.size) { p[it].start }, IntArray(p.size) { p[it].end }, IntArray(p.size, value))
+    fun layFacts(ourRoute: DoubleArray, f: RoadFacts, /** An answer of its own, about tolls and the like. */ more: RoadFacts? = null): LaidFacts {
+        fun lay(p: List<RoadFacts.Piece>, on: RoadFacts = f, value: (Int) -> Int) =
+            nativeLay(ourRoute, on.points, IntArray(p.size) { p[it].start }, IntArray(p.size) { p[it].end }, IntArray(p.size, value))
         val limits = lay(f.limits) { f.limits[it].mph }
         val at = lay(f.lanes) { it }
         val n = at.size / 3
-        return LaidFacts(limits, DoubleArray(2 * n) { at[it / 2 * 3 + it % 2] }, List(n) { f.lanes[at[3 * it + 2].toInt()].lanes })
+        var roadAt = DoubleArray(0)
+        var roads = emptyList<String>()
+        if (more != null && more.points.size >= 4) {
+            // Where its answer runs along our route at all, in short pieces: what goes another way is not laid.
+            val whole = more.points.size / 2 - 1
+            val cover = (0 until whole step COVER).map { RoadFacts.Piece(it, minOf(it + COVER, whole)) }
+            val all = cover + more.roads
+            val laid = lay(all, more) { it }
+            roads = List(laid.size / 3) { all[laid[3 * it + 2].toInt()].text }
+            roadAt = DoubleArray(laid.size) { if (it % 3 == 2) all[laid[it].toInt()].kind.toDouble() else laid[it] }
+        }
+        return LaidFacts(limits, DoubleArray(2 * n) { at[it / 2 * 3 + it % 2] }, List(n) { f.lanes[at[3 * it + 2].toInt()].lanes }, roadAt, roads, if (more == null) 0 else more.asked)
     }
 
     /** The incidents that matter on our route, for [com.drivemate.app.engine.Navigation.setIncidents]. */
@@ -74,6 +89,9 @@ object TrafficLayer {
         return use(points, IntArray(list.size) { list[it].points.size / 2 }, IntArray(list.size) { list[it].category },
             DoubleArray(list.size) { list[it].delayS })
     }
+
+    /** Of TomTom's points in one piece of [layFacts]' cover. */
+    private const val COVER = 10
 
     @JvmStatic private external fun nativeLay(ours: DoubleArray, theirs: DoubleArray, starts: IntArray, ends: IntArray, levels: IntArray): DoubleArray
     @JvmStatic private external fun nativeLevel(magnitude: Int, speedKmh: Double, closed: Boolean): Int

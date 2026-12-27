@@ -265,6 +265,7 @@ class DriveMateApp : Application() {
                 toReview.value = null
                 stopFreeDrive()
                 drivenAway()
+                d.onAhead = feed::setDiffers
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
                 trafficJob = scope.launch { trafficLoop(d) }
                 keepJob = scope.launch { keepLoop(d, startMs) }
@@ -647,7 +648,7 @@ class DriveMateApp : Application() {
                 failed = t == null && online.canTraffic
                 // Limits and lanes do not change on a drive: once for each route.
                 if (rest.size >= 4 && (factsFor == null || !pts.contentEquals(factsFor))) {
-                    val facts = withContext(Dispatchers.IO) { online.roadFacts(rest)?.let { TrafficLayer.layFacts(pts, it) } }
+                    val facts = withContext(Dispatchers.IO) { online.roadFacts(rest)?.let { TrafficLayer.layFacts(pts, it, online.roadsToCompare(rest)) } }
                     if (facts != null && routing.drive.value === d) {
                         d.setRoadFacts(pts, facts)
                         factsFor = pts

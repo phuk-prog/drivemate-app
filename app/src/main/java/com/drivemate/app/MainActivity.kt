@@ -530,6 +530,7 @@ class MainActivity : ComponentActivity() {
                                     Unit
                                 }),
                                 onStopTexts = app.texts::stop,
+                                differs = if (v.layers.differs) ui.differs else emptyList(),
                                 quick = { com.drivemate.app.ui.QuickSettings(settings.values.collectAsState().value, settings::update) },
                             )
                         },
@@ -731,7 +732,7 @@ class MainActivity : ComponentActivity() {
                         val all by app.reviews.all.collectAsState()
                         RoadReviewScreen(
                             all.filter { it.state == com.drivemate.app.data.RoadReviews.State.Waiting && (reviewOf == null || it.timeMs == reviewOf) },
-                            onLimit = { i, mph -> app.reviews.answer(i, mph = mph) }, onLanes = { i, l -> app.reviews.answer(i, lanes = l) },
+                            onLimit = { i, mph -> app.reviews.answer(i, mph = mph) }, onLanes = { i, l -> app.reviews.answer(i, lanes = l) }, onSaid = { i, t -> app.reviews.answer(i, said = t) },
                             onNotSure = app.reviews::notSure, onDone = { goHome() },
                         )
                     }

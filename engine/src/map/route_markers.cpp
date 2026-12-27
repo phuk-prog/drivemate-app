@@ -21,6 +21,7 @@ double rangeM(MarkerKind k) {
     case MarkerKind::Camera: return 1609.344;
     case MarkerKind::Signal: return 804.672;
     case MarkerKind::Hump: return 500.0;
+    case MarkerKind::Differs: return 3218.688;
     default: return 1e9;
   }
 }
@@ -31,6 +32,7 @@ float sizeDp(MarkerKind k) {
     case MarkerKind::Camera: return 34.0f;
     case MarkerKind::NextRoad: return 15.0f;  // text size
     case MarkerKind::Signal: return 28.0f;
+    case MarkerKind::Differs: return 28.0f;
     default: return 24.0f;
   }
 }

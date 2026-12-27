@@ -48,7 +48,7 @@ import com.drivemate.app.ui.theme.LocalDmColors
  */
 @Composable
 fun RoadReviewScreen(waiting: List<RoadReviews.Item>, onLimit: (RoadReviews.Item, Int) -> Unit, onLanes: (RoadReviews.Item, String) -> Unit,
-    onNotSure: (RoadReviews.Item) -> Unit, onDone: () -> Unit) {
+    onSaid: (RoadReviews.Item, String) -> Unit = { _, _ -> }, onNotSure: (RoadReviews.Item) -> Unit, onDone: () -> Unit) {
     val c = LocalDmColors.current
     val total = remember { waiting.size }
     val item = waiting.firstOrNull()
@@ -72,6 +72,7 @@ fun RoadReviewScreen(waiting: List<RoadReviews.Item>, onLimit: (RoadReviews.Item
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(p.road.ifBlank { "A road with no name" }, color = c.text, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
                 Text("Going ${compassWord(p.headingDeg)}" + when {
+                    p.what.isNotEmpty() -> ". For ${distanceText(p.metres)}."
                     item.both -> if (p.lanes) ". The lanes just before the junction." else ". For ${distanceText(p.metres)}."
                     p.lanes && p.mapLanes.isEmpty() -> ". Our map has no lanes here."
                     p.lanes -> ". The maps disagree about the lanes."
@@ -80,7 +81,13 @@ fun RoadReviewScreen(waiting: List<RoadReviews.Item>, onLimit: (RoadReviews.Item
                 }, color = c.textMuted, fontSize = 15.sp)
             }
             var neither by remember(item) { mutableStateOf(false) }
-            if (item.both && !neither) {
+            if (p.what.isNotEmpty()) {
+                Text("Which is right?", color = c.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for ((who, says) in listOf("DriveMate's map" to p.mapSays, "TomTom" to p.theirSays)) if (says.isNotEmpty())
+                        Says(who, { onSaid(item, says) }, Modifier.weight(1f)) { Text(says, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+                }
+            } else if (item.both && !neither) {
                 Text("Which is right?", color = c.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 if (p.lanes) {
                     Says("DriveMate's map", if (p.mapLanes.isEmpty()) null else ({ onLanes(item, p.mapLanes) })) { LaneRow(p.mapLanes) }

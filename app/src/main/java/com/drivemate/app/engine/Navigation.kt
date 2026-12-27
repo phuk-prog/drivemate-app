@@ -73,7 +73,13 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val points: String,
         /** What the online service says: only for the question after the drive. 0 and "": not known (any more). */
         val theirMph: Int = 0, val theirLanes: String = "",
+        /** Neither a limit nor lanes: "toll", "unpaved" or "number", and what each map says of it, in words. */
+        val what: String = "", val mapSays: String = "", val theirSays: String = "",
     ) {
+        /** What our map says, and what the other does, in a few words each. */
+        val ours: String get() = if (what.isNotEmpty()) mapSays else if (lanes) (if (mapLanes.isEmpty()) "no lanes" else "${mapLanes.split('|').size} lanes") else if (mapMph > 0) "$mapMph mph" else "no limit"
+        val theirs: String get() = if (what.isNotEmpty()) theirSays else if (lanes) (if (theirLanes.split('|').size == mapLanes.split('|').size) "other arrows" else "${theirLanes.split('|').size} lanes") else "$theirMph mph"
+
         /** How long the stretch is. */
         val metres: Double get() = points.split(';').mapNotNull { p -> p.split(',').mapNotNull { it.toDoubleOrNull() }.takeIf { it.size == 2 } }.zipWithNext { a, b -> Engine.distanceM(a[0], a[1], b[0], b[1]) }.sum()
     }
@@ -252,6 +258,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** An online service's limits and lanes for the current route, shown in place of the map's. Then read [steps] again. */
     fun setProvider(facts: com.drivemate.app.online.TrafficLayer.LaidFacts) {
         nativeSetProvider(handle, facts.limits, facts.laneAt, facts.lanes.toTypedArray())
+        if (facts.asked != 0) nativeCompareRoads(handle, facts.roadAt, facts.roads.toTypedArray(), facts.asked)
         steps = readSteps()
     }
 
@@ -275,11 +282,17 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         return error
     }
 
+    /** One that is still to come, and where on the route. */
+    data class Ahead(val fromM: Double, val toM: Double, val what: Difference)
+
+    fun differencesAhead(): List<Ahead> = nativeDifferencesAhead(handle).map { l -> l.split('\t', limit = 3).let { Ahead(it[0].toDouble(), it[1].toDouble(), readDifference(it[2])) } }
+
     fun differences(): List<Difference> = nativeDifferences(handle).map(::readDifference)
 
     private fun readDifference(line: String): Difference {
         val f = line.split('\t')
-        return Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8], f.getOrNull(9)?.toIntOrNull() ?: 0, f.getOrNull(10).orEmpty())
+        return Difference(f[0] == "1", f[1].toInt(), f[2], f[3].toLong(), f[4] == "1", f[5].toDouble(), f[6].toInt(), f[7], f[8], f.getOrNull(9)?.toIntOrNull() ?: 0, f.getOrNull(10).orEmpty(),
+            when (f[0]) { "2" -> "toll"; "3" -> "unpaved"; "4" -> "number"; else -> "" }, f.getOrNull(11).orEmpty(), f.getOrNull(12).orEmpty())
     }
 
     /** The limits on the rest of this route that the vehicle is over and that are not only for through traffic. */
@@ -417,6 +430,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeRules(handle: Long, minute: Int, day: Int): Array<String>
     private external fun nativeCorrectLimit(handle: Long, mph: Int): String?
     private external fun nativeDifferences(handle: Long): Array<String>
+    private external fun nativeDifferencesAhead(handle: Long): Array<String>
+    private external fun nativeCompareRoads(handle: Long, at: DoubleArray, texts: Array<String>, asked: Int)
     private external fun nativeSetIncidents(handle: Long, laid: DoubleArray)
     private external fun nativeSetDelays(handle: Long, theirs: DoubleArray, starts: IntArray, ends: IntArray, delays: DoubleArray, total: Double, along: Double)
     private external fun nativeRouteMarkers(handle: Long): DoubleArray
