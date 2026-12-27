@@ -30,8 +30,16 @@ struct LaneStretch {
   LaneHint lanes;
 };
 
+// Something else a provider says of a stretch of our route.
+struct FactStretch {
+  double fromM = 0, toM = 0;
+  // Covered: it has answered for this stretch, so what it does not mention is not there. Number: a road number, in `value`.
+  enum class Kind { Covered, Toll, Unpaved, Number } kind = Kind::Covered;
+  std::string value;
+};
+
 struct Difference {
-  enum class Kind { Limit, Lanes } kind = Kind::Limit;
+  enum class Kind { Limit, Lanes, Toll, Unpaved, Number } kind = Kind::Limit;
   double fromM = 0, toM = 0;     // along the route it was found on
   std::vector<LatLon> points;    // the road, the way it was driven
   double headingDeg = 0;
@@ -42,6 +50,7 @@ struct Difference {
   std::string mapLanes;          // the same, "left|through"; "": nothing
   int theirMph = 0;              // what the provider says
   std::string theirLanes;
+  std::string mapSays, theirSays;  // the kinds from Toll on, in words
   // How much it matters: 0 the limits differ, 1 the lanes differ, 2 our map has no limit, 3 no lanes.
   int rank = 0;
 };
@@ -65,5 +74,10 @@ void useAnswers(const Route& route, Guidance& g, const std::vector<Answer>& answ
 // driver has answered, and returns where our map said something else.
 std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::vector<LimitStretch>& limits,
                                     const std::vector<LaneStretch>& lanes);
+
+// Where a provider and our map disagree about tolls, unpaved roads and road numbers. Changes nothing in the guidance. `toll`, `unpaved` and
+// `numbers`: whether it was asked about them, and answered.
+std::vector<Difference> roadDifferences(const Route& route, const Guidance& g, const RoutingCore& core, const std::vector<FactStretch>& facts,
+                                        bool toll, bool unpaved, bool numbers);
 
 }  // namespace dm

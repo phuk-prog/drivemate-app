@@ -21,6 +21,8 @@ object RouteMarkers {
     const val LEVEL_CROSSING = 15
     const val SCHOOL = 16
     const val DANGER = 17
+    /** On the map and in the warning: two maps disagree. */
+    const val DIFFERS = 18
 
     private const val NAVY = 0xFF0B1B33.toInt()
     private const val AMBER = 0xFFF59E0B.toInt()
@@ -48,6 +50,7 @@ object RouteMarkers {
             LEVEL_CROSSING -> levelCrossing(canvas, p, brush.shape, size)
             SCHOOL -> school(canvas, p, brush.shape, size)
             DANGER -> danger(canvas, p, brush.shape, size)
+            DIFFERS -> differs(canvas, p, size)
             NEXT_ROAD -> plate(canvas, p, text, size, night)
         }
         canvas.restoreToCount(save)
@@ -105,6 +108,16 @@ object RouteMarkers {
             c.drawCircle(x * s, top * s, s * 0.055f, p.fill(NAVY))
             c.drawLine(x * s, (top + 0.09f) * s, x * s, s * 0.24f, p.line(NAVY, s * 0.09f))
         }
+    }
+
+    // A violet round with "not equal" in it: no road sign looks like it.
+    private fun differs(c: Canvas, p: Paint, s: Float) {
+        c.drawCircle(0f, 0f, s * 0.5f, p.fill(Color.WHITE))
+        c.drawCircle(0f, 0f, s * 0.44f, p.fill(0xFF7C3AED.toInt()))
+        p.line(Color.WHITE, s * 0.09f)
+        c.drawLine(-s * 0.2f, -s * 0.1f, s * 0.2f, -s * 0.1f, p)
+        c.drawLine(-s * 0.2f, s * 0.1f, s * 0.2f, s * 0.1f, p)
+        c.drawLine(s * 0.13f, -s * 0.26f, -s * 0.13f, s * 0.26f, p)
     }
 
     // The sign for any other danger.

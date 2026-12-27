@@ -1,6 +1,9 @@
 #include "dm/provider.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <unordered_map>
+#include <cctype>
 #include <cmath>
 
 #include "dm/traffic.hpp"
@@ -239,6 +242,88 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
     else g.passes.insert(std::upper_bound(g.passes.begin(), g.passes.end(), p, [](const LanePass& a, const LanePass& b) { return a.atM < b.atM; }), p);
   }
   std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.toM < b.toM; });
+  return out;
+}
+
+namespace {
+// "A62", "M6 Toll" and "A1(M)" as they are on signs, without what the maps write differently; "" when it is no road number.
+std::string roadNumber(std::string s) {
+  if (const size_t semi = s.find(';'); semi != std::string::npos) s.resize(semi);
+  std::string out;
+  for (const char c : s) {
+    if (c == ' ') continue;
+    out += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+  }
+  if (out.size() < 2 || out.size() > 9 || (out[0] != 'A' && out[0] != 'B' && out[0] != 'M') || !std::isdigit(static_cast<unsigned char>(out[1]))) return "";
+  return out;
+}
+}  // namespace
+
+std::vector<Difference> roadDifferences(const Route& route, const Guidance& g, const RoutingCore& core, const std::vector<FactStretch>& facts,
+                                        bool toll, bool unpaved, bool numbers) {
+  std::vector<Difference> out;
+  if (route.points.size() < 2 || g.pieces.empty()) return out;
+  std::vector<int64_t> ways = route.ways;
+  std::sort(ways.begin(), ways.end());
+  ways.erase(std::unique(ways.begin(), ways.end()), ways.end());
+  std::unordered_map<int64_t, int> flags;  // as in RoutingCore: 2 toll, 8 unpaved
+  core.piecesOf(ways, [&](int32_t piece, int64_t way) {
+    RoutingCore::SegmentInfo s;
+    if (!flags.count(way) && core.segment(piece, &s)) flags[way] = s.avoid;
+  });
+  const auto says = [&](FactStretch::Kind k, double m) -> const FactStretch* {
+    for (const FactStretch& f : facts)
+      if (f.kind == k && f.fromM <= m && m <= f.toM) return &f;
+    return nullptr;
+  };
+  // One kind at a time: neighbouring pieces that differ the same way are one difference.
+  const auto look = [&](Difference::Kind kind, double leastM, int rank, const auto& both) {
+    double from = 0, to = -1;
+    std::string ours, theirs;
+    const auto finish = [&] {
+      if (to - from >= leastM) {
+        Difference d = place(route, g, from + 20.0, to - 20.0);
+        d.kind = kind;
+        d.mapSays = ours;
+        d.theirSays = theirs;
+        d.rank = rank;
+        out.push_back(std::move(d));
+      }
+      from = 0, to = -1;
+    };
+    for (size_t i = 0; i < g.pieces.size(); ++i) {
+      const double mid = (g.pointAtM[i] + g.pointAtM[i + 1]) / 2;
+      std::string a, b;
+      const bool differs = says(FactStretch::Kind::Covered, mid) && both(i, mid, &a, &b) && a != b;
+      if (!differs || to < 0 || a != ours || b != theirs) finish();
+      if (!differs) continue;
+      if (to < 0) from = g.pointAtM[i], ours = a, theirs = b;
+      to = g.pointAtM[i + 1];
+    }
+    finish();
+  };
+  const auto flag = [&](int bit, FactStretch::Kind k, const char* yes, const char* no) {
+    return [&, bit, k, yes, no](size_t i, double mid, std::string* a, std::string* b) {
+      const auto f = flags.find(route.ways[i]);
+      if (f == flags.end()) return false;
+      *a = f->second & bit ? yes : no;
+      *b = says(k, mid) ? yes : no;
+      return true;
+    };
+  };
+  // Where one of them begins a stretch a little sooner than the other is no news.
+  if (toll) look(Difference::Kind::Toll, 200.0, 1, flag(2, FactStretch::Kind::Toll, "Toll road", "No toll"));
+  if (unpaved) look(Difference::Kind::Unpaved, 150.0, 2, flag(8, FactStretch::Kind::Unpaved, "Unpaved road", "Paved road"));
+  if (numbers)
+    look(Difference::Kind::Number, 400.0, 3, [&](size_t i, double mid, std::string* a, std::string* b) {
+      const FactStretch* f = says(FactStretch::Kind::Number, mid);
+      if (!f) return false;  // it may only have no picture for it
+      *a = roadNumber(g.pieces[i].ref);
+      *b = roadNumber(f->value);
+      if (b->empty()) return false;
+      if (a->empty()) *a = "No number";
+      return true;
+    });
   return out;
 }
 

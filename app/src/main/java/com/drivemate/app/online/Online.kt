@@ -30,9 +30,13 @@ data class TrafficResult(
 class OnlineIncident(val points: DoubleArray, val category: Int, val delayS: Double)
 
 /** Speed limits (in mph) and lanes along a route, from a provider: pieces between two of its [points] (lat, lon, ...). */
-class RoadFacts(val points: DoubleArray, val limits: List<Piece>, val lanes: List<Piece>) {
+class RoadFacts(
+    val points: DoubleArray, val limits: List<Piece>, val lanes: List<Piece>,
+    /** What else it says, each with its [Piece.kind]; [asked]: about what it was asked and has answered (1 tolls, 2 unpaved, 4 road numbers). */
+    val roads: List<Piece> = emptyList(), val asked: Int = 0,
+) {
     /** [lanes]: "left|through;right*right", left to right; on the lanes to use, * and the arrow to follow. */
-    class Piece(val start: Int, val end: Int, val mph: Int = 0, val lanes: String = "")
+    class Piece(val start: Int, val end: Int, val mph: Int = 0, val lanes: String = "", /** The engine's FactStretch::Kind: 1 toll, 2 unpaved, 3 a number, in [text]. */ val kind: Int = 0, val text: String = "")
 }
 
 /** EV charging points free now. */
@@ -129,6 +133,26 @@ class Online(
      * Speed limits and lanes along our route; null when there is no answer (ask again later). Empty when this
      * key does not give them.
      */
+    /** Tolls, unpaved roads and road numbers along our route, only to hold against our map; null when there is no answer. */
+    fun roadsToCompare(latLon: DoubleArray): RoadFacts? {
+        val key = tomtomKey().trim()
+        val t = tomtom()?.takeIf { canTraffic } ?: return null
+        // The numbers are the part that a key may not give: then the rest without them.
+        for (want in listOf(listOf("toll", "unpaved", "roadShields"), listOf("toll", "unpaved"))) {
+            if (lacking("$key ${want.last()}")) continue
+            try {
+                return use.ask(KeyUse.Service.Facts) { t.roadFacts(latLon, want) }
+            } catch (e: Http.Refused) {
+                if (e.code != 400 && e.code != 403) return null
+                lacks["$key ${want.last()}"] = System.currentTimeMillis() + LACKS_MS
+                use.forgetRefusals(KeyUse.Service.Facts)
+            } catch (_: Exception) {
+                return null
+            }
+        }
+        return null
+    }
+
     fun roadFacts(latLon: DoubleArray): RoadFacts? {
         val key = tomtomKey().trim()
         val t = tomtom()?.takeIf { canTraffic } ?: return null

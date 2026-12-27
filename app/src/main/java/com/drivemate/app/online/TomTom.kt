@@ -112,7 +112,8 @@ class TomTom(private val key: String, private val base: String = "https://api.to
 
     /** Speed limits and lanes along our own route, asked for the same way. [want]: speedLimit, lanes. */
     fun roadFacts(latLon: DoubleArray, want: List<String>): RoadFacts =
-        parseRoadFacts(alongRoute(latLon, "&traffic=false" + want.joinToString("") { "&sectionType=$it" } + "&instructionsType=text&language=en-GB"))
+        parseRoadFacts(alongRoute(latLon, "&traffic=false" + want.joinToString("") { "&sectionType=$it" } + "&instructionsType=text&language=en-GB"),
+            (if ("toll" in want) 1 else 0) or (if ("unpaved" in want) 2 else 0) or (if ("roadShields" in want) 4 else 0))
 
     private fun alongRoute(latLon: DoubleArray, extra: String): JSONObject {
         val n = latLon.size / 2
@@ -148,11 +149,12 @@ class TomTom(private val key: String, private val base: String = "https://api.to
         return points.toDoubleArray()
     }
 
-    internal fun parseRoadFacts(j: JSONObject): RoadFacts {
+    internal fun parseRoadFacts(j: JSONObject, asked: Int = 0): RoadFacts {
         val route = j.getJSONArray("routes").getJSONObject(0)
         val points = points(route)
         val limits = mutableListOf<RoadFacts.Piece>()
         val lanes = mutableListOf<RoadFacts.Piece>()
+        val roads = mutableListOf<RoadFacts.Piece>()
         val secs = route.optJSONArray("sections") ?: JSONArray()
         for (i in 0 until secs.length()) {
             val s = secs.getJSONObject(i)
@@ -163,6 +165,13 @@ class TomTom(private val key: String, private val base: String = "https://api.to
                 // TomTom's figures are km/h; UK limits are mph.
                 "SPEED_LIMIT" -> TrafficLayer.ukLimit(s.optDouble("maxSpeedLimitInKmh", 0.0)).takeIf { it > 0 }
                     ?.let { limits += RoadFacts.Piece(a, b, mph = it) }
+                "TOLL" -> roads += RoadFacts.Piece(a, b, kind = 1)
+                "UNPAVED" -> roads += RoadFacts.Piece(a, b, kind = 2)
+                "ROAD_SHIELDS" -> s.optJSONArray("roadShieldReferences")?.let { r ->
+                    // Of several the first: the number on the signs of the road itself.
+                    (0 until r.length()).firstNotNullOfOrNull { r.optJSONObject(it)?.optString("shieldContent")?.takeIf { t -> t.isNotBlank() } }
+                        ?.let { roads += RoadFacts.Piece(a, b, kind = 3, text = it.take(12)) }
+                }
                 "LANES" -> {
                     val l = s.optJSONArray("lanes") ?: continue
                     lanes += RoadFacts.Piece(a, b, lanes = (0 until l.length()).joinToString("|") { k ->
@@ -175,7 +184,7 @@ class TomTom(private val key: String, private val base: String = "https://api.to
                 }
             }
         }
-        return RoadFacts(points, limits, lanes)
+        return RoadFacts(points, limits, lanes, roads, asked)
     }
 
     internal fun parseTraffic(j: JSONObject): TrafficResult {

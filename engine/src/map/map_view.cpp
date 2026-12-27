@@ -29,8 +29,9 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kBuildingZoom = 15.7, kBuildingReachM = 900.0;
 // Slow, stopped, closed. A closed road is striped white as well, so that nobody has to tell two reds apart.
-constexpr int kLevels = 3;
-constexpr int kClosed = 2;
+// Last, where a provider's map says something else than ours: under the others.
+constexpr int kLevels = 4;
+constexpr int kClosed = 2, kDiffers = 3;
 constexpr int kHalo = 48;  // corners of the car's halo
 constexpr double kCarDp = 21, kHaloDp = 1.75 * kCarDp;  // half its length, and the halo's radius
 constexpr double kRouteUnits = 16777216.0;  // route coordinates: Mercator x 2^24, from the route's origin
@@ -1249,9 +1250,10 @@ struct MapView::Impl {
       drawChevrons(cam, look, ox, oy, prog, fillPx);
     }
     // Traffic: the route's own line, recoloured where slow; the part driven stays grey.
-    for (int k = 0; k < kLevels; ++k) {
+    for (int n = 0; n < kLevels; ++n) {
+      const int k = (n + kDiffers) % kLevels;
       if (!trafficCount[k] || !routeCount) continue;
-      drawLine(cam, trafficVao[k], trafficCount[k], ox, oy, prog, fillPx, look.troubleEdge, k == 0 ? look.slow : look.stopped,
+      drawLine(cam, trafficVao[k], trafficCount[k], ox, oy, prog, fillPx, look.troubleEdge, k == kDiffers ? rgb(isDay(th) ? 0x7C3AED : 0xA78BFA) : k == 0 ? look.slow : look.stopped,
                look.passedEdge, look.passed, k == kClosed);
     }
     drawDeck(cam, th);

@@ -96,6 +96,11 @@ list so each charger can show what is free.
 Google and Mapbox keys (can be added the same way if wanted); community reports
 (needs a DriveMate server, after v1).
 
+## Where TomTom's map differs from ours
+On a drive with a TomTom key, once for each route: speed limits and lanes (`useProvider`), and tolls, unpaved roads and road numbers (`roadDifferences`, one request more). Every stretch where the two disagree is violet on the route with a round violet sign, comes up as a warning, and is listed under the arrival bar. After the drive the driver says which is right, for the roads really driven. For limits and lanes TomTom's is the one in use; the rest is only compared.
+
+**Not compared: cameras.** TomTom's speed and red-light cameras are not part of an ordinary key: access is by request to its sales team (docs.tomtom.com, "Horizon safety locations", read 27 Dec 2026). Nor does it give bumps, crossings, fords and the like in the routing answer.
+
 ## Satellite pictures and shared reports
 - **Satellite pictures** (`map/Pictures.kt`, `MapView::setPictures`): TomTom's satellite squares with the driver's key, off until turned on, on the phone's map only and never on a drive. Nothing is kept on the phone.
 - **Shared reports** (`online/SharedReports.kt`, `server/reports/`): off, and there is no server until an address is put in Settings. How to set one up, and what to settle first: `server/reports/README.md`.

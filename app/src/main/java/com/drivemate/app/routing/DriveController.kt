@@ -41,6 +41,8 @@ class DriveController(
         /** Weather to know about on the rest of the way, the nearest first. */
         val weather: List<com.drivemate.app.online.Weather.Warning> = emptyList(),
         val state: Navigation.State? = null,
+        /** Where TomTom's map says something else than ours, all along this route. */
+        val differs: List<Navigation.Ahead> = emptyList(),
         val plannedS: Double = 0.0,
         val actualS: Double? = null,
         val routeChanged: Boolean = false,
@@ -101,6 +103,7 @@ class DriveController(
     /** A new route is on: to the map, and a word if it goes through a limit that this vehicle is over (there was no other way). */
     private fun newRoute() {
         routeNo++
+        differs = emptyList()
         onRoute(navigation.routePoints(), navigation.routeMarkers(), navigation.routeLanes())
         val over = navigation.limitsOver().firstOrNull()?.text
         limitText = over
@@ -256,8 +259,14 @@ class DriveController(
     fun setRoadFacts(on: DoubleArray, facts: com.drivemate.app.online.TrafficLayer.LaidFacts) {
         if (!on.contentEquals(navigation.routePoints())) return
         navigation.setProvider(facts)
-        _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes)
+        differs = navigation.differencesAhead()
+        onAhead(differs)
+        _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes, differs = differs)
     }
+
+    /** Where TomTom's map and ours disagree on the route now, for the map. */
+    var onAhead: (List<Navigation.Ahead>) -> Unit = {}
+    private var differs = emptyList<Navigation.Ahead>()
 
     /** Called with every place so far where the maps disagree, each time there is another. */
     var onDifferences: (List<Navigation.Difference>) -> Unit = {}
@@ -315,7 +324,7 @@ class DriveController(
             if (movingSince > 0) onArrived(com.drivemate.app.data.ArrivalLog.Drive(nowMs, plannedSeconds, took, plannedM, liveAtStart, !prev.routeChanged && !s.rerouted))
         }
         _ui.value = Ui(
-            state = s,
+            state = s, differs = differs,
             plannedS = plannedSeconds,
             actualS = prev.actualS ?: if (s.arrived) (android.os.SystemClock.elapsedRealtime() - startMs) / 1000.0 else null,
             routeChanged = prev.routeChanged || s.rerouted,

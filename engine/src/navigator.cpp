@@ -266,6 +266,12 @@ void Navigator::setProvider(const std::vector<LimitStretch>& limits, const std::
   matcher_->setTiming(guidance_.pointAtM, etaElapsedS_);
 }
 
+void Navigator::compareRoads(const std::vector<FactStretch>& facts, bool toll, bool unpaved, bool numbers) {
+  if (route_.points.empty()) return;
+  for (Difference& d : roadDifferences(route_, guidance_, core_, facts, toll, unpaved, numbers)) ahead_.push_back(std::move(d));
+  std::sort(ahead_.begin(), ahead_.end(), [](const Difference& a, const Difference& b) { return a.toM < b.toM; });
+}
+
 void Navigator::startWith(Route route, LatLon to) {
   to_ = to;
   arrived_ = false;
