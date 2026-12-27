@@ -26,6 +26,7 @@ import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLContext
 import javax.microedition.khronos.egl.EGLDisplay
+import javax.microedition.khronos.egl.EGLSurface
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.max
 
@@ -86,7 +87,7 @@ private class MapViews(context: Context, private val engine: MapEngine) {
     val gl = GLSurfaceView(context).apply {
         setEGLContextClientVersion(3)
         setEGLConfigChooser(MsaaConfigChooser())
-        setEGLContextFactory(TidyContext { engine.leave(renderer) })
+        setEGLContextFactory(TidyContext { engine.leave(renderer, it) })
         preserveEGLContextOnPause = true
         setRenderer(renderer)
         renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
@@ -128,19 +129,26 @@ private class MapViews(context: Context, private val engine: MapEngine) {
  * Before a drawing context goes, [last] runs in it, on its own thread, to take away what the map has there.
  * (By the time a screen says that it closes, its drawing thread has ended already.)
  */
-private class TidyContext(private val last: () -> Unit) : GLSurfaceView.EGLContextFactory {
-    override fun createContext(egl: EGL10, display: EGLDisplay, config: EGLConfig): EGLContext =
-        egl.also { android.util.Log.i("GLCOUNT", "createContext; GL threads now ${Thread.getAllStackTraces().keys.count { t -> t.name.startsWith("GLThread") }}") }.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, intArrayOf(0x3098 /* EGL_CONTEXT_CLIENT_VERSION */, 3, EGL10.EGL_NONE))
+private class TidyContext(private val last: (usable: Boolean) -> Unit) : GLSurfaceView.EGLContextFactory {
+    private var config: EGLConfig? = null
+
+    override fun createContext(egl: EGL10, display: EGLDisplay, config: EGLConfig): EGLContext {
+        this.config = config
+        return egl.eglCreateContext(display, config, EGL10.EGL_NO_CONTEXT, intArrayOf(0x3098 /* EGL_CONTEXT_CLIENT_VERSION */, 3, EGL10.EGL_NONE))
+    }
 
     override fun destroyContext(egl: EGL10, display: EGLDisplay, context: EGLContext) {
-        // Its window is gone by now; a context can be used without one (EGL_KHR_surfaceless_context).
-        android.util.Log.i("GLCOUNT", "destroyContext on ${Thread.currentThread().name}; extensions surfaceless: ${"surfaceless" in (egl.eglQueryString(display, EGL10.EGL_EXTENSIONS) ?: "")}")
-        if (egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, context)) {
-            last()
-            egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
+        // Its window is gone by now. Many phones can use a context without one (EGL_KHR_surfaceless_context); for the others, one dot nobody sees.
+        var dot: EGLSurface = EGL10.EGL_NO_SURFACE
+        var usable = egl.eglMakeCurrent(display, dot, dot, context)
+        if (!usable) {
+            dot = config?.let { egl.eglCreatePbufferSurface(display, it, intArrayOf(EGL10.EGL_WIDTH, 1, EGL10.EGL_HEIGHT, 1, EGL10.EGL_NONE)) } ?: EGL10.EGL_NO_SURFACE
+            usable = dot != EGL10.EGL_NO_SURFACE && egl.eglMakeCurrent(display, dot, dot, context)
         }
-        else android.util.Log.i("GLCOUNT", "refused: 0x${Integer.toHexString(egl.eglGetError())}")
-        android.util.Log.i("GLCOUNT", "destroyed: ${egl.eglDestroyContext(display, context)}")
+        last(usable)
+        egl.eglMakeCurrent(display, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT)
+        if (dot != EGL10.EGL_NO_SURFACE) egl.eglDestroySurface(display, dot)
+        egl.eglDestroyContext(display, context)
     }
 }
 
@@ -290,8 +298,9 @@ object Tidying {
 private class MsaaConfigChooser : GLSurfaceView.EGLConfigChooser {
     override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
         // Depth is for buildings with their height: a phone without it does without them.
-        for (depth in intArrayOf(16, 0)) for (samples in intArrayOf(4, 0)) {
+        for (depth in intArrayOf(16, 0)) for (samples in intArrayOf(4, 0)) for (kinds in intArrayOf(EGL10.EGL_WINDOW_BIT or EGL10.EGL_PBUFFER_BIT, EGL10.EGL_WINDOW_BIT)) {
             val attrs = intArrayOf(
+                EGL10.EGL_SURFACE_TYPE, kinds,
                 EGL10.EGL_RED_SIZE, 8, EGL10.EGL_GREEN_SIZE, 8, EGL10.EGL_BLUE_SIZE, 8,
                 EGL10.EGL_STENCIL_SIZE, 8, EGL10.EGL_DEPTH_SIZE, depth, EGL10.EGL_RENDERABLE_TYPE, 0x40, // EGL_OPENGL_ES3_BIT_KHR
                 EGL10.EGL_SAMPLE_BUFFERS, if (samples > 0) 1 else 0, EGL10.EGL_SAMPLES, samples,
