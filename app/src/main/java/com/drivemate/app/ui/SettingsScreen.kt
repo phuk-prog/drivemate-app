@@ -91,9 +91,9 @@ internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
         "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
     add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough", "Home and Work" to "places address recent saved favourites favorites")
-    add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "Faster ways" to "reroute rerouting traffic offer save minutes", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
+    add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "New routes" to "reroute rerouting wrong turn automatic manual ask", "Faster ways" to "traffic offer save minutes", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
         "Free traffic news: London" to "tfl crash closure", "Saved addresses" to "house number pin", "Average speed" to "section camera", "Arrival times" to "eta learn pace")
-    add(SettingsPart.Voice, false, "Spoken directions" to "voice mute all brief speech guidance quiet talk alerts only warnings", "How loud" to "volume louder softer quieter voice", "Too fast" to "speeding warning threshold over limit chime", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
+    add(SettingsPart.Voice, false, "Spoken directions" to "voice mute all brief speech guidance quiet talk alerts only warnings", "Whose voice" to "speaker accent voice pack choice male female", "Warnings to leave out" to "alerts traffic jam queue crash roadworks speed bump lower limit", "How loud" to "volume louder softer quieter voice", "Too fast" to "speeding warning threshold over limit chime", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
     add(SettingsPart.Voice, true, "Say very sharp bends" to "hairpin corner curve", "Weather on the way" to "ice snow wind rain fog forecast", "Remind me to take a break" to "rest tired sleepy pause two hours", "During a phone call" to "call vibrate silent")
     add(SettingsPart.Car, false, "Navigation voice output" to "speaker bluetooth android auto handset hands-free sound audio car directions test hear", "Music" to "podcast pause spotify buttons quieter duck")
     add(SettingsPart.Car, true, "Wait before speaking" to "delay cut off first word lead", "When it is not connected" to "fallback disconnect", "Where you park" to "parking car find remember bluetooth", "Ask when this car connects" to "start open automatically bluetooth", "Dashcam" to "video camera record film")
@@ -139,6 +139,8 @@ fun SettingsScreen(
     musicAllowed: Boolean = true,
     onAllowMusic: () -> Unit = {},
     onTrySound: () -> Unit = {},
+    /** The voices on this phone: Android's name and words for it. */
+    speakers: List<Pair<String, String>> = emptyList(),
     /** Which outputs can be used now, and where directions come out at this moment, in words. */
     canPlay: (Output) -> Boolean = { true }, playsAt: () -> String = { "" },
     /** Turn on or off that this car asks to open DriveMate; may have to ask Android first. */
@@ -245,9 +247,14 @@ fun SettingsScreen(
                             Choice(com.drivemate.app.data.RouteGoal.entries.map { it to it.label }, v.goal) { x -> onChange { it.copy(goal = x) } }
                             Text("The shortest and the thriftiest are looked for road by road, among ways that take no more than two fifths longer, and ten minutes. The fuel is worked out from speed, bends, hills and the kind of vehicle: an estimate to choose by, not litres. For a very long trip it can be too much to look at: then you get the quickest, and it says so.", color = c.textMuted, fontSize = 13.sp)
                         }
-                        Section("Faster ways") {
-                            Choice(listOf(3 to "Offer one that saves 3 minutes", 5 to "Offer one that saves 5 minutes", 10 to "Offer one that saves 10 minutes", 0 to "Only round a closed road"), v.fasterFromMin) { x -> onChange { it.copy(fasterFromMin = x) } }
-                            Text("Needs live traffic. On a long trip it has to save 5% as well. You are always asked first. After a wrong turn there is a new route at once.", color = c.textMuted, fontSize = 13.sp)
+                        Section("New routes") {
+                            Choice(com.drivemate.app.data.Rerouting.entries.map { it to it.label }, v.rerouting) { x -> onChange { it.copy(rerouting = x) } }
+                            Text(if (v.rerouting == com.drivemate.app.data.Rerouting.Manual) "After a wrong turn you press New route from here, or go back to the route yourself. Only a way round a closed road is offered."
+                                else "After a wrong turn there is a new route at once.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        if (v.rerouting != com.drivemate.app.data.Rerouting.Manual) Section("Faster ways") {
+                            Choice(listOf(3 to "One that saves 3 minutes", 5 to "One that saves 5 minutes", 10 to "One that saves 10 minutes", 0 to "Only round a closed road"), v.fasterFromMin) { x -> onChange { it.copy(fasterFromMin = x) } }
+                            Text("Needs live traffic. On a long trip it has to save 5% as well. Above you choose whether it is taken or offered.", color = c.textMuted, fontSize = 13.sp)
                         }
                         EvSection(v.ev) { x -> onChange { it.copy(ev = x) } }
                         Section("Live traffic keys") {
@@ -318,6 +325,15 @@ fun SettingsScreen(
                         Choice(listOf(100 to "Full", 70 to "Softer", 40 to "Softest"), v.voiceVolume) { x -> onChange { it.copy(voiceVolume = x) } }
                         Text("Full is as loud as the phone or the car is turned up.", color = c.textMuted, fontSize = 13.sp)
                         TextButton(onClick = onTrySound) { Text("Hear how loud it is", color = c.route) }
+                    }
+                    if (speakers.size > 1) Section("Whose voice", Glyph.Person, Brand.EmeraldDeep) {
+                        Choice(listOf("" to "The phone's own choice") + speakers, v.speaker) { x -> onChange { it.copy(speaker = x) } }
+                        Text("The English voices on this phone. More of them are in Android's settings, under Text-to-speech.", color = c.textMuted, fontSize = 13.sp)
+                        TextButton(onClick = onTrySound) { Text("Hear it", color = c.route) }
+                    }
+                    Section("Warnings to leave out", Glyph.Alert, Brand.Coral) {
+                        for (a in com.drivemate.app.data.Alert.entries) Toggle(a.label, a !in v.quiet) { on -> onChange { it.copy(quiet = if (on) it.quiet - a else it.quiet + a) } }
+                        Text("What is off is neither said nor shown. Closed roads always are.", color = c.textMuted, fontSize = 13.sp)
                     }
                     Section("Too fast", Glyph.Screen, Brand.Coral) {
                         Choice(com.drivemate.app.data.SpeedWarning.entries.map { it to it.label }, v.speedWarning) { x -> onChange { it.copy(speedWarning = x) } }
@@ -590,6 +606,20 @@ private fun Toggle(label: String, on: Boolean, onToggle: (Boolean) -> Unit) {
         Text(label, color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
         DmSwitch(on, onToggle)
     }
+}
+
+/** What is worth changing in the middle of a drive: big, few, and one tap each. */
+@Composable
+internal fun QuickSettings(v: Settings.Values, onChange: ((Settings.Values) -> Settings.Values) -> Unit) = Column {
+    val c = LocalDmColors.current
+    Text("What is said", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Choice(listOf(0 to "All", 1 to "Brief", 3 to "Alerts only", 2 to "Mute"), if (!v.voice) 2 else if (v.alertsOnly) 3 else if (v.brief) 1 else 0) { x ->
+        onChange { if (x == 2) it.copy(voice = false) else it.copy(voice = true, brief = x == 1, alertsOnly = x == 3) }
+    }
+    Text("How the map lies", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Choice(com.drivemate.app.data.MapView.entries.map { it to it.label }, v.mapView) { x -> onChange { it.copy(mapView = x) } }
+    Toggle("Speed camera warnings", v.cameraWarnings) { on -> onChange { it.copy(cameraWarnings = on) } }
+    Toggle("Show what is playing", v.musicStrip) { on -> onChange { it.copy(musicStrip = on) } }
 }
 
 /** The switch on every screen. [onToggle] null: the row it is in is what is pressed. */

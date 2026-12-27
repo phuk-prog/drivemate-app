@@ -28,7 +28,8 @@ class SharedHazards(context: Context, private val now: () -> Long = System::curr
     }
 
     enum class Kind(val words: String, val hours: Int) {
-        Flood("Flood", 24), Object("Something on the road", 3), Crash("Crash", 3), Closed("Road closed", 24), Ice("Ice", 8), Pothole("Pothole", 30 * 24), Other("Hazard", 6);
+        Flood("Flood", 24), Object("Something on the road", 3), Crash("Crash", 3), Closed("Road closed", 24), Ice("Ice", 8), Pothole("Pothole", 30 * 24),
+        Traffic("Traffic", 1), Police("Police", 1), Weather("Bad weather", 3), Lane("Blocked lane", 6), Other("Hazard", 6);
 
         companion object { fun of(words: String): Kind = entries.firstOrNull { it.words.equals(words.trim(), ignoreCase = true) } ?: Other }
     }

@@ -102,6 +102,10 @@ class Voice(
     @Volatile var alertsOnly = false
     /** From when on a speed is too fast. */
     @Volatile var speedWarning = com.drivemate.app.data.SpeedWarning.AtLimit
+    /** Warnings the driver does not want said. */
+    @Volatile var quiet = emptySet<com.drivemate.app.data.Alert>()
+    /** After a wrong turn there is a new route by itself. */
+    @Volatile var autoReroute = true
     /** 0 to 1, of the phone's own volume for directions. */
     @Volatile var volume = 1f
 
@@ -161,6 +165,32 @@ class Voice(
 
     private fun outputs(): List<AudioDeviceInfo> = runCatching { audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.toList() }.getOrNull().orEmpty()
 
+    /** Which of the phone's voices speaks, by Android's name for it; "": Android's choice for British English. */
+    var speaker = ""
+        set(value) {
+            if (field == value) return
+            field = value
+            onMain { if (ready && !closed) useSpeaker() }
+        }
+
+    private fun useSpeaker() {
+        val v = if (speaker.isEmpty()) null else runCatching { tts.voices?.firstOrNull { it.name == speaker } }.getOrNull()
+        if (v != null) tts.voice = v else tts.language = Locale.UK
+    }
+
+    /** The English voices that are on the phone and need no signal, British ones first: Android's name, and words for the driver. */
+    fun speakers(): List<Pair<String, String>> {
+        if (!ready || closed) return emptyList()
+        val all = runCatching { tts.voices?.toList() }.getOrNull().orEmpty()
+            .filter { it.locale.language == "en" && !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
+            .sortedWith(compareBy({ it.locale.country != "GB" }, { it.locale.displayCountry }, { it.name }))
+        val count = HashMap<String, Int>()
+        return all.map { v ->
+            val land = v.locale.displayCountry.ifBlank { "English" }
+            v.name to "$land ${count.merge(land, 1, Int::plus)}"
+        }
+    }
+
     var muted = false
         set(value) {
             field = value
@@ -171,7 +201,7 @@ class Voice(
         if (status != TextToSpeech.SUCCESS) return
         main.post {
             if (closed) return@post
-            tts.language = Locale.UK
+            useSpeaker()
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     main.post { current?.let { if (it.id == utteranceId && made == null) fate?.invoke(it.text, Fate.Started) } }

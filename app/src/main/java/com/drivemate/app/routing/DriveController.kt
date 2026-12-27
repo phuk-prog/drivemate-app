@@ -115,6 +115,12 @@ class DriveController(
     /** A direction holds until its turn is behind the car; a notice for as long as the route it was for. */
     private fun speak(line: String, cue: Navigation.Cue?) {
         if (voice.alertsOnly && cue?.warning != true) return
+        // Left out one by one. What cannot be told from its words is live trouble; a closed road is always said.
+        if (cue?.warning == true) {
+            val lower = line.startsWith("Speed limit ")
+            val other = lower || line.startsWith("Speed camera") || line.startsWith("Average speed cameras") || line.startsWith("Very sharp") || line.startsWith("Road closed")
+            if (lower && com.drivemate.app.data.Alert.LowerLimit in voice.quiet || !other && com.drivemate.app.data.Alert.Trouble in voice.quiet) return
+        }
         val mine = routeNo
         val until = cue?.untilM?.takeIf { cue.step >= 0 && it >= 0 }
         val urgent = line.startsWith("Speed camera") || line.startsWith("Average speed cameras") || line.startsWith("Road closed")
@@ -139,6 +145,9 @@ class DriveController(
         val mins = f.savesS?.let { (it / 60).toInt() } ?: 0
         voice.say(if (f.closed) "The road is closed ahead. There is a way round." else "There is a faster way. It saves about $mins minutes.")
     }
+
+    /** A faster way is taken without asking: none is looked for again for a while. */
+    fun taken(nowMs: Long) { askedAt = nowMs }
 
     /** Where the car was last known to be, for planning from there. */
     val place: GpsFilter.Estimate? get() = last
@@ -244,6 +253,7 @@ class DriveController(
     private var differences = 0
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var wasOver = false
+    private var offSaid = false
     private var overSince = -1.0
     private var movingSince = 0L
     private var learned = false
@@ -259,7 +269,10 @@ class DriveController(
         navigation.setConditions(if (trafficAt == 0L) now else com.drivemate.app.engine.TripConditions.quiet(pace))
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
         navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras, voice.brief && !voice.alertsOnly)
+        navigation.setAutoReroute(voice.autoReroute)
         val s = navigation.update(e)
+        if (s.offRoute && !offSaid && !voice.autoReroute) voice.say("You are off the route. Tap for a new one.")
+        offSaid = s.offRoute
         if (s.rerouted) {
             voice.cancel() // what was still to be said was for the old route
             trafficAt = 0L // so was the traffic

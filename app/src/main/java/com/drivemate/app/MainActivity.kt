@@ -352,8 +352,8 @@ class MainActivity : ComponentActivity() {
                 if ((screen == Screen.Home || screen == Screen.Walk) && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
             DriveMateTheme(choice = v.theme, daylight = daylight, black = v.blackNight, sunny = v.sunTheme && sunny) {
-                val show = remember(v.showSpeed, v.showLimit, v.mapView) {
-                    com.drivemate.app.ui.DriveShow(v.showSpeed, v.showLimit, v.mapView == com.drivemate.app.data.MapView.North) {
+                val show = remember(v.showSpeed, v.showLimit, v.mapView, v.alertsOnly, v.quiet, v.rerouting) {
+                    com.drivemate.app.ui.DriveShow(v.showSpeed, v.showLimit, v.mapView == com.drivemate.app.data.MapView.North, v.alertsOnly, v.quiet, v.rerouting == com.drivemate.app.data.Rerouting.Manual) {
                         if (!app.phoneMap.moved.value) settings.update { it.copy(mapView = it.mapView.next) }
                     }
                 }
@@ -413,7 +413,8 @@ class MainActivity : ComponentActivity() {
                     }
                     androidx.compose.runtime.CompositionLocalProvider(com.drivemate.app.ui.LocalDriveShow provides show) { DriveScreen(
                         ui, d.destinationName, System.currentTimeMillis(), app.phoneMap,
-                        voiceOn = v.voice, toggleVoice = { settings.update { it.copy(voice = !it.voice) } },
+                        // All directions, warnings only, nothing, and round again.
+                        voiceOn = v.voice, toggleVoice = { settings.update { if (!it.voice) it.copy(voice = true, alertsOnly = false) else if (it.alertsOnly) it.copy(voice = false) else it.copy(alertsOnly = true) } },
                         routePoints = d::routePoints,
                         searchStops = { text -> routing.searchStops(text, ui.state?.snappedLat, ui.state?.snappedLon) },
                         onAddStop = { r -> d.addStop(SavedPlace(r.name, r.area, r.lat, r.lon)) },
@@ -442,6 +443,7 @@ class MainActivity : ComponentActivity() {
                                     Unit
                                 }),
                                 onStopTexts = app.texts::stop,
+                                quick = { com.drivemate.app.ui.QuickSettings(settings.values.collectAsState().value, settings::update) },
                             )
                         },
                         onBlock = app::blockAhead,
@@ -800,6 +802,7 @@ class MainActivity : ComponentActivity() {
                         testHighways = { k -> com.drivemate.app.online.NationalHighways(k).test() },
                         car = app.voice.car.collectAsState().value, musicAllowed = app.music.allowed(),
                         onAllowMusic = { runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
+                        speakers = remember(settingsPart) { app.voice.speakers() },
                         onTrySound = { app.voice.say("In ${Engine.spokenDistance(183.0)}, turn left onto the High Street", always = true) },
                         onBack = { goHome() },
                     )
