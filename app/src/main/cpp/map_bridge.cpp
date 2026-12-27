@@ -360,8 +360,12 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetCalm(JNIEnv
 // What the camera did in the last picture, in the order of MapEngine.CameraMode.
 JNIEXPORT jint JNICALL Java_com_drivemate_app_map_MapEngine_nativeMode(JNIEnv*, jclass, jlong h) { return holder(h)->mode; }
 
-JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeContextLost(JNIEnv*, jclass, jlong h) {
-  holder(h)->view.contextLost();
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeContextLost(JNIEnv*, jclass, jlong h, jlong who) {
+  holder(h)->view.contextLost(who);
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeLeave(JNIEnv*, jclass, jlong h, jlong who) {
+  holder(h)->view.leave(who);
 }
 
 // Draws a frame at time t (seconds, elapsedRealtime). keepClear: x0, y0, x1, y1, ...

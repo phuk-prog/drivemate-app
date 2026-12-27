@@ -362,6 +362,34 @@ struct MapView::Impl {
     const unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 3u);
     for (unsigned i = 0; i < n; ++i) workers.emplace_back([this] { loop(); });
   }
+  // Everything on the GPU, by name. A name means something in its own drawing context only.
+  struct Names {
+    std::vector<GLuint> vaos, buffers, programs;
+    void remove() {
+      for (const GLuint p : programs) glDeleteProgram(p);
+      glDeleteVertexArrays(static_cast<GLsizei>(vaos.size()), vaos.data());
+      glDeleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
+    }
+  };
+  int64_t owner = 0;                           // whose drawing context the names below belong to; 0: nobody told us
+  std::unordered_map<int64_t, Names> behind;   // what is still in the contexts of others, until they leave
+  Names names() const {
+    Names n;
+    for (const auto& [p, g] : gl) {
+      n.vaos.insert(n.vaos.end(), g.vao, g.vao + 3);
+      n.buffers.insert(n.buffers.end(), g.vbo, g.vbo + 3);
+      n.buffers.insert(n.buffers.end(), g.ibo, g.ibo + 3);
+    }
+    n.programs = {fill.id, line.id, route.id, haze.id, high.id, hill.id};
+    n.vaos.insert(n.vaos.end(), {quadVao, carVao, haloVao, chevVao, routeVao, altVao, arrowVao, deckVao, hillVao});
+    n.buffers.insert(n.buffers.end(), {quadVbo, carVbo, haloVbo, chevVbo, chevIbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo, deckVbo, deckIbo, hillVbo, hillIbo});
+    for (int k = 0; k < kLevels; ++k) {
+      n.vaos.insert(n.vaos.end(), {trafficVao[k], roadsVao[k]});
+      n.buffers.insert(n.buffers.end(), {trafficVbo[k], trafficIbo[k], roadsVbo[k], roadsIbo[k]});
+    }
+    return n;
+  }
+
   ~Impl() {
     {
       std::lock_guard<std::mutex> l(mutex);
@@ -369,20 +397,7 @@ struct MapView::Impl {
     }
     wake.notify_all();
     for (auto& w : workers) w.join();
-    if (glReady) {
-      for (auto& [p, g] : gl) freeGl(g);
-      glDeleteProgram(fill.id);
-      glDeleteProgram(line.id);
-      glDeleteProgram(route.id);
-      glDeleteProgram(haze.id);
-      glDeleteProgram(high.id);
-      GLuint vaos[] = {quadVao, carVao, haloVao, chevVao, routeVao, altVao, arrowVao, deckVao, trafficVao[0], trafficVao[1], trafficVao[2], roadsVao[0], roadsVao[1], roadsVao[2]};
-      glDeleteVertexArrays(static_cast<GLsizei>(std::size(vaos)), vaos);
-      GLuint bufs[] = {quadVbo, carVbo, haloVbo, chevVbo, chevIbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo, deckVbo, deckIbo,
-                       trafficVbo[0], trafficVbo[1], trafficVbo[2], trafficIbo[0], trafficIbo[1], trafficIbo[2],
-                       roadsVbo[0], roadsVbo[1], roadsVbo[2], roadsIbo[0], roadsIbo[1], roadsIbo[2]};
-      glDeleteBuffers(static_cast<GLsizei>(std::size(bufs)), bufs);
-    }
+    if (glReady) names().remove();
   }
 
   // ------------------------------------------------------------ loader
@@ -1543,8 +1558,24 @@ void MapView::setCar(bool visible, double lat, double lon, double heading) {
 
 bool MapView::render(const Camera& cam) { return d_->render(cam); }
 
-void MapView::contextLost() {
+void MapView::leave(int64_t who) {
   Impl& d = *d_;
+  if (d.glReady && d.owner == who) {
+    d.names().remove();
+    d.glReady = false;
+    contextLost();
+  } else if (const auto it = d.behind.find(who); it != d.behind.end()) {
+    it->second.remove();
+    d.behind.erase(it);
+  }
+}
+
+void MapView::contextLost(int64_t who) {
+  Impl& d = *d_;
+  // The one before still has everything in its own context, and lets it go when it leaves.
+  if (d.glReady && d.owner != 0 && who != 0 && d.owner != who) d.behind[d.owner] = d.names();
+  d.behind.erase(who);  // a new context of its own: the old one is gone, and all in it
+  d.owner = who;
   d.glReady = false;
   d.gl.clear();
   d.glBytes = 0;
