@@ -6,7 +6,7 @@ A UK driving navigation app, rebuilt from scratch. Everything runs offline on th
 - **Engine:** C++ that the app calls (and an iPhone version could reuse later). It handles GPS, routing, guidance and UK-style directions ("In 300 yards…").
 
 ## Test builds
-Test APKs are built by hand (`./gradlew :app:assemblePhone`); there are no automatic builds or tests on GitHub. A test APK installs next to the old DriveMate (`com.drivemate.app` vs `com.drivemate.android`), and every one has the same signature, so it installs over the previous one.
+Test APKs are built on GitHub when asked: Actions, **Build the app**, Run workflow. The APK is at the bottom of the finished run. It runs no tests and nothing starts by itself. By hand: `./gradlew :app:assemblePhone`. A test APK installs next to the old DriveMate (`com.drivemate.app` vs `com.drivemate.android`), and every one has the same signature, so it installs over the previous one.
 
 ## Build
 ```
