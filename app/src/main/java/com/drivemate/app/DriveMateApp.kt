@@ -643,6 +643,7 @@ class DriveMateApp : Application() {
     private fun battery(): Int = getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: -1
 
     /** The times said against the times it took. */
+    val contacts by lazy { com.drivemate.app.data.Contacts(this) }
     val arrivals by lazy { com.drivemate.app.data.ArrivalLog(this) }
 
     private var weatherJob: Job? = null

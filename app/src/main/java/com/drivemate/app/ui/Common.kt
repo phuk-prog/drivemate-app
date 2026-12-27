@@ -81,7 +81,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron, Sun, Moon, SunMoon, Screen, Car, Film }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron, Sun, Moon, SunMoon, Screen, Car, Film, Person }
 
 /** A moon in a box of side [w]. */
 private fun crescent(w: Float) = androidx.compose.ui.graphics.Path().apply {
@@ -258,6 +258,10 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
                 drawCircle(color, radius = w * 0.38f, center = Offset(w / 2, w / 2), style = st)
                 drawLine(color, Offset(w / 2, w / 2), Offset(w / 2, w * 0.27f), st.width, StrokeCap.Round)
                 drawLine(color, Offset(w / 2, w / 2), Offset(w * 0.67f, w * 0.6f), st.width, StrokeCap.Round)
+            }
+            Glyph.Person -> {
+                drawCircle(color, radius = w * 0.17f, center = Offset(w / 2, w * 0.3f), style = st)
+                drawArc(color, 180f, 180f, false, Offset(w * 0.18f, w * 0.58f), androidx.compose.ui.geometry.Size(w * 0.64f, w * 0.56f), style = st)
             }
             Glyph.Pin -> {
                 drawCircle(color, radius = w * 0.26f, center = Offset(w / 2, w * 0.38f), style = st)

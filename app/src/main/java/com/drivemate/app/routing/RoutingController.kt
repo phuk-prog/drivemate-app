@@ -328,6 +328,10 @@ class RoutingController(
         }.getOrNull()
     }
 
+    /** Where one of the phone's contacts lives, or null when the address is not on the map. Call off the main thread. */
+    fun locate(c: com.drivemate.app.data.Contact, online: com.drivemate.app.online.Online): SavedPlace? =
+        com.drivemate.app.data.Contacts.locate(c, { q, lat, lon -> search(q, lat, lon) }, online::search)
+
     /** Offline place search for a stop, near the car. Call off the main thread. */
     fun searchStops(text: String, nearLat: Double?, nearLon: Double?): List<Search.Result> =
         if (text.isBlank()) emptyList() else search(text, nearLat, nearLon).take(6)
