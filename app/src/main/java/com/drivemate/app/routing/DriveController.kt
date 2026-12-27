@@ -131,7 +131,7 @@ class DriveController(
 
     private val spotsSaid = mutableListOf<Pair<com.drivemate.app.data.Alert, Double>>()
 
-    /** A level crossing, a camera at traffic lights, a school when children are about: each said once, when nothing else is being said. */
+    /** A level crossing or a camera at traffic lights: said once, when nothing else is being said. Schools are only shown: there are too many to say. */
     private fun spots(s: Navigation.State, speedMps: Double) {
         if (!s.onRoute || s.offRoute || s.say.isNotEmpty()) return
         val reach = (speedMps * 15).coerceIn(150.0, 400.0)
@@ -139,17 +139,11 @@ class DriveController(
         if (s.stepIndex >= 0 && s.toStepM < 150.0) return
         val a = com.drivemate.app.data.Alert.LevelCrossing to s.nextLevelCrossingM
         val b = com.drivemate.app.data.Alert.RedLight to s.nextRedLightM
-        val school = com.drivemate.app.data.Alert.School to s.nextSchoolM
-        for ((kind, inM) in listOf(a, b, school)) {
+        for ((kind, inM) in listOf(a, b)) {
             if (inM < 40.0 || inM > reach || kind in voice.quiet) continue
-            if (kind == com.drivemate.app.data.Alert.School && !com.drivemate.app.data.schoolTime(java.time.LocalDateTime.now())) continue
             if (spotsSaid.any { it.first == kind && kotlin.math.abs(it.second - (s.alongM + inM)) < 60.0 }) continue
             spotsSaid += kind to s.alongM + inM
-            voice.say(when (kind) {
-                com.drivemate.app.data.Alert.LevelCrossing -> "Level crossing ahead"
-                com.drivemate.app.data.Alert.RedLight -> "Red-light camera ahead"
-                else -> "School ahead"
-            })
+            voice.say(if (kind == com.drivemate.app.data.Alert.LevelCrossing) "Level crossing ahead" else "Red-light camera ahead")
             return
         }
     }
