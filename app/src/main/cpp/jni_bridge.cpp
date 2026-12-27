@@ -1056,6 +1056,10 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(
   holder(navH)->nav.setCameraWarnings(cameras);
 }
 
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetAutoReroute(JNIEnv*, jobject, jlong navH, jboolean on) {
+  holder(navH)->nav.setAutoReroute(on == JNI_TRUE);
+}
+
 // What each line to say from the last update is about: route, step (-1 none) and how far along the route it holds, three numbers each.
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeCues(JNIEnv* env, jobject, jlong h) {
   std::vector<double> v;

@@ -37,6 +37,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.platform.LocalLayoutDirection
 import com.drivemate.app.ui.theme.Brand
 import androidx.compose.foundation.layout.size
@@ -299,7 +301,25 @@ private fun DriveCards(
     report: (String, Rect?) -> Unit,
 ) {
     val c = LocalDmColors.current
-    val panel: @Composable (Modifier, Shape, PaddingValues) -> Unit = { m, shape, room -> GuidancePanel(ui, s, step, then, destinationName, m.reportBox("turn", report), shape, room) }
+    // A tap or a swipe on the turn card looks at the turns after it. Back by itself, and never when the turn itself is close.
+    val more = if (s == null || step == null || s.arrived || s.offRoute || s.turnRound) 0 else ui.steps.size - 1 - s.stepIndex
+    val busy = s != null && s.toStepM < maxOf(150.0, ui.speedMph * 0.447 * 12)
+    var peek by remember { mutableStateOf(0) }
+    LaunchedEffect(s?.stepIndex, busy, more == 0) { peek = 0 }
+    LaunchedEffect(peek) { if (peek > 0) { delay(6000); peek = 0 } }
+    val panel: @Composable (Modifier, Shape, PaddingValues) -> Unit = { m, shape, room ->
+        val touch = if (more <= 0 || busy) m else m
+            .pointerInput(more) { detectTapGestures { peek = if (peek < more) peek + 1 else 0 } }
+            .pointerInput(more) {
+                var dx = 0f
+                detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
+                    if (dx < -40.dp.toPx()) peek = minOf(peek + 1, more) else if (dx > 40.dp.toPx()) peek = maxOf(peek - 1, 0)
+                }) { _, by -> dx += by }
+            }
+        val next = if (peek > 0 && s != null && !busy) ui.steps.getOrNull(s.stepIndex + peek) else null
+        if (next != null && s != null) PeekPanel(next, next.atM - s.alongM, peek, touch.reportBox("turn", report), shape, room)
+        else GuidancePanel(ui, s, step, then, destinationName, touch.reportBox("turn", report), shape, room)
+    }
     val show = LocalDriveShow.current
     // Moved by hand or looking at the whole way: back to the car. Following it already: the next way the map can lie.
     val compass: @Composable () -> Unit = { Compass(if (show.north) 0.0 else ui.headingDeg, Modifier.reportBox("compass", report)) { if (!overview) show.onCompass(); follow() } }
@@ -321,6 +341,10 @@ private fun DriveCards(
             }
             dashcam?.line?.let { StatusLine(it, c.text) }
             ui.faster?.let { FasterCard(it, onFaster) }
+            if (s?.offRoute == true && LocalDriveShow.current.manual) Button(
+                onClick = { onFaster(true) }, modifier = Modifier.heightIn(min = 60.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.action, contentColor = c.onAction),
+            ) { Text("New route from here", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
             if (overview && s != null && step != null && !s.arrived) RoadAhead(ui, s)
             if (s?.arrived == true && onParking != null) {
                 Button(
@@ -337,7 +361,12 @@ private fun DriveCards(
     }
     val tools: @Composable (Boolean) -> Unit = { inARow ->
         val keys: @Composable () -> Unit = {
-            MapButton(if (voiceOn) Glyph.Sound else Glyph.Muted, if (voiceOn) "Mute" else "Unmute", toggleVoice)
+            when {
+                show.alertsOnly == null -> MapButton(if (voiceOn) Glyph.Sound else Glyph.Muted, if (voiceOn) "Mute" else "Unmute", toggleVoice)
+                !voiceOn -> MapButton(Glyph.Muted, "Nothing is said. Tap for all directions", toggleVoice)
+                show.alertsOnly -> MapButton(Glyph.Alert, "Only warnings are said. Tap to mute", toggleVoice)
+                else -> MapButton(Glyph.Sound, "Directions are said. Tap for warnings only", toggleVoice)
+            }
             if (mic != null) MapButton(Glyph.Mic, if (mic.listening) "Listening" else "Talk to DriveMate", mic.tap)
             MapButton(if (overview) Glyph.Recentre else Glyph.Route, if (overview) "Recentre" else "Overview", toggleOverview)
         }
@@ -345,7 +374,7 @@ private fun DriveCards(
         else Column(Modifier.reportBox("tools", report), verticalArrangement = Arrangement.spacedBy(10.dp)) { keys() }
     }
     // The speed, and beside it the one warning that matters most now.
-    val warning = if (s == null || s.arrived || ui.gpsLost) null else warningFor(s)
+    val warning = if (s == null || s.arrived || ui.gpsLost) null else warningFor(s, show.quiet)
     val pill: @Composable () -> Unit = {
         if (warning != null) WarningPill(warning, Modifier.reportBox("warning", report))
         else DisposableEffect(Unit) { report("warning", null); onDispose {} }
@@ -451,7 +480,7 @@ private fun GuidancePanel(
             Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val title = when {
                     s?.arrived == true -> "You have arrived"
-                    s?.offRoute == true -> "Finding a new route…"
+                    s?.offRoute == true -> if (LocalDriveShow.current.manual) "Off your route" else "Finding a new route…"
                     s?.turnRound == true -> "Turn round where it is safe"
                     else -> "Finding your position…"
                 }
@@ -480,6 +509,22 @@ private fun GuidancePanel(
         // C1, C4: the turn after this one, and not the arrival. Past a junction to go straight through, the turn itself is the one after.
         val after = (if (pass != null) step.takeIf { pass.ring == 0 } else then)?.takeIf { it.type != Navigation.Maneuver.Arrive }
         LowerStrip(after, if (pass != null) s.toStepM - s.toPassM else s.thenGapM, painted, (1 - to / maxOf(s.laneRangeM, 1.0)).toFloat())
+    }
+}
+
+/** A turn further on, looked at from the turn card: [n] turns after the next one, [inM] metres from the car. */
+@Composable
+private fun PeekPanel(step: Navigation.Step, inM: Double, n: Int, modifier: Modifier, shape: Shape, room: PaddingValues) {
+    val look = DriveLook.of(LocalDmColors.current.map)
+    Column(modifier.fillMaxWidth().clip(shape).background(look.strip).padding(room).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(if (n == 1) "Looking ahead: the turn after the next" else "Looking ahead: $n turns after the next", color = look.quiet, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ManeuverIcon(step.type, step.turnDeg, look.ink, 56.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+            Column(Modifier.weight(1f)) {
+                Text(turnDistanceText(maxOf(inM, 0.0)), color = look.ink, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(step.text, color = look.ink, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -787,15 +832,15 @@ internal data class Warning(
  * The one warning to show now, most important first: live trouble close by, a camera, a lower limit, the average
  * speed being measured, live trouble further on, a speed bump. Traffic lights are drawn at the junction itself, so they need no words here.
  */
-internal fun warningFor(s: Navigation.State): Warning? = when {
-    s.trouble.isNotEmpty() && s.troubleInM in 0.0..TROUBLE_NEAR_M -> troubleWarning(s)
+internal fun warningFor(s: Navigation.State, /** Left out by the driver. */ quiet: Set<com.drivemate.app.data.Alert> = emptySet()): Warning? = when {
+    s.trouble.isNotEmpty() && (s.roadClosed || com.drivemate.app.data.Alert.Trouble !in quiet) && s.troubleInM in 0.0..TROUBLE_NEAR_M -> troubleWarning(s)
     s.camerasAhead > 0 && s.nextCameraM in 0.0..CAMERA_M ->
         Warning(RouteMarkers.CAMERA, cameraDistanceText(s.nextCameraM), urgent = true)
-    s.lowerLimitMph > 0 -> Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph)
+    s.lowerLimitMph > 0 && com.drivemate.app.data.Alert.LowerLimit !in quiet -> Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph)
     s.bendKind > 0 -> Warning(0, turnDistanceText(s.bendInM), urgent = s.bendKind >= 3, bend = if (s.bendRight) s.bendKind else -s.bendKind)
     s.sectionActive -> Warning(RouteMarkers.CAMERA, sectionText(s), urgent = s.sectionLimitMph > 0 && s.sectionMph.roundToInt() > s.sectionLimitMph)
-    s.trouble.isNotEmpty() && s.troubleInM >= 0 -> troubleWarning(s)
-    s.humpsAhead > 0 && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
+    s.trouble.isNotEmpty() && (s.roadClosed || com.drivemate.app.data.Alert.Trouble !in quiet) && s.troubleInM >= 0 -> troubleWarning(s)
+    s.humpsAhead > 0 && com.drivemate.app.data.Alert.Bump !in quiet && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
     else -> null
 }
 
@@ -949,6 +994,9 @@ private fun TripBar(
     val secs = if (s?.arrived == true) 0.0 else (s?.remainingS ?: 0.0) + (ui.trafficDelayS ?: 0.0)
     val mins = (secs / 60).roundToInt().coerceAtLeast(if (secs > 0) 1 else 0)
     val open by rememberUpdatedState(onTrip)
+    // Green while traffic costs little, amber, then red: by how much of the time left is delay.
+    val late = ui.trafficDelayS ?: 0.0
+    val pace = if (late < 120 || late < secs * 0.05) Brand.Emerald else if (late < 600 && late < secs * 0.2) Brand.Amber else Brand.Coral
     Column(
         modifier.fillMaxWidth().clip(shape).background(look.bar).border(1.dp, look.barLine, shape)
             .pointerInput(Unit) { detectVerticalDragGestures { _, dy -> if (dy < -6.dp.toPx()) open() } }
@@ -964,11 +1012,11 @@ private fun TripBar(
                 if (low) BoxWithConstraints {
                     val k = shrinkToFit(maxWidth, 12.dp, listOf(left to TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold), there to TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(left, color = Brand.Emerald, fontSize = 24.sp * k, lineHeight = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.alignByBaseline())
+                        Text(left, color = pace, fontSize = 24.sp * k, lineHeight = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.alignByBaseline())
                         Text(there, color = look.ink, fontSize = 17.sp * k, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
                     }
                 } else {
-                    OneLine(left, Brand.Emerald, 26, 28, FontWeight.Bold)
+                    OneLine(left, pace, 26, 28, FontWeight.Bold)
                     OneLine(there, look.ink, 17, 20, FontWeight.SemiBold)
                 }
                 if (s != null && !s.arrived && ui.stops.isNotEmpty() && s.toStopM >= 0) {
@@ -1013,6 +1061,7 @@ private fun TripSheet(
     val c = LocalDmColors.current
     var reporting by remember { mutableStateOf(false) }
     var listing by remember { mutableStateOf(false) }
+    var quick by remember { mutableStateOf(false) }
     var blocking by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<String?>(null) }
@@ -1066,6 +1115,8 @@ private fun TripSheet(
                     onClick = { onTheWay = false; searching = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Search by name", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+            } else if (quick && trip.quick != null) {
+                trip.quick.invoke()
             } else if (listing) {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { TurnList(turns, alongM) }
             } else if (reporting) {
@@ -1117,7 +1168,7 @@ private fun TripSheet(
                 Button(
                     onClick = { reporting = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
-                ) { Text("Something wrong here", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                ) { Text("Report something here", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 if (onHud != null) Button(
                     onClick = { onHud(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
@@ -1130,6 +1181,10 @@ private fun TripSheet(
                     onClick = { searching = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Add a stop", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (trip.quick != null) Button(
+                    onClick = { quick = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                ) { Text("Quick settings", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 if (stops.isNotEmpty()) StopList(stops, onStops, onBestOrder)
                 Button(
                     onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -1153,6 +1208,8 @@ class Trip(
     val onTheWay: OnTheWay? = null, val onShare: (() -> Unit)? = null,
     /** Keeps somebody told by text messages: who is told now, picking somebody, and no more of it. */
     val textsTo: String? = null, val onTexts: (() -> Unit)? = null, val onStopTexts: () -> Unit = {},
+    /** The few settings worth changing on the way. */
+    val quick: (@Composable () -> Unit)? = null,
 )
 
 class Mic(val listening: Boolean, val tap: () -> Unit)
@@ -1175,7 +1232,13 @@ private fun ReportPage(report: Report, moving: Boolean) {
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
     key("Mark this place") { said = report.mark("Marked on a drive"); undo = false }
     var marked by remember { mutableStateOf(false) }
-    for (kind in listOf("Pothole", "Flood", "Something on the road")) key(kind) { said = report.mark(kind); undo = false; marked = said.startsWith("Marked") }
+    for (pair in listOf("Traffic", "Crash", "Police", "Blocked lane", "Bad weather", "Flood", "Pothole", "Something on the road").chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (kind in pair) Button(
+            onClick = { said = report.mark(kind); undo = false; marked = said.startsWith("Marked") }, modifier = Modifier.weight(1f).heightIn(min = 60.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+        ) { Text(kind, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+    }
+    Text("Kept on this phone. Other drivers see it only if you send it to them.", color = c.textMuted, fontSize = 14.sp)
     if (marked && report.send != null) {
         if (moving) Text("Stopped, you can send it to somebody from here.", color = c.textMuted, fontSize = 14.sp)
         else key("Send it to somebody") { report.send.invoke() }

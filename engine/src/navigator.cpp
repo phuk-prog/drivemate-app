@@ -574,7 +574,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
     // a way of their own. After three in a minute, take longer over each.
     std::erase_if(rerouteT_, [&](double x) { return x < est.t - 60.0; });
     const bool enough = rerouteT_.size() >= 3 && est.t - lastRerouteTry_ < (rerouteT_.size() >= 4 ? 20.0 : 10.0);
-    const bool due = settling || enough ? false : (m.leftRoute && joined_) || (est.t - lastRerouteTry_ >= wait);
+    const bool due = !cfg_.autoReroute || settling || enough ? false : (m.leftRoute && joined_) || (est.t - lastRerouteTry_ >= wait);
     if (due) {
       if (!joined_) ++misses_;
       joined_ = false;

@@ -82,6 +82,7 @@ struct NavState {
 };
 
 struct NavigatorConfig {
+  bool autoReroute = true;      // a new route by itself after a wrong turn
   double rerouteRetryS = 8.0;   // first wait before planning again if the car has not joined the new route
   double rerouteMaxWaitS = 30.0;  // the wait doubles up to this
   double arriveWithinM = 30.0;  // arrived when this close to the end of the route
@@ -139,6 +140,8 @@ class Navigator {
     double untilM = -1.0;
   };
   Cue cueOf(const std::string& said) const;
+  // Off: after a wrong turn the car stays off the route until replan() is called or it comes back by itself.
+  void setAutoReroute(bool on) { cfg_.autoReroute = on; }
   void setCameraWarnings(bool on) { cfg_.warnCameras = on; }
   // What the arrival time allows for (trip_time.hpp).
   void setConditions(const TripConditions& c);

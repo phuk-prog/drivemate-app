@@ -155,6 +155,9 @@ class DriveMateApp : Application() {
                 voice.alertsOnly = it.alertsOnly
                 voice.volume = it.voiceVolume / 100f
                 voice.speedWarning = it.speedWarning
+                voice.quiet = it.quiet
+                voice.autoReroute = it.rerouting != com.drivemate.app.data.Rerouting.Manual
+                voice.speaker = it.speaker
                 phoneMap.setView(it.mapView)
                 voice.sayBends = it.sayBends
                 voice.cameras = it.cameraWarnings
@@ -626,11 +629,14 @@ class DriveMateApp : Application() {
                     val stop = d.stops()
                     val f = withContext(Dispatchers.Default) {
                         routing.fasterWay(from, doubleArrayOf(ui.toLat, ui.toLon), stop, d.avoid, rest, t,
-                            TrafficLayer.closed(ahead), System.currentTimeMillis(), settings.values.value.fasterFromMin)
+                            TrafficLayer.closed(ahead), System.currentTimeMillis(), settings.values.value.let { if (it.rerouting == com.drivemate.app.data.Rerouting.Manual) 0 else it.fasterFromMin })
                     }
                     if (f != null && routing.drive.value === d && pts.contentEquals(d.routePoints())) {
                         val at = System.currentTimeMillis()
-                        d.offer(f.copy(untilMs = at + 30_000), at)
+                        if (settings.values.value.rerouting == com.drivemate.app.data.Rerouting.Auto) {
+                            d.taken(at)
+                            if (d.replanNow()) d.notice(if (f.closed) "The road is closed ahead. Going round it." else "Going a faster way. It saves about ${((f.savesS ?: 0.0) / 60).toInt()} minutes.", at)
+                        } else d.offer(f.copy(untilMs = at + 30_000), at)
                     }
                 }
             } else if (!online.canTrouble && lastRoute != null) {

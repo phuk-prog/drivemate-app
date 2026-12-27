@@ -61,6 +61,11 @@ class Settings(context: Context) {
         val mapView: MapView = MapView.Tilted,
         /** A faster way is offered when it saves this many minutes; 0: only round a closed road. */
         val fasterFromMin: Int = 3,
+        val rerouting: Rerouting = Rerouting.Ask,
+        /** Warnings the driver does not want. */
+        val quiet: Set<Alert> = emptySet(),
+        /** The voice of the phone that says directions, by Android's name for it; "": Android's own choice. */
+        val speaker: String = "",
         /** Maps and routing data never start to come over mobile data. */
         val wifiOnly: Boolean = false,
         /** Places kept by the driver, the newest first. */
@@ -169,6 +174,8 @@ class Settings(context: Context) {
             recordDrives = prefs.getBoolean("recordDrives", false),
             alertsOnly = prefs.getBoolean("alertsOnly", false), voiceVolume = prefs.getInt("voiceVolume", 100).coerceIn(10, 100),
             speedWarning = runCatching { SpeedWarning.valueOf(prefs.getString("speedWarning", "AtLimit")!!) }.getOrDefault(SpeedWarning.AtLimit),
+            rerouting = runCatching { Rerouting.valueOf(prefs.getString("rerouting", "Ask")!!) }.getOrDefault(Rerouting.Ask),
+            quiet = Alert.entries.filter { it.name in prefs.getStringSet("quietAlerts", emptySet()).orEmpty() }.toSet(), speaker = prefs.getString("speaker", "").orEmpty(),
             showSpeed = prefs.getBoolean("showSpeed", true), showLimit = prefs.getBoolean("showLimit", true),
             mapView = runCatching { MapView.valueOf(prefs.getString("mapView", "Tilted")!!) }.getOrDefault(MapView.Tilted),
             fasterFromMin = prefs.getInt("fasterFromMin", 3), wifiOnly = prefs.getBoolean("wifiOnly", false), favourites = places("favourites"),
@@ -230,6 +237,7 @@ class Settings(context: Context) {
             .putBoolean("voice", v.voice)
             .putBoolean("recordDrives", v.recordDrives)
             .putBoolean("alertsOnly", v.alertsOnly).putInt("voiceVolume", v.voiceVolume).putString("speedWarning", v.speedWarning.name)
+            .putString("rerouting", v.rerouting.name).putStringSet("quietAlerts", v.quiet.map { it.name }.toSet()).putString("speaker", v.speaker)
             .putBoolean("showSpeed", v.showSpeed).putBoolean("showLimit", v.showLimit).putString("mapView", v.mapView.name)
             .putInt("fasterFromMin", v.fasterFromMin).putBoolean("wifiOnly", v.wifiOnly).putString("favourites", JSONArray(v.favourites.map { it.toJson() }).toString())
             .putBoolean("brief", v.brief).putBoolean("kilometres", v.kilometres).putBoolean("calmMap", v.calmMap)

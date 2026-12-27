@@ -23,3 +23,13 @@ enum class MapView(val label: String) {
     /** The one after it, for the compass. */
     val next: MapView get() = entries[(ordinal + 1) % entries.size]
 }
+
+/** When DriveMate changes the route. */
+enum class Rerouting(val label: String) {
+    Auto("By itself, faster ways too"), Ask("By itself, but ask before a faster way"), Manual("Only when I ask");
+}
+
+/** Warnings that can be left out one by one. Closed roads always come through; cameras and bends have switches of their own. */
+enum class Alert(val label: String) {
+    LowerLimit("A lower speed limit ahead"), Trouble("Queues, crashes and roadworks"), Bump("Speed bumps")
+}

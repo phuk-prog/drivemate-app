@@ -192,6 +192,13 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras, brief) }
     }
 
+    private var auto = true
+
+    /** Whether a wrong turn brings a new route by itself. */
+    fun setAutoReroute(on: Boolean) {
+        if (on != auto) { auto = on; nativeSetAutoReroute(handle, on) }
+    }
+
     fun update(e: GpsFilter.Estimate): State {
         val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.accuracyM, e.coasting, e.courseDeg, e.sensedMps, e.sensedSigma)
         val t = nativeTexts(handle)
@@ -416,5 +423,6 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)
     private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean, brief: Boolean)
+    private external fun nativeSetAutoReroute(handle: Long, on: Boolean)
     private external fun nativeCues(handle: Long): DoubleArray
 }
