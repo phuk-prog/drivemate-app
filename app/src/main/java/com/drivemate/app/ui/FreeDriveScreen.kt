@@ -76,6 +76,11 @@ fun FreeDriveScreen(
                     }
                     if (line.isNotEmpty()) Text(line, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.covers("line").background(c.surface, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp))
+                    // What the map says to look out for on this road: one at a time, the weightiest first.
+                    val quiet = LocalDriveShow.current.quiet
+                    val school = com.drivemate.app.data.schoolTime(java.time.LocalDateTime.now())
+                    val spot = com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = false) ?: com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = true)
+                    if (spot != null && s.sure) WarningPill(spotWarning(spot), Modifier.covers("warning"))
                 }
                 Column(Modifier.covers("tools"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     RoundButton(if (voiceOn) Glyph.Sound else Glyph.Muted, if (voiceOn) "Mute" else "Unmute", onClick = toggleVoice)

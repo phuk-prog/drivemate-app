@@ -37,14 +37,25 @@ class Roadside {
   std::vector<double> camerasOn(const Route& route, const std::vector<double>& pointAtM) const;
   std::vector<std::pair<double, double>> zonesOn(const Route& route, const std::vector<double>& pointAtM) const;
 
-  // A level crossing, a camera that watches traffic lights, or a road past a school (uk-spots.tsv, tools/roadside/spots.py).
+  // What to look out for (uk-spots.tsv, tools/roadside/spots.py, which has the same numbers).
   struct Spot {
-    enum Kind { Crossing, RedLight, School };
-    Kind kind = Crossing;
+    enum Kind : uint8_t { Crossing, RedLight, School, Hump, Pedestrian, Narrowing, Rumble, Ford, CattleGrid, Steep, HumpBridge, Animals, Height, Width, Weight };
+    static constexpr int kKinds = 15;
     LatLon pos;
+    float value = 0;       // metres, tonnes, or per cent (up is above zero)
+    int16_t bearing = -1;  // only for those who drive that way; -1: both ways
+    Kind kind = Crossing;
   };
-  // Those the route passes, in order: what, and metres along it.
-  std::vector<std::pair<Spot::Kind, double>> spotsOn(const Route& route, const std::vector<double>& pointAtM) const;
+  // One that a route or a road passes.
+  struct Passed {
+    Spot::Kind kind = Spot::Crossing;
+    double atM = 0;  // along it
+    double value = 0;
+    LatLon place;
+    double offM = 0;  // how far beside the line it is mapped
+  };
+  // Those the route passes, in order.
+  std::vector<Passed> spotsOn(const Route& route, const std::vector<double>& pointAtM) const;
   size_t spotCount() const { return spots_.size(); }
 
   // The turn lanes (as in OpenStreetMap's turn:lanes) facing a driver who comes

@@ -20,6 +20,7 @@ object RouteMarkers {
     // Only in the warning on the driving screen, not on the map.
     const val LEVEL_CROSSING = 15
     const val SCHOOL = 16
+    const val DANGER = 17
 
     private const val NAVY = 0xFF0B1B33.toInt()
     private const val AMBER = 0xFFF59E0B.toInt()
@@ -46,6 +47,7 @@ object RouteMarkers {
             DESTINATION -> pin(canvas, p, brush.shape, size)
             LEVEL_CROSSING -> levelCrossing(canvas, p, brush.shape, size)
             SCHOOL -> school(canvas, p, brush.shape, size)
+            DANGER -> danger(canvas, p, brush.shape, size)
             NEXT_ROAD -> plate(canvas, p, text, size, night)
         }
         canvas.restoreToCount(save)
@@ -103,6 +105,13 @@ object RouteMarkers {
             c.drawCircle(x * s, top * s, s * 0.055f, p.fill(NAVY))
             c.drawLine(x * s, (top + 0.09f) * s, x * s, s * 0.24f, p.line(NAVY, s * 0.09f))
         }
+    }
+
+    // The sign for any other danger.
+    private fun danger(c: Canvas, p: Paint, t: Path, s: Float) {
+        triangle(c, p, t, s)
+        c.drawLine(0f, -s * 0.08f, 0f, s * 0.12f, p.line(NAVY, s * 0.09f))
+        c.drawCircle(0f, s * 0.26f, s * 0.05f, p.fill(NAVY))
     }
 
     private fun hump(c: Canvas, p: Paint, t: Path, s: Float) {

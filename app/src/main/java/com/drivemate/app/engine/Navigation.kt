@@ -124,10 +124,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** The nearest speed hump or bump ahead (metres, within 500 m), or -1; and how many are ahead. */
         val nextHumpM: Double = -1.0,
         val humpsAhead: Int = 0,
-        /** The nearest level crossing, traffic lights with a camera, and school ahead (metres, within 800 m), or -1. */
-        val nextLevelCrossingM: Double = -1.0,
-        val nextRedLightM: Double = -1.0,
-        val nextSchoolM: Double = -1.0,
+        /** What else to look out for: the nearest of each kind, within 800 m. */
+        val spots: List<com.drivemate.app.data.RoadSpot> = emptyList(),
         /** Live trouble ahead on the route (online): "Queue: crash", or "" for none; how far to it, and the delay. */
         val trouble: String = "",
         val troubleInM: Double = -1.0,
@@ -227,7 +225,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
             bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
             sectionLeftM = v[44], sectionLimitMph = v[45].toInt(), sectionWhole = v[46] != 0.0, sectionWaiting = v[47] != 0.0,
-            nextLevelCrossingM = v.getOrElse(48) { -1.0 }, nextRedLightM = v.getOrElse(49) { -1.0 }, nextSchoolM = v.getOrElse(50) { -1.0 },
+            spots = com.drivemate.app.data.RoadSpot.read(v, 48),
         )
     }
 

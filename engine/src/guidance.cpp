@@ -768,14 +768,18 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       if (!known) g.camerasAtM.push_back(at);
     }
     std::sort(g.camerasAtM.begin(), g.camerasAtM.end());
-    for (const auto& [kind, at] : roadside->spotsOn(route, c.d)) {
-      if (kind == Roadside::Spot::Crossing) g.levelCrossingsAtM.push_back(at);
-      else if (kind == Roadside::Spot::School) g.schoolsAtM.push_back(at);
+    const auto nextTo = [](const std::vector<double>& all, double at) { return std::any_of(all.begin(), all.end(), [&](double l) { return std::fabs(l - at) < 60.0; }); };
+    for (const Roadside::Passed& p : roadside->spotsOn(route, c.d)) {
+      if (p.kind == Roadside::Spot::Hump) {
+        // Those mapped on a stretch of road, which the points of the route do not have.
+        if (std::none_of(g.humpsAtM.begin(), g.humpsAtM.end(), [&](double l) { return std::fabs(l - p.atM) < 15.0; })) g.humpsAtM.push_back(p.atM);
+        continue;
+      }
       // Only with lights on this route next to it (else it watches the other road), and not twice for a camera that is told already.
-      else if (std::any_of(g.signalsAtM.begin(), g.signalsAtM.end(), [&, m = at](double l) { return std::fabs(l - m) < 60.0; }) &&
-               std::none_of(g.camerasAtM.begin(), g.camerasAtM.end(), [&, m = at](double l) { return std::fabs(l - m) < 60.0; }))
-        g.redLightsAtM.push_back(at);
+      if (p.kind == Roadside::Spot::RedLight && (!nextTo(g.signalsAtM, p.atM) || nextTo(g.camerasAtM, p.atM))) continue;
+      g.spots.push_back(p);
     }
+    std::sort(g.humpsAtM.begin(), g.humpsAtM.end());
   }
 
   // Depart.
