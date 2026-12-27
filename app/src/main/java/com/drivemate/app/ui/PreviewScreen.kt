@@ -41,6 +41,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -69,6 +73,7 @@ fun reason(o: Planner.Option, all: List<Planner.Option>): String {
     val best = all.first()
     if (o.goal == com.drivemate.app.data.RouteGoal.Shortest) return "The shortest"
     if (o.goal == com.drivemate.app.data.RouteGoal.LeastFuel) return "Least fuel, an estimate"
+    if (o.goal == com.drivemate.app.data.RouteGoal.Scenic) return "Scenic: quieter, winding roads"
     if (o.index == 0) return "Suggested"
     val shortest = all.minBy { it.metres }
     if (o == shortest && best.metres - o.metres > 1600) return "Shortest, ${distanceText(best.metres - o.metres)} less"
@@ -219,7 +224,11 @@ fun PreviewScreen(
                         reach?.let { Text(it.text, color = if (it.short) c.caution else c.textMuted, fontSize = 15.sp, fontWeight = if (it.short) FontWeight.SemiBold else FontWeight.Normal) }
                         if (!preview.rulesReady) Text("The limits for your vehicle cannot be looked up now, so this way does not allow for them. Go by the signs.", color = c.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (goal != null && goal.now != com.drivemate.app.data.RouteGoal.Quickest && plan.options.none { it.goal == goal.now })
-                            Text(if (goal.now == com.drivemate.app.data.RouteGoal.Shortest) "No shorter way that is worth it was found. This is the quickest." else "No way that takes less fuel was found. This is the quickest.", color = c.textMuted, fontSize = 14.sp)
+                            Text(when (goal.now) {
+                                com.drivemate.app.data.RouteGoal.Shortest -> "No shorter way that is worth it was found. This is the quickest."
+                                com.drivemate.app.data.RouteGoal.Scenic -> "No scenic way that is worth it was found. This is the quickest."
+                                else -> "No way that takes less fuel was found. This is the quickest."
+                            }, color = c.textMuted, fontSize = 14.sp)
                         startError?.let { Text(it, color = c.alarm, fontSize = 14.sp) }
                     }
                 }
@@ -422,9 +431,22 @@ private fun Stops(stops: List<SavedPlace>, planning: Boolean, onStops: (List<Sav
     var said by remember(stops) { mutableStateOf("") }
     var working by remember(stops) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        var held by remember(stops) { mutableStateOf(-1) }
+        var by by remember(stops) { mutableStateOf(0f) }
+        var high by remember(stops) { mutableStateOf(1) }
         stops.forEachIndexed { i, p ->
-            Row(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp)).border(1.5.dp, Brand.Violet, RoundedCornerShape(14.dp)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${i + 1}", color = c.violet, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.zIndex(if (held == i) 1f else 0f).graphicsLayer { translationY = if (held == i) by else 0f }.onSizeChanged { high = it.height }.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp)).border(1.5.dp, Brand.Violet, RoundedCornerShape(14.dp)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The number is the handle: hold it and drag. The arrows do the same for those who cannot.
+                Text("${i + 1}" + if (stops.size > 1) " \u2261" else "", color = c.violet, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = if (stops.size < 2 || planning) Modifier else Modifier.padding(vertical = 12.dp).pointerInput(stops) {
+                    detectDragGestures(
+                        onDragStart = { held = i; by = 0f }, onDragCancel = { held = -1 },
+                        onDragEnd = {
+                            val to = (i + (by / (high + 6.dp.toPx())).roundToInt()).coerceIn(0, stops.size - 1)
+                            held = -1
+                            if (to != i) onStops(stops.toMutableList().apply { add(to, removeAt(i)) })
+                        },
+                    ) { change, d -> change.consume(); by += d.y }
+                })
                 Text(p.name, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
                 if (i > 0) Sign("\u2191", "${p.name} earlier", !planning) { onStops(stops.toMutableList().apply { add(i - 1, removeAt(i)) }) }
                 if (i < stops.size - 1) Sign("\u2193", "${p.name} later", !planning) { onStops(stops.toMutableList().apply { add(i + 1, removeAt(i)) }) }

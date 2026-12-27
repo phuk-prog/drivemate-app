@@ -92,7 +92,7 @@ internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
     add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough difficult hard junctions right turns easy", "Home and Work" to "places address recent saved favourites favorites")
     add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "New routes" to "reroute rerouting wrong turn automatic manual ask", "Faster ways" to "traffic offer save minutes", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
-        "Free traffic news: London" to "tfl crash closure", "Saved addresses" to "house number pin", "Average speed" to "section camera", "Arrival times" to "eta learn pace")
+        "Free traffic news: London" to "tfl crash closure", "Reports shared with other drivers" to "community crowd police hazard server share report", "Saved addresses" to "house number pin", "Average speed" to "section camera", "Arrival times" to "eta learn pace")
     add(SettingsPart.Voice, false, "Spoken directions" to "voice mute all brief speech guidance quiet talk alerts only warnings", "Whose voice" to "speaker accent voice pack choice male female", "Warnings to leave out" to "alerts traffic jam queue crash roadworks speed bump lower limit level crossing railway red light camera school", "How loud" to "volume louder softer quieter voice", "Too fast" to "speeding warning threshold over limit chime", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
     add(SettingsPart.Voice, true, "Say very sharp bends" to "hairpin corner curve", "Weather on the way" to "ice snow wind rain fog forecast", "Remind me to take a break" to "rest tired sleepy pause two hours", "During a phone call" to "call vibrate silent")
     add(SettingsPart.Car, false, "Navigation voice output" to "speaker bluetooth android auto handset hands-free sound audio car directions test hear", "Music" to "podcast pause spotify buttons quieter duck")
@@ -281,6 +281,18 @@ fun SettingsScreen(
                             Toggle("Crashes and closed roads in London", v.londonNews) { on -> onChange { it.copy(londonNews = on) } }
                             Text("No key needed. The list for all of London is fetched, so nobody learns where you go. With a TomTom key, TomTom's news is used instead.", color = c.textMuted, fontSize = 13.sp)
                             if (v.londonNews) Text("Powered by TfL Open Data. Contains OS data © Crown copyright and database rights.", color = c.textMuted, fontSize = 13.sp)
+                        }
+                        Section("Reports shared with other drivers") {
+                            Toggle("Share reports", v.shareReports) { on -> onChange { it.copy(shareReports = on) } }
+                            Text("What you report goes to other drivers on the same server, and you are warned of theirs. The server gets what, where, which way and when, and about where you are, to some ten miles. Not your name, and never your route.", color = c.textMuted, fontSize = 13.sp)
+                            if (v.shareReports) {
+                                var address by androidx.compose.runtime.remember(v.reportsServer) { androidx.compose.runtime.mutableStateOf(v.reportsServer) }
+                                androidx.compose.material3.OutlinedTextField(address, { address = it.take(200) }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Address of the server") }, placeholder = { Text("https://") })
+                                val ok = com.drivemate.app.online.SharedReports.address(address)
+                                if (address.isNotBlank() && ok == null) Text("That is not an https address.", color = c.alarm, fontSize = 13.sp)
+                                if (address.trim() != v.reportsServer && (ok != null || address.isBlank())) TextButton(onClick = { onChange { it.copy(reportsServer = ok.orEmpty()) } }) { Text("Use this address", color = c.route) }
+                                if (v.reportsServer.isBlank()) Text("There is no server yet: nothing is shared until its address is here.", color = c.textMuted, fontSize = 13.sp)
+                            }
                         }
                         Section("Saved addresses") {
                             Text("Press and hold a point on the Home map to save a numbered address for offline search.",
@@ -623,6 +635,10 @@ internal fun LayerToggles(v: Settings.Values, onChange: ((Settings.Values) -> Se
     Toggle("Speed cameras", l.cameras) { on -> onChange { it.copy(layers = it.layers.copy(cameras = on)) } }
     Toggle("Buildings in 3D", l.buildings) { on -> onChange { it.copy(layers = it.layers.copy(buildings = on)) } }
     Toggle("Hills", l.hills) { on -> onChange { it.copy(layers = it.layers.copy(hills = on)) } }
+    Toggle("Satellite pictures", l.satellite) { on -> onChange { it.copy(layers = it.layers.copy(satellite = on)) } }
+    if (l.satellite) Text(
+        if (v.offlineOnly) "Not now: Offline only is on." else if (v.tomtomKey.isBlank()) "They need your TomTom key: Settings, Navigation, Advanced."
+        else "On the phone's map when you are not driving. TomTom gets which part of the map you look at. Pictures © TomTom and its suppliers.", color = LocalDmColors.current.textMuted, fontSize = 13.sp)
     Text("Only what is drawn on the map. Camera warnings have their own switch, under Voice.", color = LocalDmColors.current.textMuted, fontSize = 13.sp)
 }
 

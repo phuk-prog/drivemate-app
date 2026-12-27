@@ -149,6 +149,23 @@ out vec4 o_color;
 void main() { o_color = v_shade > 0.0 ? vec4(1.0, 1.0, 1.0, v_shade * u_color.x) : vec4(0.0, 0.0, 0.0, -v_shade * u_color.y); }
 )";
 
+// A picture of the ground on its square. u_color: how bright it is.
+const char* kPictureVs = R"(#version 300 es
+layout(location = 0) in vec2 a_pos;
+uniform mat4 u_matrix;
+out vec2 v_at;
+void main() { v_at = a_pos; gl_Position = u_matrix * vec4(a_pos, 0.0, 1.0); }
+)";
+
+const char* kPictureFs = R"(#version 300 es
+precision mediump float;
+uniform sampler2D u_picture;
+uniform vec4 u_color;
+in vec2 v_at;
+out vec4 o_color;
+void main() { o_color = vec4(texture(u_picture, v_at).rgb * u_color.rgb, 1.0); }
+)";
+
 GLuint compile(GLenum type, const char* src) {
   const GLuint s = glCreateShader(type);
   glShaderSource(s, 1, &src, nullptr);
@@ -277,7 +294,24 @@ struct MapView::Impl {
 
   // --- GL thread only
   bool glReady = false;
-  Program fill, line, route, haze, high, hill;
+  Program fill, line, route, haze, high, hill, picture;
+  // Pictures from above. `loaded` belongs to the drawing thread; the rest is behind pictureMutex.
+  struct Picture {
+    GLuint texture = 0;
+    uint64_t lastUsed = 0;
+  };
+  struct NewPicture {
+    TileKey key;
+    int width = 0, height = 0;
+    std::vector<uint8_t> rgba;
+  };
+  static constexpr size_t kMostPictures = 96;
+  std::unordered_map<TileKey, Picture, TileKeyHash> loaded;
+  CoverWork pictureCover;
+  mutable std::mutex pictureMutex;
+  bool picturesOn = false;
+  std::vector<int> picturesWanted;
+  std::vector<NewPicture> picturesNew;
   GLuint quadVao = 0, quadVbo = 0;
   // The net of slopes about the camera, and what it was made for.
   GLuint hillVao = 0, hillVbo = 0, hillIbo = 0;
@@ -366,8 +400,9 @@ struct MapView::Impl {
   }
   // Everything on the GPU, by name. A name means something in its own drawing context only.
   struct Names {
-    std::vector<GLuint> vaos, buffers, programs;
+    std::vector<GLuint> vaos, buffers, programs, textures;
     void remove() {
+      if (!textures.empty()) glDeleteTextures(static_cast<GLsizei>(textures.size()), textures.data());
       for (const GLuint p : programs) glDeleteProgram(p);
       glDeleteVertexArrays(static_cast<GLsizei>(vaos.size()), vaos.data());
       glDeleteBuffers(static_cast<GLsizei>(buffers.size()), buffers.data());
@@ -382,7 +417,8 @@ struct MapView::Impl {
       n.buffers.insert(n.buffers.end(), g.vbo, g.vbo + 3);
       n.buffers.insert(n.buffers.end(), g.ibo, g.ibo + 3);
     }
-    n.programs = {fill.id, line.id, route.id, haze.id, high.id, hill.id};
+    n.programs = {fill.id, line.id, route.id, haze.id, high.id, hill.id, picture.id};
+    for (const auto& [k, p] : loaded) n.textures.push_back(p.texture);
     n.vaos.insert(n.vaos.end(), {quadVao, carVao, haloVao, chevVao, routeVao, altVao, arrowVao, deckVao, hillVao});
     n.buffers.insert(n.buffers.end(), {quadVbo, carVbo, haloVbo, chevVbo, chevIbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo, deckVbo, deckIbo, hillVbo, hillIbo});
     for (int k = 0; k < kLevels; ++k) {
@@ -500,6 +536,7 @@ struct MapView::Impl {
     haze.build(kHazeVs, kHazeFs);
     high.build(kHighVs, kHighFs);
     hill.build(kHillVs, kHillFs);
+    picture.build(kPictureVs, kPictureFs);
     initHills();
     const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};
     glGenVertexArrays(1, &quadVao);
@@ -614,6 +651,91 @@ struct MapView::Impl {
       }
     glBindBuffer(GL_ARRAY_BUFFER, hillVbo);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(hillNet.size() * sizeof(float)), hillNet.data(), GL_DYNAMIC_DRAW);
+  }
+
+  // Those that are there, the coarser under the finer; what is missing is asked for. Where there is none the map shows as ever.
+  void drawPictures(const Camera& cam, Theme th) {
+    std::vector<NewPicture> fresh;
+    bool on;
+    {
+      std::lock_guard<std::mutex> l(pictureMutex);
+      on = picturesOn;
+      // A few for each frame, so that none of them is late.
+      const size_t n = std::min<size_t>(picturesNew.size(), 3);
+      fresh.assign(std::make_move_iterator(picturesNew.begin()), std::make_move_iterator(picturesNew.begin() + static_cast<std::ptrdiff_t>(n)));
+      picturesNew.erase(picturesNew.begin(), picturesNew.begin() + static_cast<std::ptrdiff_t>(n));
+    }
+    if (!on) {
+      for (const auto& [k, p] : loaded) glDeleteTextures(1, &p.texture);
+      loaded.clear();
+      return;
+    }
+    glActiveTexture(GL_TEXTURE0);
+    for (const NewPicture& p : fresh) {
+      Picture& to = loaded[p.key];
+      if (!to.texture) glGenTextures(1, &to.texture);
+      to.lastUsed = frame;
+      glBindTexture(GL_TEXTURE_2D, to.texture);
+      glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, p.width, p.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, p.rgba.data());
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    CoverOptions opt;
+    opt.maxZoom = 18;
+    opt.maxTiles = 48;
+    opt.farLimit = 6;
+    coverTiles(cam, opt, [](int, int, int) { return 18; }, pictureCover);
+    // A picture is half as wide as a square of the map: four of them for each, when that is not too many.
+    std::vector<TileKey> want;
+    const bool finer = pictureCover.tiles.size() <= 16;
+    for (const TileKey& k : pictureCover.tiles)
+      if (!finer || k.z >= 18) want.push_back(k);
+      else
+        for (int i = 0; i < 4; ++i) want.push_back({k.z + 1, 2 * k.x + (i & 1), 2 * k.y + (i >> 1)});
+    std::vector<TileKey> draw;
+    std::vector<int> ask;
+    for (const TileKey& k : want) {
+      if (loaded.count(k)) {
+        draw.push_back(k);
+        continue;
+      }
+      ask.insert(ask.end(), {k.z, k.x, k.y});
+      for (int z = k.z - 1; z >= std::max(0, k.z - 6); --z)
+        if (const TileKey p = parentAt(k, z); loaded.count(p)) {
+          if (std::find(draw.begin(), draw.end(), p) == draw.end()) draw.push_back(p);
+          break;
+        }
+    }
+    {
+      std::lock_guard<std::mutex> l(pictureMutex);
+      picturesWanted = std::move(ask);
+    }
+    std::sort(draw.begin(), draw.end(), [](const TileKey& a, const TileKey& b) { return a.z < b.z; });
+    glDisable(GL_STENCIL_TEST);
+    glUseProgram(picture.id);
+    const float light = th == Theme::Day || th == Theme::Sun ? 1.0f : 0.5f;
+    glUniform4f(picture.color, light, light, light, 1);
+    glBindVertexArray(quadVao);
+    for (const TileKey& k : draw) {
+      Picture& p = loaded[k];
+      p.lastUsed = frame;
+      glBindTexture(GL_TEXTURE_2D, p.texture);
+      setMatrix(picture.matrix, cam.tileMatrix(k.z, k.x, k.y));
+      glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glEnable(GL_STENCIL_TEST);
+    while (loaded.size() > kMostPictures) {
+      auto oldest = loaded.end();
+      for (auto it = loaded.begin(); it != loaded.end(); ++it)
+        if (oldest == loaded.end() || it->second.lastUsed < oldest->second.lastUsed) oldest = it;
+      if (oldest->second.lastUsed == frame) break;
+      glDeleteTextures(1, &oldest->second.texture);
+      loaded.erase(oldest);
+    }
   }
 
   void drawHills(const Terrain& t, const Camera& cam, Theme th) {
@@ -976,7 +1098,12 @@ struct MapView::Impl {
       std::lock_guard<std::mutex> l(mutex);
       ground = terrain;
     }
+    bool pictures = true;
     for (int b = 0; b < kBucketCount; ++b) {
+      if (pictures && isLineBucket(b)) {
+        drawPictures(cam, th);  // over the fields and the water, under the hills' shade and the first road
+        pictures = false;
+      }
       if (ground && isLineBucket(b)) {
         drawHills(*ground, cam, th);  // over the fields and the water, under the first road
         ground.reset();
@@ -1602,6 +1729,31 @@ void MapView::setRouteProgress(double m) {
   d_->progress = m;
 }
 
+void MapView::setPictures(bool on) {
+  std::lock_guard<std::mutex> l(d_->pictureMutex);
+  d_->picturesOn = on;
+  if (!on) d_->picturesWanted.clear(), d_->picturesNew.clear();
+}
+
+std::vector<int> MapView::wantedPictures() const {
+  std::lock_guard<std::mutex> l(d_->pictureMutex);
+  std::vector<int> out = d_->picturesWanted;
+  // Not those that are here already and wait to be drawn.
+  for (const auto& p : d_->picturesNew)
+    for (size_t i = 0; i + 2 < out.size(); i += 3)
+      if (out[i] == p.key.z && out[i + 1] == p.key.x && out[i + 2] == p.key.y) {
+        out.erase(out.begin() + static_cast<std::ptrdiff_t>(i), out.begin() + static_cast<std::ptrdiff_t>(i) + 3);
+        break;
+      }
+  return out;
+}
+
+void MapView::addPicture(int z, int x, int y, int width, int height, std::vector<uint8_t> rgba) {
+  if (width <= 0 || height <= 0 || rgba.size() != static_cast<size_t>(width) * static_cast<size_t>(height) * 4) return;
+  std::lock_guard<std::mutex> l(d_->pictureMutex);
+  if (d_->picturesOn && d_->picturesNew.size() < Impl::kMostPictures) d_->picturesNew.push_back({{z, x, y}, width, height, std::move(rgba)});
+}
+
 void MapView::setCar(bool visible, double lat, double lon, double heading) {
   std::lock_guard<std::mutex> l(d_->stateMutex);
   d_->carVisible = visible;
@@ -1632,6 +1784,7 @@ void MapView::contextLost(int64_t who) {
   d.owner = who;
   d.glReady = false;
   d.gl.clear();
+  d.loaded.clear();
   d.glBytes = 0;
   d.target.reset();
   d.targetLooked = false;

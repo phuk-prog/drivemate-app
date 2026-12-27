@@ -1536,10 +1536,12 @@ struct RoutingCore::Impl {
     while (b > a && isPrivate(usual[b - 1])) --b;
     if (b - a < 2) return {};
     const bool fuel = o.goal == RouteGoal::LeastFuel && o.energy;
+    constexpr double kPretty = 0.6;
+    const bool scenic = o.goal == RouteGoal::Scenic, hilly = fuel || scenic;
     const EnergyModel model = fuel ? *o.energy : EnergyModel{};
     const LiveRoads* live = o.live && o.live->core == this ? o.live.get() : nullptr;
     const auto high = [&](LatLon p) {
-      const double h = fuel && o.terrain ? o.terrain->heightM(p) : 0.0;
+      const double h = hilly && o.terrain ? o.terrain->heightM(p) : 0.0;
       return std::isnan(h) ? 0.0 : h;
     };
     struct Piece {
@@ -1555,17 +1557,22 @@ struct RoutingCore::Impl {
       Piece p;
       const int32_t n = length(key >> 1);
       LatLon prev = point(pointOf(key, 0));
-      double metres = 0, since = 0, climb = 0, up = high(prev);
+      double metres = 0, since = 0, climb = 0, turned = 0, last = 0, up = high(prev);
       const double from = up;
       for (int32_t k = 1; k < n; ++k) {
         const LatLon at = point(pointOf(key, k));
         const double d = dist(prev, at);
         metres += d, since += d;
         if (k == 1) p.in = bearingDeg(prev, at);
+        if (scenic && d > 1.0) {
+          const double way = bearingDeg(prev, at);
+          if (metres > d) turned += std::min(60.0, std::fabs(std::remainder(way - last, 360.0)));
+          last = way;
+        }
         if (k == n - 1) p.out = bearingDeg(prev, at);
         prev = at;
         // The heights are 200 m apart: looked at that often, and at the end.
-        if (fuel && (since >= 150 || k == n - 1)) {
+        if (hilly && (since >= 150 || k == n - 1)) {
           const double h = high(at);
           climb += std::max(0.0, h - up);
           up = h, since = 0;
@@ -1576,9 +1583,19 @@ struct RoutingCore::Impl {
       p.speed = metres / std::max(0.1, realMs(key >> 1) / 1000.0);
       p.cost = !fuel ? metres : climb > 0 && up < from + climb ? model.joules(metres * 0.5, p.speed, climb) + model.joules(metres * 0.5, p.speed, up - from - climb)
                                                                  : model.joules(metres, p.speed, up - from);
+      if (scenic) {
+        // How long a metre of this road feels, from kPretty up. The map has no views: only what a road is like to drive.
+        const double mph = p.speed * 2.2369;
+        double w = (avoidFlags(key >> 1) & 1) != 0 ? 3.0 : mph > 55 ? 2.0 : mph > 45 ? 1.4 : mph > 24 ? 1.0 : 1.7;
+        if (w <= 1.4 && metres > 0) {
+          w -= 0.25 * std::min(1.0, turned / metres * 1000.0 / 250.0);  // 250 degrees of bends in a kilometre is a winding road
+          w -= 0.15 * std::min(1.0, climb / metres / 0.05);
+        }
+        p.cost = metres * std::max(kPretty, w);
+      }
       return pieces.emplace(key, p).first->second;
     };
-    const double least = fuel ? model.leastPerMetre() : 1.0, lift = fuel ? model.massKg * EnergyModel::kG : 0.0;
+    const double least = fuel ? model.leastPerMetre() : scenic ? kPretty : 1.0, lift = fuel ? model.massKg * EnergyModel::kG : 0.0;
 
     std::unordered_map<int32_t, int64_t> goals;
     std::unordered_map<int32_t, double> goalLess;  // the part of its road that is not driven

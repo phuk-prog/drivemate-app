@@ -74,7 +74,8 @@ class Terrain;
 
 // What the way is chosen for. The hierarchy in the map knows only times: the other two are searched road by road, among the ways that do
 // not take unreasonably longer than the quickest.
-enum class RouteGoal { Quickest, Shortest, LeastFuel };
+// Scenic: quieter, winding and hilly roads count as shorter than they are, and motorways, fast roads and town streets as longer.
+enum class RouteGoal { Quickest, Shortest, LeastFuel, Scenic };
 
 struct RouteOptions {
   bool avoidMotorways = false;

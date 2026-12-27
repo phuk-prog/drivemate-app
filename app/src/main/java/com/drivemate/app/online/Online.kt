@@ -63,7 +63,7 @@ class Online(
     /** What the driver allows. Asked before every request, so that a switch works at once. */
     private val allows: (Purpose) -> Boolean = { true },
 ) {
-    enum class Purpose { Traffic, Search, Chargers }
+    enum class Purpose { Traffic, Search, Chargers, Pictures }
 
     private fun tomtom() = tomtomKey().takeIf { it.isNotBlank() }?.let { tomtom(it.trim()) }
     private fun here() = hereKey().takeIf { it.isNotBlank() }?.let { Here(it.trim()) }
@@ -71,6 +71,11 @@ class Online(
     val canSearch: Boolean get() = allows(Purpose.Search) && (tomtom() != null || here() != null)
     val canTraffic: Boolean get() = allows(Purpose.Traffic) && tomtom() != null
     val canChargers: Boolean get() = allows(Purpose.Chargers) && tomtom() != null
+    val canPictures: Boolean get() = allows(Purpose.Pictures) && tomtom() != null
+
+    /** The ground from above. Throws when it cannot be had. */
+    fun picture(z: Int, x: Int, y: Int): ByteArray = (tomtom()?.takeIf { canPictures } ?: throw java.io.IOException("No key")).let { k -> use.ask(KeyUse.Service.Pictures) { k.picture(z, x, y) } }
+
     /** Crashes and closures can be had, with a key or without. */
     val canTrouble: Boolean get() = canTraffic || (allows(Purpose.Traffic) && (london() || highwaysKey().isNotBlank()))
 

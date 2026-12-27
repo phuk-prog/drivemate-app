@@ -16,7 +16,7 @@ class KeyUse(
     /** TomTom's free requests a month (docs.tomtom.com/pricing, 23 Dec 2026). */
     enum class Service(val label: String, val free: Int) {
         Route("route checks", 20_000), Facts("limits and lanes", 20_000), Incidents("traffic reports", 2_500),
-        Search("searches", 2_500), Tiles("map traffic", 200_000), Chargers("charger checks", 2_500),
+        Search("searches", 2_500), Tiles("map traffic", 200_000), Chargers("charger checks", 2_500), Pictures("satellite pictures", 50_000),
     }
 
     /** Not asked: the last answers say to wait. */

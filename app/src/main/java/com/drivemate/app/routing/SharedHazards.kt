@@ -23,13 +23,14 @@ import org.json.JSONObject
  */
 class SharedHazards(context: Context, private val now: () -> Long = System::currentTimeMillis) {
     /** [headingDeg]: the way the car went that saw it; null: not known, and then it is for both ways. */
-    data class Hazard(val kind: Kind, val road: String, val lat: Double, val lon: Double, val headingDeg: Double?, val seenMs: Long) {
+    data class Hazard(val kind: Kind, val road: String, val lat: Double, val lon: Double, val headingDeg: Double?, val seenMs: Long,
+        /** From the server for shared reports: how many drivers have said so. 0: a message that somebody sent. */ val drivers: Int = 0) {
         val untilMs: Long get() = seenMs + kind.hours * 3_600_000L
     }
 
     enum class Kind(val words: String, val hours: Int) {
         Flood("Flood", 24), Object("Something on the road", 3), Crash("Crash", 3), Closed("Road closed", 24), Ice("Ice", 8), Pothole("Pothole", 30 * 24),
-        Traffic("Traffic", 1), Police("Police", 1), Weather("Bad weather", 3), Lane("Blocked lane", 6), Other("Hazard", 6);
+        Traffic("Traffic", 1), Police("Police", 1), Weather("Bad weather", 3), Lane("Blocked lane", 6), MobileCamera("Mobile speed camera", 2), Other("Hazard", 6);
 
         companion object { fun of(words: String): Kind = entries.firstOrNull { it.words.equals(words.trim(), ignoreCase = true) } ?: Other }
     }
@@ -129,7 +130,7 @@ class SharedHazards(context: Context, private val now: () -> Long = System::curr
         fun words(h: Hazard, nowMs: Long): String {
             val min = ((nowMs - h.seenMs) / 60_000).coerceAtLeast(0)
             val ago = if (min < 2) "just now" else if (min < 90) "$min min ago" else if (min < 36 * 60) "${(min + 30) / 60} hours ago" else "${(min + 720) / 1440} days ago"
-            return h.kind.words + (if (h.road.isBlank()) "" else " on ${h.road}") + ", sent to you, seen $ago"
+            return h.kind.words + (if (h.road.isBlank()) "" else " on ${h.road}") + (if (h.drivers == 0) ", sent to you" else if (h.drivers == 1) ", reported by one driver" else ", reported by ${h.drivers} drivers") + ", seen $ago"
         }
     }
 }

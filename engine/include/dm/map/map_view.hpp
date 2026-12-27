@@ -49,6 +49,11 @@ class MapView {
   void setHeights(const std::string& path);
   // The heights of the ground (dm/terrain.hpp): hills are shaded, lit from the north-west as on a paper map. Missing: it is flat.
   void setTerrain(const std::string& path);
+  // Pictures of the ground from above, laid over the fields and the water and under the roads. Off: none are drawn or wanted.
+  // The engine says which it would like (z, x, y and so on, at most a few dozen); whoever has them hands them in as RGBA.
+  void setPictures(bool on);
+  std::vector<int> wantedPictures() const;
+  void addPicture(int z, int x, int y, int width, int height, std::vector<uint8_t> rgba);
   // How plain the buildings with a height are, 0 (not drawn) to 1. They are see-through, under the route and only close to.
   // What stands for the car: 0 an arrow, 1 a car, 2 a van, 3 a motorbike, seen from above.
   void setCarIcon(int icon);

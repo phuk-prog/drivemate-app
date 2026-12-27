@@ -1,7 +1,7 @@
 package com.drivemate.app.data
 
 /** What a way is chosen for. The order is the engine's; [bit]: how it goes along with what is to be avoided. */
-enum class RouteGoal(val label: String, val bit: Int) { Quickest("The quickest", 0), Shortest("The shortest", 16), LeastFuel("The least fuel", 32) }
+enum class RouteGoal(val label: String, val bit: Int) { Quickest("The quickest", 0), Shortest("The shortest", 16), LeastFuel("The least fuel", 32), Scenic("The most scenic", 256) }
 
 /** Of the numbers that say what routes keep off, only those: for what is about time alone. */
 const val AVOID_ONLY = 15

@@ -759,7 +759,7 @@ std::string bytesOf(JNIEnv* env, jbyteArray text) {
   return s;
 }
 
-// 1 motorways, 2 tolls, 4 ferries, 8 unpaved; 16 the shortest, 32 the least fuel, 64 it is electric; 128 the easier junctions (nativePlan only).
+// 1 motorways, 2 tolls, 4 ferries, 8 unpaved; 16 the shortest, 32 the least fuel, 64 it is electric; 128 the easier junctions (nativePlan only); 256 the most scenic.
 dm::RouteOptions avoidOptions(int avoid) {
   dm::RouteOptions o;
   o.avoidMotorways = (avoid & 1) != 0;
@@ -767,6 +767,10 @@ dm::RouteOptions avoidOptions(int avoid) {
   o.avoidFerries = (avoid & 4) != 0;
   o.avoidUnpaved = (avoid & 8) != 0;
   if (avoid & 16) o.goal = dm::RouteGoal::Shortest;
+  if (avoid & 256) {
+    o.goal = dm::RouteGoal::Scenic;
+    o.terrain = kept(ground);
+  }
   if (avoid & 32) {
     o.goal = dm::RouteGoal::LeastFuel;
     o.energy = std::make_shared<const dm::EnergyModel>(dm::EnergyModel::of(vehicle(), (avoid & 64) != 0));

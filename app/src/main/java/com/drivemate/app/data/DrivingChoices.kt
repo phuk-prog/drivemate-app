@@ -32,7 +32,7 @@ enum class Rerouting(val label: String) {
 /** Warnings that can be left out one by one. Closed roads always come through; cameras and bends have switches of their own. */
 enum class Alert(val label: String) {
     LowerLimit("A lower speed limit ahead"), Trouble("Queues, crashes and roadworks"), Bump("Speed bumps"),
-    LevelCrossing("Level crossings"), RedLight("Red-light cameras"), School("Schools, at school times")
+    LevelCrossing("Level crossings"), RedLight("Red-light cameras"), School("Schools, at school times"), MobileCamera("Mobile cameras that drivers report")
 }
 
 /** When children are on their way to or from school: weekdays, in the morning and in the afternoon. Holidays are not known. */
@@ -43,4 +43,5 @@ fun schoolTime(at: java.time.LocalDateTime): Boolean =
 enum class CarIcon(val label: String) { Arrow("Arrow"), Car("Car"), Van("Van"), Motorbike("Motorbike") }
 
 /** What the map shows over the roads. */
-data class MapLayers(val traffic: Boolean = true, val buildings: Boolean = true, val hills: Boolean = true, val cameras: Boolean = true)
+data class MapLayers(val traffic: Boolean = true, val buildings: Boolean = true, val hills: Boolean = true, val cameras: Boolean = true,
+    /** Pictures from above: online, with a TomTom key, on the phone and not on a drive. */ val satellite: Boolean = false)

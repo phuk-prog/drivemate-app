@@ -51,13 +51,14 @@ fun PrivacyCard(
     }
     Column(Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(16.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Privacy", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text("Routes, directions and search work on this phone alone. Nothing about you or your drives is sent to DriveMate: there is nowhere for it to go.", color = c.textMuted, fontSize = 14.sp)
+        Text("Routes, directions and search work on this phone alone. Nothing about you or your drives is sent to DriveMate" + if (v.shareReports && v.reportsServer.isNotBlank()) ". What you report goes to the server you set: ${v.reportsServer}." else ": there is nowhere for it to go.", color = c.textMuted, fontSize = 14.sp)
         toggle("Offline only", "Nothing goes over the internet. Only a map download you start yourself.", v.offlineOnly) { on -> onChange { it.copy(offlineOnly = on) } }
         Text("With your own keys", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         val net = !v.offlineOnly
         toggle("Live traffic", "TomTom gets the route, and your phone's address on the internet.", v.onlineTraffic, net) { on -> onChange { it.copy(onlineTraffic = on) } }
         toggle("Online search", "TomTom or HERE gets what you type and about where you are.", v.onlineSearch, net) { on -> onChange { it.copy(onlineSearch = on) } }
         toggle("Free chargers now", "TomTom gets which charger you look at.", v.onlineChargers, net) { on -> onChange { it.copy(onlineChargers = on) } }
+        toggle("Satellite pictures", "TomTom gets which part of the map you look at.", v.layers.satellite, net) { on -> onChange { it.copy(layers = it.layers.copy(satellite = on)) } }
         toggle("Weather on the way", "Open-Meteo gets places on your route, to about two miles.", v.weather, net) { on -> onChange { it.copy(weather = on) } }
         Text("Kept on this phone", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         for (k in kept) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {

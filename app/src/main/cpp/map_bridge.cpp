@@ -111,6 +111,21 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTerrain(JNI
   env->ReleaseStringUTFChars(path, p);
 }
 
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetPictures(JNIEnv*, jclass, jlong h, jboolean on) { holder(h)->view.setPictures(on == JNI_TRUE); }
+
+JNIEXPORT jintArray JNICALL Java_com_drivemate_app_map_MapEngine_nativeWantedPictures(JNIEnv* env, jclass, jlong h) {
+  const std::vector<int> v = holder(h)->view.wantedPictures();
+  jintArray out = env->NewIntArray(static_cast<jsize>(v.size()));
+  env->SetIntArrayRegion(out, 0, static_cast<jsize>(v.size()), reinterpret_cast<const jint*>(v.data()));
+  return out;
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeAddPicture(JNIEnv* env, jclass, jlong h, jint z, jint x, jint y, jint width, jint height, jbyteArray rgba) {
+  std::vector<uint8_t> v(static_cast<size_t>(env->GetArrayLength(rgba)));
+  env->GetByteArrayRegion(rgba, 0, static_cast<jsize>(v.size()), reinterpret_cast<jbyte*>(v.data()));
+  holder(h)->view.addPicture(z, x, y, width, height, std::move(v));
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetBuildings(JNIEnv*, jclass, jlong h, jboolean on) { holder(h)->buildings = on == JNI_TRUE; }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTarget(JNIEnv*, jclass, jlong h, jdouble lat, jdouble lon) {

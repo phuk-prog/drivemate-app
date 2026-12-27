@@ -503,7 +503,15 @@ private fun GuidancePanel(
         if (pass != null) PassRow(pass, s, step)
         else {
             TurnRow(ui, s, step, destinationName)
-            if (!ui.gpsLost && hasGantry(s, step)) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { Gantry(s, step) }
+            if (!ui.gpsLost && hasGantry(s, step)) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Gantry(s, step)
+                    // Only on a tall screen, close to, and with lanes that the map really has.
+                    val lanes = if (s.showLanes(ui.unsure)) step.lanesAt(s.laneStage) else null
+                    if (lanes != null && s.toStepM <= 500 && hasJunctionPicture(lanes) && androidx.compose.ui.platform.LocalConfiguration.current.run { screenHeightDp >= 720 && screenWidthDp < screenHeightDp })
+                        JunctionPicture(lanes, right = step.type == Navigation.Maneuver.ExitRight || step.type == Navigation.Maneuver.KeepRight, motorway = s.roadRefStyle == Navigation.RefStyle.Motorway)
+                }
+            }
         }
         if (!ui.gpsLost && s.onRoute && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
         // C1, C4: the turn after this one, and not the arrival. Past a junction to go straight through, the turn itself is the one after.
@@ -826,6 +834,8 @@ internal data class Warning(
     val trouble: String = "", val closed: Boolean = false,
     /** A bend too tight for the speed: 2 sharp, 3 a hairpin; to the left below zero. */
     val bend: Int = 0,
+    /** An average-speed section: the average so far as a part of its limit (1: just at it); below zero: not known. */
+    val average: Float = -1f,
 )
 
 /**
@@ -844,7 +854,8 @@ internal fun warningFor(
     com.drivemate.app.data.Alert.LevelCrossing !in quiet && s.nextLevelCrossingM in 0.0..SPOT_M -> Warning(RouteMarkers.LEVEL_CROSSING, turnDistanceText(s.nextLevelCrossingM))
     com.drivemate.app.data.Alert.RedLight !in quiet && s.nextRedLightM in 0.0..SPOT_M -> Warning(RouteMarkers.SIGNAL, turnDistanceText(s.nextRedLightM))
     school && com.drivemate.app.data.Alert.School !in quiet && s.nextSchoolM in 0.0..SPOT_M -> Warning(RouteMarkers.SCHOOL, turnDistanceText(s.nextSchoolM))
-    s.sectionActive -> Warning(RouteMarkers.CAMERA, sectionText(s), urgent = s.sectionLimitMph > 0 && s.sectionMph.roundToInt() > s.sectionLimitMph)
+    s.sectionActive -> Warning(RouteMarkers.CAMERA, sectionText(s), urgent = s.sectionLimitMph > 0 && s.sectionMph.roundToInt() > s.sectionLimitMph,
+        average = if (s.sectionLimitMph > 0 && s.sectionMph > 0 && !s.sectionWaiting) (s.sectionMph / s.sectionLimitMph).toFloat() else -1f)
     s.trouble.isNotEmpty() && (s.roadClosed || com.drivemate.app.data.Alert.Trouble !in quiet) && s.troubleInM >= 0 -> troubleWarning(s)
     s.humpsAhead > 0 && com.drivemate.app.data.Alert.Bump !in quiet && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
     else -> null
@@ -908,13 +919,26 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
         val ink = if (w.urgent) Color(0xFF0B1B33) else c.text
         if (w.trouble.isEmpty()) {
             // Two things in one: a line each, or neither would be big enough to read.
-            if (" · " in w.text) Column { for ((i, t) in w.text.split(" · ", limit = 2).withIndex()) OneLine(t, ink, 18 - 2 * i, 21 - 2 * i, FontWeight.Bold) }
+            if (" · " in w.text) Column {
+                for ((i, t) in w.text.split(" · ", limit = 2).withIndex()) OneLine(t, ink, 18 - 2 * i, 21 - 2 * i, FontWeight.Bold)
+                if (w.average >= 0) AverageBar(w.average, ink)
+            }
             else OneLine(w.text, ink, 20, 24, FontWeight.Bold)
         } else Column {
             OneLine(w.trouble, ink, 18, 21, FontWeight.Bold)
             OneLine(w.text, ink, 16, 19, FontWeight.SemiBold)
         }
     }
+}
+
+/** How the average stands against the limit: the mark near the end is the limit. */
+@Composable
+private fun AverageBar(share: Float, ink: Color) = Canvas(Modifier.padding(top = 4.dp).size(120.dp, 8.dp)) {
+    val round = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+    val limitAt = size.width * 0.8f
+    drawRoundRect(ink.copy(alpha = 0.2f), cornerRadius = round)
+    drawRoundRect(if (share > 1f) Color(0xFFD7261E) else Color(0xFF16A34A), size = androidx.compose.ui.geometry.Size((limitAt * share).coerceIn(size.height, size.width), size.height), cornerRadius = round)
+    drawLine(ink, androidx.compose.ui.geometry.Offset(limitAt, -2.dp.toPx()), androidx.compose.ui.geometry.Offset(limitAt, size.height + 2.dp.toPx()), 2.5.dp.toPx())
 }
 
 /** The UK's bend sign: a red triangle with the way the road goes. */
@@ -1228,7 +1252,8 @@ class Mic(val listening: Boolean, val tap: () -> Unit)
 class Dashcam(val filming: Boolean, val line: String?, val keep: () -> Unit)
 
 /** What the driver can say about the road the car is on. Each gives back what was done, in words. */
-class Report(val limit: (Int) -> String = { "" }, val undoLimit: () -> String = { "" }, val mark: (String) -> String = { "" }, /** Sends what was marked last to somebody the driver picks. */ val send: (() -> Unit)? = null)
+class Report(val limit: (Int) -> String = { "" }, val undoLimit: () -> String = { "" }, val mark: (String) -> String = { "" }, /** Sends what was marked last to somebody the driver picks. */ val send: (() -> Unit)? = null,
+    /** What is marked goes to other drivers too. */ val shared: Boolean = false)
 
 /** One tap marks the place. The limit can be put right when standing still: it takes a look at the sign and a choice. */
 @Composable
@@ -1242,13 +1267,13 @@ private fun ReportPage(report: Report, moving: Boolean) {
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
     key("Mark this place") { said = report.mark("Marked on a drive"); undo = false }
     var marked by remember { mutableStateOf(false) }
-    for (pair in listOf("Traffic", "Crash", "Police", "Blocked lane", "Bad weather", "Flood", "Pothole", "Something on the road").chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    for (pair in listOf("Traffic", "Crash", "Police", "Blocked lane", "Bad weather", "Flood", "Pothole", "Something on the road", "Mobile speed camera", "Ice").chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (kind in pair) Button(
             onClick = { said = report.mark(kind); undo = false; marked = said.startsWith("Marked") }, modifier = Modifier.weight(1f).heightIn(min = 60.dp),
             colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
         ) { Text(kind, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
     }
-    Text("Kept on this phone. Other drivers see it only if you send it to them.", color = c.textMuted, fontSize = 14.sp)
+    Text(if (report.shared) "Kept on this phone, and sent to other drivers without your name." else "Kept on this phone. Other drivers see it only if you send it to them.", color = c.textMuted, fontSize = 14.sp)
     if (marked && report.send != null) {
         if (moving) Text("Stopped, you can send it to somebody from here.", color = c.textMuted, fontSize = 14.sp)
         else key("Send it to somebody") { report.send.invoke() }

@@ -139,6 +139,9 @@ class Settings(context: Context) {
         val weather: Boolean = false,
         /** Crashes and closures in London from TfL: online, so only when asked for. */
         val londonNews: Boolean = false,
+        /** The server for reports shared with other drivers; blank: none, and nothing is shared. */
+        val reportsServer: String = "",
+        val shareReports: Boolean = false,
         /** Where the car was left, and when; null once it is driven again. */
         val parked: SavedPlace? = null, val parkedMs: Long = 0,
         /** Where the drive was going, when the car was left a walk away from it; null once there. */
@@ -182,7 +185,7 @@ class Settings(context: Context) {
             speedWarning = runCatching { SpeedWarning.valueOf(prefs.getString("speedWarning", "AtLimit")!!) }.getOrDefault(SpeedWarning.AtLimit),
             keepTrips = prefs.getBoolean("keepTrips", false),
             carIcon = runCatching { CarIcon.valueOf(prefs.getString("carIcon", "Arrow")!!) }.getOrDefault(CarIcon.Arrow),
-            layers = MapLayers(prefs.getBoolean("layerTraffic", true), prefs.getBoolean("layerBuildings", true), prefs.getBoolean("layerHills", true), prefs.getBoolean("layerCameras", true)),
+            layers = MapLayers(prefs.getBoolean("layerTraffic", true), prefs.getBoolean("layerBuildings", true), prefs.getBoolean("layerHills", true), prefs.getBoolean("layerCameras", true), prefs.getBoolean("layerSatellite", false)),
             rerouting = runCatching { Rerouting.valueOf(prefs.getString("rerouting", "Ask")!!) }.getOrDefault(Rerouting.Ask),
             quiet = Alert.entries.filter { it.name in prefs.getStringSet("quietAlerts", emptySet()).orEmpty() }.toSet(), speaker = prefs.getString("speaker", "").orEmpty(),
             showSpeed = prefs.getBoolean("showSpeed", true), showLimit = prefs.getBoolean("showLimit", true),
@@ -207,7 +210,7 @@ class Settings(context: Context) {
             cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
             blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), cameraWarnings = prefs.getBoolean("cameraWarnings", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
             weather = prefs.getBoolean("weather", false),
-            londonNews = prefs.getBoolean("londonNews", false),
+            londonNews = prefs.getBoolean("londonNews", false), reportsServer = prefs.getString("reportsServer", "").orEmpty(), shareReports = prefs.getBoolean("shareReports", false),
             vehicle = prefs.getString("vehicle", null)?.let { runCatching { Vehicle.fromJson(JSONObject(it)) }.getOrNull() } ?: Vehicle(),
             parked = prefs.getString("parked", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() }, parkedMs = prefs.getLong("parkedMs", 0),
             walkTo = prefs.getString("walkTo", null)?.let { runCatching { SavedPlace.fromJson(JSONObject(it)) }.getOrNull() },
@@ -247,7 +250,7 @@ class Settings(context: Context) {
             .putBoolean("recordDrives", v.recordDrives)
             .putBoolean("alertsOnly", v.alertsOnly).putInt("voiceVolume", v.voiceVolume).putString("speedWarning", v.speedWarning.name)
             .putString("carIcon", v.carIcon.name).putBoolean("layerTraffic", v.layers.traffic).putBoolean("layerBuildings", v.layers.buildings)
-            .putBoolean("layerHills", v.layers.hills).putBoolean("layerCameras", v.layers.cameras)
+            .putBoolean("layerHills", v.layers.hills).putBoolean("layerCameras", v.layers.cameras).putBoolean("layerSatellite", v.layers.satellite)
             .putBoolean("keepTrips", v.keepTrips).putString("rerouting", v.rerouting.name).putStringSet("quietAlerts", v.quiet.map { it.name }.toSet()).putString("speaker", v.speaker)
             .putBoolean("showSpeed", v.showSpeed).putBoolean("showLimit", v.showLimit).putString("mapView", v.mapView.name)
             .putInt("fasterFromMin", v.fasterFromMin).putBoolean("wifiOnly", v.wifiOnly).putString("favourites", JSONArray(v.favourites.map { it.toJson() }).toString())
@@ -273,7 +276,7 @@ class Settings(context: Context) {
             .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
             .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("cameraWarnings", v.cameraWarnings).putBoolean("hudMirrored", v.hudMirrored)
             .putBoolean("weather", v.weather)
-            .putBoolean("londonNews", v.londonNews)
+            .putBoolean("londonNews", v.londonNews).putString("reportsServer", v.reportsServer).putBoolean("shareReports", v.shareReports)
             .putString("vehicle", v.vehicle.toJson().toString())
             .putString("parked", v.parked?.toJson()?.toString()).putLong("parkedMs", v.parkedMs)
             .putString("walkTo", v.walkTo?.toJson()?.toString())

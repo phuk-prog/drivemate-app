@@ -1,0 +1,11 @@
+name = "drivemate-reports"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[triggers]
+crons = ["7 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "drivemate-reports"
+database_id = "PUT-THE-ID-HERE"
