@@ -83,6 +83,13 @@ class GoalChoice(val now: com.drivemate.app.data.RouteGoal, val pick: (com.drive
 /** Where to charge. [plan]: works it out, null when it cannot; [use]: puts its stops on the way; [used]: the plan whose stops are on it now. */
 class ChargeWays(val plan: suspend () -> com.drivemate.app.engine.Charging.Plan?, val use: (com.drivemate.app.engine.Charging.Plan) -> Unit, val used: com.drivemate.app.engine.Charging.Plan? = null)
 
+/** Where the route starts, and what can be kept of it. [start]: its name when that is not where the car is. */
+class TripKeeping(
+    val start: String?, val onStart: () -> Unit, val onSwap: () -> Unit, val onHere: () -> Unit, val onSave: () -> String, val onShare: () -> Unit,
+    /** Keeps the drive for a day and a time, to be there (true) or to leave (false); what came of it, in words. */
+    val plan: suspend (java.time.LocalDate, java.time.LocalTime, Boolean) -> String,
+)
+
 /** Something routes can keep off, and whether they do now. */
 class RouteChoice(val label: String, val on: Boolean, val toggle: () -> Unit)
 
@@ -152,6 +159,7 @@ fun PreviewScreen(
     onWayIn: (Int) -> Unit = {},
     /** For an electric car that has to charge on the way. */
     charging: ChargeWays? = null,
+    keeping: TripKeeping? = null,
 ) {
     val c = LocalDmColors.current
     var top by remember { mutableStateOf(Rect.Zero) }
@@ -182,8 +190,8 @@ fun PreviewScreen(
             Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 4.dp)) {
                 Text(preview.to.name, color = c.text, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(8.dp).background(if (fromWhere.isEmpty()) Brand.Emerald else Brand.Amber, CircleShape))
-                    Text((if (fromWhere.isEmpty()) "Current location" else "About here") + if (preview.to.area.isEmpty()) "" else " → ${preview.to.area}",
+                    Box(Modifier.size(8.dp).background(if (fromWhere.isEmpty() || keeping?.start != null) Brand.Emerald else Brand.Amber, CircleShape))
+                    Text((if (keeping?.start != null) keeping.start else if (fromWhere.isEmpty()) "Current location" else "About here") + if (preview.to.area.isEmpty()) "" else " → ${preview.to.area}",
                         color = c.textMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -206,7 +214,8 @@ fun PreviewScreen(
                             Text("At the start · $it", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                         for (w in preview.weather.orEmpty().take(3)) Text(w.text, color = c.caution, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        if (fromWhere.isNotEmpty()) Text(fromWhere, color = c.textMuted, fontSize = 14.sp)
+                        if (keeping?.start != null) Text("Starts at ${keeping.start}, not where you are.", color = c.caution, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        else if (fromWhere.isNotEmpty()) Text(fromWhere, color = c.textMuted, fontSize = 14.sp)
                         reach?.let { Text(it.text, color = if (it.short) c.caution else c.textMuted, fontSize = 15.sp, fontWeight = if (it.short) FontWeight.SemiBold else FontWeight.Normal) }
                         if (!preview.rulesReady) Text("The limits for your vehicle cannot be looked up now, so this way does not allow for them. Go by the signs.", color = c.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         if (goal != null && goal.now != com.drivemate.app.data.RouteGoal.Quickest && plan.options.none { it.goal == goal.now })
@@ -226,6 +235,18 @@ fun PreviewScreen(
                     for (x in choices) ChoiceRow(x)
                     if (plan != null && leaveBy != null) AtTime("I want to be there at…", "Be there at", leaveBy, preview)
                     if (plan != null && arriveIf != null) AtTime("I want to leave at…", "Leave at", arriveIf, preview)
+                    if (keeping != null) {
+                        TextLine(Glyph.Pin, if (keeping.start == null) "Start from another place" else "Start from a different place", keeping.onStart)
+                        if (keeping.start != null) TextLine(Glyph.Recentre, "Start from where I am", keeping.onHere)
+                        TextLine(Glyph.Route, "Swap start and end", keeping.onSwap)
+                        if (plan != null) {
+                            var kept by remember(preview.to, preview.stops) { mutableStateOf("") }
+                            TextLine(Glyph.Star, "Save this route") { kept = keeping.onSave() }
+                            if (kept.isNotEmpty()) Text(kept, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            TextLine(Glyph.Next, "Send this route to somebody", keeping.onShare)
+                            PlanLater(keeping)
+                        }
+                    }
                     if (favourite != null) TextLine(Glyph.Star, if (favourite.first) "Take ${preview.to.name} out of favourites" else "Keep ${preview.to.name} as a favourite", favourite.second)
                     if (onParkingThere != null) TextLine(Glyph.Parking, "Parking near ${preview.to.name}", onParkingThere)
                 }
@@ -252,7 +273,7 @@ fun PreviewScreen(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             ) {
                 // Dark on the green: white on it is under 3 to 1.
-                Text("GO", color = if (ready) Brand.Slate else c.textMuted, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                Text(if (keeping?.start != null) "PLAN FROM WHERE I AM" else "GO", color = if (ready) Brand.Slate else c.textMuted, fontSize = 20.sp, fontWeight = FontWeight.Black)
                 GlyphIcon(Glyph.Chevron, if (ready) Brand.Slate else c.textMuted, 20.dp)
             }
         }
@@ -490,6 +511,36 @@ private fun AtTime(ask: String, set: String, work: suspend (java.time.LocalTime)
     TextLine(Glyph.Clock, at?.let { "$set %02d:%02d".format(it.hour, it.minute) } ?: ask) {
         val now = java.time.LocalTime.now().plusHours(1)
         android.app.TimePickerDialog(context, { _, h, m -> at = java.time.LocalTime.of(h, m) }, now.hour, 0, true).show()
+    }
+    if (said.isNotEmpty()) Text(said, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+}
+
+/** A day of the next seven and a time: the drive is kept, with a reminder before it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlanLater(keeping: TripKeeping) {
+    val c = LocalDmColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var arrive by remember { mutableStateOf(true) }
+    var day by remember { mutableStateOf(java.time.LocalDate.now()) }
+    var said by remember { mutableStateOf("") }
+    TextLine(Glyph.Clock, "Plan this drive for later") { open = !open }
+    if (!open) return
+    Choice(listOf(true to "To be there at a time", false to "To leave at a time"), arrive) { arrive = it }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (i in 0L..6L) {
+            val d = java.time.LocalDate.now().plusDays(i)
+            val words = if (i == 0L) "Today" else if (i == 1L) "Tomorrow" else d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d", java.util.Locale.UK))
+            ColourPill(Glyph.Clock, words, Brand.Cobalt, c.route, on = d == day) { day = d }
+        }
+    }
+    TextLine(Glyph.Clock, "Pick the time") {
+        android.app.TimePickerDialog(context, { _, h, m ->
+            said = "Working it out…"
+            scope.launch { said = keeping.plan(day, java.time.LocalTime.of(h, m), arrive) }
+        }, 9, 0, true).show()
     }
     if (said.isNotEmpty()) Text(said, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 }
