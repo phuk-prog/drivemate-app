@@ -628,6 +628,15 @@ struct MapView::Impl {
   }
 
   static void freeGl(GlTile& g) {
+    // Emptied first: some drivers hold on to a deleted buffer's contents.
+    glBindVertexArray(0);
+    for (const auto* names : {g.vbo, g.ibo})
+      for (int k = 0; k < 3; ++k)
+        if (names[k]) {
+          glBindBuffer(GL_ARRAY_BUFFER, names[k]);
+          glBufferData(GL_ARRAY_BUFFER, 0, nullptr, GL_STATIC_DRAW);
+        }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
     glDeleteVertexArrays(3, g.vao);
     glDeleteBuffers(3, g.vbo);
     glDeleteBuffers(3, g.ibo);

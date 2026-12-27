@@ -798,14 +798,15 @@ NavState Navigator::update(const GpsEstimate& raw) {
                       std::min(toPlace, distanceM(est.pos, route_.points.back())) <= std::clamp(2.5 * est.accuracyM, 20.0, 40.0);
   // Or in the street close by, for long enough that it is no queue: people park where they can.
   // (Not while still at the stop on the way: that may be a street from the end.)
-  const bool parkedNear = !m.coasting && !stoodAt_ && standingFor >= (s.nextSignalM >= 0.0 && s.nextSignalM < 80.0 ? cfg_.parkedAtLightsS : cfg_.parkedS) &&
+  const bool parkedNear = !m.coasting && !stoodAt_ && est.speedMps < 2.0 && standingFor >= (s.nextSignalM >= 0.0 && s.nextSignalM < 80.0 ? cfg_.parkedAtLightsS : cfg_.parkedS) &&
                           stops_.empty() && (s.remainingM <= cfg_.parkedWithinM || toPlace <= cfg_.parkedWithinM * 0.8);
   const bool alternateEntrance = parked || parkedNear || (!m.coasting && est.speedMps <= 9.0 && toPlace <= 20.0 &&
                                             s.remainingM < 200.0 && (stoppedFor >= 3.0 || !m.onRoute));
   const bool atPlace = alternateEntrance ||
                        (finalApproach && s.remainingM < 200.0 && toPlace <= cfg_.arriveWithinM + 10.0 &&
                         (s.remainingM < 60.0 || stoppedFor >= 3.0));
-  const bool sure = !m.coasting || matcher_->blindS() <= cfg_.blindSureS;
+  // Without GPS the guess is out by a share of the way since: the driver slows for the end, or for a light.
+  const bool sure = !m.coasting || (matcher_->blindS() <= cfg_.blindSureS && matcher_->blindS() * est.speedMps <= cfg_.blindArriveM);
   const bool arriveNow = !arrived_ && sure && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace);
   // Still moving and a prompt was just said (e.g. "Bear right, then your destination is ahead"): hold the
   // arrival for the prompt gap, so the two are not spoken on top of each other. A stopped car, or a
