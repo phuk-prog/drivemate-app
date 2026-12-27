@@ -270,6 +270,7 @@ void Navigator::startWith(Route route, LatLon to) {
   joined_ = false;  // it may set off from a car park
   misses_ = 0;
   stops_.clear();
+  stoodAt_.reset();
   stopAtM_.clear();
   stopEnd_.clear();
   firstT_ = -1.0;
@@ -300,6 +301,7 @@ bool Navigator::start(LatLon from, LatLon to, double headingDeg, std::string* er
   to_ = to;
   stops_.clear();
   arrived_ = false;
+  stoodAt_.reset();
   departSaid_ = false;
   reroutes_ = 0;
   joined_ = false;
@@ -767,7 +769,9 @@ NavState Navigator::update(const GpsEstimate& raw) {
     stops_.erase(stops_.begin());
     if (stopM >= 0.0) stopAtM_.erase(stopAtM_.begin()), stopEnd_.erase(stopEnd_.begin());  // at once: a wrong turn in the next seconds must not lead back to it
     sayStop_ = est.t;
+    stoodAt_ = est.pos;
   }
+  if (stoodAt_ && distanceM(est.pos, *stoodAt_) > 60.0) stoodAt_.reset();
   s.stopsLeft = static_cast<int>(stops_.size());
   if (!stopAtM_.empty() && stopAtM_.size() == stops_.size() && stopAtM_.front() >= along) {
     s.toStopM = stopAtM_.front() - along;
@@ -793,7 +797,8 @@ NavState Navigator::update(const GpsEstimate& raw) {
   const bool parked = !m.coasting && stoppedFor >= 8.0 &&
                       std::min(toPlace, distanceM(est.pos, route_.points.back())) <= std::clamp(2.5 * est.accuracyM, 20.0, 40.0);
   // Or in the street close by, for long enough that it is no queue: people park where they can.
-  const bool parkedNear = !m.coasting && standingFor >= (s.nextSignalM >= 0.0 && s.nextSignalM < 80.0 ? cfg_.parkedAtLightsS : cfg_.parkedS) &&
+  // (Not while still at the stop on the way: that may be a street from the end.)
+  const bool parkedNear = !m.coasting && !stoodAt_ && standingFor >= (s.nextSignalM >= 0.0 && s.nextSignalM < 80.0 ? cfg_.parkedAtLightsS : cfg_.parkedS) &&
                           stops_.empty() && (s.remainingM <= cfg_.parkedWithinM || toPlace <= cfg_.parkedWithinM * 0.8);
   const bool alternateEntrance = parked || parkedNear || (!m.coasting && est.speedMps <= 9.0 && toPlace <= 20.0 &&
                                             s.remainingM < 200.0 && (stoppedFor >= 3.0 || !m.onRoute));
