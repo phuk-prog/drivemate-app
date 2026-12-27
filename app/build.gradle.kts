@@ -126,6 +126,8 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("debug")
+            // The engine as people get it: unoptimised it is many times slower, and what is measured on a test build would mean nothing.
+            externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=RelWithDebInfo" } }
         }
         release {
             isMinifyEnabled = true

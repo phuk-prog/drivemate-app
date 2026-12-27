@@ -329,7 +329,8 @@ class WholeAppTest {
             val here = state.value.estimate!!
             score("Car: red over the limit when the phone is, from 2 mph over") {
                 for (over in listOf(0, 1, 2, 5)) {
-                    give(here.copy(speedMps = (limit + over + 0.3) / 2.236936))
+                    // It has to last: one fix over the line is as likely the GPS as the car.
+                    repeat(5) { give(here.copy(speedMps = (limit + over + 0.3) / 2.236936)); Thread.sleep(600) }
                     assertEquals("$limit + $over", "${limit + over} mph, red ${over > 1}", "${map.speedMph} mph, red ${map.overLimit}")
                     assertEquals(ui.overLimit, map.overLimit)
                 }

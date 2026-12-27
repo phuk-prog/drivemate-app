@@ -308,6 +308,7 @@ struct MapView::Impl {
   bool roadsDirty = false;
   std::unordered_map<TileKey, Entry, TileKeyHash> entries;
   std::unordered_map<const BuiltTile*, GlTile> gl;
+  size_t glBytes = 0;  // what they take
   uint64_t frame = 0, seenVersion = 0;
   std::shared_ptr<BuiltTile> target;  // the building driven to
   bool targetLooked = false;
@@ -458,7 +459,10 @@ struct MapView::Impl {
       t->x = dk.x;
       t->y = dk.y;
       std::lock_guard<std::mutex> l(cacheMutex);
-      dataCache[sk] = t;
+      // Another worker may have made the same one meanwhile, for a neighbour: one of them is enough.
+      auto& known = dataCache[sk];
+      if (auto first = known.lock(); first && first->z == t->z) return first;
+      known = t;
       return t;
     }
     return nullptr;
@@ -663,6 +667,7 @@ struct MapView::Impl {
     std::vector<uint32_t>().swap(mut.fillIdx);
     std::vector<LineVertex>().swap(mut.line);
     std::vector<uint32_t>().swap(mut.lineIdx);
+    glBytes += g.bytes;
     gl[t.get()] = std::move(g);
   }
 
@@ -815,12 +820,14 @@ struct MapView::Impl {
   bool render(const Camera& cam) {
     if (!glReady) initGl();
     ++frame;
+    bool drop = false;
     {
       std::lock_guard<std::mutex> l(mutex);
       srcs = sources;
       if (seenVersion != sourcesVersion) {
         // Map files changed: start again.
         entries.clear();
+        drop = true;
         queue.clear();
         results.clear();
         targetLooked = target != nullptr;  // a new map may have it
@@ -829,6 +836,7 @@ struct MapView::Impl {
       for (auto& [k, t] : results) entries[k] = Entry{std::move(t), frame};
       results.clear();
     }
+    if (drop) freeUnused();
     Theme th;
     {
       std::lock_guard<std::mutex> l(stateMutex);
@@ -1201,20 +1209,12 @@ struct MapView::Impl {
     glDrawArrays(GL_TRIANGLES, 0, 6);
   }
 
-  void evict(const std::vector<TileKey>& wanted) {
-    const size_t limit = 400;
-    if (entries.size() <= limit) return;
-    std::unordered_set<TileKey, TileKeyHash> keep(wanted.begin(), wanted.end());
-    std::vector<std::pair<uint64_t, TileKey>> old;
-    for (const auto& [k, e] : entries)
-      if (!keep.count(k)) old.emplace_back(e.lastUsed, k);
-    std::sort(old.begin(), old.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    const size_t drop = std::min(old.size(), entries.size() - limit * 3 / 4);
-    for (size_t i = 0; i < drop; ++i) entries.erase(old[i].second);
-    // GL objects for data tiles no longer used by any entry.
+  // The triangles of pieces that no place on the map uses any more.
+  void freeUnused() {
     std::lock_guard<std::mutex> l(cacheMutex);
     for (auto it = gl.begin(); it != gl.end();) {
       if (it->second.keep.use_count() == 1) {
+        glBytes -= std::min(glBytes, it->second.bytes);
         freeGl(it->second);
         it = gl.erase(it);
       } else {
@@ -1225,6 +1225,30 @@ struct MapView::Impl {
       if (it->second.expired()) it = dataCache.erase(it);
       else ++it;
     }
+  }
+
+  void evict(const std::vector<TileKey>& wanted) {
+    // By number, and by what they take: a piece of a city centre is 4 MB, one of the moors next to nothing.
+    const size_t limit = 400;
+    constexpr size_t kMostBytes = 96'000'000;
+    if (entries.size() <= limit && glBytes <= kMostBytes) return;
+    if (glBytes > kMostBytes) freeUnused();
+    if (entries.size() <= limit && glBytes <= kMostBytes) return;
+    std::unordered_set<TileKey, TileKeyHash> keep(wanted.begin(), wanted.end());
+    std::vector<std::pair<uint64_t, TileKey>> old;
+    for (const auto& [k, e] : entries)
+      if (!keep.count(k)) old.emplace_back(e.lastUsed, k);
+    std::sort(old.begin(), old.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    size_t bytes = glBytes;
+    for (const auto& [used, key] : old) {
+      if (entries.size() <= limit * 3 / 4 && bytes <= kMostBytes * 3 / 4) break;
+      const auto it = entries.find(key);
+      // Held by nobody but this place and its own triangles: they go with it.
+      if (it->second.tile && it->second.tile.use_count() == 2)
+        if (const auto g = gl.find(it->second.tile.get()); g != gl.end()) bytes -= std::min(bytes, g->second.bytes);
+      entries.erase(it);
+    }
+    freeUnused();
   }
 };
 
@@ -1523,6 +1547,7 @@ void MapView::contextLost() {
   Impl& d = *d_;
   d.glReady = false;
   d.gl.clear();
+  d.glBytes = 0;
   d.target.reset();
   d.targetLooked = false;
   d.entries.clear();  // their triangles were only on the GPU

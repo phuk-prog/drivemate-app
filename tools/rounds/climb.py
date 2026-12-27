@@ -28,7 +28,7 @@ DATA, BUILD = Path(opt("--data", "/tmp/dm-round")).resolve(), Path(opt("--build"
 WORK = Path(opt("--work", "/tmp/dm-climb")).resolve()
 SEED = int(opt("--seed", 100))
 CORE, WAYS = DATA / "uk.dmcore", DATA / "uk.dmcore.ways"
-SIDE = f"{DATA}/uk-cameras.tsv,{DATA}/uk-lanes.tsv"
+SIDE = f"{opt(chr(45)*2+'cameras', DATA / 'uk-cameras.tsv')},{DATA}/uk-lanes.tsv"
 # Checks of single things: at most this many in a hundred. 0: never.
 MOST = {"left and right": 0, "missed turn": 0.5, "nothing to do": 1, "one junction twice": 2, "exit number": 1, "no exit number": 0, "mini-roundabout": 5, "road name": 1, "slip road": 0, "lit lane": 2,
         "lanes not shown": 5, "said before the junction": 0, "time to act, town": 2, "time to act, fast road": 2, "last word in time": 1, "early call": 1, "reminder missing": 5, "reminder muddled": 0,
@@ -107,13 +107,13 @@ def climb(level):
     for gone, name, silent, early, most in ((False, "GPS working", 0.3, 0, 0.5), (True, "GPS taken away", 1.5, 1, 1)):
         d, e, false, dumb = sums[gone]
         rows.append((f"drives, {name}: turns not said", f"{dumb / max(1, d):.2f}% of {d} drives", f"{silent}%", dumb <= silent * d and d > 0))
-        rows.append((f"drives, {name}: arrived too early", str(e), f"{early * d // 200}", e <= early * d // 200))
-        rows.append((f"drives, {name}: new routes for nothing", f"{false} of {d}", f"{most}%", false <= most * d / 100))
+        rows.append((f"drives, {name}: arrived too early", str(e), f"{early * d // 200}", e <= early * d // 200 and d > 0))
+        rows.append((f"drives, {name}: new routes for nothing", f"{false} of {d}", f"{most}%", false <= most * d / 100 and d > 0))
     for m in re.findall(r"TARGET MISSED: (.*)", whole):
         if not re.search("turns spoken|for nothing", m):
             rows.append(("whole journeys", m, "", False))
     summary = re.search(r"(?m)^all: .*$", whole)
-    rows.append(("whole journeys, drives", re.sub(r"^all: ", "", summary[0])[:230] if summary else "none", "", bool(summary)))
+    rows.append(("whole journeys, drives", re.sub(r"^all: ", "", summary[0])[:230] if summary else "none", "", bool(summary) and not summary[0].startswith("all: 0 drives")))
 
     faults = [r for r in rows if r[3] is False]
     # The journeys that show a fault of the counted kind.

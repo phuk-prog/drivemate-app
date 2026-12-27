@@ -716,7 +716,8 @@ int main(int argc, char** argv) {
             needed += static_cast<int>(n);
           }
         foundPlace += got;
-        if (got) t.to = at;
+        // (Unless the middle of that town is where the journey starts: then nothing would be driven at all.)
+        if (got && dm::distanceM(t.from, at) > 0.8 * dm::distanceM(t.from, t.to) && dm::distanceM(t.from, at) > 2000) t.to = at;
         // A slip of the finger, anywhere after the first letter: swapped, missing, doubled, and the key next door.
         if (name.size() >= 5) {
           static const std::map<char, char> beside = {{'a', 's'}, {'b', 'n'}, {'c', 'v'}, {'d', 'f'}, {'e', 'r'}, {'f', 'g'}, {'g', 'h'}, {'h', 'j'},

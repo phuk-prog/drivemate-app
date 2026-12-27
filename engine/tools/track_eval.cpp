@@ -220,7 +220,8 @@ std::map<int, Heard> drive(const sim::World& w, const sim::Trip& trip, size_t wh
           if (c == 0 && text.rfind("No GPS", 0) == 0) h.blind = true;
           if (c == 0 && text.rfind("In ", 0) != 0 && text.rfind("No GPS", 0) != 0)
             // The short reminder at the corner ("Turn left") is not other words, as long as it says the same turn.
-            if (const std::string p = plain(text); !p.empty() && h.words.rfind(p + " ", 0) != 0 && !(h.blind && h.words.empty())) h.words = p;
+            // Nor is it when there was no time for which lane to use as well: that is on the screen.
+            if (const std::string p = plain(text.substr(0, text.find(". Use "))); !p.empty() && h.words.rfind(p + " ", 0) != 0 && !(h.blind && h.words.empty())) h.words = p;
         }
         // Said ahead of a junction where there is nothing to do.
         for (size_t k = static_cast<size_t>(s.stepIndex) + 1; k < std::min(g.steps.size(), static_cast<size_t>(s.stepIndex) + 3); ++k)

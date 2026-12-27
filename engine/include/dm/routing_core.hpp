@@ -201,6 +201,9 @@ class RoutingCore {
     int avoid = 0;
     bool connected = false;  // on the big connected network (drivable to from most of the UK)
     std::vector<LatLon> points;
+    // Which ways it may be driven: from the first point to the last, and back. The points are as they were drawn, and a
+    // one-way road can be drawn against its traffic.
+    bool along = false, back = false;
   };
   bool segment(int32_t i, SegmentInfo* out) const;
 
