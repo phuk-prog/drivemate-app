@@ -79,6 +79,7 @@ class CarSearchScreen(car: CarContext) : Screen(car) {
 
     private fun pick(p: SavedPlace) {
         val e = app.gps.state.value.here ?: return
+        app.routing.trip.value = null // another trip: as in Settings
         app.routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, app.settings.values.value.avoid)
         screenManager.push(CarPreviewScreen(carContext))
     }

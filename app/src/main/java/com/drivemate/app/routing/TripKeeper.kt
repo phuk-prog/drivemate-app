@@ -17,6 +17,8 @@ class TripKeeper(context: Context, private val now: () -> Long = System::current
         val lat: Double, val lon: Double,
         /** An average speed was being measured. After a break it cannot be proved any more, so it starts again. */
         val measuring: Boolean = false,
+        /** What was chosen for this trip alone; null: it goes by Settings. */
+        val options: com.drivemate.app.data.TripOptions? = null,
     )
 
     private val file = AtomicFile(File(context.filesDir, "trip.json"))
@@ -24,6 +26,7 @@ class TripKeeper(context: Context, private val now: () -> Long = System::current
     fun save(t: Trip) {
         val o = JSONObject().put("v", VERSION).put("to", t.to.toJson()).put("avoid", t.avoid).put("started", t.startedMs).put("saved", t.savedMs)
             .put("lat", t.lat).put("lon", t.lon).put("measuring", t.measuring)
+        t.options?.let { o.put("options", it.toJson()) }
         if (t.stops.isNotEmpty()) o.put("stops", org.json.JSONArray(t.stops.map { it.toJson() }))
         runCatching {
             val out = file.startWrite()
@@ -36,7 +39,8 @@ class TripKeeper(context: Context, private val now: () -> Long = System::current
         val o = JSONObject(String(file.readFully()))
         if (o.getInt("v") != VERSION) return@runCatching null
         Trip(SavedPlace.fromJson(o.getJSONObject("to")), o.optJSONArray("stops")?.let { a -> (0 until a.length()).map { SavedPlace.fromJson(a.getJSONObject(it)) } }.orEmpty(), o.getInt("avoid"), o.getLong("started"), o.getLong("saved"),
-            o.getDouble("lat"), o.getDouble("lon"), o.optBoolean("measuring"))
+            o.getDouble("lat"), o.getDouble("lon"), o.optBoolean("measuring"),
+            o.optJSONObject("options")?.let { com.drivemate.app.data.TripOptions.fromJson(it) })
             .takeIf { now() - it.savedMs in 0..STILL_GOOD_MS }
     }.getOrNull()
 

@@ -90,7 +90,7 @@ internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
     add(SettingsPart.Display, false, "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
         "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
-    add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge", "Home and Work" to "places address recent saved")
+    add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough", "Home and Work" to "places address recent saved")
     add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
         "Free traffic news: London" to "tfl crash closure", "Saved addresses" to "house number pin", "Average speed" to "section camera", "Arrival times" to "eta learn pace")
     add(SettingsPart.Voice, false, "Spoken directions" to "voice mute all brief speech guidance quiet talk", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
@@ -221,7 +221,8 @@ fun SettingsScreen(
                         Toggle("Avoid motorways", v.avoidMotorways) { on -> onChange { it.copy(avoidMotorways = on) } }
                         Toggle("Avoid tolls", v.avoidTolls) { on -> onChange { it.copy(avoidTolls = on) } }
                         Toggle("Avoid ferries", v.avoidFerries) { on -> onChange { it.copy(avoidFerries = on) } }
-                        Text("Used only where there is no other way. Limits and bans for your vehicle are not a choice: they always count.", color = c.textMuted, fontSize = 13.sp)
+                        Toggle("Avoid unpaved roads", v.avoidUnpaved) { on -> onChange { it.copy(avoidUnpaved = on) } }
+                        Text("Used only where there is no other way. With unpaved roads avoided, a route to a place on a track ends at the last paved road. Limits and bans for your vehicle are not a choice: they always count.", color = c.textMuted, fontSize = 13.sp)
                     }
                     Section("Home and Work", Glyph.Pin, Brand.Cobalt) {
                         SavedLine("Home", v.home?.let { "${it.name}${if (it.area.isNotEmpty()) ", " + it.area else ""}" }) { onChange { it.copy(home = null) } }

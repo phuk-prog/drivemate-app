@@ -21,7 +21,7 @@ object PrivacyReport {
         val o = JSONObject()
             .put("about", "What DriveMate keeps on this phone. Keys are never in here." + if (withPlaces) "" else " Places are counted, not named.")
             .put("settings", JSONObject().put("theme", v.theme.name).put("distances", if (v.kilometres) "kilometres" else "miles").put("voice", if (!v.voice) "mute" else if (v.brief) "brief" else "all")
-                .put("avoidMotorways", v.avoidMotorways).put("avoidTolls", v.avoidTolls).put("avoidFerries", v.avoidFerries).put("vehicle", v.vehicle.toJson()).put("range", v.ev.toJson()))
+                .put("avoidMotorways", v.avoidMotorways).put("avoidTolls", v.avoidTolls).put("avoidFerries", v.avoidFerries).put("avoidUnpaved", v.avoidUnpaved).put("vehicle", v.vehicle.toJson()).put("range", v.ev.toJson()))
             .put("online", JSONObject().put("offlineOnly", v.offlineOnly).put("traffic", v.onlineTraffic).put("search", v.onlineSearch).put("chargers", v.onlineChargers).put("weather", v.weather).put("londonNews", v.londonNews)
                 .put("tomtomKey", key(v.tomtomKey)).put("hereKey", key(v.hereKey)).put("nationalHighwaysKey", key(v.highwaysKey)))
             .put("places", JSONObject().put("home", v.home != null).put("work", v.work != null).put("recent", v.recents.size).put("addresses", v.addresses.size).put("carsLeft", v.carsLeft.size).put("stoppedAt", v.stoppedAt.size))

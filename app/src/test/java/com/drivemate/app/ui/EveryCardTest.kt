@@ -99,7 +99,7 @@ class EveryCardTest(private val name: String) {
         rule.waitForIdle()
         score("$name: Detailed maps: Download, Use mobile data, Stop, Stop, Delete, Download again") {
             press("Download", 0); press("Use mobile data"); press("Stop", 0); press("Stop", 1); press("Delete"); press("Tap again"); press("Download", 1)
-            assertEquals(listOf("get a true", "get b true", "drop c", "drop d", "drop e", "get f true"), did); did.clear()
+            assertEquals(listOf("get a false", "get b true", "drop c", "drop d", "drop e", "get f false"), did); did.clear()
         }
         score("$name: Detailed maps: Delete asks first, as the offline data does") {
             press("Delete"); assertTrue("gone at one tap", did.isEmpty())

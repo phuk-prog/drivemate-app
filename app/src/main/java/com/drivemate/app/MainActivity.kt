@@ -177,6 +177,9 @@ class MainActivity : ComponentActivity() {
             val preview by routing.preview.collectAsState()
             val drive by routing.drive.collectAsState()
             val v by settings.values.collectAsState()
+            // In the preview: Settings, with what was chosen for this trip alone.
+            val tripOnly by routing.trip.collectAsState()
+            val tv = tripOnly?.on(v) ?: v
             var startError by remember { mutableStateOf<String?>(null) }
             var nearbyAt by remember { mutableStateOf<NearbyAt?>(null) }
             val dataReady = coreState is com.drivemate.app.routing.CoreDownloader.State.Ready &&
@@ -247,6 +250,7 @@ class MainActivity : ComponentActivity() {
                 walkGoal = null
                 walkWay = null
                 routing.closePreview()
+                if (routing.drive.value == null) routing.trip.value = null
                 feed.setRoute(null)
                 feed.setAlternatives(null)
                 feed.follow()
@@ -272,7 +276,7 @@ class MainActivity : ComponentActivity() {
                 if (e == null) {
                     routing.closePreview()
                     startError = WAITING
-                } else routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, settings.values.value.avoid, stops, wayIn)
+                } else routing.showPreview(p, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 3.0 }, app.choices().avoid, stops, wayIn)
             }
 
             /** By our own footpaths; without them, or where they do not lead there, the phone's walking map shows the way. */
@@ -296,6 +300,7 @@ class MainActivity : ComponentActivity() {
 
             fun preview(p: SavedPlace) {
                 stops = emptyList()
+                routing.trip.value = null // another trip: as in Settings
                 wanted = p
                 screen = Screen.Preview
                 plan(p)
@@ -625,29 +630,30 @@ class MainActivity : ComponentActivity() {
                         PreviewScreen(
                             map = { m, keep -> mapView(m, 0.5f, keep) }, onRoom = { top, bottom, left -> room = Triple(top, bottom, left) },
                             placeOf = { app.phoneMap.screenAt(it) }, moved = app.phoneMap.moved.collectAsState().value, onWhole = app.phoneMap::recentre,
-                            turns = { withContext(Dispatchers.Default) { routing.turns(v.avoid) } },
-                            // Each one plans again at once, and is the same setting as in Settings.
+                            turns = { withContext(Dispatchers.Default) { routing.turns(tv.avoid) } },
+                            // Each one plans again at once, and is for this trip only: Settings stay as they are.
                             choices = wanted?.let { to ->
-                                fun choice(label: String, on: Boolean, change: (Settings.Values) -> Settings.Values) = com.drivemate.app.ui.RouteChoice(label, on) { settings.update(change); plan(to, p?.wayIn) }
+                                fun choice(label: String, on: Boolean, change: (com.drivemate.app.data.TripOptions) -> com.drivemate.app.data.TripOptions) = com.drivemate.app.ui.RouteChoice(label, on) { routing.trip.value = change(com.drivemate.app.data.TripOptions.of(app.choices())); plan(to, p?.wayIn) }
                                 listOf(
-                                    choice("Avoid tolls", v.avoidTolls) { it.copy(avoidTolls = !it.avoidTolls) },
-                                    choice("Avoid motorways", v.avoidMotorways) { it.copy(avoidMotorways = !it.avoidMotorways) },
-                                    choice("Avoid ferries", v.avoidFerries) { it.copy(avoidFerries = !it.avoidFerries) },
-                                    choice("Keep out of paid zones", v.vehicle.avoidZones) { it.copy(vehicle = it.vehicle.copy(avoidZones = !it.vehicle.avoidZones)) },
+                                    choice("Avoid tolls", tv.avoidTolls) { it.copy(avoidTolls = !it.avoidTolls) },
+                                    choice("Avoid motorways", tv.avoidMotorways) { it.copy(avoidMotorways = !it.avoidMotorways) },
+                                    choice("Avoid ferries", tv.avoidFerries) { it.copy(avoidFerries = !it.avoidFerries) },
+                                    choice("Avoid unpaved roads", tv.avoidUnpaved) { it.copy(avoidUnpaved = !it.avoidUnpaved) },
+                                    choice("Keep out of paid zones", tv.vehicle.avoidZones) { it.copy(avoidZones = !it.avoidZones) },
                                 )
                             }.orEmpty(),
                             onAddStop = { screen = Screen.AddStop }, onStops = { stops = it; wanted?.let { w -> plan(w, p?.wayIn) } },
                             onBestOrder = { p?.let { routing.bestOrder(it) }?.let { best -> stops = best; wanted?.let { w -> plan(w, p.wayIn) }; "In the quickest order" } ?: "This is the quickest order" },
                             onTheWay = p?.plan?.options?.getOrNull(p.selected)?.let { way ->
                                 com.drivemate.app.ui.OnTheWay(
-                                    find = { k -> routing.onTheWay(k.offlineKinds, way.points, 0.0, p.from, doubleArrayOf(p.aim.lat, p.aim.lon), p.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), v.avoid) },
+                                    find = { k -> routing.onTheWay(k.offlineKinds, way.points, 0.0, p.from, doubleArrayOf(p.aim.lat, p.aim.lon), p.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), tv.avoid) },
                                     // Where it comes along the way, among the stops there are already, the quickest order decides if the driver asks.
                                     pick = { w -> stops = listOf(SavedPlace(w.place.name, w.place.area, w.place.lat, w.place.lon)) + stops; wanted?.let { x -> plan(x, p.wayIn) }; null },
                                 )
                             },
                             onParkingThere = wanted?.let { to -> { nearbyAt = NearbyAt(NearbyKind.Parking, to.lat, to.lon, "Near ${to.name}"); screen = Screen.Nearby } },
                             leaveBy = p?.let { now -> { at -> leaveWords(routing.leaveBy(now, nextAt(at)), at) } },
-                            goal = wanted?.let { to -> com.drivemate.app.ui.GoalChoice(v.goal) { g -> settings.update { it.copy(goal = g) }; plan(to, p?.wayIn) } },
+                            goal = wanted?.let { to -> com.drivemate.app.ui.GoalChoice(tv.goal) { g -> routing.trip.value = com.drivemate.app.data.TripOptions.of(app.choices()).copy(goal = g); plan(to, p?.wayIn) } },
                             onWayIn = { i -> wanted?.let { plan(it, i) } },
                             charging = p?.takeIf { v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric && v.ev.set }?.let { now ->
                                 com.drivemate.app.ui.ChargeWays(plan = { routing.chargePlan(now, v.ev) }, use = { c -> charge = c; stops = c.places; wanted?.let { plan(it, now.wayIn) } },
@@ -660,7 +666,7 @@ class MainActivity : ComponentActivity() {
                             onSelect = routing::select,
                             onGo = {
                                 val to = p?.to
-                                startError = routing.startDrive(voice, v.avoid, v.sectionFrom, v.sectionTo) { pts, marks, lanes -> feed.setRoute(pts, marks, lanes) }
+                                startError = routing.startDrive(voice, tv.avoid, v.sectionFrom, v.sectionTo) { pts, marks, lanes -> feed.setRoute(pts, marks, lanes) }
                                 if (startError == null) {
                                     to?.let(settings::addRecent)
                                     feed.setAlternatives(null)
