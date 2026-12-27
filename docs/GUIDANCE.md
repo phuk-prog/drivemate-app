@@ -54,3 +54,4 @@
 - **No motorway junction numbers** ("J17") in the road details file yet: that needs the map build (`export.py`) to keep `motorway_junction` refs.
 - **Speed cameras, average-speed zones and arrival-time accuracy** need real drives and DMWAYS02. Cameras on the route are already collected (`Guidance::camerasAtM`) for the "Road ahead" rail in step 6.
 - **The 11 prompts under 1.5 s apart** (out of about 12,000) are final prompts that follow a chained one. They are harmless, but worth tidying.
+- **Level crossings, red-light cameras, schools** (`Roadside::spotsOn`, `roadside/uk-spots.tsv`): made by the GitHub job "Roadside spots data" with `tools/roadside/spots.py`. A red-light camera is told only where the route has traffic lights next to it; a school only on weekdays, 8:00 to 9:15 and 14:45 to 16:15 (holidays are not known). Without the file nothing is said.

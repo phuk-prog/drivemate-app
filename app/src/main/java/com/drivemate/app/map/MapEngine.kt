@@ -67,6 +67,14 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** The file with the heights of the ground, for the shade of hills; null or missing: it is flat. */
     fun setTerrain(file: File?) = nativeSetTerrain(handle, file?.path.orEmpty())
 
+    /** Pictures from above under the roads ([Pictures]). */
+    fun setPictures(on: Boolean) = nativeSetPictures(handle, on)
+
+    /** Those that are missing now: zoom, x, y, and so on, the nearest first. */
+    fun wantedPictures(): IntArray = nativeWantedPictures(handle)
+
+    fun addPicture(z: Int, x: Int, y: Int, width: Int, height: Int, rgba: ByteArray) = nativeAddPicture(handle, z, x, y, width, height, rgba)
+
     /** The file with the heights of buildings; null or missing: they are flat. */
     fun setHeights(file: File?) = nativeSetHeights(handle, file?.path.orEmpty())
 
@@ -290,6 +298,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeFollow(h: Long)
         @JvmStatic private external fun nativeSetBrowse(h: Long, browse: Boolean, zoom: Double)
         @JvmStatic private external fun nativeSetTraffic(h: Long, from: DoubleArray, to: DoubleArray, levels: IntArray)
+        @JvmStatic private external fun nativeSetPictures(h: Long, on: Boolean)
+        @JvmStatic private external fun nativeWantedPictures(h: Long): IntArray
+        @JvmStatic private external fun nativeAddPicture(h: Long, z: Int, x: Int, y: Int, width: Int, height: Int, rgba: ByteArray)
         @JvmStatic private external fun nativeSetRoadTraffic(h: Long, roads: DoubleArray)
         @JvmStatic private external fun nativeSetCalm(h: Long, on: Boolean)
         @JvmStatic private external fun nativeSetCarIcon(h: Long, icon: Int)

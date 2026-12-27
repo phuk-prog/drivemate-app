@@ -46,6 +46,9 @@ class TomTom(private val key: String, private val base: String = "https://api.to
     fun roadTraffic(t: TrafficLayer.TileId): ByteArray =
         Http.bytes("$base/traffic/map/4/tile/flow/relative/${t.z}/${t.x}/${t.y}.pbf?key=$key")
 
+    /** The ground from above, one square of the map, as a JPEG. */
+    fun picture(z: Int, x: Int, y: Int): ByteArray = Http.bytes("$base/map/1/tile/sat/main/$z/$x/$y.jpg?key=$key")
+
     private fun incidentsUrl(south: Double, west: Double, north: Double, east: Double): String {
         val fields = Http.enc("{incidents{type,geometry{type,coordinates},properties{iconCategory,delay}}}")
         return "$base/traffic/services/5/incidentDetails?bbox=%.5f,%.5f,%.5f,%.5f&fields=%s&language=en-GB&timeValidityFilter=present"

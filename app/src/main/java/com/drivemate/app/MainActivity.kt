@@ -506,7 +506,7 @@ class MainActivity : ComponentActivity() {
                         searchStops = { text -> routing.searchStops(text, ui.state?.snappedLat, ui.state?.snappedLon) },
                         onAddStop = { r -> d.addStop(SavedPlace(r.name, r.area, r.lat, r.lon)) },
                         onStops = d::setStops, onBestOrder = app::bestOrder,
-                        report = com.drivemate.app.ui.Report(app::correctLimit, app::undoLimit, app::markHere, ::sendHazard), onHud = { hud = true },
+                        report = com.drivemate.app.ui.Report(app::correctLimit, app::undoLimit, app::markHere, ::sendHazard, shared = v.shareReports && !v.offlineOnly && com.drivemate.app.online.SharedReports.address(v.reportsServer) != null), onHud = { hud = true },
                         mic = if (!app.control.listener.available) null else com.drivemate.app.ui.Mic(listening == com.drivemate.app.voice.Listener.State.Listening) {
                             if (app.control.listener.allowed) app.control.tap() else askMic.launch(Manifest.permission.RECORD_AUDIO)
                         },

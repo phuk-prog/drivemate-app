@@ -21,6 +21,8 @@ import com.drivemate.app.online.TrafficLayer
 import com.drivemate.app.routing.RoutingController
 import com.drivemate.app.routing.TripKeeper
 import com.drivemate.app.voice.Voice
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,6 +66,8 @@ class DriveMateApp : Application() {
         private set
     /** What others have sent of the roads. */
     lateinit var friends: com.drivemate.app.routing.SharedHazards
+    /** Reports of all drivers who use the same server; none unless its address is in Settings. */
+    lateinit var reports: com.drivemate.app.online.SharedReports
         private set
     lateinit var mapPacks: MapPacks
     val feed = MapFeed()
@@ -89,6 +93,7 @@ class DriveMateApp : Application() {
                 Online.Purpose.Traffic -> v.onlineTraffic
                 Online.Purpose.Search -> v.onlineSearch
                 Online.Purpose.Chargers -> v.onlineChargers
+                Online.Purpose.Pictures -> v.layers.satellite
             } } })
         routing = RoutingController(this, scope, online, pace = { settings.values.value.pace },
             onLearned = { r -> settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } }, onArrived = { d -> scope.launch(Dispatchers.IO) { arrivals.add(d) } })
@@ -100,6 +105,7 @@ class DriveMateApp : Application() {
         trips = TripKeeper(this)
         texts = com.drivemate.app.routing.TripTexts(this)
         friends = com.drivemate.app.routing.SharedHazards(this)
+        reports = com.drivemate.app.online.SharedReports { settings.values.value.let { v -> if (v.shareReports && !v.offlineOnly) v.reportsServer else "" } }
         sunlight = com.drivemate.app.ui.theme.Sunlight(this)
         control = com.drivemate.app.voice.VoiceControl(this, scope)
         blocks = com.drivemate.app.routing.RoadBlocks(this)
@@ -166,6 +172,11 @@ class DriveMateApp : Application() {
                 if (com.drivemate.app.engine.Engine.kilometres != it.kilometres) com.drivemate.app.engine.Engine.kilometres = it.kilometres
                 feed.setCalm(it.calmMap || !android.animation.ValueAnimator.areAnimatorsEnabled())
             }
+        }
+        // Pictures from above: on the phone's own map, while its screen is on and nobody is being guided.
+        scope.launch {
+            kotlinx.coroutines.flow.combine(settings.values, routing.drive, _free, onScreen) { v, d, f, seen -> seen && d == null && f == null && v.layers.satellite && online.canPictures }
+                .distinctUntilChanged().collectLatest { if (it) com.drivemate.app.map.Pictures(phoneMap, online::picture).run() }
         }
         scope.launch(Dispatchers.IO) { TripAlarm.schedule(this@DriveMateApp) }
         startGpsIfAllowed()
@@ -338,6 +349,12 @@ class DriveMateApp : Application() {
         val road = routing.drive.value?.ui?.value?.state?.roadName.orEmpty()
         mistakes.add(com.drivemate.app.data.MapMistakes.Mistake(kind, road, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 1.5 && !it.isNaN() }, System.currentTimeMillis(), routing.core.mapDate))
         marked = SystemClock.elapsedRealtime()
+        val what = com.drivemate.app.routing.SharedHazards.Kind.of(kind)
+        if (reports.on && what != com.drivemate.app.routing.SharedHazards.Kind.Other) {
+            val h = com.drivemate.app.routing.SharedHazards.Hazard(what, road, e.lat, e.lon, e.headingDeg.takeIf { e.speedMps > 1.5 && !it.isNaN() }, System.currentTimeMillis())
+            scope.launch(Dispatchers.IO) { runCatching { reports.send(h) } }
+            return "Marked, and on its way to other drivers"
+        }
         return "Marked. It is in Settings, under Offline Maps & System, when you are parked"
     }
 
@@ -358,9 +375,22 @@ class DriveMateApp : Application() {
      * Every few seconds while driving: what others have sent of the road ahead, a break when it is time for one, and the texts to whoever is
      * kept told.
      */
-    private suspend fun careLoop() {
+    private suspend fun careLoop() = kotlinx.coroutines.coroutineScope {
+        var askedReports = 0L
+        // The same list for as long as nothing in it changes, so that it is laid on the route once.
+        var from: Triple<Any, Any, Boolean>? = null
+        var list = emptyList<com.drivemate.app.routing.SharedHazards.Hazard>()
+        fun remembered(a: List<com.drivemate.app.routing.SharedHazards.Hazard>, b: List<com.drivemate.app.routing.SharedHazards.Hazard>, noMobile: Boolean): List<com.drivemate.app.routing.SharedHazards.Hazard> {
+            if (from?.first !== a || from?.second !== b || from?.third != noMobile) {
+                from = Triple(a, b, noMobile)
+                list = (a + b).filter { !noMobile || it.kind != com.drivemate.app.routing.SharedHazards.Kind.MobileCamera }
+            }
+            return list
+        }
         val rest = com.drivemate.app.routing.BreakClock()
         val said = HashSet<com.drivemate.app.routing.SharedHazards.Hazard>()
+        // One more driver who says so does not make it news.
+        fun same(h: com.drivemate.app.routing.SharedHazards.Hazard) = h.copy(seenMs = 0, drivers = 0)
         var laidFor: DoubleArray? = null
         var laidOf: List<com.drivemate.app.routing.SharedHazards.Hazard>? = null
         var laid = emptyList<Pair<Double, com.drivemate.app.routing.SharedHazards.Hazard>>()
@@ -374,18 +404,22 @@ class DriveMateApp : Application() {
             if (d == null && _free.value == null) { said.clear(); laidFor = null; continue }
             fun tell(text: String) { if (d != null) d.notice(text, now) else voice.say(text) }
             val within = maxOf(400.0, speed * 25)
-            val sent = friends.all.value
+            // Every two minutes, and only while driving.
+            if (reports.on && e != null && now - askedReports > 2 * 60_000) { askedReports = now; launch(Dispatchers.IO) { reports.refresh(e.lat, e.lon, now) } }
+            else if (!reports.on && reports.near.value.isNotEmpty()) reports.clear()
+            val quiet = settings.values.value.quiet
+            val sent = remembered(friends.all.value, reports.near.value, com.drivemate.app.data.Alert.MobileCamera in quiet)
             if (sent.isNotEmpty()) {
                 val met = if (d != null) {
                     val pts = d.routePoints()
                     if (laidOf !== sent || laidFor?.contentEquals(pts) != true) {
-                        laid = withContext(Dispatchers.Default) { com.drivemate.app.routing.SharedHazards.along(pts, friends.current()) }
+                        laid = withContext(Dispatchers.Default) { com.drivemate.app.routing.SharedHazards.along(pts, sent.filter { it.untilMs > now }) }
                         laidFor = pts
                         laidOf = sent
                     }
-                    laid.firstOrNull { it.first - d.alongM() in 0.0..within && it.second !in said }?.second
-                } else e?.takeIf { it.speedMps > 3 && !it.headingDeg.isNaN() }?.let { com.drivemate.app.routing.SharedHazards.ahead(it.lat, it.lon, it.headingDeg, within, friends.current() - said) }
-                if (met != null) { said += met; tell("Take care ahead. ${com.drivemate.app.routing.SharedHazards.words(met, now)}") }
+                    laid.firstOrNull { it.first - d.alongM() in 0.0..within && same(it.second) !in said }?.second
+                } else e?.takeIf { it.speedMps > 3 && !it.headingDeg.isNaN() }?.let { com.drivemate.app.routing.SharedHazards.ahead(it.lat, it.lon, it.headingDeg, within, sent.filter { it.untilMs > now && same(it) !in said }) }
+                if (met != null) { said += same(met); tell("Take care ahead. ${com.drivemate.app.routing.SharedHazards.words(met, now)}") }
             }
             val s = d?.ui?.value?.state
             if (d != null && s != null) {

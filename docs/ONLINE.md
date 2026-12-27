@@ -95,3 +95,7 @@ list so each charger can show what is free.
 `sectionType=lanes` is not in the public list of section types any more (Dec 2026): Settings → Test shows whether a key still gives them.
 Google and Mapbox keys (can be added the same way if wanted); community reports
 (needs a DriveMate server, after v1).
+
+## Satellite pictures and shared reports
+- **Satellite pictures** (`map/Pictures.kt`, `MapView::setPictures`): TomTom's satellite squares with the driver's key, off until turned on, on the phone's map only and never on a drive. Nothing is kept on the phone.
+- **Shared reports** (`online/SharedReports.kt`, `server/reports/`): off, and there is no server until an address is put in Settings. How to set one up, and what to settle first: `server/reports/README.md`.
