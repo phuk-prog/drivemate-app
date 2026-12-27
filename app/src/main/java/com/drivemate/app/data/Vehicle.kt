@@ -8,6 +8,7 @@ import kotlin.math.roundToInt
 enum class VehicleKind(val label: String, val code: Int, val heightM: Double, val widthM: Double, val lengthM: Double, val weightT: Double) {
     Car("Car", 1, 0.0, 0.0, 0.0, 0.0),
     Electric("Electric car", 1, 0.0, 0.0, 0.0, 0.0),
+    Taxi("Taxi", 1, 0.0, 0.0, 0.0, 0.0),
     Motorbike("Motorbike", 2, 0.0, 0.0, 0.0, 0.0),
     Van("Van", 4, 2.6, 2.1, 6.0, 3.5),
     Caravan("Car and caravan", 8, 2.7, 2.35, 12.0, 3.5),
@@ -25,15 +26,21 @@ data class Vehicle(
     val clean: Boolean = true,
     /** Rather a longer way than pay to drive in a zone. */
     val avoidZones: Boolean = false,
+    /** The most on one axle, in tonnes; 0: not given, and worked out from the weight. */
+    val axleT: Double = 0.0,
+    val fuel: Fuel = Fuel.Petrol,
 ) {
+    enum class Fuel(val label: String) { Petrol("Petrol"), Diesel("Diesel"), Hybrid("Hybrid") }
+
     val isClean: Boolean get() = clean || kind == VehicleKind.Electric
 
-    fun toJson(): JSONObject = JSONObject().put("kind", kind.name).put("h", heightM).put("w", widthM).put("l", lengthM).put("t", weightT).put("clean", clean).put("avoid", avoidZones)
+    fun toJson(): JSONObject = JSONObject().put("kind", kind.name).put("h", heightM).put("w", widthM).put("l", lengthM).put("t", weightT).put("clean", clean).put("avoid", avoidZones).put("axle", axleT).put("fuel", fuel.name)
 
     companion object {
         fun fromJson(o: JSONObject): Vehicle {
             val k = VehicleKind.valueOf(o.getString("kind"))
-            return Vehicle(k, o.optDouble("h", k.heightM), o.optDouble("w", k.widthM), o.optDouble("l", k.lengthM), o.optDouble("t", k.weightT), o.optBoolean("clean", true), o.optBoolean("avoid"))
+            return Vehicle(k, o.optDouble("h", k.heightM), o.optDouble("w", k.widthM), o.optDouble("l", k.lengthM), o.optDouble("t", k.weightT), o.optBoolean("clean", true), o.optBoolean("avoid"), o.optDouble("axle", 0.0),
+                runCatching { Fuel.valueOf(o.getString("fuel")) }.getOrDefault(Fuel.Petrol))
         }
 
         /** As on British signs, both ways: 4.5 m (14'9"). The inches are rounded down, as on a sign. */

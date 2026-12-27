@@ -2,6 +2,8 @@
 
 #include <GLES3/gl3.h>
 
+#include <atomic>
+#include <utility>
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
@@ -508,12 +510,13 @@ struct MapView::Impl {
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
     // The car: an arrow pointing north (y = -1 is the tip), two triangles.
-    const float car[] = {0, -1, 0.72f, 0.78f, 0, 0.38f, 0, -1, 0, 0.38f, -0.72f, 0.78f};
+    // After it in the same buffer the car, the van and the motorbike.
+    const std::vector<float>& car = carShapes().verts;
     glGenVertexArrays(1, &carVao);
     glGenBuffers(1, &carVbo);
     glBindVertexArray(carVao);
     glBindBuffer(GL_ARRAY_BUFFER, carVbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof car, car, GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(car.size() * sizeof(float)), car.data(), GL_STATIC_DRAW);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
     // The halo round it: a disc, then a ring from 0.92 to 1.
@@ -1202,6 +1205,41 @@ struct MapView::Impl {
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
   }
 
+  struct CarPart {
+    GLint first;
+    GLsizei count;
+    bool glass;
+  };
+  struct CarShapes {
+    std::vector<float> verts;
+    std::vector<CarPart> parts[4];
+  };
+  // The outlines, front at y = -1, each a convex shape cut into triangles.
+  static const CarShapes& carShapes() {
+    static const CarShapes all = [] {
+      CarShapes s;
+      s.verts = {0, -1, 0.72f, 0.78f, 0, 0.38f, 0, -1, 0, 0.38f, -0.72f, 0.78f};
+      s.parts[0].push_back({0, 6, false});
+      auto add = [&s](int icon, bool glass, const std::vector<std::pair<float, float>>& p) {
+        const GLint first = static_cast<GLint>(s.verts.size() / 2);
+        for (size_t i = 1; i + 1 < p.size(); ++i)
+          for (const size_t k : {size_t{0}, i, i + 1}) s.verts.insert(s.verts.end(), {p[k].first, p[k].second});
+        s.parts[icon].push_back({first, static_cast<GLsizei>(3 * (p.size() - 2)), glass});
+      };
+      add(1, false, {{-0.36f, -1}, {0.36f, -1}, {0.5f, -0.82f}, {0.5f, 0.86f}, {0.38f, 1}, {-0.38f, 1}, {-0.5f, 0.86f}, {-0.5f, -0.82f}});
+      add(1, true, {{-0.42f, -0.55f}, {0.42f, -0.55f}, {0.34f, -0.22f}, {-0.34f, -0.22f}});
+      add(1, true, {{-0.34f, 0.52f}, {0.34f, 0.52f}, {0.4f, 0.74f}, {-0.4f, 0.74f}});
+      add(2, false, {{-0.46f, -1}, {0.46f, -1}, {0.56f, -0.86f}, {0.56f, 1}, {-0.56f, 1}, {-0.56f, -0.86f}});
+      add(2, true, {{-0.46f, -0.8f}, {0.46f, -0.8f}, {0.42f, -0.5f}, {-0.42f, -0.5f}});
+      add(3, false, {{0, -1}, {0.13f, -0.8f}, {0.15f, 0.8f}, {0, 1}, {-0.15f, 0.8f}, {-0.13f, -0.8f}});
+      add(3, false, {{-0.44f, -0.52f}, {0.44f, -0.52f}, {0.44f, -0.38f}, {-0.44f, -0.38f}});
+      add(3, true, {{-0.2f, -0.1f}, {0.2f, -0.1f}, {0.24f, 0.35f}, {-0.24f, 0.35f}});
+      return s;
+    }();
+    return all;
+  }
+  std::atomic<int> carIcon{0};
+
   void drawCar(const Camera& cam, Theme th) {
     double lat, lon, heading;
     {
@@ -1224,13 +1262,18 @@ struct MapView::Impl {
     setColor(fill.color, isDay(th) ? rgb(0x0891B2) : rgb(0x22D3EE), 0.75f);
     glDrawArrays(GL_TRIANGLE_STRIP, kHalo + 2, 2 * (kHalo + 1));
     glBindVertexArray(carVao);
-    // Outline, then the arrow.
-    setMatrix(fill.matrix, multiply(m, scaleMatrix(size * 1.28, size * 1.28, 1)));
+    // Outline, then the arrow, or the vehicle with its glass.
+    const auto& parts = carShapes().parts[static_cast<size_t>(std::clamp(carIcon.load(), 0, 3))];
+    const double grow = carIcon.load() == 0 ? 1.0 : 1.2;
+    setMatrix(fill.matrix, multiply(m, scaleMatrix(size * grow * 1.28, size * grow * (carIcon.load() == 0 ? 1.28 : 1.14), 1)));
     setColor(fill.color, rgb(0xFFFFFF));
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-    setMatrix(fill.matrix, multiply(m, scaleMatrix(size, size, 1)));
-    setColor(fill.color, rgb(0x0B1B45));  // near-black sapphire: stands out on the route, cobalt or cyan
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    for (const CarPart& p : parts)
+      if (!p.glass) glDrawArrays(GL_TRIANGLES, p.first, p.count);
+    setMatrix(fill.matrix, multiply(m, scaleMatrix(size * grow, size * grow, 1)));
+    for (const CarPart& p : parts) {
+      setColor(fill.color, p.glass ? rgb(0x93C5FD) : rgb(0x0B1B45));  // near-black sapphire: stands out on the route, cobalt or cyan
+      glDrawArrays(GL_TRIANGLES, p.first, p.count);
+    }
   }
 
   // The triangles of pieces that no place on the map uses any more.
@@ -1341,6 +1384,8 @@ void MapView::setTerrain(const std::string& path) {
   std::lock_guard<std::mutex> l(d_->mutex);
   if (t || d_->terrain) d_->terrain = t;
 }
+
+void MapView::setCarIcon(int icon) { d_->carIcon = icon; }
 
 void MapView::setBuildings(float strength) {
   std::lock_guard<std::mutex> l(d_->stateMutex);

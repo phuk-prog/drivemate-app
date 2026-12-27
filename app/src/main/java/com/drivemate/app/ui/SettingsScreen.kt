@@ -88,7 +88,7 @@ internal class SettingsEntry(val label: String, val part: SettingsPart, val adva
 internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
     fun add(part: SettingsPart, advanced: Boolean, vararg e: Pair<String, String>) = e.forEach { (l, w) -> add(SettingsEntry(l, part, advanced, w)) }
     add(SettingsPart.Display, false, "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
-        "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
+        "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
     add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough", "Home and Work" to "places address recent saved favourites favorites")
     add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "New routes" to "reroute rerouting wrong turn automatic manual ask", "Faster ways" to "traffic offer save minutes", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
@@ -207,6 +207,10 @@ fun SettingsScreen(
                     Section("How the map lies", Glyph.Recentre, Brand.Cobalt) {
                         Choice(com.drivemate.app.data.MapView.entries.map { it to it.label }, v.mapView) { x -> onChange { it.copy(mapView = x) } }
                         Text("On this phone while driving. A tap on the compass goes to the next one.", color = c.textMuted, fontSize = 13.sp)
+                    }
+                    Section("Map layers", Glyph.Layers, Brand.Cobalt) { LayerToggles(v, onChange) }
+                    Section("Your vehicle on the map", Glyph.Car, Brand.Cobalt) {
+                        Choice(com.drivemate.app.data.CarIcon.entries.map { it to it.label }, v.carIcon) { x -> onChange { it.copy(carIcon = x) } }
                     }
                     Section("Speed on the screen", Glyph.Screen, Brand.Cobalt) {
                         Toggle("Show my speed", v.showSpeed) { on -> onChange { it.copy(showSpeed = on) } }
@@ -608,6 +612,17 @@ private fun Toggle(label: String, on: Boolean, onToggle: (Boolean) -> Unit) {
     }
 }
 
+/** What the map shows over the roads: on the phone and in the car. */
+@Composable
+internal fun LayerToggles(v: Settings.Values, onChange: ((Settings.Values) -> Settings.Values) -> Unit) = Column {
+    val l = v.layers
+    Toggle("Live traffic", l.traffic) { on -> onChange { it.copy(layers = it.layers.copy(traffic = on)) } }
+    Toggle("Speed cameras", l.cameras) { on -> onChange { it.copy(layers = it.layers.copy(cameras = on)) } }
+    Toggle("Buildings in 3D", l.buildings) { on -> onChange { it.copy(layers = it.layers.copy(buildings = on)) } }
+    Toggle("Hills", l.hills) { on -> onChange { it.copy(layers = it.layers.copy(hills = on)) } }
+    Text("Only what is drawn on the map. Camera warnings have their own switch, under Voice.", color = LocalDmColors.current.textMuted, fontSize = 13.sp)
+}
+
 /** What is worth changing in the middle of a drive: big, few, and one tap each. */
 @Composable
 internal fun QuickSettings(v: Settings.Values, onChange: ((Settings.Values) -> Settings.Values) -> Unit) = Column {
@@ -746,19 +761,27 @@ internal fun shareFile(context: Context, file: File, mime: String, title: String
 @Composable
 internal fun VehicleSection(v: com.drivemate.app.data.Vehicle, onChange: (com.drivemate.app.data.Vehicle) -> Unit) = Section("Your vehicle", Glyph.Car, Brand.Sapphire) {
     val c = LocalDmColors.current
-    Choice(com.drivemate.app.data.VehicleKind.entries.map { it to it.label }, v.kind) { k -> if (k != v.kind) onChange(com.drivemate.app.data.Vehicle(k, clean = v.clean, avoidZones = v.avoidZones)) }
+    Choice(com.drivemate.app.data.VehicleKind.entries.map { it to it.label }, v.kind) { k -> if (k != v.kind) onChange(com.drivemate.app.data.Vehicle(k, clean = v.clean, avoidZones = v.avoidZones, fuel = v.fuel)) }
     if (v.kind.sized) {
         val text = com.drivemate.app.data.Vehicle.Companion
         Size("Height", text.metresText(v.heightM), { onChange(v.copy(heightM = step(v.heightM, -0.05, 1.5, 5.5))) }) { onChange(v.copy(heightM = step(v.heightM, 0.05, 1.5, 5.5))) }
         Size("Width", text.metresText(v.widthM), { onChange(v.copy(widthM = step(v.widthM, -0.05, 1.5, 3.5))) }) { onChange(v.copy(widthM = step(v.widthM, 0.05, 1.5, 3.5))) }
         Size("Length", text.metresText(v.lengthM), { onChange(v.copy(lengthM = step(v.lengthM, -0.5, 3.0, 25.0))) }) { onChange(v.copy(lengthM = step(v.lengthM, 0.5, 3.0, 25.0))) }
         Size("Weight, fully loaded", text.tonnesText(v.weightT), { onChange(v.copy(weightT = step(v.weightT, -0.5, 1.0, 44.0))) }) { onChange(v.copy(weightT = step(v.weightT, 0.5, 1.0, 44.0))) }
+        Size("Heaviest axle", if (v.axleT == 0.0) "Not given: worked out from the weight" else text.tonnesText(v.axleT), { onChange(v.copy(axleT = if (v.axleT <= 1.0) 0.0 else step(v.axleT, -0.5, 1.0, 12.0))) }) { onChange(v.copy(axleT = if (v.axleT == 0.0) 2.0 else step(v.axleT, 0.5, 1.0, 12.0))) }
         Text("Routes keep off roads with a lower limit, and the speed limits shown are the ones for this vehicle. The map does not know every sign: the signs on the road come first.",
             color = c.textMuted, fontSize = 13.sp)
     }
+    if (v.kind == com.drivemate.app.data.VehicleKind.Taxi) Text("Routes are a car's: bus lanes that let taxis in are not used.", color = c.textMuted, fontSize = 13.sp)
     if (v.kind != com.drivemate.app.data.VehicleKind.Electric) {
+        Text("Runs on", color = c.text, fontSize = 16.sp)
+        Choice(com.drivemate.app.data.Vehicle.Fuel.entries.map { it to it.label }, v.fuel) { f -> onChange(v.copy(fuel = f)) }
         Toggle("Meets the clean air standard", v.clean) { on -> onChange(v.copy(clean = on)) }
-        Text("Most petrol from 2006 and diesel from late 2015. Check yours on GOV.UK.", color = c.textMuted, fontSize = 13.sp)
+        Text(when (v.fuel) {
+            com.drivemate.app.data.Vehicle.Fuel.Petrol -> "Most petrol from 2006 does. Check yours on GOV.UK."
+            com.drivemate.app.data.Vehicle.Fuel.Diesel -> "Most diesel from late 2015 does. Check yours on GOV.UK."
+            com.drivemate.app.data.Vehicle.Fuel.Hybrid -> "It goes by the engine: most petrol from 2006 and diesel from late 2015. Check yours on GOV.UK."
+        }, color = c.textMuted, fontSize = 13.sp)
     }
     Toggle("Keep out of paid zones", v.avoidZones) { on -> onChange(v.copy(avoidZones = on)) }
     Text("Prices looked up on 26 December 2026. Bradford's and Portsmouth's zones are not on our map yet.", color = c.textMuted, fontSize = 13.sp)

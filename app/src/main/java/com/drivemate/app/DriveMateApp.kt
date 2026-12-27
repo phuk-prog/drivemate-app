@@ -159,6 +159,8 @@ class DriveMateApp : Application() {
                 voice.autoReroute = it.rerouting != com.drivemate.app.data.Rerouting.Manual
                 voice.speaker = it.speaker
                 phoneMap.setView(it.mapView)
+                feed.setLayers(it.layers)
+                feed.setCarIcon(it.carIcon)
                 voice.sayBends = it.sayBends
                 voice.cameras = it.cameraWarnings
                 if (com.drivemate.app.engine.Engine.kilometres != it.kilometres) com.drivemate.app.engine.Engine.kilometres = it.kilometres

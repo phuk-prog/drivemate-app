@@ -980,8 +980,9 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_RoadRules_nativeBind(JN
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_engine_RoadRules_nativeUse(JNIEnv*, jclass, jlong coreH, jint kind, jdouble height, jdouble width, jdouble length,
-                                                                        jdouble weight, jboolean clean, jboolean avoid, jdouble lat, jdouble lon, jint minute) {
-  const dm::Vehicle v{static_cast<dm::Vehicle::Class>(kind), height, width, length, weight, clean == JNI_TRUE, avoid == JNI_TRUE};
+                                                                        jdouble weight, jboolean clean, jboolean avoid, jdouble lat, jdouble lon, jint minute, jdouble axle) {
+  dm::Vehicle v{static_cast<dm::Vehicle::Class>(kind), height, width, length, weight, clean == JNI_TRUE, avoid == JNI_TRUE};
+  v.axleT = axle;
   const auto r = roadRules();
   const auto roads = r && r->boundTo(*core(coreH)) ? r->roads(v, {lat, lon}, minute) : nullptr;
   std::lock_guard<std::mutex> l(liveMutex);

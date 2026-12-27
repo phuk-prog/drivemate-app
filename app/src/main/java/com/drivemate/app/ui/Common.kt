@@ -81,7 +81,7 @@ fun arrivalText(seconds: Double): String =
 fun distanceText(metres: Double): String = Engine.displayDistance(metres).let { "${it.value} ${it.unit}" }
 
 /** Simple line icons drawn in code (no icon library). */
-enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron, Sun, Moon, SunMoon, Screen, Car, Film, Person, Star, Alert }
+enum class Glyph { Search, Back, Gear, Home, Work, Clock, Pin, Close, Plus, Fuel, Parking, Charging, Sound, Muted, Route, Recentre, Play, Pause, Next, Previous, Note, Mic, Cog, Toll, Chevron, Sun, Moon, SunMoon, Screen, Car, Film, Person, Star, Alert, Layers }
 
 /** A moon in a box of side [w]. */
 private fun crescent(w: Float) = androidx.compose.ui.graphics.Path().apply {
@@ -262,6 +262,14 @@ fun GlyphIcon(g: Glyph, color: Color, size: Dp = 24.dp) {
             Glyph.Person -> {
                 drawCircle(color, radius = w * 0.17f, center = Offset(w / 2, w * 0.3f), style = st)
                 drawArc(color, 180f, 180f, false, Offset(w * 0.18f, w * 0.58f), androidx.compose.ui.geometry.Size(w * 0.64f, w * 0.56f), style = st)
+            }
+            Glyph.Layers -> {
+                val top = androidx.compose.ui.graphics.Path().apply { moveTo(w * 0.5f, w * 0.14f); lineTo(w * 0.9f, w * 0.36f); lineTo(w * 0.5f, w * 0.58f); lineTo(w * 0.1f, w * 0.36f); close() }
+                drawPath(top, color, style = Stroke(width = st.width, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                for (y in listOf(0.52f, 0.68f)) {
+                    drawLine(color, Offset(w * 0.1f, w * y), Offset(w * 0.5f, w * (y + 0.2f)), st.width, androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.5f, w * (y + 0.2f)), Offset(w * 0.9f, w * y), st.width, androidx.compose.ui.graphics.StrokeCap.Round)
+                }
             }
             Glyph.Alert -> {
                 val p = androidx.compose.ui.graphics.Path().apply { moveTo(w * 0.5f, w * 0.14f); lineTo(w * 0.9f, w * 0.84f); lineTo(w * 0.1f, w * 0.84f); close() }

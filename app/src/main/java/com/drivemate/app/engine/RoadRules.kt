@@ -32,7 +32,7 @@ object RoadRules {
         if (!bind(core, folder)) return false
         val now = listOf(core.nativeHandle, v, Math.round(lat * 20), Math.round(lon * 12), minute(at) / 10)
         if (now == used) return true
-        nativeUse(core.nativeHandle, v.kind.code, v.heightM, v.widthM, v.lengthM, v.weightT, v.isClean, v.avoidZones, lat, lon, minute(at))
+        nativeUse(core.nativeHandle, v.kind.code, v.heightM, v.widthM, v.lengthM, v.weightT, v.isClean, v.avoidZones, lat, lon, minute(at), v.axleT)
         used = now
         return true
     }
@@ -49,6 +49,6 @@ object RoadRules {
     @JvmStatic private external fun nativeLoad(text: ByteArray): Boolean
     @JvmStatic private external fun nativeBind(core: Long, cache: String): Boolean
     @JvmStatic private external fun nativeBound(core: Long): Boolean
-    @JvmStatic private external fun nativeUse(core: Long, kind: Int, h: Double, w: Double, l: Double, t: Double, clean: Boolean, avoid: Boolean, lat: Double, lon: Double, minute: Int)
+    @JvmStatic private external fun nativeUse(core: Long, kind: Int, h: Double, w: Double, l: Double, t: Double, clean: Boolean, avoid: Boolean, lat: Double, lon: Double, minute: Int, axle: Double)
     @JvmStatic private external fun nativeDates(): Array<String>
 }

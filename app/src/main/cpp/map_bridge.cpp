@@ -357,6 +357,9 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetCalm(JNIEnv
   holder(h)->follow.setCalm(on == JNI_TRUE);
 }
 
+// What stands for the car, in the order of CarIcon.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetCarIcon(JNIEnv*, jclass, jlong h, jint icon) { holder(h)->view.setCarIcon(icon); }
+
 // How the map lies on a drive, in the order of MapView (dm::map::FollowView).
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetView(JNIEnv*, jclass, jlong h, jint view) {
   std::lock_guard<std::mutex> l(holder(h)->followMutex);

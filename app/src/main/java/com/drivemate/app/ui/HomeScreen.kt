@@ -130,6 +130,8 @@ fun HomeScreen(
     onJustDrive: (() -> Unit)? = null,
     /** Planned drives, saved routes and past drives. */
     onTrips: (() -> Unit)? = null,
+    /** What the map shows over the roads. */
+    onLayers: (() -> Unit)? = null,
     walkTo: SavedPlace? = null, onWalkThere: () -> Unit = {}, onForgetWalk: () -> Unit = {},
 ) {
     val c = LocalDmColors.current
@@ -201,7 +203,10 @@ fun HomeScreen(
         }
     }
     val back: @Composable (Modifier) -> Unit = { m ->
-        if (moved) RoundButton(Glyph.Recentre, "Back to where I am", 52.dp, m.covers("back"), onRecentre)
+        if (moved || onLayers != null) Column(m.covers("back"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (onLayers != null) RoundButton(Glyph.Layers, "Map layers", 52.dp, onClick = onLayers)
+            if (moved) RoundButton(Glyph.Recentre, "Back to where I am", 52.dp, onClick = onRecentre)
+        }
         else DisposableEffect(Unit) { boxes.remove("back"); onDispose {} }
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(c.ground)) {
