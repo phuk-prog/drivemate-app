@@ -68,6 +68,10 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
         val limits: List<com.drivemate.app.data.RouteLimit> = emptyList(),
         /** What it was chosen for, when that was not the time. */
         val goal: com.drivemate.app.data.RouteGoal = com.drivemate.app.data.RouteGoal.Quickest,
+        /** Speed cameras and average-speed sections, humps and traffic lights on the way. */
+        val cameras: Int = 0,
+        val humps: Int = 0,
+        val lights: Int = 0,
     ) {
         /** The journey time: with the live delay when there is one, else with the usual delay for the time of day. */
         fun secondsWith(liveDelayS: Double?): Double = if (liveDelayS == null) seconds else quietSeconds + liveDelayS
@@ -79,7 +83,7 @@ class Planner private constructor(internal var handle: Long, val toLat: Double, 
     val options: List<Option> = (0 until nativeCount(handle)).map { i ->
         val v = nativeInfo(handle, i)
         Option(i, v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, nativeVia(handle, i).toList(), nativePoints(handle, i), nativeFirstAction(handle, i), v[5], v[6] != 0.0,
-            RoadRules.charges(rules(i)), RoadRules.limits(rules(i)), com.drivemate.app.data.RouteGoal.entries[v[7].toInt()])
+            RoadRules.charges(rules(i)), RoadRules.limits(rules(i)), com.drivemate.app.data.RouteGoal.entries[v[7].toInt()], v[8].toInt(), v[9].toInt(), v[10].toInt())
     }
 
     /** Every step of one of the routes, for reading before setting off; empty once this is closed. */
