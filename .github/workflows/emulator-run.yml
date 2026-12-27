@@ -1,0 +1,37 @@
+name: One emulator run
+# Lives on the branch emulator-run only, and starts only when that branch is pushed. Not on main: there are no automatic tests there.
+on:
+  push:
+    branches: [emulator-run]
+permissions:
+  contents: read
+jobs:
+  phone:
+    name: The 51 targets on a pretend phone
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "ndk;30.0.16248370" "cmake;4.1.2" > /dev/null
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev
+          cmake -S engine -B build/tools -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build/tools --target dm_data_delta
+      - run: ./gradlew -PdmSlimMap=build/tools/dm_data_delta -PdmVersionCode=400 assembleDebug :app:assembleDebugAndroidTest
+      - run: ./gradlew -PdmSlimMap=build/tools/dm_data_delta -PdmVersionCode=400 -PdmSplit=true assemblePhone && ls -l app/build/outputs/apk/phone/
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          cores: 4
+          ram-size: 4096M
+          disk-size: 8192M
+          disable-animations: true
+          script: tools/emulator/targets.sh
