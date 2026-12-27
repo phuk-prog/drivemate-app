@@ -1162,6 +1162,13 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         continue;
       }
     }
+    // A way out on either side of ours, all ahead: neither left nor right.
+    const auto between = [&](double ours) {
+      bool l = false, r = false;
+      for (const auto& o : others)
+        if (std::fabs(o.first) < 60.0 && std::fabs(o.first - ours) >= 5.0 && std::fabs(o.first - ours) < 45.0 && highway(*o.second) != "service") (o.first < ours ? l : r) = true;
+      return l && r;
+    };
     if (straightest && !leaves && std::fabs(turn) < 60.0 && (sameRoad || (overMinor && !isLink(out) && std::fabs(turn) < 30.0))) {
       // Two fast roads part (M6 and M6 Toll), or both arms have fork arrows: staying on takes a choice.
       const std::pair<double, const Tags*>* parting = nullptr;
@@ -1184,10 +1191,10 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
         for (const auto& o : others)
           if (std::fabs(o.first) < 60.0 && highway(*o.second) != "service" && (!parting || std::fabs(o.first) < std::fabs(parting->first))) parting = &o;
       if (parting) {
-        const bool left = takenRel < parting->first;
-        s.type = left ? Maneuver::KeepLeft : Maneuver::KeepRight;
+        const bool left = takenRel < parting->first, middle = between(takenRel);
+        s.type = middle ? Maneuver::Continue : left ? Maneuver::KeepLeft : Maneuver::KeepRight;
         fillRoad(s, out);
-        s.text = std::string(left ? "Keep left" : "Keep right") + (sameRoad ? toStay(out) : onto(out));
+        s.text = std::string(middle ? "Keep to the middle" : left ? "Keep left" : "Keep right") + (sameRoad ? toStay(out) : onto(out));
         g.steps.push_back(s);
         continue;
       }
@@ -1362,6 +1369,25 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
       continue;
     }
+    // The same side twice within a few car lengths: said once, for where it leads.
+    if (keep != 0 && b.type == a.type && b.atM - a.atM < 30.0 && a.junction.empty() && b.junction.empty()) {
+      Step merged = b;
+      merged.point = a.point;
+      merged.atM = a.atM;
+      merged.leaveAtM = std::max(b.atM, b.leaveAtM);
+      if (!a.lanes.arrows.empty()) merged.lanes = a.lanes;
+      g.steps[k] = merged;
+      g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
+      continue;
+    }
+    // Keeping to the side just turned to, on the road just turned on to: that is the rest of the turn.
+    const int then = b.type == Maneuver::KeepLeft ? -1 : b.type == Maneuver::KeepRight ? 1 : 0;
+    if (then != 0 && then == side(a.type) && b.atM - std::max(a.atM, a.leaveAtM) < 30.0 && b.junction.empty() && b.ref == a.ref && b.road == a.road) {
+      if (a.lanes.arrows.empty()) a.lanes = b.lanes;
+      a.leaveAtM = std::max(b.atM, b.leaveAtM);
+      g.steps.erase(g.steps.begin() + static_cast<long>(k) + 1);
+      continue;
+    }
     if (side(a.type) != 0 && side(a.type) == side(b.type) && b.atM - a.atM < 40.0 &&
         (a.road == b.road || a.road.empty() || b.road.empty() || leadsIn(a, b) ||
          a.road == displayRoad(*c.piece[static_cast<size_t>(a.point) - 1]))) {  // the slip still has the old road's name
@@ -1398,6 +1424,10 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     }
     ++k;
   }
+
+  // A turn is over before the next one: else its card stays up past it.
+  for (size_t k = 1; k + 1 < g.steps.size(); ++k)
+    if (g.steps[k].type != Maneuver::Roundabout && g.steps[k].leaveAtM > g.steps[k + 1].atM - 10.0) g.steps[k].leaveAtM = std::max(g.steps[k].atM, g.steps[k + 1].atM - 10.0);
 
   // An exit off a fast road that takes lanes with it, by their number: four before it, three on the road beyond.
   for (Step& s : g.steps) {
@@ -1450,6 +1480,13 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   for (LanePass& p : g.passes) {
     const auto next = std::find_if(g.steps.begin(), g.steps.end(), [&](const Step& s) { return s.atM > p.atM; });
     if (next != g.steps.end()) prefer(p.lanes, p.atM, *next, within(p.point));
+  }
+  // A turn to a side that no arrow points to: the paint is for something else (a filter lane left out, an old tag). Better none.
+  for (Step& s : g.steps) {
+    const int way = s.type == Maneuver::Left || s.type == Maneuver::SharpLeft ? -1 : s.type == Maneuver::Right || s.type == Maneuver::SharpRight ? 1 : 0;
+    if (way == 0 || std::fabs(s.turnDeg) < 60.0) continue;
+    const bool any = std::any_of(s.lanes.arrows.begin(), s.lanes.arrows.end(), [&](const std::string& a) { return a.empty() || a == "none" || a.find(way < 0 ? "left" : "right") != std::string::npos; });
+    if (!s.lanes.arrows.empty() && !any) s.lanes = {}, s.stages.clear();
   }
   for (Step& s : g.steps)
     if (!s.lanes.arrows.empty() && s.point > 0 && (isFast(*c.piece[static_cast<size_t>(s.point) - 1]) || highway(*c.piece[static_cast<size_t>(s.point) - 1]) == "motorway_link")) {

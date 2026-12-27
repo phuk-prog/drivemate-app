@@ -1530,6 +1530,14 @@ void MapView::contextLost() {
     std::lock_guard<std::mutex> l(d.cacheMutex);
     d.dataCache.clear();
   }
+  {
+    // A tile that is on its way may be one whose triangles went to the old GPU and are kept nowhere else: drawing it would
+    // crash. So whatever was asked for before this moment is dropped, and asked for again.
+    std::lock_guard<std::mutex> l(d.mutex);
+    ++d.sourcesVersion;
+    d.queue.clear();
+    d.results.clear();
+  }
   std::lock_guard<std::mutex> l(d.stateMutex);
   d.routeDirty = true;
   d.altDirty = true;

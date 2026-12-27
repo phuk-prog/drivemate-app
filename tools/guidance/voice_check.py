@@ -16,9 +16,11 @@ ROUNDABOUT, CONTINUE = 11, 1
 SHORT = re.compile(r"^(Turn|Bear|Sharp) (left|right)$")
 WARN = re.compile(r"camera|Speed limit|Average speed|^Continue on|^Head |destination|have arrived|to go straight on|lanes? to stay on|GPS")
 
+KEEP = re.compile(r"^Use the .* to stay on ")  # the lane says where to keep: that is the call
+
 
 def act(x):
-    return not x["text"].startswith("In ") and not WARN.search(x["text"].split(". Speed limit")[0])
+    return not x["text"].startswith("In ") and not WARN.search(re.sub(r", then your destination.*", "", x["text"].split(". Speed limit")[0]))
 
 
 def lines(j):
@@ -36,7 +38,7 @@ def check(journeys):
         note = lambda kind, x, what: bad[kind].append(f"{j['id']} {x['lat']:.5f},{x['lon']:.5f} {what}")
         heard = collections.defaultdict(list)
         for x in says:
-            if x["step"] >= 0 and act(x) or x["text"].startswith("In ") and not re.search(r"to go straight on|your destination", x["text"]):
+            if x["step"] >= 0 and (act(x) or KEEP.match(x["text"])) or x["text"].startswith("In ") and not re.search(r"to go straight on|your destination", x["text"]):
                 more = x["text"].count(", then ") if act(x) else 0
                 for c in range(more + 1):
                     heard[x["step"] + c].append((x, c))
@@ -96,7 +98,9 @@ def check(journeys):
                 note("under 1.5 s apart", b, f"{a['text']} / {b['text']}")
             if b["t"] < a["from"] + START + len(a["text"]) / RATE - 1.0:
                 note("starts before the last is done", b, f"{a['till'] - b['t']:.1f} s too soon: {a['text']} / {b['text']}")
-            if a["text"] == b["text"] and b["t"] - a["t"] < 60 and not (SHORT.match(b["text"]) and a["step"] == b["step"] and b["to"] <= 45):
+            if "camera" in b["text"] and b["along"] - a["along"] > 150 or "sharp bend" in a["text"]:
+                pass  # another camera; a bend, and then what comes after it
+            elif a["text"] == b["text"] and b["t"] - a["t"] < 60 and not (SHORT.match(b["text"]) and a["step"] == b["step"] and b["to"] <= 45):
                 note("said twice", b, a["text"])
             elif a["step"] == b["step"] and act(a) and act(b) and not SHORT.match(b["text"]):
                 note("said twice", b, f"{a['text']} / {b['text']}")
