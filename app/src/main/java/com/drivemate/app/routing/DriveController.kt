@@ -101,6 +101,7 @@ class DriveController(
     /** A new route is on: to the map, and a word if it goes through a limit that this vehicle is over (there was no other way). */
     private fun newRoute() {
         routeNo++
+        spotsSaid.clear()
         onRoute(navigation.routePoints(), navigation.routeMarkers(), navigation.routeLanes())
         val over = navigation.limitsOver().firstOrNull()?.text
         limitText = over
@@ -126,6 +127,31 @@ class DriveController(
         val urgent = line.startsWith("Speed camera") || line.startsWith("Average speed cameras") || line.startsWith("Road closed")
         voice.say(line, priority = if (until != null) Priority.Direction else if (urgent) Priority.Urgent else Priority.Notice,
             holds = { routeNo == mine && (until == null || along <= until) })
+    }
+
+    private val spotsSaid = mutableListOf<Pair<com.drivemate.app.data.Alert, Double>>()
+
+    /** A level crossing, a camera at traffic lights, a school when children are about: each said once, when nothing else is being said. */
+    private fun spots(s: Navigation.State, speedMps: Double) {
+        if (!s.onRoute || s.offRoute || s.say.isNotEmpty()) return
+        val reach = (speedMps * 15).coerceIn(150.0, 400.0)
+        // Not on top of a direction: the turn is told first.
+        if (s.stepIndex >= 0 && s.toStepM < 150.0) return
+        val a = com.drivemate.app.data.Alert.LevelCrossing to s.nextLevelCrossingM
+        val b = com.drivemate.app.data.Alert.RedLight to s.nextRedLightM
+        val school = com.drivemate.app.data.Alert.School to s.nextSchoolM
+        for ((kind, inM) in listOf(a, b, school)) {
+            if (inM < 40.0 || inM > reach || kind in voice.quiet) continue
+            if (kind == com.drivemate.app.data.Alert.School && !com.drivemate.app.data.schoolTime(java.time.LocalDateTime.now())) continue
+            if (spotsSaid.any { it.first == kind && kotlin.math.abs(it.second - (s.alongM + inM)) < 60.0 }) continue
+            spotsSaid += kind to s.alongM + inM
+            voice.say(when (kind) {
+                com.drivemate.app.data.Alert.LevelCrossing -> "Level crossing ahead"
+                com.drivemate.app.data.Alert.RedLight -> "Red-light camera ahead"
+                else -> "School ahead"
+            })
+            return
+        }
     }
 
     private var weatherSaid = setOf<com.drivemate.app.online.Weather.Kind>()
@@ -283,6 +309,7 @@ class DriveController(
         }
         along = s.alongM
         s.say.forEachIndexed { i, line -> speak(line, s.cues.getOrNull(i)) }
+        spots(s, e.speedMps)
         if (s.differences > differences) {
             differences = s.differences
             onDifferences(navigation.differences())

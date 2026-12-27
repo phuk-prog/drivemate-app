@@ -374,7 +374,7 @@ private fun DriveCards(
         else Column(Modifier.reportBox("tools", report), verticalArrangement = Arrangement.spacedBy(10.dp)) { keys() }
     }
     // The speed, and beside it the one warning that matters most now.
-    val warning = if (s == null || s.arrived || ui.gpsLost) null else warningFor(s, show.quiet)
+    val warning = if (s == null || s.arrived || ui.gpsLost) null else warningFor(s, show.quiet, com.drivemate.app.data.schoolTime(java.time.LocalDateTime.now()))
     val pill: @Composable () -> Unit = {
         if (warning != null) WarningPill(warning, Modifier.reportBox("warning", report))
         else DisposableEffect(Unit) { report("warning", null); onDispose {} }
@@ -832,12 +832,18 @@ internal data class Warning(
  * The one warning to show now, most important first: live trouble close by, a camera, a lower limit, the average
  * speed being measured, live trouble further on, a speed bump. Traffic lights are drawn at the junction itself, so they need no words here.
  */
-internal fun warningFor(s: Navigation.State, /** Left out by the driver. */ quiet: Set<com.drivemate.app.data.Alert> = emptySet()): Warning? = when {
+internal fun warningFor(
+    s: Navigation.State, /** Left out by the driver. */ quiet: Set<com.drivemate.app.data.Alert> = emptySet(),
+    /** Children are about now. */ school: Boolean = false,
+): Warning? = when {
     s.trouble.isNotEmpty() && (s.roadClosed || com.drivemate.app.data.Alert.Trouble !in quiet) && s.troubleInM in 0.0..TROUBLE_NEAR_M -> troubleWarning(s)
     s.camerasAhead > 0 && s.nextCameraM in 0.0..CAMERA_M ->
         Warning(RouteMarkers.CAMERA, cameraDistanceText(s.nextCameraM), urgent = true)
     s.lowerLimitMph > 0 && com.drivemate.app.data.Alert.LowerLimit !in quiet -> Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph)
     s.bendKind > 0 -> Warning(0, turnDistanceText(s.bendInM), urgent = s.bendKind >= 3, bend = if (s.bendRight) s.bendKind else -s.bendKind)
+    com.drivemate.app.data.Alert.LevelCrossing !in quiet && s.nextLevelCrossingM in 0.0..SPOT_M -> Warning(RouteMarkers.LEVEL_CROSSING, turnDistanceText(s.nextLevelCrossingM))
+    com.drivemate.app.data.Alert.RedLight !in quiet && s.nextRedLightM in 0.0..SPOT_M -> Warning(RouteMarkers.SIGNAL, turnDistanceText(s.nextRedLightM))
+    school && com.drivemate.app.data.Alert.School !in quiet && s.nextSchoolM in 0.0..SPOT_M -> Warning(RouteMarkers.SCHOOL, turnDistanceText(s.nextSchoolM))
     s.sectionActive -> Warning(RouteMarkers.CAMERA, sectionText(s), urgent = s.sectionLimitMph > 0 && s.sectionMph.roundToInt() > s.sectionLimitMph)
     s.trouble.isNotEmpty() && (s.roadClosed || com.drivemate.app.data.Alert.Trouble !in quiet) && s.troubleInM >= 0 -> troubleWarning(s)
     s.humpsAhead > 0 && com.drivemate.app.data.Alert.Bump !in quiet && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
@@ -867,6 +873,7 @@ private fun troubleWarning(s: Navigation.State): Warning {
 private const val TROUBLE_NEAR_M = 804.672 // half a mile
 private const val CAMERA_M = 804.672 // half a mile
 private const val HUMP_M = 183.0     // 200 yards
+private const val SPOT_M = 402.336   // a quarter of a mile
 
 /** As for turns: one way of saying how far, everywhere (decision 6 of 26 December 2026; it was in feet when close). */
 internal fun cameraDistanceText(metres: Double): String = turnDistanceText(metres)
@@ -880,6 +887,9 @@ private fun WarningPill(w: Warning, modifier: Modifier) {
         w.limitMph > 0 -> "Lower limit"
         w.bend != 0 -> "Sharp bend to the " + if (w.bend > 0) "right" else "left"
         w.kind == RouteMarkers.HUMP -> "Speed bump"
+        w.kind == RouteMarkers.LEVEL_CROSSING -> "Level crossing"
+        w.kind == RouteMarkers.SIGNAL -> "Red-light camera"
+        w.kind == RouteMarkers.SCHOOL -> "School"
         else -> "Speed camera"
     }
     Row(

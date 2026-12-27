@@ -36,7 +36,7 @@ import com.drivemate.app.voice.Music
 
 /** What is playing, and its buttons, in one low line over the trip bar. A tap on the name folds it away to a small round note. */
 @Composable
-fun MusicStrip(t: Music.Track, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit) {
+fun MusicStrip(t: Music.Track, onPrevious: () -> Unit, onToggle: () -> Unit, onNext: () -> Unit, onSwitch: () -> Unit = {}) {
     val c = LocalDmColors.current
     var folded by rememberSaveable { mutableStateOf(false) }
     if (folded) {
@@ -52,11 +52,18 @@ fun MusicStrip(t: Music.Track, onPrevious: () -> Unit, onToggle: () -> Unit, onN
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         val art = remember(t.art) { t.art?.asImageBitmap() }
-        if (art != null) Image(art, null, Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
-        else Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(c.ground), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Note, c.textMuted, 22.dp) }
+        Box(
+            Modifier.size(48.dp).then(if (t.other != null) Modifier.clickable(onClick = onSwitch).semantics { contentDescription = "Change to ${t.other}" } else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (art != null) Image(art, null, Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
+            else Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(c.ground), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.Note, c.textMuted, 22.dp) }
+        }
         Column(Modifier.weight(1f).clickable { folded = true }.semantics { contentDescription = "Hide music" }) {
             Text(t.title, color = c.text, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (t.artist.isNotBlank()) Text(t.artist, color = c.textMuted, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // With more than one app to choose from, which one this is.
+            val under = if (t.other != null) listOf(t.app, t.artist).filter { it.isNotBlank() }.joinToString(" · ") else t.artist
+            if (under.isNotBlank()) Text(under, color = c.textMuted, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (t.canPrevious) MusicButton(Glyph.Previous, "Previous track", onPrevious)
         MusicButton(if (t.playing) Glyph.Pause else Glyph.Play, if (t.playing) "Pause music" else "Play music", onToggle)

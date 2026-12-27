@@ -124,6 +124,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** The nearest speed hump or bump ahead (metres, within 500 m), or -1; and how many are ahead. */
         val nextHumpM: Double = -1.0,
         val humpsAhead: Int = 0,
+        /** The nearest level crossing, traffic lights with a camera, and school ahead (metres, within 800 m), or -1. */
+        val nextLevelCrossingM: Double = -1.0,
+        val nextRedLightM: Double = -1.0,
+        val nextSchoolM: Double = -1.0,
         /** Live trouble ahead on the route (online): "Queue: crash", or "" for none; how far to it, and the delay. */
         val trouble: String = "",
         val troubleInM: Double = -1.0,
@@ -223,6 +227,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
             bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
             sectionLeftM = v[44], sectionLimitMph = v[45].toInt(), sectionWhole = v[46] != 0.0, sectionWaiting = v[47] != 0.0,
+            nextLevelCrossingM = v.getOrElse(48) { -1.0 }, nextRedLightM = v.getOrElse(49) { -1.0 }, nextSchoolM = v.getOrElse(50) { -1.0 },
         )
     }
 
@@ -374,9 +379,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
         /** The roadside files, one after the other: from [newer] (they match its roads) where it has them, else the app's. */
         fun roadsideText(assets: android.content.res.AssetManager, newer: java.io.File? = null): ByteArray =
-            listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv").map { name ->
+            listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv", "uk-spots.tsv").map { name ->
                 val file = newer?.let { java.io.File(it, name) }?.takeIf { it.exists() }
-                (file?.readBytes() ?: assets.open("roadside/$name").use { it.readBytes() }) + '\n'.code.toByte()
+                (file?.readBytes() ?: runCatching { assets.open("roadside/$name").use { it.readBytes() } }.getOrDefault(ByteArray(0))) + '\n'.code.toByte()
             }.reduce { a, b -> a + b }
 
         /** What the driver has said about roads ([com.drivemate.app.data.RoadReviews.answers]), for drives started after it. */

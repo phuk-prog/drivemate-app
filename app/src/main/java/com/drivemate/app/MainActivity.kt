@@ -121,6 +121,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Opens the phone's calendar with the drive filled in. The driver saves it there: DriveMate neither reads nor writes the calendar. */
+    private fun toCalendar(p: com.drivemate.app.data.PlannedDrive) {
+        val e = android.provider.CalendarContract.Events.CONTENT_URI
+        runCatching {
+            startActivity(
+                android.content.Intent(android.content.Intent.ACTION_INSERT, e)
+                    .putExtra(android.provider.CalendarContract.Events.TITLE, "Drive to ${p.route.to.name}")
+                    .putExtra(android.provider.CalendarContract.Events.EVENT_LOCATION, listOf(p.route.to.name, p.route.to.area).filter { it.isNotBlank() }.joinToString(", "))
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, p.leaveMs)
+                    .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, p.arriveMs ?: (p.leaveMs + 60 * 60_000L)),
+            )
+        }.onFailure { android.widget.Toast.makeText(this, "No calendar app on this phone", android.widget.Toast.LENGTH_LONG).show() }
+    }
+
     /** Text shared to DriveMate from another app, not looked at yet. */
     private val shared = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
@@ -522,7 +536,7 @@ class MainActivity : ComponentActivity() {
                         onBlock = app::blockAhead,
                         onUnblock = if (blocked.isNotEmpty()) app::undoBlock else null,
                         onFaster = { yes -> if (yes) d.takeFaster() else d.stay() },
-                        music = track?.takeIf { v.musicStrip }?.let { t -> { com.drivemate.app.ui.MusicStrip(t, app.music::previous, app.music::toggle, app.music::next) } },
+                        music = track?.takeIf { v.musicStrip }?.let { t -> { com.drivemate.app.ui.MusicStrip(t, app.music::previous, app.music::toggle, app.music::next, app.music::switch) } },
                         onEnd = {
                             app.endDrive()
                             goHome()
@@ -701,7 +715,7 @@ class MainActivity : ComponentActivity() {
                     }
                     Screen.Trips -> com.drivemate.app.ui.TripsScreen(
                         app.book.all.collectAsState().value, onOpen = { openRoute(it) },
-                        onDropPlan = { p -> TripAlarm.cancel(this@MainActivity, p); app.book.drop(p) }, onDropRoute = { r -> app.book.drop(r) },
+                        onDropPlan = { p -> TripAlarm.cancel(this@MainActivity, p); app.book.drop(p) }, onCalendar = { p -> toCalendar(p) }, onDropRoute = { r -> app.book.drop(r) },
                         onShare = { r -> sendRoute(r) }, onGpx = { r -> sendGpx(r) }, onImport = { pickGpx.launch(arrayOf("*/*")) },
                         keepPast = v.keepTrips, onKeepPast = { on -> settings.update { it.copy(keepTrips = on) } }, onForgetPast = { app.book.forgetPast() },
                         onGo = { preview(it) }, onBack = { goHome() },
@@ -735,6 +749,7 @@ class MainActivity : ComponentActivity() {
                                     choice("Avoid motorways", tv.avoidMotorways) { it.copy(avoidMotorways = !it.avoidMotorways) },
                                     choice("Avoid ferries", tv.avoidFerries) { it.copy(avoidFerries = !it.avoidFerries) },
                                     choice("Avoid unpaved roads", tv.avoidUnpaved) { it.copy(avoidUnpaved = !it.avoidUnpaved) },
+                                    choice("Avoid difficult junctions", tv.avoidHard) { it.copy(avoidHard = !it.avoidHard) },
                                     choice("Keep out of paid zones", tv.vehicle.avoidZones) { it.copy(avoidZones = !it.avoidZones) },
                                 )
                             }.orEmpty(),

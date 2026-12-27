@@ -443,7 +443,7 @@ class RoutingController(
             }
             // The quickest with the traffic now, unless the driver has picked one, it is shut or it was not the quickest that was asked for.
             val cur = _preview.value ?: return@launch
-            if (cur.plan !== plan || cur.picked || cur.traffic.size < plan.options.size || plan.options.first().goal != com.drivemate.app.data.RouteGoal.Quickest) return@launch
+            if (cur.plan !== plan || cur.picked || cur.traffic.size < plan.options.size || plan.options.first().goal != com.drivemate.app.data.RouteGoal.Quickest || avoid and com.drivemate.app.data.EASY_BIT != 0) return@launch
             val open = plan.options.filter { !it.closed }.ifEmpty { plan.options }
             _preview.value = cur.copy(selected = open.minBy { it.secondsWith(cur.traffic[it.index]?.delayS) }.index)
         }

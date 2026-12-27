@@ -378,7 +378,7 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, traffic: Map
             Text(arrivalText(o.secondsWith(delayS)), color = c.text, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
         }
         Text(distanceText(o.metres) + if (o.via.isEmpty()) "" else " · via ${o.via.joinToString(", ")}", color = c.textMuted, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        onTheRoute(o.cameras, o.humps, o.lights)?.let { Text(it, color = c.textMuted, fontSize = 15.sp) }
+        onTheRoute(o.cameras, o.humps, o.lights, o.hard)?.let { Text(it, color = c.textMuted, fontSize = 15.sp) }
         val over = o.limits.filter { !it.endsThere }
         for (l in over.take(2)) Text(l.text + " on this way", color = c.alarm, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         if (over.isEmpty()) o.limits.firstOrNull()?.let { Text(it.text, color = c.textMuted, fontSize = 14.sp) }
@@ -387,8 +387,8 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, traffic: Map
 }
 
 /** What is on a route, in short: "4 cameras · 2 bumps · 6 lights"; null when there is nothing to say. */
-internal fun onTheRoute(cameras: Int, humps: Int, lights: Int): String? =
-    listOf(cameras to "camera", humps to "bump", lights to "light").filter { it.first > 0 }.joinToString(" · ") { (n, what) -> "$n $what${if (n == 1) "" else "s"}" }.ifEmpty { null }
+internal fun onTheRoute(cameras: Int, humps: Int, lights: Int, hard: Int = 0): String? =
+    listOf(cameras to "camera", humps to "bump", lights to "light", hard to "difficult junction").filter { it.first > 0 }.joinToString(" · ") { (n, what) -> "$n $what${if (n == 1) "" else "s"}" }.ifEmpty { null }
 
 @Composable
 private fun Badge(text: String, tint: Color, ink: Color) =

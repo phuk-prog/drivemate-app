@@ -22,6 +22,7 @@ struct RouteSummary {
   int cameras = 0;  // speed cameras and average-speed sections on it, as a drive warns of them
   int lights = 0;   // junctions and crossings with traffic lights
   int humps = 0;    // speed humps, cushions and tables
+  int hard = 0;     // right turns on to or off a main road without traffic lights, and turning round
 };
 
 RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripConditions& conditions = {}, const Vehicle& vehicle = {}, const Roadside* roadside = nullptr);

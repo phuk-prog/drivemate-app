@@ -144,5 +144,9 @@
         <intent>
             <action android:name="androidx.car.app.connection.action.CAR_PROVIDER" />
         </intent>
+        <!-- The names of music apps, for the music strip. -->
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
     </queries>
 </manifest>

@@ -44,7 +44,7 @@ private fun dayText(ms: Long): String = DAY.withZone(ZoneId.systemDefault()).for
 /** Drives for later, ways that were kept, and, if the driver wants it, where the last drives went. */
 @Composable
 fun TripsScreen(
-    all: TripBook.All, onOpen: (SavedRoute) -> Unit, onDropPlan: (PlannedDrive) -> Unit, onDropRoute: (SavedRoute) -> Unit,
+    all: TripBook.All, onOpen: (SavedRoute) -> Unit, onDropPlan: (PlannedDrive) -> Unit, onCalendar: (PlannedDrive) -> Unit, onDropRoute: (SavedRoute) -> Unit,
     onShare: (SavedRoute) -> Unit, onGpx: (SavedRoute) -> Unit, onImport: () -> Unit,
     keepPast: Boolean, onKeepPast: (Boolean) -> Unit, onForgetPast: () -> Unit, onGo: (SavedPlace) -> Unit, onBack: () -> Unit,
 ) {
@@ -58,6 +58,7 @@ fun TripsScreen(
             Head("Planned")
             if (all.planned.isEmpty()) Note("Look up a route, open Options and choose Plan this drive for later.")
             for (p in all.planned) Card("Leave ${dayText(p.leaveMs)}", p.route.name + (p.arriveMs?.let { ", there by ${dayText(it).substringAfter(", ")}" } ?: ""), { onOpen(p.route) }) {
+                TextButton(onClick = { onCalendar(p) }) { Text("Add to calendar", color = c.route) }
                 TextButton(onClick = { onDropPlan(p) }) { Text("Delete", color = c.alarm) }
             }
             Head("Saved routes")

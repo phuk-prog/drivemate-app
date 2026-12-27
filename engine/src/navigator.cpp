@@ -675,6 +675,13 @@ NavState Navigator::update(const GpsEstimate& raw) {
     if (s.nextHumpM < 0.0) s.nextHumpM = d;
     ++s.humpsAhead;
   }
+  const auto nearest = [&](const std::vector<double>& all) {
+    const auto at = std::lower_bound(all.begin(), all.end(), along);
+    return at == all.end() || *at - along > 800.0 ? -1.0 : *at - along;
+  };
+  s.nextLevelCrossingM = nearest(guidance_.levelCrossingsAtM);
+  s.nextRedLightM = nearest(guidance_.redLightsAtM);
+  s.nextSchoolM = nearest(guidance_.schoolsAtM);
   for (double g : guidance_.signalsAtM) {
     const double d = g - along;
     if (d < 0.0) continue;

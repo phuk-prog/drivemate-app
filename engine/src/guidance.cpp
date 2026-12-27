@@ -768,6 +768,14 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       if (!known) g.camerasAtM.push_back(at);
     }
     std::sort(g.camerasAtM.begin(), g.camerasAtM.end());
+    for (const auto& [kind, at] : roadside->spotsOn(route, c.d)) {
+      if (kind == Roadside::Spot::Crossing) g.levelCrossingsAtM.push_back(at);
+      else if (kind == Roadside::Spot::School) g.schoolsAtM.push_back(at);
+      // Only with lights on this route next to it (else it watches the other road), and not twice for a camera that is told already.
+      else if (std::any_of(g.signalsAtM.begin(), g.signalsAtM.end(), [&, m = at](double l) { return std::fabs(l - m) < 60.0; }) &&
+               std::none_of(g.camerasAtM.begin(), g.camerasAtM.end(), [&, m = at](double l) { return std::fabs(l - m) < 60.0; }))
+        g.redLightsAtM.push_back(at);
+    }
   }
 
   // Depart.
