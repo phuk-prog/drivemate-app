@@ -19,8 +19,11 @@ struct RouteSummary {
   std::string firstAction;  // immediate turn to show before the driver starts
   double motorwayM = 0;
   bool toll = false, ferry = false;
+  int cameras = 0;  // speed cameras and average-speed sections on it, as a drive warns of them
+  int lights = 0;   // junctions and crossings with traffic lights
+  int humps = 0;    // speed humps, cushions and tables
 };
 
-RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripConditions& conditions = {}, const Vehicle& vehicle = {});
+RouteSummary summarizeRoute(const Route& r, const TagSource& tags, const TripConditions& conditions = {}, const Vehicle& vehicle = {}, const Roadside* roadside = nullptr);
 
 }  // namespace dm

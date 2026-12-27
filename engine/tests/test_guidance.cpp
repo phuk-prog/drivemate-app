@@ -296,6 +296,20 @@ TEST(preview_warns_of_an_immediate_turn) {
   CHECK(dm::summarizeRoute(r, t).firstAction.empty());
 }
 
+TEST(preview_counts_what_is_on_the_route) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "North Road"}});
+  t.node(1001, {{"highway", "traffic_signals"}});
+  t.node(1002, {{"highway", "traffic_signals"}});  // 30 m on: the same junction
+  t.node(1003, {{"highway", "speed_camera"}});
+  t.node(1004, {{"traffic_calming", "cushion"}});
+  t.node(1005, {{"highway", "traffic_signals"}});
+  const auto s = dm::summarizeRoute(route({at(180, 500), at(180, 400), at(180, 370), at(180, 200), at(180, 100), kC, at(0, 200)}, {1, 1, 1, 1, 1, 1}), t);
+  CHECK_EQ(s.cameras, 1);
+  CHECK_EQ(s.humps, 1);
+  CHECK_EQ(s.lights, 2);
+}
+
 TEST(saved_section_requires_two_distinct_forward_crossings) {
   FakeTags t;
   t.way(1, {{"highway", "primary"}});
