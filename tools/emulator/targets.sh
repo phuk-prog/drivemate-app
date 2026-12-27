@@ -1,22 +1,28 @@
 #!/usr/bin/env bash
-# One run of the real app on an emulator, measuring what the 51 targets ask of a phone. Prints lines beginning with T.
+# targets.sh PART: one part of the measuring of the real app on an emulator (each part has a machine to itself). Prints lines beginning with T.
 set -u
+PART=$1
 PKG=com.drivemate.app
 fix() { adb emu geo fix "$1" "$2" > /dev/null 2>&1 || true; }
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell getprop ro.product.cpu.abi; adb shell nproc; adb shell cat /proc/meminfo | head -1
 (while true; do fix "$(awk -v r=$RANDOM 'BEGIN{printf "%.5f",-2.105-r%5*0.00001}')" 53.517; sleep 1; done) & FIXES=$!
-for t in a_search b_routes_and_no_signal c_drive_once_a_second d_voice_and_music e_heat f_map_offscreen g_car_screen h_long_drive i_first_fix; do
+measure() {
+for t in "$@"; do
   echo "== $t"; adb logcat -c || true
   timeout 900 adb shell am instrument -w -e class "$PKG.TargetsTest#$t" "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tail -25
   adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal|ANR in com.drivemate" && echo "T	1G.1	CRASH or freeze in $t"
 done
 adb exec-out run-as $PKG cat files/targets.tsv; adb shell run-as $PKG rm -f files/targets.tsv
 echo "PICTURE drive $(adb exec-out run-as $PKG cat files/shot.jpg | base64 -w 0)"
+}
+whole() {
 echo "== the app's own whole-app tests"
 timeout 900 adb shell am instrument -w -e notClass "$PKG.TargetsTest" "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tail -30
 adb exec-out run-as $PKG cat files/score.tsv
+}
+recovery() {
 echo "== closed in the middle of a drive"
 timeout 300 adb shell am instrument -w -e class "$PKG.TargetsTest#j_leave_a_drive" "$PKG.test/androidx.test.runner.AndroidJUnitRunner" | tail -5
 adb exec-out run-as $PKG cat files/targets.tsv
@@ -45,11 +51,27 @@ echo "T	1G.6	Home, map standing still: $(adb shell dumpsys meminfo $PKG | grep -
 adb shell input keyevent 3; sleep 45
 echo "T	1H.7	away from the app for 45 s with no drive, GPS asked for by it: $(adb shell dumpsys location | sed -n '/gps provider:/,/^  [a-z]* provider:/p' | grep -c "$PKG.*@\|$PKG.*Request") lines"
 adb shell dumpsys location | sed -n '/gps provider/,/fused provider/p' | grep -i "drivemate\|registrations\|listeners\|service:" | head -12
+}
+taps() {
+adb install -r app/build/outputs/apk/phone/app-x86_64-phone.apk
+for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION POST_NOTIFICATIONS; do adb shell pm grant $PKG android.permission.$p; done
+adb shell am start -W -n $PKG/.MainActivity | grep TotalTime; sleep 5
 echo "== random taps"
 adb logcat -c || true
 adb shell monkey -p $PKG --pct-syskeys 0 --pct-appswitch 2 --throttle 60 --ignore-crashes --ignore-timeouts --ignore-security-exceptions -s 42 5000 > monkey.log 2>&1
 echo "T	1G.1	5,000 random taps and swipes: $(grep -c '// CRASH' monkey.log) crashes, $(grep -c 'NOT RESPONDING' monkey.log) freezes; $(tail -1 monkey.log)"
 adb logcat -d | grep -E -A12 "FATAL EXCEPTION|Fatal signal|ANR in com.drivemate" | head -60
+}
+case $PART in
+  search) measure a_search ;;
+  drive) measure b_routes_and_no_signal c_drive_once_a_second e_heat ;;
+  map) measure f_map_offscreen g_car_screen i_first_fix ;;
+  voice) measure d_voice_and_music ;;
+  long) measure h_long_drive ;;
+  whole) whole ;;
+  recovery) recovery ;;
+  taps) taps ;;
+esac
 kill $FIXES 2>/dev/null
 echo "== done"
 exit 0

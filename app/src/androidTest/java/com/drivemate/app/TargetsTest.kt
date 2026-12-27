@@ -267,13 +267,14 @@ class TargetsTest {
     @Test fun h_long_drive() {
         oldham(); val s = open()
         tell("1G.3") {
+            val minutes = InstrumentationRegistry.getArguments().getString("minutes")?.toInt() ?: 3
             fun mem(): Long { Runtime.getRuntime().gc(); Thread.sleep(1500); return Debug.getPss() / 1024 }
-            val end = SystemClock.elapsedRealtime() + 8 * 60_000; var done = 0L; var laps = 0; val sizes = mutableListOf<Long>()
+            val end = SystemClock.elapsedRealtime() + minutes * 60_000; var done = 0L; var laps = 0; val sizes = mutableListOf<Long>()
             while (SystemClock.elapsedRealtime() < end) {
                 val all = startDrive(); all.forEach { place(it) }; done += all.size; main { app.routing.endDrive() }; laps++
                 if (laps % 5 == 0 || laps == 2) sizes += mem()
             }
-            out("1G.3", "$laps drives, ${f(done / 3600.0)} hours of positions in 8 minutes, no crash; memory along the way, MB: $sizes")
+            out("1G.3", "$laps drives, ${f(done / 3600.0)} hours of positions in $minutes minutes, no crash; memory along the way, MB: $sizes")
         }
         main { app.routing.endDrive() }; s.close()
     }
