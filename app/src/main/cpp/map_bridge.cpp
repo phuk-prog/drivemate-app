@@ -4,6 +4,7 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <mutex>
@@ -14,6 +15,7 @@
 #include "dm/map/label_frame.hpp"
 #include "dm/map/map_view.hpp"
 #include "dm/map/route_markers.hpp"
+#include "dm/map/road_view.hpp"
 #include "dm/map/scene.hpp"
 
 namespace {
@@ -39,7 +41,10 @@ struct MapHolder {
   std::vector<Prop> props;                    // what stands on the road; under followMutex
   bool propsNew = false;                      // under followMutex
   int64_t propsAt = -1;                       // GL thread only: the stretch they are drawn for
-  dm::LaneDeck lanes;                         // GL thread only: the one drawn
+  dm::map::RoadView road;                     // the road under the route; under followMutex
+  std::vector<dm::LatLon> middle;             // the route as planned, down the middle of its roads; under followMutex
+  bool inLane = false;                        // its line is drawn in the lane to drive in; under followMutex
+  std::vector<std::array<double, 3>> trafficOn;  // from, to, level; under followMutex
   double deckAt = -1;                         // GL thread only: where the one drawn ends (-1 none)
   std::string nextRoad;                       // named on the plate after the turn; under followMutex
   double lastProgress = -1;
@@ -59,6 +64,7 @@ struct MapHolder {
   float raised = 0;                   // GL thread only: how plain they are now, and when that was
   double raisedT = 0;
   std::atomic<int> theme{1};
+  std::atomic<bool> wantsLane{false};  // the immersive view is on, warm or not
   std::atomic<bool> immersive{false};  // wanted, and the phone is cool enough
   float standing = 0;                  // GL thread only: how plain what stands on the road is
 };
@@ -67,6 +73,38 @@ MapHolder* holder(jlong h) { return reinterpret_cast<MapHolder*>(h); }
 
 jstring errorOrNull(JNIEnv* env, const std::string& e) { return e.empty() ? nullptr : env->NewStringUTF(e.c_str()); }
 
+}  // namespace
+
+namespace {
+// The route's line on the map and under the car: in the lane to drive in, or down the middle of the road as it is planned. Call it with
+// followMutex held.
+void layRoute(MapHolder* m) {
+  const bool lane = m->wantsLane && m->road.known();
+  if (!lane && !m->inLane) return;  // it is as it was
+  std::vector<dm::LatLon> pts = m->middle;
+  std::vector<double> cum;
+  if (lane) m->road.inLane(&pts, &cum);
+  m->view.setRoute(pts, cum);
+  m->follow.setRoute(pts, cum);
+  m->inLane = lane;
+  m->arrowAt = -1;
+  m->deckAt = -1;
+  m->lastProgress = -1;
+  m->propsNew = true;
+}
+
+// Held again: the slow stretches, on the line as it is now.
+void layTraffic(MapHolder* m) {
+  std::vector<dm::map::MapView::TrafficLine> lines;
+  for (const auto& t : m->trafficOn) {
+    dm::map::MapView::TrafficLine line;
+    line.points = m->follow.routeSlice(t[0], t[1]);
+    line.startM = t[0];
+    line.level = static_cast<int>(t[2]);
+    if (line.points.size() >= 2) lines.push_back(std::move(line));
+  }
+  m->view.setTraffic(lines);
+}
 }  // namespace
 
 extern "C" {
@@ -109,7 +147,10 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeClearFiles(JNI
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTheme(JNIEnv*, jclass, jlong h, jint theme) {
-  holder(h)->theme = theme < 0 || theme > 3 ? 1 : theme;
+  if (const int now = theme < 0 || theme > 3 ? 1 : theme; holder(h)->theme.exchange(now) != now) {
+    std::lock_guard<std::mutex> l(holder(h)->followMutex);
+    holder(h)->propsNew = true;  // the road has other colours
+  }
   holder(h)->view.setTheme(static_cast<dm::map::Theme>(theme < 0 || theme > 3 ? 1 : theme));  // the order of MapEngine.Look
 }
 
@@ -142,8 +183,14 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeAddPicture(JNI
 
 // guess: buildings without a known height get a usual one; the tiles are built again when it changes. now: lights, crossings and bridges are drawn.
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetImmersive(JNIEnv*, jclass, jlong h, jboolean guess, jboolean now) {
-  holder(h)->view.setGuessHeights(guess == JNI_TRUE);
-  holder(h)->immersive = now == JNI_TRUE;
+  MapHolder* m = holder(h);
+  m->view.setGuessHeights(guess == JNI_TRUE);
+  m->immersive = now == JNI_TRUE;
+  if (m->wantsLane.exchange(guess == JNI_TRUE) != (guess == JNI_TRUE)) {
+    std::lock_guard<std::mutex> l(m->followMutex);
+    layRoute(m);
+    layTraffic(m);
+  }
 }
 
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetBuildings(JNIEnv*, jclass, jlong h, jboolean on) { holder(h)->buildings = on == JNI_TRUE; }
@@ -162,13 +209,16 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetRoute(JNIEn
     for (jsize i = 0; i + 1 < n; i += 2) pts.push_back({v[static_cast<size_t>(i)], v[static_cast<size_t>(i) + 1]});
   }
   MapHolder* m = holder(h);
-  m->view.setRoute(pts);
   m->view.setTurnArrow({});
   m->arrowAt = -1;
   m->view.setLaneDeck({});
   m->deckAt = -1;
   std::lock_guard<std::mutex> l(m->followMutex);
-  m->follow.setRoute(pts);
+  m->middle = pts;
+  m->road.setRoute(pts);
+  m->trafficOn.clear();
+  m->inLane = true;  // so that it is laid anew
+  layRoute(m);
   m->markers.clear();
   m->decks.clear();
   m->nextRoad.clear();
@@ -181,6 +231,13 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetLanes(JNIEn
   MapHolder* m = holder(h);
   std::lock_guard<std::mutex> l(m->followMutex);
   m->decks = dm::map::readDecks(s);
+  std::vector<dm::RoadRun> runs;
+  std::vector<double> gaps;
+  dm::map::readRoads(s, &runs, &gaps);
+  m->road.setRoads(std::move(runs), std::move(gaps), m->decks);
+  m->propsNew = true;
+  m->inLane = m->inLane || m->wantsLane;
+  layRoute(m);
 }
 
 // Cameras, lights, bumps and the destination on the route: kinds (MarkerKind)
@@ -345,18 +402,10 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTraffic(JNI
     env->GetDoubleArrayRegion(to, 0, n, t.data());
     env->GetIntArrayRegion(levels, 0, n, lv.data());
   }
-  std::vector<dm::map::MapView::TrafficLine> lines;
-  {
-    std::lock_guard<std::mutex> l(m->followMutex);
-    for (size_t i = 0; i < f.size(); ++i) {
-      dm::map::MapView::TrafficLine line;
-      line.points = m->follow.routeSlice(f[i], t[i]);
-      line.startM = f[i];
-      line.level = lv[i];
-      if (line.points.size() >= 2) lines.push_back(std::move(line));
-    }
-  }
-  m->view.setTraffic(lines);
+  std::lock_guard<std::mutex> l(m->followMutex);
+  m->trafficOn.clear();
+  for (size_t i = 0; i < f.size(); ++i) m->trafficOn.push_back({f[i], t[i], static_cast<double>(lv[i])});
+  layTraffic(m);
 }
 
 // Troubled roads round about, as TrafficLayer.nativeReadTile gives them.
@@ -442,7 +491,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     // Where only the UK overview (main roads) covers the car, don't zoom in
     // past what it can show: a street-level view of it is nearly empty.
     const int dataZoom = m->view.dataZoomAt(pose.pos.lat, pose.pos.lon);
-    cam.zoom = dataZoom > 0 ? std::min(pose.zoom, dataZoom + 4.5) : pose.zoom;
+    cam.zoom = dataZoom > 0 ? std::min(pose.zoom, dataZoom + (m->immersive && dataZoom >= 14 ? 5.2 : 4.5)) : pose.zoom;
     cam.bearingDeg = pose.bearingDeg;
     cam.pitchDeg = pose.pitchDeg;
     m->view.setCar(true, pose.pos.lat, pose.pos.lon, pose.headingDeg);
@@ -461,10 +510,10 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
         if (d.fromM - pose.alongM > 400) break;
         deckEnd = d.toM;
         shown = &d;
-        if (std::fabs(deckEnd - m->deckAt) > 0.5) deck = dm::map::buildDeck(m->follow.routeSlice(d.fromM, d.toM), d.lanes, d.twoWay);
+        if (std::fabs(deckEnd - m->deckAt) > 0.5) deck = dm::map::buildDeck(d.twoWay ? m->follow.routeSlice(d.fromM, d.toM) : m->road.slice(d.fromM, d.toM), d.lanes, d.twoWay);
         break;
       }
-      if (shown) m->lanes = *shown;
+      m->follow.setClose(m->immersive);
       m->follow.setLanes(shown && m->immersive ? shown->fromM : -1, shown && m->immersive ? shown->toM : -1);
       l.unlock();
       if (std::fabs(deckEnd - m->deckAt) > 0.5) {
@@ -490,7 +539,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     }
     // Buildings with their height, along a plain stretch only: gone well before a turn or painted lanes, and until they are behind.
     plain = deckEnd < 0 && pose.toTurnM > 350;
-    faint = deckEnd < 0;
+    faint = true;
     if (turnAt < 0 && m->arrowAt >= 0) {
       m->view.setTurnArrow({});
       m->arrowPts.clear();
@@ -542,7 +591,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
   // They fade in and out over half a second.
   const auto step = static_cast<float>(std::clamp((t - m->raisedT) * 2.0, 0.0, 1.0));
   m->raisedT = t;
-  const float raiseTo = plain ? 1.0f : faint ? 0.35f : 0.0f;
+  const float raiseTo = plain ? 1.0f : faint ? 0.6f : 0.0f;
   m->raised = m->raised < raiseTo ? std::min(raiseTo, m->raised + step) : std::max(raiseTo, m->raised - step);
   m->standing = stands ? std::min(1.0f, m->standing + step) : std::max(0.0f, m->standing - step);
   m->view.setImmersive(m->standing);
@@ -551,27 +600,22 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     std::vector<dm::map::SceneItem> items;
     // Their size goes with the zoom, in steps of a tenth.
     const double zoom = std::round(cam.zoom * 10) / 10;
-    const bool lanesUp = m->deckAt > 0 && cam.zoom > dm::map::MapView::kDeckZoom;
-    const auto stretch = (static_cast<int64_t>(pose.alongM / 50) * 1000 + static_cast<int64_t>(zoom * 10)) * 2 + (lanesUp ? 1 : 0) + static_cast<int64_t>(lanesUp ? m->deckAt : 0) * 100'000'000;
+    const auto stretch = static_cast<int64_t>(pose.alongM / 50) * 1000 + static_cast<int64_t>(zoom * 10);
     std::unique_lock<std::mutex> l(m->followMutex);
     if (m->propsNew || stretch != m->propsAt) {
       m->propsNew = false;
       m->propsAt = stretch;
-      const double metrePx = 512.0 * std::exp2(zoom) / (40075016.7 * std::cos(pose.pos.lat * 3.14159265358979 / 180));
-      const double laneM = dm::map::MapView::laneM(metrePx, density, 1), firstLane = dm::map::deckLeft(m->lanes.lanes, m->lanes.twoWay);
-      const double lastLane = firstLane + static_cast<double>(m->lanes.lanes.arrows.size()) + (m->lanes.twoWay ? 1.0 : 0.0);
+      const double metrePx = 512.0 * std::exp2(zoom) / (40075016.7 * std::cos(pose.pos.lat * 3.14159265358979 / 180)), near = dm::map::MapView::nearness(zoom);
       for (const MapHolder::Prop& p : m->props) {
         if (p.alongM < pose.alongM - 40 || p.alongM > pose.alongM + 500) continue;
-        const auto at = m->follow.routeSlice(p.alongM - 4, p.alongM);
-        if (at.size() < 2) continue;
-        items.push_back({p.kind, at.back(), dm::bearingDeg(at.front(), at.back()), p.halfM, p.oneWay});
-        // Clear of the lanes, where they are drawn.
-        if (lanesUp && p.alongM > m->lanes.fromM - 5 && p.alongM < m->lanes.toM + 25) items.back().leftM = std::max(0.1, -firstLane * laneM), items.back().rightM = std::max(0.1, lastLane * laneM);
+        double bearing = 0;
+        const dm::LatLon at = m->road.place(p.alongM, &bearing);
+        items.push_back({p.kind, at, bearing, m->road.known() ? m->road.halfM(p.alongM) : p.halfM, p.oneWay});
       }
-      const auto laneLine = lanesUp ? m->follow.routeSlice(m->lanes.fromM, m->lanes.toM) : std::vector<dm::LatLon>{};
+      // Clear of the route's line, which is wider than the road until the view is close.
+      dm::map::SceneMesh mesh = dm::map::buildScene(items, pose.pos, dm::map::sceneScale(metrePx, density, dm::map::MapView::routePx(zoom, density) * (1 - near)));
+      m->road.add(mesh, pose.alongM, static_cast<dm::map::Theme>(m->theme.load()));
       l.unlock();
-      dm::map::SceneMesh mesh = dm::map::buildScene(items, pose.pos, dm::map::sceneScale(metrePx, density, dm::map::MapView::routePx(zoom, density)));
-      if (lanesUp) dm::map::addLanes(mesh, laneLine, m->lanes.lanes, m->lanes.twoWay, laneM, dm::map::laneLight(static_cast<dm::map::Theme>(m->theme.load())));
       m->view.setScene(std::move(mesh));
     }
   }

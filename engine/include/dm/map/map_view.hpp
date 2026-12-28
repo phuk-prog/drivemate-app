@@ -40,7 +40,8 @@ class MapView {
   // The most detailed zoom any map file has at this point (10 for the UK
   // overview, 14 in a downloaded region, 0 with none).
   int dataZoomAt(double lat, double lon) const;
-  void setRoute(const std::vector<LatLon>& points);  // empty: no route
+  // `cum`: how far along the route each point is, where that is not the way between them (road_view.hpp); empty: it is.
+  void setRoute(const std::vector<LatLon>& points, std::vector<double> cum = {});  // empty: no route
   void setRouteProgress(double metresDone);
   // The place driven to: the building it is in, if it is in one, stands out close to. NaN: none.
   void setTarget(double lat, double lon);
@@ -67,8 +68,8 @@ class MapView {
   void setScene(SceneMesh mesh);
   // How wide the route's line is on the screen, in pixels.
   static double routePx(double zoom, double density);
-  // How wide a painted lane is drawn, in metres, where a metre is `metrePx` pixels: wider in the immersive view, which comes closer.
-  static double laneM(double metrePx, double density, double immersive);
+  // How far the immersive view is on the way from the map to the road as it is: 0 to 1, by the zoom.
+  static double nearness(double zoom);
   // The next turn drawn on the route as a white arrow (the route from a little
   // before the turn to a little after, the head at the end); empty: none.
   void setTurnArrow(const std::vector<LatLon>& points);

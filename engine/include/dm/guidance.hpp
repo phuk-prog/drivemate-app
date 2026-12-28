@@ -154,6 +154,14 @@ struct RoadProp {
   bool oneWay = false;
 };
 
+// A stretch of the route on one kind of road, for the picture of it (map/road_view.hpp).
+struct RoadRun {
+  double fromM = 0, toM = 0;
+  int lanes = 0;  // both ways together on a two-way road; 0: not known
+  int cls = 1;    // service road 0, minor 1, tertiary, secondary, primary, trunk, motorway 6
+  bool oneWay = false, ring = false, link = false;
+};
+
 struct Guidance {
   std::vector<Step> steps;            // Depart first, Arrive last
   std::vector<LanePass> passes;       // in order
@@ -167,6 +175,8 @@ struct Guidance {
   std::vector<Bend> bends;            // away from the junctions of the steps
   std::vector<Roadside::Passed> spots;  // what else to look out for, in order: not the humps, which have a list of their own
   std::vector<RoadProp> props;        // for the picture only
+  std::vector<RoadRun> runs;          // the same: all of the route
+  std::vector<double> gapsAtM;        // and where it turns, in the middle of a junction
   std::vector<double> averageFromM;   // where average-speed zones start (also in camerasAtM)
 };
 

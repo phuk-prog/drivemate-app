@@ -1599,6 +1599,31 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
   for (const Step& s : g.steps) addDeck(c, g, static_cast<size_t>(std::max(0, s.point)), s.lanes);
   for (const LanePass& p : g.passes)
     if (p.ring == 0) addDeck(c, g, static_cast<size_t>(p.point), p.lanes);
+  for (size_t i = 0; i < c.piece.size() && i + 1 < c.d.size(); ++i) {
+    const Tags& t = *c.piece[i];
+    const std::string& kind = t.get("highway");
+    RoadRun r;
+    r.fromM = c.d[i], r.toM = c.d[i + 1];
+    r.lanes = std::clamp(laneCount(t), 0, 8);
+    r.oneWay = isOneway(t);
+    r.ring = isRoundabout(t);
+    r.link = kind.size() > 5 && kind.compare(kind.size() - 5, 5, "_link") == 0;
+    const std::string base = r.link ? kind.substr(0, kind.size() - 5) : kind;
+    r.cls = base == "motorway" ? 6 : base == "trunk" ? 5 : base == "primary" ? 4 : base == "secondary" ? 3 : base == "tertiary" ? 2 : base == "service" ? 0 : 1;
+    if (!g.runs.empty()) {
+      RoadRun& last = g.runs.back();
+      if (last.lanes == r.lanes && last.cls == r.cls && last.oneWay == r.oneWay && last.ring == r.ring && last.link == r.link) {
+        last.toM = r.toM;
+        continue;
+      }
+    }
+    if (r.toM > r.fromM) g.runs.push_back(r);
+  }
+  for (const Step& s : g.steps) {
+    if (s.type == Maneuver::Depart || s.type == Maneuver::Arrive || s.type == Maneuver::Continue) continue;
+    if (std::fabs(s.turnDeg) > 35.0) g.gapsAtM.push_back(s.atM);
+    if (s.leaveAtM > s.atM) g.gapsAtM.push_back(s.leaveAtM);
+  }
   std::sort(g.decks.begin(), g.decks.end(), [](const LaneDeck& a, const LaneDeck& b) { return a.toM < b.toM; });
   return g;
 }

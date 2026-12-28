@@ -175,6 +175,7 @@ std::vector<LaneDeck> readDecks(const std::string& text) {
   std::vector<LaneDeck> out;
   std::stringstream lines(text);
   for (std::string line; std::getline(lines, line);) {
+    if (line.size() > 1 && line[1] == '\t' && (line[0] == 'R' || line[0] == 'G')) continue;  // of the road (road_view.hpp)
     std::stringstream in(line);
     std::string from, to;
     if (!std::getline(in, from, '\t') || !std::getline(in, to, '\t')) continue;

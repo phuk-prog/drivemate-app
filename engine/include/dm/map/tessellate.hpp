@@ -23,6 +23,7 @@ void triangulate(const std::vector<std::vector<Vec2>>& rings, uint32_t base, std
 struct LineVertex {
   float x, y, nx, ny;
 };
-void extrudeLine(const std::vector<Vec2>& line, std::vector<LineVertex>& verts, std::vector<uint32_t>& idx);
+void extrudeLine(const std::vector<Vec2>& line, std::vector<LineVertex>& verts, std::vector<uint32_t>& idx,
+                 bool caps = true);
 
 }  // namespace dm::map

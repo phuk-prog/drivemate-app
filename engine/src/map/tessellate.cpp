@@ -441,7 +441,7 @@ void triangulate(const std::vector<std::vector<Vec2>>& rings, uint32_t base, std
   e.earcutLinked(outer, 0);
 }
 
-void extrudeLine(const std::vector<Vec2>& in, std::vector<LineVertex>& verts, std::vector<uint32_t>& idx) {
+void extrudeLine(const std::vector<Vec2>& in, std::vector<LineVertex>& verts, std::vector<uint32_t>& idx, bool caps) {
   // Drop repeated points.
   std::vector<Vec2> pts;
   pts.reserve(in.size());
@@ -454,8 +454,8 @@ void extrudeLine(const std::vector<Vec2>& in, std::vector<LineVertex>& verts, st
     const float nx = -dy / l, ny = dx / l;
     // Square caps at the two ends of the line, so roads made of several
     // pieces meet without notches.
-    const float capSx = i == 0 ? -dx / l : 0, capSy = i == 0 ? -dy / l : 0;
-    const float capEx = i + 2 == pts.size() ? dx / l : 0, capEy = i + 2 == pts.size() ? dy / l : 0;
+    const float capSx = caps && i == 0 ? -dx / l : 0, capSy = caps && i == 0 ? -dy / l : 0;
+    const float capEx = caps && i + 2 == pts.size() ? dx / l : 0, capEy = caps && i + 2 == pts.size() ? dy / l : 0;
     const uint32_t v = static_cast<uint32_t>(verts.size());
     verts.push_back({a.x, a.y, nx + capSx, ny + capSy});
     verts.push_back({a.x, a.y, -nx + capSx, -ny + capSy});

@@ -145,15 +145,18 @@ TileGeometry buildTile(const Tile& tile, int tileZoom) {
       if (isLineBucket(c.bucket)) {
         for (const Ring& r : f.lines) {
           const std::vector<Vec2> v = toVec(r, scale, false);
-          Pending& p = buckets[c.bucket];
-          const size_t before = p.line.size();
-          extrudeLine(v, p.line, p.lineIdx);
-          if (c.width != 1.0f) {
+          const auto put = [&](Pending& p, bool caps) {
+            const size_t before = p.line.size();
+            extrudeLine(v, p.line, p.lineIdx, caps);
+            if (c.width == 1.0f) return;
             for (size_t i = before; i < p.line.size(); ++i) {
               p.line[i].nx *= c.width;
               p.line[i].ny *= c.width;
             }
-          }
+          };
+          put(buckets[c.bucket], true);
+          // The edge of a bridge runs along it, not across the road at its ends.
+          if (c.bucket >= kFirstBridge && c.bucket < kFirstBridge + kRoadClasses) put(buckets[kFirstBridgeCasing + c.bucket - kFirstBridge], false);
         }
       } else {
         for (const auto& polygon : f.polygons) {
@@ -178,7 +181,7 @@ TileGeometry buildTile(const Tile& tile, int tileZoom) {
     }
   }
   // Fills by bucket, then lines by bucket. A road's casing is drawn from the
-  // road's own triangles, just wider, so casing buckets point at them.
+  // road's own triangles, just wider, so casing buckets point at them. A bridge's has its own.
   for (int b = 0; b < kBucketCount; ++b) {
     Pending& p = buckets[b];
     if (!isLineBucket(b)) {
@@ -187,7 +190,7 @@ TileGeometry buildTile(const Tile& tile, int tileZoom) {
       g.ranges[b].count = static_cast<uint32_t>(p.fillIdx.size());
       g.fill.insert(g.fill.end(), p.fill.begin(), p.fill.end());
       for (uint32_t i : p.fillIdx) g.fillIdx.push_back(base + i);
-    } else if (b < kFirstCasing || (b >= kFirstRoad && b < kFirstBridgeCasing) || b >= kFirstBridge) {
+    } else if (b < kFirstCasing || b >= kFirstRoad) {
       const uint32_t base = static_cast<uint32_t>(g.line.size());
       g.ranges[b].first = static_cast<uint32_t>(g.lineIdx.size());
       g.ranges[b].count = static_cast<uint32_t>(p.lineIdx.size());
@@ -197,7 +200,6 @@ TileGeometry buildTile(const Tile& tile, int tileZoom) {
   }
   for (int cls = 0; cls < kRoadClasses; ++cls) {
     g.ranges[kFirstCasing + cls] = g.ranges[kFirstRoad + cls];
-    g.ranges[kFirstBridgeCasing + cls] = g.ranges[kFirstBridge + cls];
   }
   return g;
 }

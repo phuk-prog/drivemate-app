@@ -31,8 +31,8 @@ class MapFeed {
         m.setCarIcon(icon)
         m.setCalm(calm)
         m.setRoute(route)
-        m.setMarkers(if (route == null) DoubleArray(0) else shown(markers))
         m.setLanes(lanes)
+        m.setMarkers(if (route == null) DoubleArray(0) else shown(markers))
         m.setNextRoad(nextRoad)
         m.setTarget(target.first, target.second)
         m.setAlternatives(alternatives)
@@ -63,8 +63,20 @@ class MapFeed {
         differs = emptyList()
         maps.forEach {
             it.setRoute(latLon)
+            it.setLanes(lanes) // before the markers: it moves the route's line into its lane
             it.setMarkers(if (latLon == null) DoubleArray(0) else shown(marks))
+        }
+    }
+
+    /** The lanes of the route have changed: TomTom has answered. */
+    @Synchronized
+    fun setLanes(lanesOnRoad: ByteArray) {
+        if (route == null || lanesOnRoad.contentEquals(lanes)) return
+        lanes = lanesOnRoad
+        maps.forEach {
             it.setLanes(lanes)
+            it.setMarkers(shown(markers))
+            it.setTraffic(lines())
         }
     }
 
