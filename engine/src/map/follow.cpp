@@ -61,7 +61,7 @@ double pitchForSpeed(double v, int limitMph) {
   return byMph(kTable, roadMph(v, limitMph));
 }
 
-void FollowCamera::setRoute(const std::vector<LatLon>& points) {
+void FollowCamera::setRoute(const std::vector<LatLon>& points, std::vector<double> cum) {
   // The same one again: nothing has changed.
   if (points.size() == route_.size() &&
       std::equal(points.begin(), points.end(), route_.begin(), [](LatLon a, LatLon b) { return a.lat == b.lat && a.lon == b.lon; }))
@@ -69,8 +69,12 @@ void FollowCamera::setRoute(const std::vector<LatLon>& points) {
   route_ = points;
   // The last distance was along the old one: go by the place until the next update.
   in_.onRoute = false;
-  cum_.assign(points.size(), 0.0);
-  for (size_t i = 1; i < points.size(); ++i) cum_[i] = cum_[i - 1] + distanceM(points[i - 1], points[i]);
+  if (cum.size() == points.size()) {
+    cum_ = std::move(cum);
+  } else {
+    cum_.assign(points.size(), 0.0);
+    for (size_t i = 1; i < points.size(); ++i) cum_[i] = cum_[i - 1] + distanceM(points[i - 1], points[i]);
+  }
   newRoute_ = true;
 }
 
@@ -195,7 +199,8 @@ FollowPose FollowCamera::frame(double t) {
   pose_.arriving = arriving;
 
   // The open road's zoom: in at once, out only when it is wanted for a while.
-  const double road = zoomForSpeed(in_.speedMps, in_.limitMph);
+  const bool close = close_ && byRoad && !browse_ && !calm_ && view_ == FollowView::Tilted;
+  const double road = close ? std::clamp(18.4 - (roadMph(in_.speedMps, in_.limitMph) - 20.0) * 0.022, 17.4, 18.4) : zoomForSpeed(in_.speedMps, in_.limitMph);
   if (cruiseZoom_ < 0 || road >= cruiseZoom_ - 0.05 || near > 0) {
     cruiseZoom_ = road;
     outT_ = -1;
@@ -217,13 +222,13 @@ FollowPose FollowCamera::frame(double t) {
 
   // Tilt: low and far ahead on the open road; at a turn just enough to see it and the car; higher over a roundabout, so that all
   // of the ring shows; low at a motorway split, where the lanes part a long way ahead.
-  const double open = std::isnan(cfg_.pitchDeg) ? pitchForSpeed(in_.speedMps, in_.limitMph) : cfg_.pitchDeg;
+  const double open = std::isnan(cfg_.pitchDeg) ? (close ? 58.0 : pitchForSpeed(in_.speedMps, in_.limitMph)) : cfg_.pitchDeg;
   const bool ring = pose_.turnLengthM > 30.0 && !in_.closeUp;
-  const double turnPitch = !std::isnan(cfg_.junctionPitchDeg) ? cfg_.junctionPitchDeg : in_.closeUp ? std::max(open, 50.0) : ring ? 27.0 : 34.0;
+  const double turnPitch = !std::isnan(cfg_.junctionPitchDeg) ? cfg_.junctionPitchDeg : in_.closeUp ? std::max(open, 50.0) : ring ? (close ? 38.0 : 27.0) : close ? 48.0 : 34.0;
   // Lanes in space: seen from low down, until the car is nearly at their end; then the turn is what matters.
   const bool lanes = lanesTo_ > 0 && byRoad && !browse_ && !calm_ && view_ == FollowView::Tilted && !arriving &&
                      pose_.alongM > lanesFrom_ - std::max(120.0, in_.speedMps * 6) && pose_.alongM < lanesTo_ - 12;
-  if (lanes) want = std::max(want, std::clamp(18.6 - (mph - 25.0) * 0.022, 17.6, 18.6));
+  if (lanes) want = std::max(want, std::clamp(19.1 - (mph - 25.0) * 0.02, 18.3, 19.1));
   const double wantPitch = lanes ? 60.0 : browse_ ? 20.0 : view_ != FollowView::Tilted ? 0.0 : calm_ ? 38.0 : open + (turnPitch - open) * near;
 
   // The road bends before the turn, which would be past the side of the screen: further out, until it is on it.

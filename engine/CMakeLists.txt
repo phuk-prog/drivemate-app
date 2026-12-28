@@ -49,6 +49,7 @@ add_library(dm_engine STATIC
   src/map/tile_geometry.cpp
   src/map/heights.cpp
   src/map/scene.cpp
+  src/map/road_view.cpp
   src/map/camera.cpp
   src/map/labels.cpp
   src/map/label_frame.cpp

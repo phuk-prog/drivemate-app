@@ -25,6 +25,7 @@
 #include "dm/gps_filter.hpp"
 #include "dm/map/junctions.hpp"
 #include "dm/map/lane_deck.hpp"
+#include "dm/map/road_view.hpp"
 #include "dm/map/route_markers.hpp"
 #include "dm/navigator.hpp"
 #include "dm/road_rules.hpp"
@@ -679,7 +680,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRa
 
 // The lanes to draw on the road before its junctions, as text for the map (dm::map::writeDecks).
 JNIEXPORT jbyteArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRouteLanes(JNIEnv* env, jobject, jlong h) {
-  const std::string s = dm::map::writeDecks(holder(h)->nav.guidance().decks);
+  const auto& g = holder(h)->nav.guidance();
+  const std::string s = dm::map::writeDecks(g.decks) + dm::map::writeRoads(g.runs, g.gapsAtM);
   jbyteArray out = env->NewByteArray(static_cast<jsize>(s.size()));
   env->SetByteArrayRegion(out, 0, static_cast<jsize>(s.size()), reinterpret_cast<const jbyte*>(s.data()));
   return out;

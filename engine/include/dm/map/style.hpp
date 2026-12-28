@@ -60,9 +60,6 @@ Rgba background(Theme t);
 
 // The route and what is drawn on it (Redesign Guide 3.3): cobalt by day with a light edge, glowing cyan by night. Amber is slow and
 // coral is stopped or closed, nothing else.
-// The colour of the light over the lanes to use, 0xRRGGBB: the route's.
-uint32_t laneLight(Theme t);
-
 struct RouteLook {
   Rgba line, edge, passed, passedEdge;
   Rgba glow;                   // a wide soft light under the line; alpha 0: none
@@ -75,6 +72,17 @@ struct RouteLook {
   Rgba haze;                   // the sky the far map fades into
 };
 RouteLook routeLook(Theme t);
+
+// Close up in the immersive view every road is what it is on the ground: grey, with a kerb, and as wide as a road of its class.
+struct NearLook {
+  Rgba road, kerb, paint;
+  Rgba use;  // over the lanes to use
+};
+NearLook nearLook(Theme t);
+constexpr double kKerbM = 0.45;
+double roadMetres(int cls);  // a usual width, edge to edge, service road to motorway
+// The look of a road on the way there: `near` 0 (as on the map) to 1. `pxPerM`: units of Paint::widthPx in a metre.
+Paint nearPaint(Bucket b, Theme t, Paint far, double near, double pxPerM);
 
 // The bucket a feature goes in, or kNone. `link`: slip roads (drawn narrower).
 struct Classified {

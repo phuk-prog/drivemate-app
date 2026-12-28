@@ -48,6 +48,7 @@
 #include "dm/map/follow.hpp"
 #include "dm/map/label_frame.hpp"
 #include "dm/map/map_view.hpp"
+#include "dm/map/road_view.hpp"
 #include "dm/map/route_markers.hpp"
 #include "dm/roadside.hpp"
 #include "dm/routing_core.hpp"
@@ -288,7 +289,20 @@ int main(int argc, char** argv) {
           if (!turn && std::max(s.atM, s.leaveAtM) > drive && s.type != dm::Maneuver::Arrive && s.type != dm::Maneuver::Continue) turn = &s;
         }
         dm::map::FollowCamera follow(followCfg);
-        follow.setRoute(pts);
+        dm::map::RoadView road;
+        road.setRoute(pts);
+        if (immersive) {
+          std::vector<dm::LatLon> line;
+          std::vector<double> cum;
+          road.setRoads(g.runs, g.gapsAtM, g.decks);
+          road.inLane(&line, &cum);
+          view.setRoute(line, cum);
+          view.setRouteProgress(drive);
+          follow.setRoute(line, cum);
+        } else {
+          follow.setRoute(pts);
+        }
+        follow.setClose(immersive);
         dm::map::FollowInput in;
         in.pos = {cam.lat, cam.lon};
         in.headingDeg = cam.bearingDeg;
@@ -302,13 +316,11 @@ int main(int argc, char** argv) {
           in.closeUp = slip;
         }
         double deckEnd = -1;
-        const dm::LaneDeck* shown = nullptr;
         for (const auto& d : g.decks) {
           std::printf("lanes drawn %.0f to %.0f m: %zu%s\n", d.fromM, d.toM, d.lanes.arrows.size(), d.twoWay ? ", two-way" : "");
           if (deckEnd < 0 && d.toM > drive && d.fromM - drive < 400) {
             view.setLaneDeck(dm::map::buildDeck(follow.routeSlice(d.fromM, d.toM), d.lanes, d.twoWay));
             deckEnd = d.toM;
-            shown = &d;
             if (immersive) follow.setLanes(d.fromM, d.toM);
           }
         }
@@ -321,6 +333,7 @@ int main(int argc, char** argv) {
         cam.zoom = pose.zoom;
         cam.pitchDeg = pose.pitchDeg;
         cam.bearingDeg = pose.bearingDeg;
+        if (immersive) cam.lat = pose.pos.lat, cam.lon = pose.pos.lon;
         auto add = [&](dm::map::MarkerKind kind, double at, const std::string& text = "") {
           const auto p = follow.routeSlice(at - 0.5, at + 0.5);
           if (!p.empty()) markers.push_back({kind, at, p.back(), text});
@@ -332,17 +345,14 @@ int main(int argc, char** argv) {
           std::vector<dm::map::SceneItem> items;
           for (const dm::RoadProp& p : g.props) {
             if (p.atM < drive - 40 || p.atM > drive + 500) continue;
-            const auto at = follow.routeSlice(p.atM - 4, p.atM);
-            if (at.size() < 2) continue;
+            double bearing = 0;
+            const dm::LatLon at = road.place(p.atM, &bearing);
             std::printf("on the road %5.0f m: %s, %.1f m to the edge%s\n", p.atM - drive, p.kind == dm::RoadProp::Signal ? "lights" : p.kind == dm::RoadProp::Zebra ? "zebra" : "signal crossing", p.halfM, p.oneWay ? ", one way" : "");
-            items.push_back({static_cast<dm::map::SceneItem::Kind>(p.kind), at.back(), dm::bearingDeg(at.front(), at.back()), p.halfM, p.oneWay});
+            items.push_back({static_cast<dm::map::SceneItem::Kind>(p.kind), at, bearing, road.halfM(p.atM), p.oneWay});
           }
-          const double metrePx = 512.0 * std::exp2(cam.zoom) / (40075016.7 * std::cos(cam.lat * 3.14159265358979 / 180)), laneM = dm::map::MapView::laneM(metrePx, density, 1);
-          if (shown)
-            for (auto& it : items) it.leftM = -dm::map::deckLeft(shown->lanes, shown->twoWay) * laneM, it.rightM = static_cast<double>(shown->lanes.arrows.size() + (shown->twoWay ? 1 : 0)) * laneM - it.leftM;
-          auto mesh = dm::map::buildScene(items, {cam.lat, cam.lon}, dm::map::sceneScale(metrePx, density, dm::map::MapView::routePx(cam.zoom, density)));
-          const auto look = theme == "day" ? dm::map::Theme::Day : dm::map::Theme::Night;
-          if (shown) dm::map::addLanes(mesh, follow.routeSlice(shown->fromM, shown->toM), shown->lanes, shown->twoWay, laneM, dm::map::laneLight(look));
+          const double metrePx = 512.0 * std::exp2(cam.zoom) / (40075016.7 * std::cos(cam.lat * 3.14159265358979 / 180));
+          auto mesh = dm::map::buildScene(items, {cam.lat, cam.lon}, dm::map::sceneScale(metrePx, density, dm::map::MapView::routePx(cam.zoom, density) * (1 - dm::map::MapView::nearness(cam.zoom))));
+          road.add(mesh, drive, theme == "day" ? dm::map::Theme::Day : dm::map::Theme::Night);
           view.setScene(std::move(mesh));
           view.setImmersive(1);
         }

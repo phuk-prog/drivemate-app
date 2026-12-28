@@ -237,10 +237,28 @@ Classified classify(const Feature& f, std::string_view layer) {
   return c;
 }
 
-uint32_t laneLight(Theme t) {
-  const Rgba c = routeLook(t).line;
-  const auto b = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
-  return b(c.r) << 16 | b(c.g) << 8 | b(c.b);
+double roadMetres(int cls) {
+  static constexpr double kM[kRoadClasses] = {4.2, 6.2, 6.8, 7.4, 8.0, 8.4, 12.0};
+  return kM[std::clamp(cls, 0, kRoadClasses - 1)];
+}
+
+NearLook nearLook(Theme t) {
+  if (isDay(t)) return {hex(t == Theme::Sun ? 0x8E98A6 : 0xA3ADBB), hex(0xEEF1F5), hex(0xFFFFFF), hex(t == Theme::Sun ? 0x1A45C4 : 0x1D4ED8, 0.42f)};
+  return {hex(t == Theme::Black ? 0x202834 : 0x34415E), hex(t == Theme::Black ? 0x3C4757 : 0x5A6A8E), hex(0xC4D0E4), hex(0x22D3EE, 0.34f)};
+}
+
+Paint nearPaint(Bucket b, Theme t, Paint p, double near, double pxPerM) {
+  if (near <= 0 || b < kFirstCasing || b >= kBucketCount) return p;
+  const bool bridge = b >= kFirstBridgeCasing;
+  const int k = b - (bridge ? kFirstBridgeCasing : kFirstCasing);
+  const bool edge = k < kRoadClasses;
+  const NearLook n = nearLook(t);
+  const Rgba to = edge ? n.kerb : n.road;
+  const double metres = roadMetres(k % kRoadClasses) + (edge ? 2 * kKerbM * (bridge ? 2.0 : 1.0) : 0.0);
+  const auto mix = [&](float a, float c) { return static_cast<float>(a + (c - a) * near); };
+  p.color = {mix(p.color.r, to.r), mix(p.color.g, to.g), mix(p.color.b, to.b), mix(p.color.a, to.a)};
+  p.widthPx = mix(p.widthPx, static_cast<float>(metres * pxPerM));
+  return p;
 }
 
 }  // namespace dm::map

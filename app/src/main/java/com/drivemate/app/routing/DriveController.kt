@@ -260,9 +260,13 @@ class DriveController(
         if (!on.contentEquals(navigation.routePoints())) return
         navigation.setProvider(facts)
         differs = navigation.differencesAhead()
+        onLanes(navigation.routeLanes())
         onAhead(differs)
         _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes, differs = differs)
     }
+
+    /** The lanes on the route, with TomTom's, for the map. */
+    var onLanes: (ByteArray) -> Unit = {}
 
     /** Where TomTom's map and ours disagree on the route now, for the map. */
     var onAhead: (List<Navigation.Ahead>) -> Unit = {}

@@ -263,6 +263,7 @@ struct BuiltTile {
   HighMesh high;  // buildings with their height; let go of once the GPU has it
   uint32_t highCount = 0;
   std::vector<BridgeLine> bridges;  // roads and railways on bridges, places in the tile (0..1)
+  std::vector<std::vector<BridgeLine::Point>> middles;  // two-way roads with a line down their middle, the same
   int z = 0, x = 0, y = 0;  // the data tile drawn
 };
 
@@ -309,6 +310,27 @@ std::vector<BridgeLine> bridgesIn(const Tile& tile) {
   return out;
 }
 
+// The middles of the two-way roads that have a line there: not service roads.
+std::vector<std::vector<BridgeLine::Point>> middlesIn(const Tile& tile) {
+  std::vector<std::vector<BridgeLine::Point>> out;
+  for (const Layer& layer : tile.layers) {
+    if (layer.name != "streets") continue;
+    const double scale = 1.0 / static_cast<double>(layer.extent ? layer.extent : 4096);
+    for (const Feature& f : layer.features) {
+      if (f.type != Feature::Geom::Line || f.flag("tunnel") || f.flag("rail") || f.flag("oneway") || f.flag("oneway_reverse") || f.flag("link")) continue;
+      const Classified c = classify(f, layer.name);
+      const int cls = c.bucket >= kFirstBridge && c.bucket < kBucketCount ? c.bucket - kFirstBridge : c.bucket >= kFirstRoad && c.bucket < kFirstBridgeCasing ? c.bucket - kFirstRoad : -1;
+      if (cls < 1 || cls > 5) continue;
+      for (const auto& line : f.lines) {
+        std::vector<BridgeLine::Point> p;
+        for (const auto& q : line) p.push_back({q.x * scale, q.y * scale});
+        if (p.size() >= 2) out.push_back(std::move(p));
+      }
+    }
+  }
+  return out;
+}
+
 TileKey parentAt(const TileKey& k, int z) {
   const int d = k.z - z;
   return {z, k.x >> d, k.y >> d};
@@ -349,7 +371,7 @@ struct MapView::Impl {
   Program fill, line, route, haze, high, hill, picture, scene;
   // What stands on the road: [0] lights and crossings, [1] bridges.
   GLuint sceneVao[2] = {}, sceneVbo[2] = {}, sceneIbo[2] = {};
-  GLsizei scenePaint = 0, sceneSolid = 0, sceneGlow = 0, sceneBridges = 0;
+  GLsizei sceneKerb = 0, sceneSurface = 0, scenePaint = 0, sceneSolid = 0, sceneBridges = 0, sceneMiddles = 0;
   LatLon sceneOrigin[2];
   double bridgesAtM = -1e9;     // where on the route the bridges were last looked for
   size_t bridgeTiles = 0;       // and in how many squares
@@ -396,6 +418,7 @@ struct MapView::Impl {
   SceneMesh sceneMesh;  // under stateMutex
   bool sceneDirty = false;
   float immersive = 0;
+  double routeEdgePx = 4.0;  // drawing thread only: both edges of the route's line together, in dp
   // Live traffic on the route: [0] slow (orange), [1] stopped (dark red).
   GLuint trafficVao[kLevels] = {}, trafficVbo[kLevels] = {}, trafficIbo[kLevels] = {};
   GLsizei trafficCount[kLevels] = {};
@@ -575,7 +598,7 @@ struct MapView::Impl {
         }
         const double across = guess ? 40075016.7 * std::cos(Camera::latOf((dk.y + 0.5) / (1 << 14)) * kPi / 180) / (1 << 14) : 0.0;
         if (h || guess) t->high = raise(decoded, h ? h->tile(dk.x, dk.y) : std::vector<Heights::Known>{}, across);
-        if (guess) t->bridges = bridgesIn(decoded);
+        if (guess) t->bridges = bridgesIn(decoded), t->middles = middlesIn(decoded);
       }
       t->z = dk.z;
       t->x = dk.x;
@@ -610,7 +633,7 @@ struct MapView::Impl {
     glGenVertexArrays(2, sceneVao);
     glGenBuffers(2, sceneVbo);
     glGenBuffers(2, sceneIbo);
-    scenePaint = sceneSolid = sceneGlow = sceneBridges = 0;
+    sceneKerb = sceneSurface = scenePaint = sceneSolid = sceneBridges = sceneMiddles = 0;
     bridgesAtM = -1e9;
     initHills();
     const float quad[] = {0, 0, 1, 0, 0, 1, 1, 1};
@@ -1043,7 +1066,7 @@ struct MapView::Impl {
 
   void uploadScene(int k, const SceneMesh& m) {
     std::vector<uint32_t> all;
-    for (const auto* part : {&m.paint, &m.solid, &m.glow, &m.bridges}) all.insert(all.end(), part->begin(), part->end());
+    for (const auto* part : {&m.kerb, &m.surface, &m.paint, &m.solid, &m.bridges}) all.insert(all.end(), part->begin(), part->end());
     glBindVertexArray(sceneVao[k]);
     glBindBuffer(GL_ARRAY_BUFFER, sceneVbo[k]);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m.verts.size() * sizeof(SceneVertex)), m.verts.data(), GL_DYNAMIC_DRAW);
@@ -1056,10 +1079,12 @@ struct MapView::Impl {
     glBindVertexArray(0);
     sceneOrigin[k] = m.origin;
     if (k == 0) {
+      sceneKerb = static_cast<GLsizei>(m.kerb.size());
+      sceneSurface = static_cast<GLsizei>(m.surface.size());
       scenePaint = static_cast<GLsizei>(m.paint.size());
       sceneSolid = static_cast<GLsizei>(m.solid.size());
-      sceneGlow = static_cast<GLsizei>(m.glow.size());
     } else {
+      sceneMiddles = static_cast<GLsizei>(m.paint.size());
       sceneBridges = static_cast<GLsizei>(m.bridges.size());
     }
   }
@@ -1067,6 +1092,7 @@ struct MapView::Impl {
   // The bridges on and over the next stretch of the route: looked for again every sixty metres, or when more of the map has come.
   void lookForBridges(const std::vector<const BuiltTile*>& tiles) {
     std::vector<LatLon> way;
+    std::vector<double> wayAt;
     double at;
     {
       std::lock_guard<std::mutex> l(stateMutex);
@@ -1074,7 +1100,7 @@ struct MapView::Impl {
       if (std::fabs(at - bridgesAtM) < 60 && tiles.size() == bridgeTiles && routeDone == routePts.size()) return;
       routeDone = routePts.size();
       for (size_t i = 0; i < routePts.size() && i < routeCum.size(); ++i)
-        if (routeCum[i] > at - 150 && routeCum[i] < at + 700) way.push_back(routePts[i]);
+        if (routeCum[i] > at - 150 && routeCum[i] < at + 700) way.push_back(routePts[i]), wayAt.push_back(routeCum[i]);
     }
     bridgesAtM = at;
     bridgeTiles = tiles.size();
@@ -1101,8 +1127,53 @@ struct MapView::Impl {
           if (a1 > x0 - 10 && a0 < x1 + 10 && b1 > y0 - 10 && b0 < y1 + 10) near.push_back(std::move(to));
         }
       addBridges(m, near, route);
+      // The paint of the other roads near the car.
+      BridgeLine::Point here = route.front();
+      for (size_t i = 0; i < way.size(); ++i)
+        if (wayAt[i] <= at + 60) here = route[i];
+      std::vector<std::vector<BridgeLine::Point>> roads;
+      for (const BuiltTile* t : tiles)
+        for (const auto& r : t->middles) {
+          std::vector<BridgeLine::Point> to;
+          double least = 1e9;
+          for (const auto& p : r) {
+            to.push_back({((t->x + p.x) / (1 << 14) - ox) * perMerc, ((t->y + p.y) / (1 << 14) - oy) * perMerc});
+            least = std::min(least, std::hypot(to.back().x - here.x, to.back().y - here.y));
+          }
+          if (least < 280) roads.push_back(std::move(to));
+        }
+      addMiddles(m, roads, route, 0xFFFFFF);
     }
     uploadScene(1, m);
+  }
+
+  void takeScene() {
+    SceneMesh fresh;
+    {
+      std::lock_guard<std::mutex> l(stateMutex);
+      if (!sceneDirty) return;
+      fresh = sceneMesh;
+      sceneDirty = false;
+    }
+    uploadScene(0, fresh);
+  }
+
+  // The route's own road, among the others: its kerb under all of them, its surface over those on the ground and the edges of bridges. Then the paint on the rest.
+  void drawRoad(const Camera& cam, Theme th, bool kerb, float near) {
+    if (near <= 0.01f) return;
+    glDisable(GL_STENCIL_TEST);
+    if (const GLsizei n = kerb ? sceneKerb : sceneSurface; n > 0) {
+      useScene(cam, 0);
+      glUniform4f(scene.color, 1, 1, 1, near);
+      glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<uintptr_t>(kerb ? 0 : sceneKerb) * 4));
+    }
+    if (!kerb && sceneMiddles) {
+      useScene(cam, 1);
+      const Rgba p = nearLook(th).paint;
+      glUniform4f(scene.color, p.r, p.g, p.b, near);
+      glDrawElements(GL_TRIANGLES, sceneMiddles, GL_UNSIGNED_INT, nullptr);
+    }
+    glEnable(GL_STENCIL_TEST);
   }
 
   float sceneStrength() {
@@ -1123,21 +1194,11 @@ struct MapView::Impl {
   // Zebra stripes, studs and stop lines: over the route's line, which covers the whole road, and under the turn's arrow.
   void drawPaint(const Camera& cam, Theme th) {
     const float s = sceneStrength();
-    if (s <= 0.01f) return;
-    {
-      SceneMesh fresh;
-      bool have = false;
-      {
-        std::lock_guard<std::mutex> l(stateMutex);
-        if (sceneDirty) fresh = sceneMesh, have = true, sceneDirty = false;
-      }
-      if (have) uploadScene(0, fresh);
-    }
-    if (!scenePaint) return;
+    if (s <= 0.01f || !scenePaint) return;
     useScene(cam, 0);
     const float light = isDay(th) ? 1.0f : 0.72f;
     glUniform4f(scene.color, light, light, light, s * 0.95f);
-    glDrawElements(GL_TRIANGLES, scenePaint, GL_UNSIGNED_INT, nullptr);
+    glDrawElements(GL_TRIANGLES, scenePaint, GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<uintptr_t>(sceneKerb + sceneSurface) * 4));
   }
 
   // Lights and beacons, then the bridges over them, see-through so that the route under them is not lost.
@@ -1153,14 +1214,7 @@ struct MapView::Impl {
     if (sceneSolid) {
       useScene(cam, 0);
       glUniform4f(scene.color, std::min(1.0f, light + 0.2f), std::min(1.0f, light + 0.2f), std::min(1.0f, light + 0.2f), s);
-      glDrawElements(GL_TRIANGLES, sceneSolid, GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<uintptr_t>(scenePaint) * 4));
-      if (sceneGlow) {
-        // Behind the boards, but it hides nothing itself.
-        glDepthMask(GL_FALSE);
-        glUniform4f(scene.color, 1, 1, 1, s);
-        glDrawElements(GL_TRIANGLES, sceneGlow, GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<uintptr_t>(scenePaint + sceneSolid) * 4));
-        glDepthMask(GL_TRUE);
-      }
+      glDrawElements(GL_TRIANGLES, sceneSolid, GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<uintptr_t>(sceneKerb + sceneSurface + scenePaint) * 4));
     }
     if (sceneBridges) {
       useScene(cam, 1);
@@ -1169,7 +1223,7 @@ struct MapView::Impl {
       for (const bool colour : {false, true}) {
         const GLboolean on = colour ? GL_TRUE : GL_FALSE;
         glColorMask(on, on, on, on);
-        glDrawElements(GL_TRIANGLES, sceneBridges, GL_UNSIGNED_INT, nullptr);
+        glDrawElements(GL_TRIANGLES, sceneBridges, GL_UNSIGNED_INT, reinterpret_cast<void*>(static_cast<uintptr_t>(sceneMiddles) * 4));
       }
     }
     glDisable(GL_DEPTH_TEST);
@@ -1307,6 +1361,9 @@ struct MapView::Impl {
       std::lock_guard<std::mutex> l(mutex);
       ground = terrain;
     }
+    const auto near = static_cast<float>(sceneStrength() * MapView::nearness(cam.zoom));
+    if (near > 0) takeScene();
+    const double paintPerM = cam.worldSize / (40075016.7 * std::cos(cam.lat * kPi / 180)) / roadScale;
     bool pictures = true;
     for (int b = 0; b < kBucketCount; ++b) {
       if (pictures && isLineBucket(b)) {
@@ -1317,7 +1374,9 @@ struct MapView::Impl {
         drawHills(*ground, cam, th);  // over the fields and the water, under the first road
         ground.reset();
       }
-      const Paint p = paint(static_cast<Bucket>(b), th, cam.zoom);
+      if (b == kFirstCasing) drawRoad(cam, th, true, near);
+      if (b == kFirstBridge) drawRoad(cam, th, false, near);
+      const Paint p = nearPaint(static_cast<Bucket>(b), th, paint(static_cast<Bucket>(b), th, cam.zoom), near, paintPerM);
       if (!p.visible) continue;
       const bool isLine = isLineBucket(b);
       const Program& prog = isLine ? line : fill;
@@ -1385,7 +1444,7 @@ struct MapView::Impl {
     glUniform1f(route.dash, 0.0f);
     setColor(route.color, casing);
     setColor(route.passed, passedCasing);
-    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + (vao == arrowVao ? 5.0 : std::find(std::begin(roadsVao), std::end(roadsVao), vao) != std::end(roadsVao) ? 2.0 : 4.0) * density) * unitsPerPx));
+    glUniform1f(route.half, static_cast<float>(0.5 * (fillPx + (vao == arrowVao ? 5.0 : std::find(std::begin(roadsVao), std::end(roadsVao), vao) != std::end(roadsVao) ? 2.0 : routeEdgePx) * density) * unitsPerPx));
     if (!bare) glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
     setColor(route.color, fillC);
     setColor(route.passed, passedFill);
@@ -1420,14 +1479,14 @@ struct MapView::Impl {
     const bool day = isDay(th);
     const RouteLook look = routeLook(th);
     std::lock_guard<std::mutex> l(stateMutex);
-    const float alpha = static_cast<float>(std::clamp((cam.zoom - kDeckZoom) / 0.5, 0.0, 1.0));
+    const float alpha = static_cast<float>(std::clamp((cam.zoom - kDeckZoom) / 0.5, 0.0, 1.0)) * (1.0f - immersive);
     if (deck.verts.empty() || alpha <= 0) return;
     const double perM = cam.worldSize / (40075016.7 * std::cos(deck.origin.lat * kPi / 180));
     Mat4 m = multiply(cam.matrix, translateMatrix(Camera::mercX(deck.origin.lon) * cam.worldSize, Camera::mercY(deck.origin.lat) * cam.worldSize, 0));
     m = multiply(m, scaleMatrix(perM, perM, 1));
     glUseProgram(line.id);
     setMatrix(line.matrix, m);
-    glUniform1f(line.half, static_cast<float>(MapView::laneM(perM, density, immersive)));
+    glUniform1f(line.half, static_cast<float>(std::max(3.4, 13.0 * density / perM)));
     glBindVertexArray(deckVao);
     const Rgba colours[DeckMesh::kParts] = {look.laneRoad, look.lane, rgb(day ? 0xFFFFFF : 0xB9C6DA), rgb(day ? 0xE4EAF2 : 0x8595B5), look.laneInk};
     size_t first = 0;
@@ -1450,7 +1509,10 @@ struct MapView::Impl {
       ty = arrowOy;
       prog = progress;
     }
-    const double fillPx = routePx(cam.zoom, density);
+    // Close up in the immersive view it is as wide as the lane it runs in, or a little less.
+    const double near = sceneStrength() * MapView::nearness(cam.zoom), perM = cam.worldSize / (40075016.7 * std::cos(cam.lat * kPi / 180));
+    const double fillPx = routePx(cam.zoom, density) * (1 - near) + std::max(9.0 * density, 2.7 * perM) * near;
+    routeEdgePx = 4.0 - 2.6 * near;
     const RouteLook look = routeLook(th);
     if (altCount) drawLine(cam, altVao, altCount, ax, ay, 0, fillPx * 0.85, look.otherEdge, look.other, look.otherEdge, look.other);
     if (routeCount) {
@@ -1718,7 +1780,10 @@ void MapView::setHeights(const std::string& path) {
   ++d_->sourcesVersion;  // the tiles are built again
 }
 
-double MapView::laneM(double metrePx, double density, double immersive) { return std::max(3.4, (13.0 + 13.0 * immersive) * density / metrePx); }
+double MapView::nearness(double zoom) {
+  const double f = std::clamp((zoom - 16.3) / 1.0, 0.0, 1.0);
+  return f * f * (3 - 2 * f);
+}
 
 double MapView::routePx(double zoom, double density) { return dm::map::routePx(zoom, density); }
 
@@ -1773,7 +1838,7 @@ namespace {
 // (normals round a unit circle), so the line is smooth at any angle instead
 // of the jagged square corners that overlapping square ends leave at tight bends.
 void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::vector<RouteVertex>& verts,
-                    std::vector<uint32_t>& idx, double startDist = 0, float left = 0) {
+                    std::vector<uint32_t>& idx, double startDist = 0, float left = 0, const std::vector<double>* cum = nullptr) {
   constexpr int kFan = 12;
   // `left`: how many half widths to move the line to its left (y runs down the map).
   auto fan = [&](float x, float y, float d, float tx, float ty) {
@@ -1799,7 +1864,7 @@ void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::v
     const float dx = bx - ax, dy = by - ay, l = std::hypot(dx, dy);
     if (l <= 0) continue;
     const float tx = dx / l, ty = dy / l, nx = -ty, ny = tx;
-    const float d0 = static_cast<float>(dist), d1 = static_cast<float>(dist + seg);
+    const float d0 = static_cast<float>(cum ? (*cum)[i] : dist), d1 = static_cast<float>(cum ? (*cum)[i + 1] : dist + seg);
     // A round join where the line bends more than a few degrees (and a round start).
     if (!any || lastTx * tx + lastTy * ty < 0.9986f) fan(ax, ay, d0, tx, ty);
     const uint32_t v = static_cast<uint32_t>(verts.size());
@@ -1817,22 +1882,25 @@ void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::v
   if (any) {
     const auto& b = pts.back();
     fan(static_cast<float>((Camera::mercX(b.lon) - ox) * kRouteUnits),
-        static_cast<float>((Camera::mercY(b.lat) - oy) * kRouteUnits), static_cast<float>(dist), lastTx, lastTy);
+        static_cast<float>((Camera::mercY(b.lat) - oy) * kRouteUnits), static_cast<float>(cum ? cum->back() : dist), lastTx, lastTy);
   }
 }
 }  // namespace
 
-void MapView::setRoute(const std::vector<LatLon>& pts) {
+void MapView::setRoute(const std::vector<LatLon>& pts, std::vector<double> cum) {
   std::vector<RouteVertex> verts;
   std::vector<uint32_t> idx;
   double ox = 0, oy = 0;
   if (pts.size() >= 2) {
     ox = Camera::mercX(pts[0].lon);
     oy = Camera::mercY(pts[0].lat);
-    buildRouteLine(pts, ox, oy, verts, idx);
+    if (cum.size() != pts.size()) {
+      cum.assign(pts.size(), 0.0);
+      for (size_t i = 1; i < pts.size(); ++i) cum[i] = cum[i - 1] + distanceM(pts[i - 1], pts[i]);
+    }
+    buildRouteLine(pts, ox, oy, verts, idx, 0, 0, &cum);
   }
-  std::vector<double> cum(pts.size(), 0.0);
-  for (size_t i = 1; i < pts.size(); ++i) cum[i] = cum[i - 1] + distanceM(pts[i - 1], pts[i]);
+  cum.resize(pts.size());
   std::lock_guard<std::mutex> l(d_->stateMutex);
   d_->routeVerts = std::move(verts);
   d_->routeIdx = std::move(idx);

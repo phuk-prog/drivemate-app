@@ -265,6 +265,7 @@ class DriveMateApp : Application() {
                 toReview.value = null
                 stopFreeDrive()
                 drivenAway()
+                d.onLanes = feed::setLanes
                 d.onAhead = feed::setDiffers
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
                 trafficJob = scope.launch { trafficLoop(d) }

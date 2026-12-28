@@ -78,7 +78,8 @@ class FollowCamera {
  public:
   explicit FollowCamera(FollowConfig cfg = {}) : cfg_(cfg) {}
 
-  void setRoute(const std::vector<LatLon>& points);
+  // `cum`: as MapView::setRoute.
+  void setRoute(const std::vector<LatLon>& points, std::vector<double> cum = {});
   // The route between two distances along it (for the turn arrow).
   std::vector<LatLon> routeSlice(double fromM, double toM) const;
   // One place on it, as the end of a metre's slice there. False when there is no route.
@@ -95,8 +96,11 @@ class FollowCamera {
   void setView(FollowView v) { view_ = v; }
   // Lanes to be seen in space, from here to there along the route: the view goes down low and close behind the car for them. -1: none.
   void setLanes(double fromM, double toM) { lanesFrom_ = fromM, lanesTo_ = toM; }
+  // The immersive view: close to the road and low all the way, so that one look runs through the whole drive.
+  void setClose(bool on) { close_ = on; }
 
  private:
+  bool close_ = false;
   LatLon routeAt(double alongM, double* headingDeg) const;
 
   FollowConfig cfg_;

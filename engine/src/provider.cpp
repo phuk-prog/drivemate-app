@@ -241,6 +241,25 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
     if (known != g.passes.end()) *known = p;
     else g.passes.insert(std::upper_bound(g.passes.begin(), g.passes.end(), p, [](const LanePass& a, const LanePass& b) { return a.atM < b.atM; }), p);
   }
+  // And on the road itself: it says where they begin and end. Only those that are shown at a step or a pass.
+  const auto onRoad = [&](const LaneHint& shown, double atM) {
+    for (const auto& l : lanes) {
+      if (l.lanes.arrows != shown.arrows || l.lanes.use != shown.use || l.toM < atM - 60.0 || l.toM > atM + 25.0) continue;
+      LaneDeck d;
+      d.toM = std::min(l.toM, atM);
+      d.fromM = std::max({0.0, l.fromM, d.toM - 140.0});
+      if (d.toM - d.fromM < 24.0) return;
+      d.lanes = shown;
+      d.twoWay = !g.pieces[pieceAt(g, (d.fromM + d.toM) / 2)].oneWay;
+      g.decks.erase(std::remove_if(g.decks.begin(), g.decks.end(), [&](const LaneDeck& x) { return x.toM > d.fromM - 5 && x.fromM < d.toM + 5; }), g.decks.end());
+      g.decks.push_back(std::move(d));
+      return;
+    }
+  };
+  for (const Step& s : g.steps)
+    if (!s.lanes.arrows.empty() && !s.lanesAnswered) onRoad(s.lanes, s.atM);
+  for (const LanePass& x : g.passes) onRoad(x.lanes, x.atM);
+  std::sort(g.decks.begin(), g.decks.end(), [](const LaneDeck& a, const LaneDeck& b) { return a.toM < b.toM; });
   std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.toM < b.toM; });
   return out;
 }
