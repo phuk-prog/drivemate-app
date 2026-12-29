@@ -11,5 +11,5 @@ jdk_inc="$(dirname "$(readlink -f "$(command -v javac)")")/../include"
 version="$(grep -m1 'project(' "$root/engine/CMakeLists.txt" | grep -o 'VERSION [0-9.]*' | cut -d' ' -f2)"
 g++ -O1 -std=c++20 -shared -fPIC -DDM_ENGINE_VERSION="\"${version:-0.0.0}\"" \
   -I"$jdk_inc" -I"$jdk_inc/linux" -I"$root/engine/include" \
-  "$root/app/src/main/cpp/jni_bridge.cpp" "$engine_lib" -lz -o "$out/libdrivemate_jni.so"
+  "$root"/app/src/main/cpp/jni_*.cpp "$engine_lib" -lz -o "$out/libdrivemate_jni.so"
 echo "$out/libdrivemate_jni.so"

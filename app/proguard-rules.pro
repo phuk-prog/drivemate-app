@@ -9,6 +9,6 @@
 # So that a crash log can be read; the mapping file is kept beside each build.
 -keepattributes SourceFile,LineNumberTable
 
-# Called from C++ by name while a map update is put together (jni_bridge.cpp).
+# Called from C++ by name while a map update is put together (jni_engine.cpp).
 -keep interface com.drivemate.app.engine.Engine$DeltaProgress { *; }
 -keepclassmembers class * implements com.drivemate.app.engine.Engine$DeltaProgress { boolean at(double); }

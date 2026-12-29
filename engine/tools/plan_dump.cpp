@@ -2,7 +2,7 @@
 // plan_dump CORE WAYS hold LINES.tsv OUT.jsonl
 //
 // For tools/routing/route_check.py, which scores the answers.
-// "plan" asks for routes exactly as the app's preview does (jni_bridge.cpp, nativePlan): up to three, put in order by the
+// "plan" asks for routes exactly as the app's preview does (jni_plan.cpp, nativePlan): up to three, put in order by the
 //   time they really take, or one route through a stop. ASKS.tsv lines: id, kind, from lat, lon, to lat, lon, then what
 //   may be left empty: the way the car faces, avoid (1 motorways, 2 tolls, 4 ferries, 8 unpaved), stop lat, stop lon.
 //   Of the routes, "first" marks the one the router itself likes best (the one a new route on the move takes).
