@@ -17,6 +17,7 @@ struct TileLabel {
   std::string text;
   float x = 0, y = 0;    // anchor in tile coordinates (0..1)
   float angle = 0;       // road direction, radians from east (clockwise, y down)
+  float curve = 0;       // how fast the road turns there, radians in the width of a tile (clockwise on the screen is positive)
   float rank = 0;        // higher shows first
   float minZoom = 0;     // hidden below this zoom
   // Road names and numbers only: 1 motorway and trunk, 2 primary (A roads),

@@ -20,7 +20,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
 
     /**
      * The labels of a picture, for the overlay. Used again for the next one, so that a picture makes nothing anew:
-     * only the first [count] hold. [data] has [STRIDE] numbers each: kind, x, y, angle, size, alpha, and the text's number.
+     * only the first [count] hold. [data] has [STRIDE] numbers each: kind, x, y, angle, size, alpha, the text's number, and how a name bends ([CurvedName]).
      */
     class Labels {
         var count = 0
@@ -290,7 +290,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
 
     companion object {
         /** Numbers to a label, as the engine's LabelFrame writes them. */
-        const val STRIDE = 7
+        const val STRIDE = 8
         private const val NAMES = 4096
         const val BUNDLED_ASSET = "maps/uk-base.pmtiles"
 

@@ -16,6 +16,7 @@
 #include "dm/roadside.hpp"
 #include "dm/routing_core.hpp"
 #include "dm/way_tags.hpp"
+#include "dm/wrong_way.hpp"
 
 namespace dm {
 
@@ -28,6 +29,7 @@ struct FreeDriveState {
   double nextCameraM = -1.0;  // along the road, or -1
   bool averageCameras = false;  // that camera begins an average-speed section
   std::vector<Roadside::Passed> spots;  // what else is ahead on this road, the nearest of each kind; `atM`: from the car
+  bool wrongWay = false;   // along a one-way road against its traffic, as far as can be told
   std::vector<std::string> say;
 };
 
@@ -60,6 +62,7 @@ class FreeDrive {
   std::shared_ptr<const Roadside> roadside_;
   FreeDriveConfig cfg_;
   Vehicle vehicle_;
+  WrongWay wrongWay_;
   FreeDriveState last_;
   int64_t way_ = 0;        // the road it is taken to be on
   int64_t other_ = 0;      // and the one that has fitted better lately, for so many fixes

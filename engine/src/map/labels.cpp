@@ -45,7 +45,7 @@ const std::vector<ScreenLabel>& LabelPlacer::place(const Camera& cam, const std:
         if (l.tier < 1 || l.tier > 4 || cam.zoom < opt.roadTierMinZoom[l.tier]) continue;
         if (l.tier >= 3 && dist > 2.2) continue;  // the streets round about, not those of the next village
       }
-      float angle = 0;
+      float angle = 0, curve = 0;
       if (l.kind == TileLabel::Kind::Road) {
         // Screen direction of the road at the anchor.
         const double step = 0.002 * size;
@@ -60,7 +60,24 @@ const std::vector<ScreenLabel>& LabelPlacer::place(const Camera& cam, const std:
                                                          : opt.refSize;
       const float shrink = static_cast<float>(std::clamp(1.25 - 0.25 * dist, 0.75, 1.0));
       const float alpha = static_cast<float>(std::clamp((4.5 - dist) / 1.5, 0.0, 1.0));
-      cands.push_back({&l, static_cast<float>(sx), static_cast<float>(sy), angle, dp * opt.density * shrink, alpha, wx, wy});
+      if (l.kind == TileLabel::Kind::Road && std::fabs(l.curve) > 0.5f) {
+        // Where the ends of the name come to lie: along the bend on the ground, then as the camera sees it.
+        const double step = 0.002 * size, cs = std::cos(l.angle), sn = std::sin(l.angle);
+        double ax, ay, bx, by;
+        if (cam.project(wx - cs * step, wy - sn * step, &ax, &ay) && cam.project(wx + cs * step, wy + sn * step, &bx, &by)) {
+          const double long2 = std::hypot(bx - ax, by - ay);
+          const double half = long2 > 0 ? static_cast<double>(l.text.size()) * dp * opt.density * shrink * opt.charWidth * step / long2 : 0.0;  // on the ground
+          const double off = l.curve * half * half / (2 * size);
+          if (half > 0 && cam.project(wx - cs * half - sn * off, wy - sn * half + cs * off, &ax, &ay) && cam.project(wx + cs * half - sn * off, wy + sn * half + cs * off, &bx, &by)) {
+            const double wide = std::hypot(bx - ax, by - ay) / 2;
+            const double below = -std::sin(angle) * ((ax + bx) / 2 - sx) + std::cos(angle) * ((ay + by) / 2 - sy);
+            // Gentle bends only: letters on a tight one would lie on top of each other.
+            if (wide > 0) curve = static_cast<float>(std::clamp(below / wide, -0.45, 0.45));
+            if (std::fabs(curve) < 0.03f) curve = 0;
+          }
+        }
+      }
+      cands.push_back({&l, static_cast<float>(sx), static_cast<float>(sy), angle, dp * opt.density * shrink, alpha, curve, wx, wy});
     }
   }
   // Camera-independent order: rank, then the name, then the place on the map.
@@ -90,7 +107,7 @@ const std::vector<ScreenLabel>& LabelPlacer::place(const Camera& cam, const std:
       if (p.hash == hash && *p.text == c.label->text && std::hypot(p.x - c.x, p.y - c.y) < repeat) near = true;
     if (near) continue;
     const float tw = static_cast<float>(c.label->text.size()) * c.size * opt.charWidth + c.size * 0.8f;
-    const float th = c.size * 1.5f;
+    const float th = c.size * 1.5f + std::fabs(c.curve) * tw / 2;
     // The box of the (possibly rotated) text.
     const float cs = std::fabs(std::cos(c.angle)), sn = std::fabs(std::sin(c.angle));
     const float bw = tw * cs + th * sn, bh = tw * sn + th * cs;
@@ -115,6 +132,7 @@ const std::vector<ScreenLabel>& LabelPlacer::place(const Camera& cam, const std:
     l.angle = c.angle;
     l.size = c.size;
     l.alpha = c.alpha;
+    l.curve = c.curve;
     // A safety limit only: a full cap would make the names depend on the margin.
     if (n >= 400) break;
   }

@@ -23,24 +23,33 @@ std::vector<Vec2> toVec(const Ring& r, float scale, bool closed) {
 
 bool inside(float x, float y) { return x >= 0 && x < 1 && y >= 0 && y < 1; }
 
-// The point halfway along a line, and its direction there.
-bool midpoint(const std::vector<Vec2>& v, float* x, float* y, float* angle, float* length) {
+// A place on a line, `at` along it from its start.
+Vec2 placeAt(const std::vector<Vec2>& v, float at) {
+  for (size_t i = 1; i < v.size(); ++i) {
+    const float dx = v[i].x - v[i - 1].x, dy = v[i].y - v[i - 1].y, l = std::hypot(dx, dy);
+    if (at <= l && l > 0) return {v[i - 1].x + dx * std::max(at, 0.0f) / l, v[i - 1].y + dy * std::max(at, 0.0f) / l};
+    at -= l;
+  }
+  return v.back();
+}
+
+// The point halfway along a line, its direction there and how it bends, over about the length of a name.
+bool midpoint(const std::vector<Vec2>& v, float* x, float* y, float* angle, float* curve, float* length) {
+  constexpr float kReach = 0.018f;
   float total = 0;
   for (size_t i = 1; i < v.size(); ++i) total += std::hypot(v[i].x - v[i - 1].x, v[i].y - v[i - 1].y);
   *length = total;
   if (total <= 0) return false;
-  float half = total / 2;
-  for (size_t i = 1; i < v.size(); ++i) {
-    const float dx = v[i].x - v[i - 1].x, dy = v[i].y - v[i - 1].y, l = std::hypot(dx, dy);
-    if (half <= l && l > 0) {
-      *x = v[i - 1].x + dx * half / l;
-      *y = v[i - 1].y + dy * half / l;
-      *angle = std::atan2(dy, dx);
-      return true;
-    }
-    half -= l;
-  }
-  return false;
+  const float half = total / 2, reach = std::min(half, kReach);
+  const Vec2 m = placeAt(v, half), a = placeAt(v, half - reach), b = placeAt(v, half + reach);
+  *x = m.x;
+  *y = m.y;
+  *angle = std::atan2(b.y - a.y, b.x - a.x);
+  // How far the two ends lie to one side of the middle.
+  const float nx = -std::sin(*angle), ny = std::cos(*angle);
+  const float off = (((a.x + b.x) / 2 - m.x) * nx + ((a.y + b.y) / 2 - m.y) * ny);
+  *curve = std::hypot(b.x - a.x, b.y - a.y) > reach ? 2 * off / (reach * reach) : 0.0f;
+  return true;
 }
 
 std::string_view nameOf(const Feature& f) {
@@ -80,7 +89,7 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
       const std::string_view ref = f.str("ref");
       const float x = static_cast<float>(f.lines[0][0].x) * scale, y = static_cast<float>(f.lines[0][0].y) * scale;
       if (ref.empty() || ref.size() > 5 || !inside(x, y)) continue;
-      TileLabel l{TileLabel::Kind::Junction, (ref[0] >= '0' && ref[0] <= '9' ? "J" : "") + std::string(ref), x, y, 0, 24, 11};
+      TileLabel l{TileLabel::Kind::Junction, (ref[0] >= '0' && ref[0] <= '9' ? "J" : "") + std::string(ref), x, y, 0, 0, 24, 11};
       l.tier = 1;
       out.push_back(std::move(l));
     }
@@ -95,17 +104,18 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
       if (rank < 0) continue;
       for (const Ring& r : f.lines) {
         const std::vector<Vec2> v = toVec(r, scale, false);
-        float x, y, a, len;
-        if (!midpoint(v, &x, &y, &a, &len) || !inside(x, y)) continue;
+        float x, y, a, curve, len;
+        if (!midpoint(v, &x, &y, &a, &curve, &len) || !inside(x, y)) continue;
         const std::string_view ref = f.str("ref");
         if (!ref.empty() && rank >= 5) {
-          TileLabel l{TileLabel::Kind::RoadRef, std::string(ref), x, y, a, 20 + rank, 9};
+          TileLabel l{TileLabel::Kind::RoadRef, std::string(ref), x, y, a, 0, 20 + rank, 9};
           l.tier = roadTier(kind);
           out.push_back(std::move(l));
         }
         const std::string_view n = nameOf(f);
         if (!n.empty() && len > 0.022f) {
-          TileLabel l{TileLabel::Kind::Road, std::string(n), x, y, a, 10 + rank + len, rank >= 4 ? 13.0f : 15.0f};
+          TileLabel l{TileLabel::Kind::Road, std::string(n), x, y, a, 0, 10 + rank + len, rank >= 4 ? 13.0f : 15.0f};
+          l.curve = curve;
           l.tier = roadTier(kind);
           out.push_back(std::move(l));
         }
@@ -140,7 +150,7 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
     }
     if (protomapsPlaces && tileZoom > 6) continue;
     rank += static_cast<float>(std::log10(pop + 1));
-    out.push_back(TileLabel{TileLabel::Kind::Place, std::string(n), x, y, 0, rank, minZoom});
+    out.push_back(TileLabel{TileLabel::Kind::Place, std::string(n), x, y, 0, 0, rank, minZoom});
   }
 }
 

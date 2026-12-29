@@ -1,4 +1,5 @@
 #include "dm/navigator.hpp"
+#include "dm/turn_count.hpp"
 #include "dm/trip_time.hpp"
 
 #include <algorithm>
@@ -222,6 +223,7 @@ bool Navigator::shutAhead(double alongM) const {
 void Navigator::use(Route r) {
   ++routeNo_;
   Guidance g = buildGuidance(r, tags_, to_, junctions_, roadside_);
+  countTurns(core_, tags_, r, g);
   useAnswers(r, g, answers_);
   useVehicle(r, g, vehicle_);
   etaElapsedS_ = driveTiming(r, g, conditions_);
@@ -238,7 +240,7 @@ void Navigator::use(Route r) {
   cameraSaid_.assign(guidance_.camerasAtM.size(), 0);
   bendSaidAtM_ = -1e9;
   limitWarnedAtM_ = -1.0;
-  passSaidAtM_ = -1e9;
+  passSaidAtM_ = wentPastAtM_ = -1e9;
   longStep_ = stepNow_ = passNow_ = -1;
   lanesUp_ = false;
   incidents_.clear();  // they were placed along the old route
@@ -387,9 +389,10 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
     }
   }
   // Only what is still to come when the words are out: once it is behind, the driver would wait for the next one.
+  // Lights or a landmark at the turn are better than a count: there is then no other road to take it for.
   std::string text = s.atLights ? "At the lights, " + lowerFirst(own) : !s.landmark.empty() && !cfg_.brief && s.landmarkAtM > nowM_ + 2.0 * speed &&
                              s.atM - nowM_ < (s.landmark == "petrol station" || s.landmark == "church" ? 300.0 : 550.0)
-                         ? "After the " + s.landmark + ", " + lowerFirst(own) : own;
+                         ? "After the " + s.landmark + ", " + lowerFirst(own) : withCount(s, own, nowM_, 2.0 * speed);
   if (withChain && k + 1 < static_cast<int>(guidance_.steps.size())) {
     const Step& n = guidance_.steps[k + 1];
     const double end = std::max(s.atM, s.leaveAtM);
@@ -401,7 +404,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
       if (n.type == Maneuver::MiniRoundabout) text += ", then the same at the next mini-roundabout";
     } else if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
       // Two in a row: "then at the next roundabout".
-      std::string next = lowerFirst(withoutNumber(n.text));
+      std::string next = lowerFirst(withoutNumber(withCount(n, n.text, end, 15.0)));
       if (n.type == Maneuver::Roundabout && s.type == Maneuver::Roundabout && next.rfind("at the roundabout", 0) == 0) next = "at the next roundabout" + next.substr(17);
       text += ", then " + next;
       // A short turn immediately followed by another on the same side can
@@ -428,6 +431,13 @@ NavState Navigator::update(const GpsEstimate& raw) {
   s.active = true;
 
   if (firstT_ < 0.0) firstT_ = lastRerouteTry_ = est.t;
+  // Before all else, on the route or off it.
+  s.wrongWay = wrongWay_.update(core_, raw);
+  if (wrongWay_.toSay(est.t)) {
+    lastAlertKind_ = Alert::WrongWay;
+    s.say.push_back(lastAlert_ = WrongWay::kSaid);
+    lastPromptT_ = est.t;
+  }
   if (est.speedMps >= 3.0 && !est.coasting) headingT_ = est.t;
   if (!est.coasting && est.accuracyM <= 20.0) {
     if (++goodFixes_ >= 3) settled_ = true;
@@ -871,15 +881,34 @@ NavState Navigator::update(const GpsEstimate& raw) {
       s.passIndex = -1;
     } else {
       nowM_ = s.match.alongM;
+      goPast(est, s);
       prompts(est, s);
       passes(est, s);
     }
-    cameras(est, s, along);
-    limits(est, s, along);
+    // The most dangerous first (the app's data/Danger.kt has the same order): what is said keeps the others waiting.
     trouble(est, s, along);
     bends(est, s, along);
+    cameras(est, s, along);
+    limits(est, s, along);
   }
   return s;
+}
+
+// An exit just before the one to take: people leave at the first they see once they have been told of an exit.
+void Navigator::goPast(const GpsEstimate& est, NavState& s) {
+  if (s.stepIndex < 0 || !s.say.empty() || est.coasting || est.speedMps < 8.0) return;
+  const Step& st = guidance_.steps[static_cast<size_t>(s.stepIndex)];
+  if (st.type != Maneuver::ExitLeft || est.t - lastPromptT_ < cfg_.minPromptGapS) return;
+  for (size_t k = 0; k < st.openings.size(); ++k) {
+    const double to = st.openings[k].atM - nowM_;
+    if (to < est.speedMps * 3.0) continue;
+    // Only the last of them: "the next one" is then ours.
+    if (k + 1 != st.openings.size() || to > est.speedMps * 12.0 || std::fabs(st.openings[k].atM - wentPastAtM_) < 1.0) return;
+    wentPastAtM_ = st.openings[k].atM;
+    s.say.push_back("Go past this exit, then take the next one" + (st.junction.empty() ? std::string() : ", junction " + st.junction));
+    lastPromptT_ = est.t;
+    return;
+  }
 }
 
 // The left lane leaves the road at a junction that is otherwise nothing to do: said once, 8 to 15 s ahead.

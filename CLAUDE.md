@@ -10,7 +10,7 @@
 
 ## Layout
 - `engine/`: C++20 engine, no third-party code. `cmake -S engine -B build/engine -G Ninja && cmake --build build/engine && ctest --test-dir build/engine`.
-- `app/`: Android app (Kotlin, Jetpack Compose, minSdk 34). `app/src/main/cpp/` is the JNI bridge only; keep logic in `engine/`.
+- `app/`: Android app (Kotlin, Jetpack Compose, minSdk 34). `app/src/main/cpp/` is the JNI bridge only (`jni_*.cpp`); keep logic in `engine/`. The order of warnings is `data/Danger.kt`.
 - `tools/ci/`: CI helper scripts.
 
 ## Data

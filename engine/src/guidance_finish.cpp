@@ -182,11 +182,16 @@ void finish(const Ctx& c, Guidance& g, LatLon destination) {
   };
   auto prefer = [&](LaneHint& lanes, double fromM, const Step& next, double fast) {
     if (lanes.arrows.empty() || next.atM - fromM > fast) return;
-    const auto need = std::count(next.lanes.use.begin(), next.lanes.use.end(), true);
-    preferLane(lanes, towards(next), std::max(1, static_cast<int>(need)));
+    // The next one's own lanes are chosen already, for the turn after it: so these are right for two turns.
+    const std::vector<bool>& wanted = next.lanes.best.empty() ? next.lanes.use : next.lanes.best;
+    const auto need = std::count(wanted.begin(), wanted.end(), true);
+    int side = towards(next);
+    if (side == 0 && need > 0 && need < static_cast<long>(wanted.size()) && wanted.front() != wanted.back()) side = wanted.front() ? -1 : 1;
+    preferLane(lanes, side, std::max(1, static_cast<int>(need)));
   };
   const auto within = [&](int point) { return isFast(*c.piece[static_cast<size_t>(std::max(0, point - 1))]) ? 1200.0 : 400.0; };
-  for (size_t k = 1; k + 1 < g.steps.size(); ++k) prefer(g.steps[k].lanes, std::max(g.steps[k].atM, g.steps[k].leaveAtM), g.steps[k + 1], within(g.steps[k].point));
+  for (size_t k = g.steps.size(); k-- > 1;)  // from the end, as each looks at the one after it
+    if (k + 1 < g.steps.size()) prefer(g.steps[k].lanes, std::max(g.steps[k].atM, g.steps[k].leaveAtM), g.steps[k + 1], within(g.steps[k].point));
   // Paint that a turn close ahead uses is the turn's.
   std::erase_if(g.passes, [&](const LanePass& p) {
     return std::any_of(g.steps.begin(), g.steps.end(), [&](const Step& s) {

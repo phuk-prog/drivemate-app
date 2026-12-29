@@ -31,6 +31,7 @@
 #include "dm/routing_core.hpp"
 #include "dm/traffic.hpp"
 #include "dm/way_tags.hpp"
+#include "dm/wrong_way.hpp"
 
 namespace dm {
 
@@ -79,6 +80,7 @@ struct NavState {
   bool offRoute = false;
   bool rerouted = false;       // true on the update that switched to a new route
   bool arrived = false;
+  bool wrongWay = false;       // along a one-way road against its traffic, as far as can be told
   bool turnRound = false;      // the route goes the other way: no way on (a dead end), or going on costs minutes
   std::vector<std::string> say;  // speak these now, in order
 };
@@ -136,7 +138,7 @@ class Navigator {
   // What a line of the last update's `say` is about, so that it can be dropped when it no longer holds: a direction is for one step of
   // one route, and is worth nothing once the car is past `untilM` along it. A warning (camera, bend, limit, trouble) is step -2; anything
   // else is a notice (step -1). `kind` says which warning it is, so that nobody has to tell it from its words.
-  enum class Alert { None = 0, Camera = 1, LowerLimit = 2, Bend = 3, Trouble = 4, Closed = 5 };
+  enum class Alert { None = 0, Camera = 1, LowerLimit = 2, Bend = 3, Trouble = 4, Closed = 5, WrongWay = 6 };
   struct Cue {
     int route = 0;        // counts up with every new route
     int step = -1;
@@ -207,6 +209,7 @@ class Navigator {
   void cameras(const GpsEstimate& est, NavState& s, double alongM);
   void limits(const GpsEstimate& est, NavState& s, double alongM);
   void passes(const GpsEstimate& est, NavState& s);
+  void goPast(const GpsEstimate& est, NavState& s);
   void bends(const GpsEstimate& est, NavState& s, double alongM);
   void trouble(const GpsEstimate& est, NavState& s, double alongM);
   double nowM_ = 0.0;  // where the car is along the route, for spoken()
@@ -240,6 +243,8 @@ class Navigator {
   std::unique_ptr<RouteLine> line_;
   std::unique_ptr<RouteMatcher> matcher_;
   RoadTracker tracker_{core_};
+  WrongWay wrongWay_;
+  double wentPastAtM_ = -1e9;  // the last exit that was said to be the wrong one
   bool active_ = false;
   bool arrived_ = false;
   bool departSaid_ = false;

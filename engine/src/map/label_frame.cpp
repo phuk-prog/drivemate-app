@@ -11,11 +11,11 @@ void LabelFrame::fill(const std::vector<ScreenLabel>& labels, const std::vector<
     ids_.clear();
   }
   data_.clear();
-  auto put = [&](int kind, float x, float y, float angle, float size, float alpha, const std::string& text) {
-    for (const float f : {static_cast<float>(kind), x, y, angle, size, alpha, static_cast<float>(idOf(text))}) data_.push_back(f);
+  auto put = [&](int kind, float x, float y, float angle, float size, float alpha, const std::string& text, float curve) {
+    for (const float f : {static_cast<float>(kind), x, y, angle, size, alpha, static_cast<float>(idOf(text)), curve}) data_.push_back(f);
   };
-  for (const ScreenLabel& l : labels) put(static_cast<int>(l.kind), l.x, l.y, l.angle, l.size, l.alpha, l.text);
-  for (auto m = marks.rbegin(); m != marks.rend(); ++m) put(static_cast<int>(m->kind), m->x, m->y, 0.0f, m->size, m->alpha, m->text);
+  for (const ScreenLabel& l : labels) put(static_cast<int>(l.kind), l.x, l.y, l.angle, l.size, l.alpha, l.text, l.curve);
+  for (auto m = marks.rbegin(); m != marks.rend(); ++m) put(static_cast<int>(m->kind), m->x, m->y, 0.0f, m->size, m->alpha, m->text, 0.0f);
 }
 
 int LabelFrame::idOf(const std::string& text) {

@@ -59,6 +59,12 @@ struct LaneStage {
   LaneHint lanes;
 };
 
+// A road on the side a turn goes to, passed on the way to it (turn_count.hpp).
+struct Opening {
+  double atM = 0.0;
+  bool sure = false;  // everybody would count it
+};
+
 struct Step {
   Maneuver type = Maneuver::Continue;
   int point = 0;            // index of the route point where it happens
@@ -84,6 +90,8 @@ struct Step {
   bool atLights = false;    // a turn at traffic lights, and they are the first the driver meets there
   std::string landmark;     // passed just before the turn, and nobody can mistake it: "traffic lights", "petrol station"; never a name; "" for none
   double landmarkAtM = 0.0;  // where; it is said only while it is still to come
+  std::vector<Opening> openings;  // before it, in order; for a slip road the exits before it
+  bool countable = false;   // those are all there are, so they can be counted aloud
   std::vector<double> branches;  // chosen departure first, then alternatives, relative to approach
   bool destinationOnLeft = false;  // Arrive only
   bool destinationSideKnown = false;

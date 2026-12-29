@@ -218,6 +218,9 @@ internal fun DriveCards(
     report: (String, Rect?) -> Unit,
 ) {
     val c = LocalDmColors.current
+    val show = LocalDriveShow.current
+    val stage = rememberStage(show.nearTurn, s, ui.speedMph)
+    val atTurn = stage == DriveStage.Turn && !overview && mic?.listening != true && ui.faster == null
     // A tap or a swipe on the turn card looks at the turns after it. Back by itself, and never when the turn itself is close.
     val more = if (s == null || step == null || s.arrived || s.offRoute || s.turnRound) 0 else ui.steps.size - 1 - s.stepIndex
     val busy = s != null && s.toStepM < maxOf(150.0, ui.speedMph * 0.447 * 12)
@@ -235,12 +238,11 @@ internal fun DriveCards(
             }
         val next = if (peek > 0 && s != null && !busy) ui.steps.getOrNull(s.stepIndex + peek) else null
         if (next != null && s != null) PeekPanel(next, next.atM - s.alongM, peek, touch.reportBox("turn", report), shape, room)
-        else GuidancePanel(ui, s, step, then, destinationName, touch.reportBox("turn", report), shape, room)
+        else GuidancePanel(ui, s, step, then, destinationName, stage, touch.reportBox("turn", report), shape, room)
     }
-    val show = LocalDriveShow.current
     // Moved by hand or looking at the whole way: back to the car. Following it already: the next way the map can lie.
-    val compass: @Composable () -> Unit = { Compass(if (show.north) 0.0 else ui.headingDeg, Modifier.reportBox("compass", report)) { if (!overview) show.onCompass(); follow() } }
-    val film: @Composable () -> Unit = { if (dashcam != null) KeepButton(dashcam, Modifier.reportBox("film", report)) }
+    val compass: @Composable () -> Unit = { if (atTurn) Gone("compass", report) else Compass(if (show.north) 0.0 else ui.headingDeg, Modifier.reportBox("compass", report)) { if (!overview) show.onCompass(); follow() } }
+    val film: @Composable () -> Unit = { if (dashcam != null && atTurn) Gone("film", report) else if (dashcam != null) KeepButton(dashcam, Modifier.reportBox("film", report)) }
     // Under the compass, beside the map buttons: no room is taken from anything.
     val compassAndFilm: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { compass(); film() } }
     // The speed, and beside it the one warning that matters most now.
@@ -249,6 +251,7 @@ internal fun DriveCards(
     // The calm screen says one thing at a time: a warning before all else, then the first of these.
     val oneLine: @Composable () -> Unit = {
         val line = when {
+            atTurn && !ui.gpsLost && !ui.gpsOff && !ui.gpsDenied -> null
             mic?.listening == true -> "Listening…" to c.text
             ui.gpsOff -> "Location is off: turn it on to keep your place" to c.caution
             ui.gpsDenied -> "Location permission is off: allow it in Settings" to c.caution
@@ -278,7 +281,7 @@ internal fun DriveCards(
                 ui.track.words.isNotEmpty() -> StatusLine(ui.track.words, c.caution)
                 s != null && nowMs < ui.newRouteUntil -> StatusLine("New route", c.text)
             }
-            dashcam?.line?.let { StatusLine(it, c.text) }
+            if (!atTurn) dashcam?.line?.let { StatusLine(it, c.text) }
             }
             ui.faster?.let { FasterCard(it, onFaster) }
             if (s?.offRoute == true && LocalDriveShow.current.manual) Button(
@@ -314,6 +317,7 @@ internal fun DriveCards(
             Modifier.reportBox("tools", report), voiceOn, show.alertsOnly, toggleVoice, mic, overview, toggleOverview, onReport, onSearch, dashcam, wrong = onWrong,
             mapWay = { if (!overview) show.onCompass(); follow() },
         )
+        else if (atTurn) Gone("tools", report)
         else if (inARow) Row(Modifier.reportBox("tools", report), horizontalArrangement = Arrangement.spacedBy(10.dp)) { keys() }
         else Column(Modifier.reportBox("tools", report), verticalArrangement = Arrangement.spacedBy(10.dp)) { keys() }
     }
@@ -331,7 +335,7 @@ internal fun DriveCards(
     val rail: @Composable (Modifier) -> Unit = { m ->
         BoxWithConstraints(m, contentAlignment = if (phoneOnRight) Alignment.BottomStart else Alignment.BottomEnd) {
             val r = ui.rail
-            if (!show.calm && r != null && s != null && s.onRoute && !s.arrived && !s.offRoute && !overview && maxHeight >= RAIL_LEAST)
+            if (!show.calm && !atTurn && r != null && s != null && s.onRoute && !s.arrived && !s.offRoute && !overview && maxHeight >= RAIL_LEAST)
                 RouteRail(r, Modifier.height(minOf(maxHeight, 380.dp)).reportBox("rail", report))
             else DisposableEffect(Unit) { report("rail", null); onDispose {} }
         }
@@ -406,4 +410,11 @@ internal fun DriveCards(
             bar(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), PaddingValues(bottom = bottom, start = leftIn, end = rightIn), this@BoxWithConstraints.maxHeight < 700.dp)
         }
     }
+}
+
+/** Not on the screen now: the map may use its place, which stays free so that nothing else moves. */
+@Composable
+private fun Gone(key: String, report: (String, Rect?) -> Unit) {
+    DisposableEffect(Unit) { report(key, null); onDispose {} }
+    Box(Modifier.size(52.dp))
 }

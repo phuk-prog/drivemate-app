@@ -449,8 +449,8 @@ class MainActivity : ComponentActivity() {
                 if ((screen == Screen.Home || screen == Screen.Walk) && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
             DriveMateTheme(choice = v.theme, daylight = daylight, black = v.blackNight, sunny = v.sunTheme && sunny) {
-                val show = remember(v.showSpeed, v.showLimit, v.mapView, v.alertsOnly, v.quiet, v.rerouting, v.screenStyle) {
-                    com.drivemate.app.ui.DriveShow(v.showSpeed, v.showLimit, v.mapView == com.drivemate.app.data.MapView.North, v.alertsOnly, v.quiet, v.rerouting == com.drivemate.app.data.Rerouting.Manual, v.screenStyle != com.drivemate.app.data.ScreenStyle.Everything) {
+                val show = remember(v.showSpeed, v.showLimit, v.mapView, v.alertsOnly, v.quiet, v.rerouting, v.screenStyle, v.nearTurn) {
+                    com.drivemate.app.ui.DriveShow(v.showSpeed, v.showLimit, v.mapView == com.drivemate.app.data.MapView.North, v.alertsOnly, v.quiet, v.rerouting == com.drivemate.app.data.Rerouting.Manual, v.screenStyle != com.drivemate.app.data.ScreenStyle.Everything, v.nearTurn) {
                         if (!app.phoneMap.moved.value) settings.update { it.copy(mapView = it.mapView.next) }
                     }
                 }
@@ -887,84 +887,10 @@ class MainActivity : ComponentActivity() {
                             if (on && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) { askingFor = name; askNear.launch(Manifest.permission.BLUETOOTH_CONNECT) }
                             else settings.update { it.copy(askWhenConnected = if (on) it.askWhenConnected + name else it.askWhenConnected - name) }
                         },
-                        privacyCard = {
-                            val traces = java.io.File(filesDir, com.drivemate.app.location.TraceRecorder.DIR)
-                            var changed by remember { mutableStateOf(0) }
-                            val mistakes by app.mistakes.all.collectAsState()
-                            val reviews by app.reviews.all.collectAsState()
-                            fun kept(name: String, amount: String, clear: (() -> Unit)?) = com.drivemate.app.data.PrivacyReport.Kept(name, amount, clear?.let { { it(); changed++ } })
-                            val drives = remember(changed) { com.drivemate.app.data.PrivacyReport.files(traces, ".csv", ".jsonl", ".json", ".gpx") }
-                            val times = remember(changed) { app.arrivals.read().size }
-                            val keys = listOf(v.tomtomKey, v.hereKey, v.highwaysKey).count { it.isNotBlank() }
-                            var backupSaid by remember { mutableStateOf("") }
-                            val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { to ->
-                                if (to != null) backupSaid = runCatching { contentResolver.openOutputStream(to)!!.use { it.write(com.drivemate.app.data.Backup.write(settings, app.book).toByteArray()) } }.fold({ "Saved. Send it to your new phone, and open it there from this page" }, { "It could not be saved there" })
-                            }
-                            val bring = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { from ->
-                                if (from != null) {
-                                    val text = runCatching { contentResolver.openInputStream(from)!!.use { i -> String(i.readNBytes(4_000_000)) } }.getOrNull()
-                                    backupSaid = if (text == null) "It could not be read" else com.drivemate.app.data.Backup.read(text, settings, app.book)
-                                    TripAlarm.schedule(app)
-                                }
-                            }
-                            com.drivemate.app.ui.BackupCard(backupSaid, onSave = { save.launch(com.drivemate.app.data.Backup.NAME) }, onBring = { bring.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
-                            com.drivemate.app.ui.PrivacyCard(
-                                v, settings::update,
-                                listOf(
-                                    kept("Home, Work, recent and saved places", "${listOfNotNull(v.home, v.work).size + v.recents.size + v.addresses.size + v.favourites.size} places", { settings.update { it.copy(home = null, work = null, recents = emptyList(), favourites = emptyList(), addresses = emptyList(), sectionFrom = null, sectionTo = null) } }),
-                                    kept("Your phone's contacts", if (app.contacts.allowed) "Read when you search, never kept. To stop: Android settings, Apps, DriveMate, Permissions" else "Not read", null),
-                                    app.book.all.collectAsState().value.let { b -> kept("Saved routes and planned drives", "${b.routes.size + b.planned.size}", { b.planned.forEach { TripAlarm.cancel(this@MainActivity, it) }; app.book.forgetRoutes() }) },
-                                    app.book.all.collectAsState().value.let { b -> kept("Where you drove", if (b.past.isEmpty()) "None" else "${b.past.size} drives", app.book::forgetPast) },
-                                    kept("Where cars were left", "${maxOf(v.carsLeft.size, if (v.parked != null) 1 else 0)}", { settings.update { it.copy(parked = null, walkTo = null, carsLeft = emptyMap()) } }),
-                                    kept("Where you stopped at places", "${v.stoppedAt.size}", { settings.update { it.copy(stoppedAt = emptyList()) } }),
-                                    kept("How you drive", remember(changed) { "${app.record.read().size} drives, no places" }, app.record::clear),
-                                    kept("Crossings and zones to pay for", remember(changed) { "${PayLater.count(app)}" }, { PayLater.forget(app) }),
-                                    kept("Hazards others sent you", "${app.friends.all.collectAsState().value.size}", app.friends::clear),
-                                    kept("Recorded drives", if (drives.isEmpty()) "None" else "${drives.size} files, ${maxOf(1, drives.sumOf { it.length() } / 1_000_000)} MB. They hold where you were", if (app.routing.drive.value != null) null else ({ drives.forEach { it.delete() } })),
-                                    kept("Arrival times and your pace", "$times drives, no places", { app.arrivals.clear(); settings.update { it.copy(driveRatios = emptyList()) } }),
-                                    kept("Places you marked", "${mistakes.size}", app.mistakes::clear),
-                                    kept("Your answers about roads", "${reviews.size}", app.reviews::forget),
-                                    kept("Your keys", if (keys == 0) "None" else "$keys, encrypted by Android", { settings.update { it.copy(tomtomKey = "", hereKey = "", highwaysKey = "") } }),
-                                ),
-                                export = { places -> com.drivemate.app.data.PrivacyReport.export(v, traces, times, mistakes.size, reviews.size, places) },
-                                onSend = { text -> com.drivemate.app.ui.shareFile(this@MainActivity, com.drivemate.app.data.PrivacyReport.write(filesDir, text), "text/plain", "Send my data") },
-                            )
-                        },
+                        privacyCard = { PrivacySettings(this@MainActivity, app, v) },
                         arrivals = remember { com.drivemate.app.data.ArrivalLog.lines(app.arrivals.read()) },
                         v = v, onChange = settings::update, offlineCard = offline,
-                        mapsCard = {
-                            val packs by mapPacks.ui.collectAsState()
-                            val e = gpsState.estimate
-                            val updating by app.updates.ui.collectAsState()
-                            if (dataReady || mapPacks.installedIds().isNotEmpty())
-                                MapUpdatesCard(updating, routing.core.mapDate, onCheck = { app.updates.check() }, onWhole = {
-                                        if (v.wifiOnly && !routing.core.onWifi()) android.widget.Toast.makeText(this@MainActivity, "Waiting for Wi-Fi, as set in Settings", android.widget.Toast.LENGTH_LONG).show()
-                                        else app.updates.check(whole = true)
-                                    },
-                                    previousDate = routing.core.previousDate, onBack = { app.updates.goBack() })
-                            val mistakes by app.mistakes.all.collectAsState()
-                            val ctx = androidx.compose.ui.platform.LocalContext.current
-                            MapMistakesCard(
-                                road = e?.let { roadHere }, moving = (e?.speedMps ?: 0.0) > 2.0, saved = mistakes.size,
-                                onSave = { kind ->
-                                    if (e != null) app.mistakes.add(com.drivemate.app.data.MapMistakes.Mistake(kind, roadHere, e.lat, e.lon,
-                                        e.headingDeg.takeIf { !it.isNaN() }, System.currentTimeMillis(), routing.core.mapDate))
-                                },
-                                onUndo = app.mistakes::undo, onClear = app.mistakes::clear,
-                                onSend = {
-                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                                        .putExtra(android.content.Intent.EXTRA_TEXT, app.mistakes.text())
-                                    ctx.startActivity(android.content.Intent.createChooser(send, "Send map mistakes"))
-                                },
-                            )
-                            val reviews by app.reviews.all.collectAsState()
-                            if (reviews.isNotEmpty()) com.drivemate.app.ui.RoadReviewCard(
-                                reviews.count { it.state == com.drivemate.app.data.RoadReviews.State.Waiting },
-                                reviews.count { it.state == com.drivemate.app.data.RoadReviews.State.Answered },
-                                moving = (e?.speedMps ?: 0.0) > 2.0, onOpen = { reviewOf = null; screen = Screen.Review }, onForget = app.reviews::forget,
-                            )
-                            MapsCard(packs, e?.lat, e?.lon, onRefresh = mapPacks::refresh, onDownload = { p, mobile -> mapPacks.download(p, mobile && !v.wifiOnly) }, onDelete = mapPacks::delete, wifiOnly = v.wifiOnly)
-                        },
+                        mapsCard = { MapsSettings(this@MainActivity, app, v, gpsState.estimate, roadHere, dataReady) { reviewOf = null; screen = Screen.Review } },
                         dashcamCard = {
                             com.drivemate.app.ui.DashcamCard(
                                 v, settings::update, refused = camRefused || (v.dashcam && !app.dashcam.allowed()),
@@ -992,41 +918,4 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-}
-
-/** The next time a clock shows [at]. */
-internal fun nextAt(at: java.time.LocalTime, now: java.time.LocalDateTime = java.time.LocalDateTime.now()): java.time.LocalDateTime =
-    now.toLocalDate().atTime(at).let { if (it.isAfter(now)) it else it.plusDays(1) }
-
-internal fun leaveWords(leave: java.time.LocalDateTime?, at: java.time.LocalTime): String {
-    val said = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
-    if (leave == null) return "There is not enough time left to be there at ${at.format(said)}."
-    val day = if (leave.toLocalDate() == java.time.LocalDate.now()) "" else " tomorrow"
-    return "Leave by ${leave.format(said)}$day, by the usual traffic at that time. Give yourself some more."
-}
-
-/** When one is there, setting off at [leave] and on the way for [seconds]. */
-internal fun arriveWords(leave: java.time.LocalDateTime, seconds: Double?): String {
-    if (seconds == null) return "It could not be worked out."
-    val there = leave.plusSeconds(seconds.toLong())
-    val days = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), there.toLocalDate())
-    val day = if (days == 0L) "" else if (days == 1L) " tomorrow" else " in $days days"
-    return "There at about ${there.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}$day: ${com.drivemate.app.ui.durationText(seconds)}, by the usual traffic at that time."
-}
-
-/** "Left 2 h ago, to within 10 yds". */
-internal fun pinWords(p: com.drivemate.app.data.CarPin, now: Long = System.currentTimeMillis()): String {
-    val min = ((now - p.atMs) / 60_000).coerceAtLeast(0)
-    val ago = if (min < 1) "just now" else if (min < 60) "$min min ago" else "${min / 60} h ago"
-    return "left $ago" + if (p.accuracyM >= 5) ", to within ${com.drivemate.app.ui.distanceText(p.accuracyM)}" else ""
-}
-
-private const val WAITING = "Finding your position. Go near a window, or turn on Wi-Fi."
-
-/** What the position is worth while the satellites have not been found; empty when they have, or when nothing is known. */
-internal fun roughWords(s: com.drivemate.app.location.GpsSource.State): String = when {
-    s.estimate != null -> ""
-    s.rough == null -> ""
-    s.rough.old -> "From where you last were. Finding GPS…"
-    else -> "From about where you are. Finding GPS…"
 }

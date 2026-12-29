@@ -19,6 +19,7 @@ struct ScreenLabel {
   float angle;     // radians, kept upright (-90..90 degrees)
   float size;      // text size, pixels
   float alpha;     // fades out towards the horizon
+  float curve = 0; // a name along a bend: how far its ends lie below its middle (above: less than 0), in halves of its length
 };
 
 struct LabelInput {
@@ -50,7 +51,7 @@ class LabelPlacer {
 
   struct Candidate {
     const TileLabel* label;
-    float x, y, angle, size, alpha;
+    float x, y, angle, size, alpha, curve;
     double wx, wy;  // world anchor: a fixed place on the map, for a stable order
   };
   struct Box {

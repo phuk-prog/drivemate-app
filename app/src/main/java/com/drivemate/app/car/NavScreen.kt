@@ -113,11 +113,11 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
 
     private var warned = ""
 
-    /** What the phone shows in its pill, for the car: only what matters most (cameras, crashes, closed roads, limits the vehicle may not fit), each once. */
+    /** What the phone shows in its pill, for the car: only what matters most ([com.drivemate.app.data.Danger.onCar]), each once. */
     private fun warn(ui: DriveController.Ui) {
         val s = ui.state ?: return
         if (carContext.carAppApiLevel < 5) return // cars before that have no such cards: the voice says it
-        val w = if (s.arrived || ui.gpsLost) null else warningFor(s, app.settings.values.value.quiet)?.takeIf { it.urgent && it.average < 0 && it.bend == 0 }
+        val w = if (s.arrived || ui.gpsLost) null else warningFor(s, app.settings.values.value.quiet, only = { it.onCar })
         val what = w?.title.orEmpty()
         if (what == warned) return
         warned = what

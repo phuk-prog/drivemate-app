@@ -28,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.drivemate.app.data.Alert
+import com.drivemate.app.data.Danger
+import com.drivemate.app.data.RoadSpot
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.map.RouteMarkers
 import com.drivemate.app.ui.theme.LocalDmColors
@@ -57,27 +60,40 @@ internal val Warning.title: String get() = when {
     else -> "Speed camera"
 }
 
-/**
- * The one warning to show now, most important first: live trouble close by, a camera, a lower limit, the average
- * speed being measured, live trouble further on, a speed bump. Traffic lights are drawn at the junction itself, so they need no words here.
- */
+/** The one warning to show now: the first of [Danger], the order that the voice and the car's screen have too. [only]: which may be shown. */
 internal fun warningFor(
-    s: Navigation.State, /** Left out by the driver. */ quiet: Set<com.drivemate.app.data.Alert> = emptySet(),
-    /** Children are about now. */ school: Boolean = false,
-): Warning? = when {
-    s.trouble.isNotEmpty() && (s.roadClosed || com.drivemate.app.data.Alert.Trouble !in quiet) && s.troubleInM in 0.0..TROUBLE_NEAR_M -> troubleWarning(s)
-    s.camerasAhead > 0 && s.nextCameraM in 0.0..CAMERA_M ->
-        Warning(RouteMarkers.CAMERA, cameraDistanceText(s.nextCameraM), urgent = true)
-    s.lowerLimitMph > 0 && com.drivemate.app.data.Alert.LowerLimit !in quiet -> Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph)
-    s.bendKind > 0 -> Warning(0, turnDistanceText(s.bendInM), urgent = s.bendKind >= 3, bend = if (s.bendRight) s.bendKind else -s.bendKind)
-    com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = false) != null -> spotWarning(com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = false)!!)
-    s.sectionActive -> Warning(RouteMarkers.CAMERA, sectionText(s), urgent = s.sectionLimitMph > 0 && s.sectionMph.roundToInt() > s.sectionLimitMph,
-        average = if (s.sectionLimitMph > 0 && s.sectionMph > 0 && !s.sectionWaiting) (s.sectionMph / s.sectionLimitMph).toFloat() else -1f)
-    s.trouble.isNotEmpty() && (s.roadClosed || com.drivemate.app.data.Alert.Trouble !in quiet) && s.troubleInM >= 0 -> troubleWarning(s)
-    s.humpsAhead > 0 && com.drivemate.app.data.Alert.Bump !in quiet && s.nextHumpM in 0.0..HUMP_M -> Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM))
-    com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = true) != null -> spotWarning(com.drivemate.app.data.RoadSpot.toShow(s.spots, quiet, school, later = true)!!)
-    else -> null
+    s: Navigation.State, /** Left out by the driver. */ quiet: Set<Alert> = emptySet(),
+    /** Children are about now. */ school: Boolean = false, only: (Danger) -> Boolean = { true },
+): Warning? = Danger.entries.firstNotNullOfOrNull { d -> if (only(d)) warningOf(d, s, quiet, school) else null }
+
+/** Traffic lights are drawn at the junction itself, so they are not among these. */
+private fun warningOf(d: Danger, s: Navigation.State, quiet: Set<Alert>, school: Boolean): Warning? {
+    val trouble = s.trouble.isNotEmpty() && s.troubleInM >= 0 && (s.roadClosed || Alert.Trouble !in quiet)
+    val near = s.troubleInM <= TROUBLE_NEAR_M
+    return when (d) {
+        Danger.WrongWay -> wrongWayWarning.takeIf { s.wrongWay }
+        Danger.Closed -> if (trouble && near && s.roadClosed) troubleWarning(s) else null
+        Danger.Trouble -> if (trouble && near && !s.roadClosed) troubleWarning(s) else null
+        Danger.TroubleLater -> if (trouble && !near) troubleWarning(s) else null
+        Danger.Bend -> if (s.bendKind > 0) Warning(0, turnDistanceText(s.bendInM), urgent = s.bendKind >= 3, bend = if (s.bendRight) s.bendKind else -s.bendKind) else null
+        Danger.Camera -> if (s.camerasAhead > 0 && s.nextCameraM in 0.0..CAMERA_M) Warning(RouteMarkers.CAMERA, cameraDistanceText(s.nextCameraM), urgent = true) else null
+        Danger.LowerLimit -> if (s.lowerLimitMph > 0 && Alert.LowerLimit !in quiet) Warning(0, turnDistanceText(s.lowerLimitInM), limitMph = s.lowerLimitMph) else null
+        Danger.Section -> if (s.sectionActive) Warning(
+            RouteMarkers.CAMERA, sectionText(s), urgent = s.sectionLimitMph > 0 && s.sectionMph.roundToInt() > s.sectionLimitMph,
+            average = if (s.sectionLimitMph > 0 && s.sectionMph > 0 && !s.sectionWaiting) (s.sectionMph / s.sectionLimitMph).toFloat() else -1f,
+        ) else null
+        Danger.Bump -> if (s.humpsAhead > 0 && Alert.Bump !in quiet && s.nextHumpM in 0.0..HUMP_M) Warning(RouteMarkers.HUMP, turnDistanceText(s.nextHumpM)) else RoadSpot.toShow(s.spots, d, quiet, school)?.let(::spotWarning)
+        Danger.Size, Danger.Hazard, Danger.Spot, Danger.Small -> RoadSpot.toShow(s.spots, d, quiet, school)?.let(::spotWarning)
+        Danger.MapsDiffer -> null // the drive knows those, not the engine's state (DriveCards)
+    }
 }
+
+internal val wrongWayWarning = Warning(0, "This road looks one-way", urgent = true, trouble = "Wrong way?", closed = true, name = "You may be going the wrong way")
+
+/** The same for a drive with no destination; its cameras have a card of their own. */
+internal fun warningFor(s: com.drivemate.app.engine.FreeDrive.State, quiet: Set<Alert>, school: Boolean): Warning? =
+    if (s.wrongWay) wrongWayWarning else if (!s.sure) null
+    else Danger.entries.firstNotNullOfOrNull { RoadSpot.toShow(s.spots, it, quiet, school) }?.let(::spotWarning)
 
 /** The last of all: TomTom's map says something else of the road ahead. */
 internal fun differsWarning(d: Navigation.Difference): Warning =

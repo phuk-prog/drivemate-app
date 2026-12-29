@@ -6,6 +6,14 @@
 #include <cmath>
 #include <cstdlib>
 #include <sstream>
+#include <cstdio>
+#include <cstring>
+#include <type_traits>
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace dm {
 namespace {
@@ -41,8 +49,106 @@ double distanceToPieceM(LatLon p, LatLon a, LatLon b, double* f) {
   return std::hypot(ax + dx * t, ay + dy * t);
 }
 
+// The squares in order, each with its spots one after another. The same in memory and in the file, which only this phone reads.
+struct Roadside::Spots {
+  struct Square {
+    int64_t key;
+    uint32_t first, count;
+  };
+  struct Head {
+    char magic[8];
+    uint64_t stamp;
+    uint32_t squares, spots, spotBytes, unused;
+  };
+  static_assert(std::is_trivially_copyable_v<Spot> && sizeof(Head) == 32 && sizeof(Square) == 16);
+  static constexpr char kMagic[9] = "DMSPOTS1";
+
+  const Square* squares = nullptr;
+  const Spot* spots = nullptr;
+  uint32_t squareCount = 0, spotCount = 0;
+  std::vector<Square> ownSquares;
+  std::vector<Spot> ownSpots;
+  void* map = nullptr;
+  size_t mapBytes = 0;
+
+  Spots() = default;
+  Spots(const Spots&) = delete;
+  Spots& operator=(const Spots&) = delete;
+  ~Spots() {
+    if (map) munmap(map, mapBytes);
+  }
+  static std::shared_ptr<const Spots> of(std::vector<Spot> all) {
+    auto s = std::make_shared<Spots>();
+    const auto key = [](const Spot& p) { return cellKey(cellOf(p.pos.lat), cellOf(p.pos.lon)); };
+    std::stable_sort(all.begin(), all.end(), [&](const Spot& a, const Spot& b) { return key(a) < key(b); });
+    for (size_t i = 0; i < all.size(); ++i) {
+      const int64_t k = key(all[i]);
+      if (s->ownSquares.empty() || s->ownSquares.back().key != k) s->ownSquares.push_back({k, static_cast<uint32_t>(i), 0});
+      ++s->ownSquares.back().count;
+    }
+    s->ownSpots = std::move(all);
+    s->squares = s->ownSquares.data(), s->squareCount = static_cast<uint32_t>(s->ownSquares.size());
+    s->spots = s->ownSpots.data(), s->spotCount = static_cast<uint32_t>(s->ownSpots.size());
+    return s;
+  }
+  // Those in a square.
+  std::pair<const Spot*, const Spot*> in(int64_t key) const {
+    const Square* end = squares + squareCount;
+    const Square* q = std::lower_bound(squares, end, key, [](const Square& a, int64_t k) { return a.key < k; });
+    if (q == end || q->key != key || q->first > spotCount || q->count > spotCount - q->first) return {nullptr, nullptr};
+    return {spots + q->first, spots + q->first + q->count};
+  }
+};
+
+size_t Roadside::spotCount() const { return spots_ ? spots_->spotCount : 0; }
+
+bool Roadside::writeSpots(const std::string& path, uint64_t stamp) const {
+  if (!spots_ || spots_->spotCount == 0) return false;
+  // Beside it first, then in its place in one go: half a file is never found there.
+  const std::string part = path + ".part";
+  {
+    std::ofstream f(part, std::ios::binary | std::ios::trunc);
+    Spots::Head h{};
+    std::memcpy(h.magic, Spots::kMagic, 8);
+    h.stamp = stamp, h.squares = spots_->squareCount, h.spots = spots_->spotCount, h.spotBytes = sizeof(Spot);
+    f.write(reinterpret_cast<const char*>(&h), sizeof h);
+    f.write(reinterpret_cast<const char*>(spots_->squares), static_cast<std::streamsize>(h.squares * sizeof(Spots::Square)));
+    f.write(reinterpret_cast<const char*>(spots_->spots), static_cast<std::streamsize>(h.spots * sizeof(Spot)));
+    f.close();
+    if (!f) {
+      std::remove(part.c_str());
+      return false;
+    }
+  }
+  return std::rename(part.c_str(), path.c_str()) == 0;
+}
+
+bool Roadside::useSpots(const std::string& path, uint64_t stamp) {
+  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return false;
+  struct stat st {};
+  auto s = std::make_shared<Spots>();
+  if (fstat(fd, &st) == 0 && st.st_size > static_cast<off_t>(sizeof(Spots::Head))) {
+    s->mapBytes = static_cast<size_t>(st.st_size);
+    s->map = mmap(nullptr, s->mapBytes, PROT_READ, MAP_PRIVATE, fd, 0);
+    if (s->map == MAP_FAILED) s->map = nullptr;
+  }
+  ::close(fd);
+  if (!s->map) return false;
+  Spots::Head h;
+  std::memcpy(&h, s->map, sizeof h);
+  const size_t squares = size_t{h.squares} * sizeof(Spots::Square), spots = size_t{h.spots} * sizeof(Spot);
+  if (std::memcmp(h.magic, Spots::kMagic, 8) != 0 || h.stamp != stamp || h.spotBytes != sizeof(Spot) || sizeof h + squares + spots != s->mapBytes) return false;
+  const char* at = static_cast<const char*>(s->map) + sizeof h;
+  s->squares = reinterpret_cast<const Spots::Square*>(at), s->squareCount = h.squares;
+  s->spots = reinterpret_cast<const Spot*>(at + squares), s->spotCount = h.spots;
+  spots_ = std::move(s);
+  return true;
+}
+
 Roadside Roadside::parse(const std::string& text) {
   Roadside r;
+  std::vector<Spot> spots;
   std::istringstream in(text);
   std::string line;
   std::vector<std::vector<std::string>> reviewed;
@@ -95,11 +201,10 @@ Roadside Roadside::parse(const std::string& text) {
       r.cameras_.push_back({at, v[2], v[3] != 0.0, static_cast<int>(v[4])});
     } else if ((line[0] == 'X' || line[0] == 'R' || line[0] == 'S') && v.size() >= 2) {
       const LatLon at{v[0], v[1]};
-      r.spotCells_[cellKey(cellOf(at.lat), cellOf(at.lon))].push_back(static_cast<int>(r.spots_.size()));
       Spot s;
       s.pos = at;
       s.kind = line[0] == 'X' ? Spot::Crossing : line[0] == 'R' ? Spot::RedLight : Spot::School;
-      r.spots_.push_back(s);
+      spots.push_back(s);
     } else if (line[0] == 'Y' && v.size() >= 5) {
       if (v[0] < 0 || v[0] >= Spot::kKinds) continue;  // a newer file
       Spot s;
@@ -107,12 +212,12 @@ Roadside Roadside::parse(const std::string& text) {
       s.pos = {v[1], v[2]};
       s.value = static_cast<float>(v[3]);
       s.bearing = static_cast<int16_t>(v[4]);
-      r.spotCells_[cellKey(cellOf(s.pos.lat), cellOf(s.pos.lon))].push_back(static_cast<int>(r.spots_.size()));
-      r.spots_.push_back(s);
+      spots.push_back(s);
     } else if (line[0] == 'Z' && v.size() >= 5) {
       r.zones_.push_back({{v[0], v[1]}, {v[2], v[3]}, static_cast<int>(v[4])});
     }
   }
+  if (!spots.empty()) r.spots_ = Spots::of(std::move(spots));
   // Last, whatever order the files came in: each is weighed against what the map says.
   for (const auto& f : reviewed) {
     const int64_t way = std::strtoll(f[1].c_str(), nullptr, 10), first = std::strtoll(f[2].c_str(), nullptr, 10), last = std::strtoll(f[3].c_str(), nullptr, 10);
@@ -209,16 +314,15 @@ std::vector<Roadside::Passed> Roadside::spotsOn(const Route& route, const std::v
   // One warning for two tracks, two gates, or a limit that is mapped on several pieces of one road.
   const auto same = [](Spot::Kind k) { return k == Spot::Pedestrian || k == Spot::Narrowing ? 40.0 : k == Spot::Hump ? 1.0 : k == Spot::School || k >= Spot::Steep ? 300.0 : 100.0; };
   std::vector<Passed> all, out;
-  if (spots_.empty()) return out;
+  if (!spots_ || spots_->spotCount == 0) return out;
   for (size_t i = 0; i + 1 < route.points.size(); ++i) {
     const LatLon a = route.points[i], b = route.points[i + 1];
     const double pad = 0.0006, heading = bearingDeg(a, b);
     for (int64_t y = cellOf(std::min(a.lat, b.lat) - pad); y <= cellOf(std::max(a.lat, b.lat) + pad); ++y)
       for (int64_t x = cellOf(std::min(a.lon, b.lon) - pad); x <= cellOf(std::max(a.lon, b.lon) + pad); ++x) {
-        const auto cell = spotCells_.find(cellKey(y, x));
-        if (cell == spotCells_.end()) continue;
-        for (int id : cell->second) {
-          const Spot& s = spots_[static_cast<size_t>(id)];
+        for (auto [at, end] = spots_->in(cellKey(y, x)); at != end; ++at) {
+          const Spot& s = *at;
+          if (s.kind >= Spot::kKinds) continue;
           if (std::fabs(s.pos.lat - a.lat) > std::fabs(b.lat - a.lat) + pad || std::fabs(s.pos.lon - a.lon) > std::fabs(b.lon - a.lon) + 2 * pad) continue;
           if (s.bearing >= 0 && angleBetween(heading, s.bearing) > 40.0) continue;
           double f;

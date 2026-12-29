@@ -563,7 +563,7 @@ class DriveMateApp : Application() {
 
     /** Cameras and lanes: the ones that came with the routing data, else the ones in the app. */
     private fun loadRoadside() {
-        Navigation.setRoadside(Navigation.roadsideText(assets, routing.core.folder))
+        Navigation.setRoadside(assets, routing.core.folder, File(noBackupFilesDir, "spots.bin"), packageManager.getPackageInfo(packageName, 0).lastUpdateTime)
         com.drivemate.app.engine.Charging.load(assets, routing.core.folder)
         com.drivemate.app.engine.Doors.load(assets, routing.core.folder)
         terrain()?.let(com.drivemate.app.engine.Planner::terrain)

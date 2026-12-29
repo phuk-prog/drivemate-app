@@ -219,8 +219,7 @@ class DriveController(
         }
         val mine = routeNo
         val until = cue?.untilM?.takeIf { cue.step >= 0 && it >= 0 }
-        val urgent = cue?.alert == Navigation.Cue.Alert.Camera || cue?.alert == Navigation.Cue.Alert.Closed
-        voice.say(line, priority = if (until != null) Priority.Direction else if (urgent) Priority.Urgent else Priority.Notice,
+        voice.say(line, priority = if (until != null) Priority.Direction else com.drivemate.app.data.Danger.of(cue?.alert)?.said ?: Priority.Notice,
             holds = { routeNo == mine && (until == null || along <= until) })
     }
 
@@ -229,7 +228,7 @@ class DriveController(
     /** What the map says to look out for: each said once, and not on top of a direction. */
     private fun spots(s: Navigation.State, speedMps: Double) {
         if (!s.onRoute || s.offRoute || s.say.isNotEmpty() || s.stepIndex >= 0 && s.toStepM < 150.0) return
-        spotVoice.next(s.spots, speedMps, voice.quiet)?.let { voice.say(it) }
+        spotVoice.next(s.spots, speedMps, voice.quiet)?.let { voice.say(it.say.orEmpty(), priority = com.drivemate.app.data.Danger.of(it).said) }
     }
 
     private var weatherSaid = setOf<com.drivemate.app.online.Weather.Kind>()

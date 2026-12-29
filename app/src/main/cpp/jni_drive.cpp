@@ -76,6 +76,21 @@ JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetRoadsid
   return static_cast<jint>(r->cameraCount());
 }
 
+// The same with what to look out for in a file by itself (dm::Roadside::useSpots), as it is quicker. -1: there is no such file made from
+// what `stamp` stands for, and nothing was changed. `make`: `text` has it all, and the file is made from it.
+JNIEXPORT jint JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetRoadsideKept(JNIEnv* env, jclass, jbyteArray text, jstring path, jlong stamp, jboolean make) {
+  auto r = std::make_shared<dm::Roadside>(dm::Roadside::parse(bytesOf(env, text)));
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  const std::string file = p;
+  env->ReleaseStringUTFChars(path, p);
+  if (make) r->writeSpots(file, static_cast<uint64_t>(stamp));
+  // The file in place of what was read, also when it was made just now: that memory is then free again.
+  if (!r->useSpots(file, static_cast<uint64_t>(stamp)) && !make) return -1;
+  std::lock_guard<std::mutex> l(roadsideMutex);
+  roadsideNow = r;
+  return static_cast<jint>(r->cameraCount());
+}
+
 // The driver's answers, each as: limit or lanes (0/1), both ways (0/1), mph, lanes, "lat,lon;lat,lon;..." - tab separated.
 JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetAnswers(JNIEnv* env, jclass, jobjectArray lines) {
   std::vector<dm::Answer> list;
@@ -254,7 +269,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
                          double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage),
                          double(s.bendKind), s.bendRight ? 1.0 : 0.0, s.bendInM, double(s.stopsLeft), s.toStopM, s.toStopS,
-                         s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0};
+                         s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0, s.wrongWay ? 1.0 : 0.0};
   return withSpots(env, v, s.spots);
 }
 
@@ -423,7 +438,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_FreeDrive_nativeUpd
     f->last = dm::FreeDriveState{};
   }
   const dm::FreeDriveState& s = f->last;
-  const jdouble v[] = {s.sure ? 1.0 : 0.0, double(refStyle(s.refStyle)), double(s.limitMph), s.place.lat, s.place.lon, s.nextCameraM, s.averageCameras ? 1.0 : 0.0};
+  const jdouble v[] = {s.sure ? 1.0 : 0.0, double(refStyle(s.refStyle)), double(s.limitMph), s.place.lat, s.place.lon, s.nextCameraM, s.averageCameras ? 1.0 : 0.0, s.wrongWay ? 1.0 : 0.0};
   return withSpots(env, v, s.spots);
 }
 

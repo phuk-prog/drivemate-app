@@ -89,7 +89,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val warning: Boolean get() = step == -2
 
         /** In the engine's order (dm::Navigator::Alert). */
-        enum class Alert { None, Camera, LowerLimit, Bend, Trouble, Closed }
+        enum class Alert { None, Camera, LowerLimit, Bend, Trouble, Closed, WrongWay }
     }
 
     data class State(
@@ -161,6 +161,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val stopsLeft: Int = 0,
         val toStopM: Double = -1.0,
         val toStopS: Double = -1.0,
+        /** Along a one-way road against its traffic, as far as can be told. */
+        val wrongWay: Boolean = false,
         /** What each line of [say] is about, in the same order. */
         val cues: List<Cue> = emptyList(),
     ) {
@@ -234,7 +236,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
             bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
             sectionLeftM = v[44], sectionLimitMph = v[45].toInt(), sectionWhole = v[46] != 0.0, sectionWaiting = v[47] != 0.0,
-            spots = com.drivemate.app.data.RoadSpot.read(v, 48),
+            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 49),
         )
     }
 
@@ -399,11 +401,24 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         fun setRoadside(text: ByteArray): Int = nativeSetRoadside(text)
 
         /** The roadside files, one after the other: from [newer] (they match its roads) where it has them, else the app's. */
-        fun roadsideText(assets: android.content.res.AssetManager, newer: java.io.File? = null): ByteArray =
-            listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv", "uk-spots.tsv").map { name ->
+        fun roadsideText(assets: android.content.res.AssetManager, newer: java.io.File? = null, spots: Boolean = true): ByteArray =
+            (listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv") + if (spots) listOf(SPOTS) else emptyList()).map { name ->
                 val file = newer?.let { java.io.File(it, name) }?.takeIf { it.exists() }
                 (file?.readBytes() ?: runCatching { assets.open("roadside/$name").use { it.readBytes() } }.getOrDefault(ByteArray(0))) + '\n'.code.toByte()
             }.reduce { a, b -> a + b }
+
+        private const val SPOTS = "uk-spots.tsv"
+
+        /**
+         * The same, but the largest of the files is read just once: from then on [kept], made from it, is used where it lies on the phone.
+         * [app]: changes with every install, for the files that come with the app.
+         */
+        fun setRoadside(assets: android.content.res.AssetManager, newer: java.io.File?, kept: java.io.File, app: Long): Int {
+            val from = newer?.let { java.io.File(it, SPOTS) }?.takeIf { it.exists() }
+            val stamp = if (from != null) from.lastModified() * 31 + from.length() else app
+            val cameras = nativeSetRoadsideKept(roadsideText(assets, newer, spots = false), kept.absolutePath, stamp, false)
+            return if (cameras >= 0) cameras else nativeSetRoadsideKept(roadsideText(assets, newer), kept.absolutePath, stamp, true)
+        }
 
         /** What the driver has said about roads ([com.drivemate.app.data.RoadReviews.answers]), for drives started after it. */
         fun setAnswers(lines: List<String>) {
@@ -414,6 +429,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         @JvmStatic private external fun nativeSetAnswers(lines: Array<String>)
         @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
         @JvmStatic private external fun nativeSetRoadside(text: ByteArray): Int
+        @JvmStatic private external fun nativeSetRoadsideKept(text: ByteArray, path: String, stamp: Long, make: Boolean): Int
     }
 
     fun setSection(lat: Double, lon: Double, endLat: Double, endLon: Double) =

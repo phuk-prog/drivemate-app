@@ -49,7 +49,7 @@ import com.drivemate.app.ui.theme.RoadSign
 @Composable
 internal fun GuidancePanel(
     ui: DriveController.Ui, s: Navigation.State?, step: Navigation.Step?, then: Navigation.Step?,
-    destinationName: String, modifier: Modifier, shape: Shape, /** The clock and the camera hole: the card is behind them, its words are not. */ room: PaddingValues,
+    destinationName: String, stage: DriveStage, modifier: Modifier, shape: Shape, /** The clock and the camera hole: the card is behind them, its words are not. */ room: PaddingValues,
 ) {
     val look = DriveLook.of(LocalDmColors.current.map)
     Column(modifier.fillMaxWidth().clip(shape).background(look.brush).padding(room)) {
@@ -79,15 +79,14 @@ internal fun GuidancePanel(
         val to = if (pass != null) s.toPassM else s.toStepM
         if (pass != null) PassRow(pass, s, step)
         else {
-            TurnRow(ui, s, step, destinationName)
-            if (!ui.gpsLost && hasGantry(s, step)) Box(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Gantry(s, step)
-                    // Only on a tall screen, close to, and with lanes that the map really has.
-                    val lanes = if (s.showLanes(ui.unsure)) step.lanesAt(s.laneStage) else null
-                    if (lanes != null && s.toStepM <= 500 && hasJunctionPicture(lanes) && androidx.compose.ui.platform.LocalConfiguration.current.run { screenHeightDp >= 720 && screenWidthDp < screenHeightDp })
-                        JunctionPicture(lanes, right = step.type == Navigation.Maneuver.ExitRight || step.type == Navigation.Maneuver.KeepRight, motorway = s.roadRefStyle == Navigation.RefStyle.Motorway)
-                }
+            TurnRow(ui, s, step, destinationName, stage)
+            val gantry = !ui.gpsLost && hasGantry(s, step)
+            // Only on a tall screen, and kept until the turn is made: a picture that changes on the way in is no help.
+            val tall = androidx.compose.ui.platform.LocalConfiguration.current.run { screenHeightDp >= 720 && screenWidthDp < screenHeightDp }
+            val picture = if (tall && !ui.gpsLost && !ui.unsure && s.onRoute && s.toStepM in 0.0..500.0) junctionLook(step) else null
+            if (gantry || picture != null) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (gantry) Gantry(s, step)
+                if (picture != null) JunctionLookBox(picture, step, motorway = s.roadRefStyle == Navigation.RefStyle.Motorway)
             }
         }
         if (!ui.gpsLost && s.onRoute && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
@@ -261,7 +260,7 @@ internal fun Gantry(s: Navigation.State, step: Navigation.Step) {
 }
 
 @Composable
-internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigation.Step, destinationName: String) {
+internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigation.Step, destinationName: String, stage: DriveStage) {
     val look = DriveLook.of(LocalDmColors.current.map)
     // Distance along the route to this decision, never to the following one.
     val type = step.type
@@ -302,12 +301,12 @@ internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigati
             s.toStepM <= minOf(500.0, s.laneRangeM) && keep && separateArms(step)
         when {
             fork -> JunctionFork(step, look.ink)
-            ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, look.ink, 82.dp)
+            ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, look.ink, stage.icon + 14.dp)
             else -> ManeuverIcon(if (cruise) Navigation.Maneuver.Continue else type, if (cruise) 0.0 else step.turnDeg,
-                look.ink, 68.dp, step.text, step.ringArmsDeg, step.ringExitDeg)
+                look.ink, stage.icon, step.text, step.ringArmsDeg, step.ringExitDeg)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            OneLine(countdownText(s.stepIndex, s.toStepM, arrive), look.ink, 42, 46, FontWeight.Bold)
+            OneLine(countdownText(s.stepIndex, s.toStepM, arrive), look.ink, stage.figures.value.toInt(), stage.line.value.toInt(), FontWeight.Bold)
             if (action.isNotBlank()) Text(action, color = look.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!cruise && (ui.gpsLost || !hasGantry(s, step))) {
                 val label = when {
