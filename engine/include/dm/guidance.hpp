@@ -82,6 +82,7 @@ struct Step {
   std::vector<LaneStage> stages;  // fast roads: the lanes as they open on the way there, the last being `lanes`; else empty
   bool lanesAnswered = false;  // the driver has said what is painted here
   bool atLights = false;    // a turn at traffic lights, and they are the first the driver meets there
+  std::string landmark;     // passed just before the turn and easy to see: what it is ("petrol station"), never its name; "" for none
   std::vector<double> branches;  // chosen departure first, then alternatives, relative to approach
   bool destinationOnLeft = false;  // Arrive only
   bool destinationSideKnown = false;
@@ -203,6 +204,14 @@ struct SectionSpan {
   double start = -1, end = -1;
   int limitMph = 0;
 };
+// Something to see beside the road. `kind`: into the words given with it.
+struct Landmark {
+  int kind = 0;
+  LatLon pos;
+};
+// Gives each plain turn the landmark that the driver passes just before it, where there is one and no doubt which is meant.
+void setLandmarks(const Route& route, Guidance& g, const std::vector<Landmark>& all, const std::vector<std::string>& words);
+
 // From the road details and the zones: the whole run of road around `alongM`. start < 0: in none.
 SectionSpan sectionAt(const Guidance& g, double alongM);
 // The limit from `start` to `end`, 0 when it changes or is not known on a part of it.

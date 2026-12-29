@@ -9,6 +9,7 @@ Written and compiled for a phone. **Nothing here has been tested or tried on a p
 | Maps | The preview names the detailed maps that the way needs and the phone lacks, and fetches them on Wi-Fi | `MapPacks.missing` |
 | Voice | "Cheapest petrol", "I'm hungry", "How far to the next services?", "What is the speed limit?", "Take me to ...", "Stop at ...". What changes the trip is asked first. Understood on the phone | `Commands.kt`, `VoiceControl.kt` |
 | Driving | "Low sun ahead", when the route runs into it for about a mile or more. From the time and the road; clouds, hills and houses are not known | `SunGlare.kt` |
+| Turns | "After the petrol station, turn left": petrol stations, churches, pubs, fire stations and supermarkets, by what they are and **never by name or brand** (the owner's rule, 29 December 2026). Only a place 12 to 90 metres before the turn and close to the road, the only one of its kind there, with no side road in between; at lights the lights are said instead. A place of worship is called a church only when its own name says so | `landmarks.cpp`, `Landmarks.kt` |
 | Trips | A driving record for the last thirty days: miles, time over the limit, hard braking. Off until turned on, no places, on the phone only | `DrivingRecord.kt` |
 | Dashcam | A hard knock keeps the last minutes of video by itself. It calls nobody | `Knock.kt` |
 | Android Auto | A Fuel button (chargers for an electric car) with prices, along the way or round about; the fuel cost of each route | `CarFuelScreen.kt` |

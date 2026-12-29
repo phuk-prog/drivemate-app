@@ -12,6 +12,7 @@ option(DM_BUILD_TESTS "Build the engine's unit tests" ${PROJECT_IS_TOP_LEVEL})
 
 add_library(dm_engine STATIC
   src/geo.cpp
+  src/landmarks.cpp
   src/uk_distance.cpp
   src/gnss_quality.cpp
   src/gps_filter.cpp

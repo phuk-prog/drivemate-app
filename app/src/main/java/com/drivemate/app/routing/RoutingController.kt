@@ -114,6 +114,9 @@ class RoutingController(
     /** Whether the driver wants the weather on the way. Set by the app. */
     var wantsWeather: () -> Boolean = { false }
 
+    /** "After the petrol station, turn left", rather than by distance alone. */
+    var wantsLandmarks: () -> Boolean = { true }
+
     /** The weather for the rest of a route from [fromM] on, with place names; null when it is not wanted or not to be had. */
     suspend fun weather(route: DoubleArray, fromM: Double, seconds: Double): List<com.drivemate.app.online.Weather.Warning>? {
         if (!wantsWeather()) return null
@@ -496,7 +499,7 @@ class RoutingController(
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.aim.lat, p.aim.lon,
                 plan.options[p.selected].secondsWith(live?.delayS), live, pace(),
                 // A drive with a stop in it says nothing about how good the time was.
-                if (p.stops.isEmpty()) onLearned else { _ -> }, if (p.stops.isEmpty()) onArrived else { _ -> }, avoid, p.stops, p.to)
+                if (p.stops.isEmpty()) onLearned else { _ -> }, if (p.stops.isEmpty()) onArrived else { _ -> }, avoid, p.stops, p.to).also { if (wantsLandmarks()) it.landmarks(::nearby) }
             closePreview()
             null
         } catch (e: IOException) {
@@ -527,7 +530,7 @@ class RoutingController(
             made.first.close()
             return false
         }
-        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, {}, t.avoid, kept)
+        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, {}, t.avoid, kept).also { if (wantsLandmarks()) it.landmarks(::nearby) }
         return true
     }
 

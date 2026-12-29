@@ -386,7 +386,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
         if (own.rfind(move, 0) == 0) own.insert(std::string(move).size(), " again");
     }
   }
-  std::string text = s.atLights ? "At the lights, " + lowerFirst(own) : own;
+  std::string text = s.atLights ? "At the lights, " + lowerFirst(own) : !s.landmark.empty() && !cfg_.brief ? "After the " + s.landmark + ", " + lowerFirst(own) : own;
   if (withChain && k + 1 < static_cast<int>(guidance_.steps.size())) {
     const Step& n = guidance_.steps[k + 1];
     const double end = std::max(s.atM, s.leaveAtM);

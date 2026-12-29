@@ -122,6 +122,7 @@ class DriveMateApp : Application() {
         blocks = com.drivemate.app.routing.RoadBlocks(this)
         routing.blocked = blocks::incidents
         routing.wantsWeather = { settings.values.value.let { it.weather && !it.offlineOnly } }
+        routing.wantsLandmarks = { settings.values.value.landmarks }
         routing.avoidNow = { choices().avoid }
         routing.lastStop = { p -> settings.values.value.stoppedAt.firstOrNull { it.place.samePlace(p) } }
         // Android Auto comes and goes: directions on "Car speakers" follow it.

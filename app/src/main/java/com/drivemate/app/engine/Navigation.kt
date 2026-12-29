@@ -279,6 +279,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     fun stops(): DoubleArray = nativeStop(handle)
 
     /** All the stops still to be made: lat, lon, ... Null when there is a way through them, else why not (the old ones stay). */
+    /** What can be seen near the turns ([com.drivemate.app.data.Landmark.near]), for this route: spoken where it helps. */
+    fun setLandmarks(at: DoubleArray) = nativeSetLandmarks(handle, at, com.drivemate.app.data.Landmark.spoken.toTypedArray())
+
     fun setStops(stops: DoubleArray, fromLat: Double, fromLon: Double, headingDeg: Double = Double.NaN): String? {
         val error = nativeSetStops(handle, stops, fromLat, fromLon, headingDeg)
         if (error == null) steps = readSteps()
@@ -432,6 +435,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeUseLive(handle: Long)
     private external fun nativeReplan(handle: Long, lat: Double, lon: Double, heading: Double): Boolean
     private external fun nativeStop(handle: Long): DoubleArray
+    private external fun nativeSetLandmarks(handle: Long, at: DoubleArray, words: Array<String>)
     private external fun nativeSetStops(handle: Long, stops: DoubleArray, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeSetProvider(handle: Long, limits: DoubleArray, laneAt: DoubleArray, lanes: Array<String>)
     private external fun nativeRules(handle: Long, minute: Int, day: Int): Array<String>

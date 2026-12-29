@@ -592,6 +592,23 @@ std::vector<dm::LatLon> pointsOf(JNIEnv* env, jdoubleArray latLon) {
 }
 }  // namespace
 
+// What can be seen beside the road near the turns: kind, lat, lon, ...; and the word for each kind.
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetLandmarks(JNIEnv* env, jobject, jlong h, jdoubleArray at, jobjectArray words) {
+  std::vector<double> v(static_cast<size_t>(env->GetArrayLength(at)));
+  env->GetDoubleArrayRegion(at, 0, static_cast<jsize>(v.size()), v.data());
+  std::vector<dm::Landmark> all;
+  for (size_t i = 0; i + 2 < v.size(); i += 3) all.push_back({static_cast<int>(v[i]), {v[i + 1], v[i + 2]}});
+  std::vector<std::string> w;
+  for (jsize i = 0; i < env->GetArrayLength(words); ++i) {
+    auto s = static_cast<jstring>(env->GetObjectArrayElement(words, i));
+    const char* c = env->GetStringUTFChars(s, nullptr);
+    w.emplace_back(c ? c : "");
+    if (c) env->ReleaseStringUTFChars(s, c);
+    env->DeleteLocalRef(s);
+  }
+  holder(h)->nav.setLandmarks(all, w);
+}
+
 // All the stops still to be made: lat, lon, ... Null when there is a way through them, else why not (the old ones stay).
 JNIEXPORT jstring JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetStops(JNIEnv* env, jobject, jlong h, jdoubleArray stops,
                                                                                 jdouble fromLat, jdouble fromLon, jdouble heading) {

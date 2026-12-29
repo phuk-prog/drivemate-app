@@ -174,6 +174,8 @@ class Navigator {
   // what was shown there before; nothing when the car is not on the route.
   std::optional<Difference> correctLimit(int mph);
   // A provider's limits and lanes for the current route, shown in place of the map's.
+  // What can be seen beside the road (setLandmarks in guidance.hpp), for the current route.
+  void setLandmarks(const std::vector<Landmark>& all, const std::vector<std::string>& words) { dm::setLandmarks(route_, guidance_, all, words); }
   void setProvider(const std::vector<LimitStretch>& limits, const std::vector<LaneStretch>& lanes);
   // Where our map said something else, only on roads this drive has gone along.
   // What else it says: only compared, never shown in place of the map's. Call it after setProvider.

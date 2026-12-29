@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -147,7 +148,48 @@ class DriveController(
         if (over != null && over != limitSaid) voice.say("Careful. $over on this route")
         limitSaid = over
         charges = navigation.charges()
+        findLandmarks()
     }
+
+    private var lookRound: ((List<String>, Double, Double, Double, Int) -> List<com.drivemate.app.engine.Search.Result>)? = null
+
+    /** Looks for what can be seen near the turns, now and after every new route. [look]: the places of some kinds round a point. */
+    fun landmarks(look: (List<String>, Double, Double, Double, Int) -> List<com.drivemate.app.engine.Search.Result>) = synchronized(lock) {
+        lookRound = look
+        if (!closed) findLandmarks()
+    }
+
+    /** On a thread of its own: directions do not wait for it, and do without until it is done. */
+    private fun findLandmarks() {
+        val look = lookRound ?: return
+        val mine = routeNo
+        val way = route
+        val turns = navigation.steps.filter { it.type in TURNS }.map { it.atM }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            runCatching {
+                val found = com.drivemate.app.data.Landmark.near(placesAt(way, turns), look)
+                synchronized(lock) { if (!closed && routeNo == mine) navigation.setLandmarks(found) }
+            }
+        }
+    }
+
+    /** Where along a way some distances are; these are in order. */
+    private fun placesAt(way: DoubleArray, atM: List<Double>): List<Pair<Double, Double>> {
+        val out = ArrayList<Pair<Double, Double>>()
+        var along = 0.0
+        var i = 1
+        for (m in atM) {
+            while (i < way.size / 2) {
+                val len = com.drivemate.app.engine.Engine.distanceM(way[2 * i - 2], way[2 * i - 1], way[2 * i], way[2 * i + 1])
+                if (along + len >= m) break
+                along += len
+                i++
+            }
+            if (i < way.size / 2) out += way[2 * i] to way[2 * i + 1]
+        }
+        return out
+    }
+
     /** Zones and tolls that are still to come on this route, and what is told when the car has driven into one. */
     private var charges = emptyList<com.drivemate.app.data.RouteCharge>()
     @Volatile var onCharge: (com.drivemate.app.data.RouteCharge) -> Unit = {}
@@ -438,6 +480,7 @@ class DriveController(
         val THREAD = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "DriveMate drive").apply { isDaemon = true } }.asCoroutineDispatcher()
 
         const val MOST_STOPS = 100
+        val TURNS = setOf(Navigation.Maneuver.Left, Navigation.Maneuver.Right, Navigation.Maneuver.SharpLeft, Navigation.Maneuver.SharpRight)
         /** Over the limit for this long before anything is said of it, unless it is by a lot. */
         const val OVER_FOR_S = 2.0
         /** Pictures of 25 dp on the shortest line the screen shows (180 dp). */
