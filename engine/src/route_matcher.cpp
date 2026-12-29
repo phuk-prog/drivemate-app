@@ -154,7 +154,14 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
     c = best(est, last_.alongM - back, predicted + fwd, predicted);
   }
   // A route starts where the car is: look there first, not where it passes close by again later.
-  if (!started_) c = best(est, 0.0, 300.0 + est.accuracyM, kNoValue);
+  // It begins at the road nearest to the car. From a car park or a drive some later piece of it can be nearer to where the GPS puts the car: that
+  // is taken only when the car is really on it, or the first turns would be missed.
+  if (!started_) {
+    c = best(est, 0.0, 40.0 + 2.0 * est.accuracyM, kNoValue);
+    const double near = std::max(12.0, 1.5 * est.accuracyM);
+    if (c.cost > 1e299 || c.offsetM > near)
+      if (const Candidate later = best(est, 0.0, 300.0 + est.accuracyM, kNoValue); c.cost > 1e299 || c.offsetM > 150.0 || later.offsetM <= std::min(near, 25.0)) c = later;
+  }
   // Back from off route, or nothing near: search the whole route.
   if (c.cost > 1e299 || c.offsetM > 150.0) {
     c = best(est, 0.0, route_.lengthM(), started_ && last_.onRoute ? predicted : kNoValue);

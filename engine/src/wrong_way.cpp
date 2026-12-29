@@ -36,9 +36,10 @@ void WrongWay::forget() { sinceT_ = -1.0, wrongSum_ = rightSum_ = 0.0, looks_ = 
 
 bool WrongWay::update(const RoutingCore& core, const GpsEstimate& est) {
   if (est.t - lookedT_ < 0.9) return on_;
-  if (est.t - lookedT_ > 10.0) on_ = false, forget();  // too long ago to go on from
+  if (est.t - lookedT_ > 10.0) on_ = false, entered_ = false, otherLooks_ = 0, headings_.clear(), forget();  // too long ago to go on from
   // Slow, or not sure where: nothing new is known. (Someone who parks or reverses is not on the wrong side of a motorway.)
-  const double heading = std::isnan(est.courseDeg) ? est.headingDeg : est.courseDeg;
+  // Only the receiver's own direction: one worked out from places that are off is off itself.
+  const double heading = est.courseDeg;
   if (est.valid && !est.coasting && est.speedMps >= 2.0 && !std::isnan(heading)) {
     // A turn at a junction, not a bend: from here on it can be on the other side.
     while (!headings_.empty() && est.t - headings_.front().first > 15.0) headings_.pop_front();

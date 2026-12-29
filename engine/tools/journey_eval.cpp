@@ -1,4 +1,4 @@
-// journey_eval CORE WAYS SEARCH JOURNEYS.tsv [--roadside F,F] [--only NAME] [--take N] [--max-km K] [--log OUT.txt]
+// journey_eval CORE WAYS SEARCH JOURNEYS.tsv [--roadside F,F] [--only NAME] [--take N] [--max-km K] [--log OUT.txt] [--hard 1]
 //
 // Whole journeys, from typing the first letters to "you have arrived", with
 // things going wrong on the way. The driver is a separate, simulated person in
@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <map>
 #include <random>
@@ -37,6 +38,11 @@
 namespace {
 
 using sim::Path, sim::World, sim::pathOf, sim::placeOn, sim::detour, sim::pct;
+
+// --hard: a worse receiver on every drive (6 m wandering, one fix in 33 missing), each fault with another one on top of it, mixes of five to
+// eight, four more faults, and tighter marks: five seconds' notice, no line begun while the one before it is still being said, and never a
+// warning of driving the wrong way, as nobody here does.
+bool hard = false;
 
 enum class Fault {
   Clean,         // phone-like GPS, no mistakes
@@ -77,18 +83,23 @@ enum class Fault {
   WrongInCity,   // a wrong turn while tall buildings push the GPS
   Chaos,         // three to six of all these at once, at random
   Chaos2,
+  // Only with --hard.
+  WrongTurns6,   // six times on one journey
+  Outages4,      // no GPS for 30 s, four times, each from just before a turn
+  SlidTurns,     // 20 m to one side at every turn, claiming to be sure
+  Lagged,        // every place is two seconds old
   Count
 };
 const char* kFaults[] = {"clean",  "wrong-turn", "wrong-turns-3", "outage-30s", "outage-60s", "outage-queue", "outage-turn",
                          "outage-wrong", "city", "noisy", "jumps", "spoof", "frozen", "no-speed", "muddled", "asleep",
                          "cold-start", "jam", "services", "closure", "everything", "fork", "turn-back", "ignores", "stop-wrong",
                          "parks-short", "car-park", "long-tunnel", "patchy", "dragged", "behind", "canyon", "every-3s", "late-news",
-                         "wrong-in-city", "chaos", "chaos-2"};
+                         "wrong-in-city", "chaos", "chaos-2", "wrong-turns-6", "outages-4", "slid-turns", "lagged"};
 
 struct Score {
   int drives = 0, arrived = 0, earlyArrival = 0, falseRoutes = 0, mistakes = 0, found = 0, turns = 0, spoken = 0, wrongWords = 0,
       crowded = 0, prompts = 0, reroutes = 0, stuck = 0, noStart = 0;
-  int storms = 0, nonsense = 0, shown = 0, shownRight = 0, backToStop = 0;
+  int storms = 0, nonsense = 0, shown = 0, shownRight = 0, backToStop = 0, over = 0, wrongWay = 0;
   std::vector<double> lag, posOn, posOff, eta, lead, etaReal, ms;
 };
 
@@ -124,8 +135,13 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
   std::normal_distribution<double> n01(0, 1);
   std::uniform_real_distribution<double> u01(0, 1);
   std::vector<Fault> on = {fault};
+  if (hard && fault != Fault::Clean && fault != Fault::Chaos && fault != Fault::Chaos2 && fault != Fault::Everything)
+    while (on.size() < 2) {
+      const auto f = static_cast<Fault>(1 + static_cast<int>(u01(rng) * (static_cast<int>(Fault::Chaos) - 1.001)));
+      if (f != Fault::Everything && f != fault) on.push_back(f);
+    }
   if (fault == Fault::Chaos || fault == Fault::Chaos2) {
-    const int n = 3 + static_cast<int>(u01(rng) * 3.99);
+    const int n = (hard ? 5 : 3) + static_cast<int>(u01(rng) * 3.99);
     while (static_cast<int>(on.size()) <= n) {
       const auto f = static_cast<Fault>(1 + static_cast<int>(u01(rng) * (static_cast<int>(Fault::Chaos) - 1.001)));
       if (f != Fault::Everything && std::find(on.begin(), on.end(), f) == on.end()) on.push_back(f);
@@ -138,7 +154,16 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
   dm::Navigator nav(w.core, w.ways);
   nav.setRoadside(&w.side);
   std::string err;
-  if (!nav.start(from, to, std::nan(""), &err)) {
+  // From where the car is, as the app does: a car park is off to one side.
+  dm::LatLon begin = from;
+  if (has(Fault::CarPark)) {
+    try {
+      const Path first = pathOf(w.core.routes(from, to, {}).front(), w.ways, to, &w.side);
+      begin = dm::destination(first.point(0), first.bearing(0) - 90, 60);
+    } catch (const std::exception&) {
+    }
+  }
+  if (!nav.start(begin, to, std::nan(""), &err)) {
     ++sc.noStart;
     return;
   }
@@ -165,6 +190,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
   std::vector<double> mistakesAt;
   if (has(Fault::WrongTurn) || has(Fault::OutageWrong) || has(Fault::Fork) || has(Fault::TurnBack) || has(Fault::Ignores) ||
       has(Fault::WrongInCity)) mistakesAt = {len * (0.2 + 0.4 * u01(rng))};
+  if (has(Fault::WrongTurns6)) mistakesAt = {len * 0.1, len * 0.2, len * 0.3, len * 0.4, len * 0.5, len * 0.6};
   if (has(Fault::WrongTurns3) || all) mistakesAt = {len * 0.15, len * 0.35, len * 0.55};
   double outFromM = 1e12, outS = 0;
   if (has(Fault::Outage30)) outFromM = len * 0.4, outS = 30;
@@ -187,6 +213,14 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
     outFromM = t - path.mps(t) * 12;
     outS = 25;
   }
+
+  std::vector<double> turnsAt, outagesAt;  // of the route set off on
+  for (const auto& s : nav.guidance().steps)
+    if (std::fabs(s.turnDeg) > 45 && s.type != dm::Maneuver::Arrive && s.atM > 300 && s.atM < len - 200) turnsAt.push_back(s.atM);
+  if (has(Fault::Outages4))
+    for (size_t k = 0; k < 4 && k < turnsAt.size(); ++k) outagesAt.push_back(turnsAt[k * turnsAt.size() / std::min<size_t>(4, turnsAt.size())]);
+  std::deque<dm::GpsFix> lagged;
+  int slidS = 0;
 
   double leaveM = 1e12;
   Path other, was;
@@ -264,7 +298,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
   size_t scored = 1;
   double lastSay = -1e9, etaShown = -1, etaAt = 0;
   bool arrived = false;
-  std::string lastMatch;
+  std::string lastMatch, lastText;
   double endT = -1;
   double t = 0;
   double limitS = path.length() / 4 + 3600;
@@ -370,8 +404,9 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
     if (!onRoute && along >= path.length() - 1) v = 0;  // nowhere left to go: waits for a route
 
     // ---- the phone's receiver
+    if (!outagesAt.empty() && onRoute && version == 0 && along > outagesAt.front() - std::max(30.0, v * 6)) outUntil = std::max(outUntil, t + 30), outagesAt.erase(outagesAt.begin());
     if (!outDone && onRoute && along >= outFromM) outUntil = t + outS, outDone = true;
-    const double sigma = has(Fault::Noisy) ? 12 : 4, rho = 0.92;
+    const double sigma = has(Fault::Noisy) ? 12 : hard ? 6 : 4, rho = hard ? 0.95 : 0.92;
     ex = rho * ex + std::sqrt(1 - rho * rho) * n01(rng) * sigma;
     ey = rho * ey + std::sqrt(1 - rho * rho) * n01(rng) * sigma;
     dm::GpsFix f;
@@ -380,7 +415,20 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
     f.accuracyM = 1.5 * sigma;
     f.speedMps = std::max(0.0, v + n01(rng) * 0.3);
     f.bearingDeg = v > 0.5 ? std::fmod(heading + n01(rng) * 3 + 360, 360) : dm::kNoValue;
-    bool got = outUntil <= t;
+    bool got = outUntil <= t && !(hard && u01(rng) < 0.03);
+    if (has(Fault::SlidTurns)) {
+      const auto& st = nav.guidance().steps;
+      const bool near = onRoute && std::any_of(st.begin(), st.end(), [&](const auto& s) { return std::fabs(s.turnDeg) > 45 && std::fabs(s.atM - along) < 60; });
+      slidS = near ? std::min(slidS + 1, 5) : std::max(slidS - 1, 0);
+      f.pos = dm::destination(f.pos, dragDir, 4.0 * slidS);
+    }
+    if (has(Fault::Lagged)) {
+      lagged.push_back(f);
+      if (lagged.size() > 3) lagged.pop_front();
+      const double now = f.t;
+      f = lagged.front();
+      f.t = now;
+    }
     if (has(Fault::Patchy) && along > len * 0.3 && patchy < 180) got = got && std::fmod(patchy, 14) >= 8, patchy += 1;
     if (has(Fault::Every3s)) got = got && std::fmod(t, 3) == 0;
     if (has(Fault::Dragged) && along > len * 0.35 && dragged < 120) {
@@ -565,6 +613,13 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
           ++sc.crowded;
           say("t=" + std::to_string(int(t)) + " CROWDED: " + text);
         }
+        if (t - lastSay < 0.8 + static_cast<double>(lastText.size()) / 14.0 - 1.0) {
+          ++sc.over;
+          say("t=" + std::to_string(int(t)) + " OVER after " + std::to_string(int(t - lastSay)) + " s: " + lastText + " >> " + text);
+        }
+        lastText = text;
+        // (Someone who turns round and drives back may well go the wrong way for once.)
+        if (text.rfind("Warning.", 0) == 0 && !(has(Fault::TurnBack) && !onRoute)) ++sc.wrongWay, say("t=" + std::to_string(int(t)) + " FALSE wrong way");
         lastSay = t;
         if (w.log) say("t=" + std::to_string(int(t)) + " at " + std::to_string(int(along)) + ": " + text);
         const bool other_ = text.find("camera") != std::string::npos || text.rfind("Very sharp bend", 0) == 0 || text.rfind("Speed limit", 0) == 0 || text.rfind("In ", 0) == 0 ||
@@ -672,6 +727,7 @@ int main(int argc, char** argv) {
     if (a == "--take") take = static_cast<size_t>(std::stoul(argv[i + 1]));
     if (a == "--max-km") maxKm = std::stod(argv[i + 1]);  // as the crow flies
     if (a == "--log") log.open(argv[i + 1]);
+    if (a == "--hard") hard = true;
   }
   const World w{*core, *ways, side, log.is_open() ? &log : nullptr};
 
@@ -757,12 +813,13 @@ int main(int argc, char** argv) {
   std::printf("%-14s %6s %7s %5s %5s %10s %7s %7s %7s %6s %5s %6s %6s %6s %6s %5s\n", "fault", "drives", "arrived", "early", "false", "found",
               "lag p95", "turns", "lead p2", "screen", "wrong", "crowd", "p50", "p95", "dark95", "other");
   Score sum;
-  auto secondsOk = [](const Score& s) {  // turns with four seconds' notice or more
+  auto secondsOk = [](const Score& s) {  // turns with four seconds' notice or more; five when it is hard
     size_t n = 0;
-    for (double x : s.lead) n += x >= 4;
+    for (double x : s.lead) n += x >= (hard ? 5 : 4);
     return 100.0 * static_cast<double>(n) / static_cast<double>(std::max<size_t>(1, s.lead.size()));
   };
   for (int f = 0; f < static_cast<int>(Fault::Count); ++f) {
+    if (!hard && f > static_cast<int>(Fault::Chaos2)) continue;
     if (!only.empty() && ("," + only + ",").find(std::string(",") + kFaults[f] + ",") == std::string::npos) continue;
     Score s;
     for (const auto& t : trips) drive(w, t.id, t.from, t.to, static_cast<Fault>(f), s);
@@ -785,6 +842,8 @@ int main(int argc, char** argv) {
     sum.storms += s.storms;
     sum.nonsense += s.nonsense;
     sum.backToStop += s.backToStop;
+    sum.over += s.over;
+    sum.wrongWay += s.wrongWay;
     sum.shown += s.shown;
     sum.shownRight += s.shownRight;
     for (auto m : {&Score::lag, &Score::lead, &Score::etaReal, &Score::ms, &Score::eta}) (sum.*m).insert((sum.*m).end(), (s.*m).begin(), (s.*m).end());
@@ -798,6 +857,7 @@ int main(int argc, char** argv) {
   std::printf("     %d storms of new routes, %d impossible states, %d sent back to a stop already visited; an update takes %.2f ms (99.9%%: %.0f ms, "
               "worst %.0f ms); arrival time out by %.0f%% (half of drives) and %.0f%% (95%%) for drivers of different speeds\n",
               sum.storms, sum.nonsense, sum.backToStop, pct(sum.ms, 0.5), pct(sum.ms, 0.999), pct(sum.ms, 1), pct(sum.etaReal, 0.5), pct(sum.etaReal, 0.95));
+  std::printf("     %d lines begun while the one before was still being said, %d false warnings of the wrong way\n", sum.over, sum.wrongWay);
   if (!only.empty()) return 0;
   // Machine-readable, for tools/ci/check_metrics.py.
   std::printf("METRIC journey.drives %d\n", sum.drives);
@@ -842,6 +902,12 @@ int main(int argc, char** argv) {
   require(pct(sum.lag, 0.95) <= 8.0, "a new route within 8 s (95%)");
   require(pct(sum.lag, 0.99) <= 15.0, "a new route within 15 s (99%)");
   require(sum.spoken >= 0.997 * sum.turns, "99.7% of turns spoken, whatever goes wrong");
+  require(sum.wrongWay == 0, "no false warning of the wrong way");
+  if (hard) {
+    require(notice >= 99.0, "5 s or more between the words and the turn (99%)");
+    require(sum.over <= sum.prompts / 500, "no line begun while the one before is still being said (1 in 500)");
+    require(screen >= 99.8, "the right turn on the screen 99.8% of the time");
+  }
   require(notice >= 98.0, "4 s or more between the words and the turn (98%)");
   require(screen >= 99.5, "the right turn on the screen 99.5% of the time");
   require(sum.wrongWords <= sum.prompts / 2000, "wrong words at most 1 in 2,000");

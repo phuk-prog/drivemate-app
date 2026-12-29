@@ -195,6 +195,10 @@ class Navigator {
   int reroutes() const { return reroutes_; }
 
  private:
+  NavState step(const GpsEstimate& est);
+  // Until about when the last line is being said. What is no hurry waits for it.
+  double talkingUntilT_ = -1e9;
+  bool quiet(double t) const { return t >= talkingUntilT_ && t - lastPromptT_ >= cfg_.minPromptGapS; }
   bool plan(LatLon from, double headingDeg, std::string* error, int liveEffort = 60'000, double speedMps = 0.0, bool mayTurn = false);
   std::optional<Route> turningRound(LatLon from, const RouteOptions& o, const Route& on) const;
   void use(Route r);

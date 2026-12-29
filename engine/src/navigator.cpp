@@ -427,6 +427,12 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
 }
 
 NavState Navigator::update(const GpsEstimate& raw) {
+  NavState s = step(raw);
+  for (const std::string& line : s.say) talkingUntilT_ = std::max(talkingUntilT_, raw.t) + 0.5 + static_cast<double>(line.size()) / 14.0;
+  return s;
+}
+
+NavState Navigator::step(const GpsEstimate& raw) {
   GpsEstimate est = raw;
   NavState s;
   if (!active_ || !est.valid) return s;
@@ -555,7 +561,8 @@ NavState Navigator::update(const GpsEstimate& raw) {
   }
   // Once the GPS has been put right by a good deal, a little apparent steering is no proof (bends met early or late).
   const bool slid = std::hypot(biasE_, biasN_) >= 12.0;
-  const bool steered = (!slid && std::fabs(steeredM_) >= 0.35 * m.offsetM) || beside_ >= 45;
+  // Nor is it one where the receiver gives no direction of its own: what is worked out from its places turns whenever they wander.
+  const bool steered = (!slid && !std::isnan(raw.courseDeg) && std::fabs(steeredM_) >= 0.35 * m.offsetM) || beside_ >= (std::isnan(raw.courseDeg) ? 20 : 45);
   if (m.leftRoute && m.sameWay && m.offsetM < cfg_.besideM) {
     RoutingCore::NearRoad q;
     const bool other = steered && core_.nearestRoad(est.pos, est.headingDeg, 30.0, &q) &&
@@ -905,7 +912,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
 void Navigator::goPast(const GpsEstimate& est, NavState& s) {
   if (s.stepIndex < 0 || !s.say.empty() || est.coasting || est.speedMps < 8.0) return;
   const Step& st = guidance_.steps[static_cast<size_t>(s.stepIndex)];
-  if (st.type != Maneuver::ExitLeft || est.t - lastPromptT_ < cfg_.minPromptGapS || est.t - notBeforeT_ < 15.0) return;
+  if (st.type != Maneuver::ExitLeft || !quiet(est.t) || est.t - notBeforeT_ < 15.0) return;
   for (size_t k = 0; k < st.openings.size(); ++k) {
     const double to = st.openings[k].atM - nowM_;
     if (to < est.speedMps * 3.0) continue;
@@ -925,7 +932,7 @@ void Navigator::passes(const GpsEstimate& est, NavState& s) {
   const double v = std::max(est.speedMps, 5.0);
   if (!p.say || std::fabs(p.atM - passSaidAtM_) < 1.0 || s.toPassM > (s.road.motorway ? 1000.0 : std::clamp(v * 15.0, 150.0, 500.0)) || s.toPassM < v * 5.0) return;
   // The turn itself is about to be said, or anything was a moment ago.
-  if (est.t - lastPromptT_ < cfg_.minPromptGapS || (s.stepIndex >= 0 && s.toStepM < v * 14.0)) return;
+  if (!quiet(est.t) || (s.stepIndex >= 0 && s.toStepM < v * 14.0)) return;
   // Only the lanes that go on, not the one for the turn after: that comes with the turn.
   LaneHint any = p.stages.empty() ? p.lanes : p.stages[static_cast<size_t>(std::max(0, s.laneStage))].lanes;
   any.best.clear();
@@ -951,7 +958,8 @@ void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
       continue;
     }
     if (d > reach) return;  // the rest are further on
-    if (est.t - lastPromptT_ < cfg_.minPromptGapS) return;
+    // After the line that is being said, unless the camera is close by then.
+    if (est.t - lastPromptT_ < cfg_.minPromptGapS || (!quiet(est.t) && d > est.speedMps * 6.0)) return;
     cameraSaid_[i] = 1;
     // Others a few yards further on (one for each direction, or each side of the junction) are the same warning.
     for (size_t j = i + 1; j < cams.size() && cams[j] - cams[i] < 250.0; ++j) cameraSaid_[j] = 1;
@@ -1009,7 +1017,7 @@ void Navigator::trouble(const GpsEstimate& est, NavState& s, double alongM) {
       return o.kind == i.kind && std::fabs(o.fromM - i.fromM) < 1500.0;  // the back of a queue moves
     });
     const double v = std::max(est.speedMps, 8.0);
-    if (told || !s.say.empty() || est.t - lastPromptT_ < cfg_.minPromptGapS + 1.0) return;
+    if (told || !s.say.empty() || !quiet(est.t - 1.0)) return;
     // Too close to be any use, or a turn is coming up first.
     if (d < v * 4.0 || (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive && s.toStepM < v * 12.0)) return;
     incidentsSaid_.push_back(i);
@@ -1130,7 +1138,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   // Not while the screen shows the lanes of a junction before this one: they are said once that is behind.
   const std::string lanes = !est.coasting && d <= s.laneRangeM && s.passIndex < 0 && s.laneStage >= 0
                                 ? laneAdvice(k != s.stepIndex || st.stages.empty() ? st.lanes : st.stages[static_cast<size_t>(s.laneStage)].lanes) : "";
-  const bool gapOk = est.t - lastPromptT_ >= cfg_.minPromptGapS;
+  const bool gapOk = quiet(est.t);
   const bool unsure = st.type != Maneuver::Arrive && est.coasting && matcher_->blindS() > cfg_.blindSayS;
   // In town, once more at the corner itself, where one street follows another: "Turn left". Only when the call before it
   // has been said to its end, and that was for this turn.
@@ -1177,6 +1185,11 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
           // Heard a moment ago. In a queue that moment gets long: then it is said again before the turn.
           if (est.t - lastSpokenT_ < 10.0 && d > est.speedMps * 3.0) said = before;
           if (est.t - lastSpokenT_ < 10.0) return;
+        } else if (const size_t more = text.find(", then "); more != std::string::npos && est.t - lastSpokenT_ < 10.0) {
+          // Heard a moment ago, and now there is another turn behind it: only that one is new.
+          const std::string first = withoutNumber(text.substr(0, more));
+          if (tail.size() == first.size() && std::equal(tail.begin(), tail.end(), first.begin(), [](char a, char b) { return std::tolower((unsigned char)a) == std::tolower((unsigned char)b); }))
+            text = "Then " + text.substr(more + 7);
         }
       }
     }
@@ -1211,7 +1224,9 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   // A junction prompt waits for the gap after the last prompt, unless the junction is
   // so close that waiting would leave too little time to say it.
   const bool urgent = d <= v * 2.0 && est.t - lastPromptT_ >= 1.5;
-  if (!(said & kAct) && d <= act && (gapOk || urgent)) {  // avoid a late lane change on a very short approach
+  // The line before it is said to its end first, as long as this one can still be said in time.
+  const bool lastCall = est.t - lastPromptT_ >= cfg_.minPromptGapS && d <= v * (sayS + 1.0);
+  if (!(said & kAct) && d <= act && (gapOk || urgent || lastCall)) {  // avoid a late lane change on a very short approach
     std::string action = spoken(k, true, v);
     // A lower limit near this junction is said with it (once), not in a separate prompt on top of it: so look a little
     // further than for one alone, as this line takes some seconds to say.
