@@ -86,6 +86,8 @@ fun DashcamCard(v: Settings.Values, onChange: ((Settings.Values) -> Settings.Val
             Text("Space it may use", color = c.text, fontSize = 16.sp)
             Choice(SIZES.map { it to "$it GB, about ${it * 1000 / 60 / 5 * 5} minutes" }, v.dashcamGb) { g -> onChange { it.copy(dashcamGb = g) } }
             Text("Videos you keep count too. When it is full the oldest video is overwritten, never one you kept.", color = c.textMuted, fontSize = 15.sp)
+            Switched("Keep video after a hard knock", v.dashcamKnock) { on -> onChange { it.copy(dashcamKnock = on) } }
+            Text("Keeps about the last two minutes by itself. Nobody is called or told.", color = c.textMuted, fontSize = 15.sp)
             Switched("Record sound as well", v.dashcamSound) { on -> if (on) onSound() else onChange { it.copy(dashcamSound = false) } }
             Text("Everyone in the car will be heard. Voice commands may not work while it records sound.", color = c.textMuted, fontSize = 15.sp)
         } else Text("Off. Films the road in a loop, on this phone only, so you can keep the last minutes if something happens.", color = c.textMuted, fontSize = 15.sp)

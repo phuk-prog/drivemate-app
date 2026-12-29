@@ -140,6 +140,12 @@ class Settings(context: Context) {
         val fuelPrices: Boolean = true,
         /** Reminds of crossings and zones that have to be paid afterwards. */
         val payReminders: Boolean = true,
+        /** Keeps how each drive went, in figures and without places. */
+        val drivingRecord: Boolean = false,
+        /** Says when the road runs into a low sun. */
+        val sunWarnings: Boolean = true,
+        /** A hard knock keeps the dashcam's last minutes. */
+        val dashcamKnock: Boolean = true,
         /** Weather warnings for the route: online, so only when asked for. */
         val weather: Boolean = false,
         /** Crashes and closures in London from TfL: online, so only when asked for. */
@@ -194,6 +200,7 @@ class Settings(context: Context) {
             layers = MapLayers(prefs.getBoolean("layerTraffic", true), prefs.getBoolean("layerBuildings", true), prefs.getBoolean("layerHills", true), prefs.getBoolean("layerCameras", true), prefs.getBoolean("layerSatellite", false), prefs.getBoolean("layerDiffers", true), prefs.getBoolean("layerImmersive", true),
                 prefs.getBoolean("layerStreets", true), prefs.getBoolean("layerPlaces", true), prefs.getBoolean("layerLimits", true)),
             fuelPrices = prefs.getBoolean("fuelPrices", true), payReminders = prefs.getBoolean("payReminders", true),
+            drivingRecord = prefs.getBoolean("drivingRecord", false), sunWarnings = prefs.getBoolean("sunWarnings", true), dashcamKnock = prefs.getBoolean("dashcamKnock", true),
             rerouting = runCatching { Rerouting.valueOf(prefs.getString("rerouting", "Ask")!!) }.getOrDefault(Rerouting.Ask),
             quiet = Alert.entries.filter { it.name in prefs.getStringSet("quietAlerts", emptySet()).orEmpty() }.toSet(), speaker = prefs.getString("speaker", "").orEmpty(),
             showSpeed = prefs.getBoolean("showSpeed", true), showLimit = prefs.getBoolean("showLimit", true),
@@ -300,6 +307,7 @@ class Settings(context: Context) {
             .putBoolean("layerHills", v.layers.hills).putBoolean("layerCameras", v.layers.cameras).putBoolean("layerSatellite", v.layers.satellite).putBoolean("layerDiffers", v.layers.differs).putBoolean("layerImmersive", v.layers.immersive)
             .putBoolean("layerStreets", v.layers.streets).putBoolean("layerPlaces", v.layers.places).putBoolean("layerLimits", v.layers.limits)
             .putBoolean("fuelPrices", v.fuelPrices).putBoolean("payReminders", v.payReminders)
+            .putBoolean("drivingRecord", v.drivingRecord).putBoolean("sunWarnings", v.sunWarnings).putBoolean("dashcamKnock", v.dashcamKnock)
             .putString("screenStyle", v.screenStyle.name).putBoolean("keepTrips", v.keepTrips).putString("rerouting", v.rerouting.name).putStringSet("quietAlerts", v.quiet.map { it.name }.toSet()).putString("speaker", v.speaker)
             .putBoolean("showSpeed", v.showSpeed).putBoolean("showLimit", v.showLimit).putString("mapView", v.mapView.name)
             .putInt("fasterFromMin", v.fasterFromMin).putBoolean("wifiOnly", v.wifiOnly).putString("favourites", JSONArray(v.favourites.map { it.toJson() }).toString())

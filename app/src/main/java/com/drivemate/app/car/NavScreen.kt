@@ -126,6 +126,8 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         runCatching { cards.showAlert(Alert.Builder(ALERT, CarText.create(w.trouble.ifEmpty { what }), 10_000).setSubtitle(CarText.create(w.text)).build()) }
     }
 
+    private fun fuel(): Action = Action.Builder().setTitle(if (app.choices().vehicle.kind == com.drivemate.app.data.VehicleKind.Electric) "Charge" else "Fuel").setOnClickListener { screenManager.push(CarFuelScreen(carContext)) }.build()
+
     override fun onGetTemplate(): Template {
         val strip = ActionStrip.Builder()
         val drive = app.routing.drive.value
@@ -136,6 +138,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             strip.addAction(
                 Action.Builder().setTitle("Places").setOnClickListener { screenManager.push(CarPlacesScreen(carContext)) }.build(),
             )
+            strip.addAction(fuel())
             // The road's limit and its cameras, with nowhere to go to.
             strip.addAction(
                 if (app.free.value == null) Action.Builder().setTitle("Just drive").setOnClickListener { app.startFreeDrive() }.build()
@@ -145,6 +148,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             if (drive.ui.value.faster != null) strip.addAction(Action.Builder().setTitle("Faster way").setOnClickListener { app.scope.launch { drive.off { takeFaster() } } }.build())
             val on = app.settings.values.value.voice
             strip.addAction(Action.Builder().setTitle(if (on) "Mute" else "Sound on").setOnClickListener { app.settings.update { it.copy(voice = !on) } }.build())
+            strip.addAction(fuel())
             strip.addAction(Action.Builder().setTitle("End").setOnClickListener { app.endDrive() }.build())
         }
         val b = NavigationTemplate.Builder()

@@ -74,7 +74,7 @@ class CarPreviewScreen(car: CarContext) : Screen(car) {
             val secs = o.secondsWith(live)
             fun timed(rest: String) = SpannableString("  · $rest").apply { setSpan(DurationSpan.create(secs.toLong()), 0, 1, Spanned.SPAN_INCLUSIVE_EXCLUSIVE) }
             val row = Row.Builder().setTitle(timed("arrive ${arrivalText(secs)}"))
-            row.addText(distanceText(o.metres) + if (o.via.isNotEmpty()) " · via ${o.via.joinToString(", ")}" else "")
+            row.addText(distanceText(o.metres) + (app.fuelPounds(o)?.let { " · fuel about ${com.drivemate.app.data.JourneyCost.pounds(it)}" } ?: "") + if (o.via.isNotEmpty()) " · via ${o.via.joinToString(", ")}" else "")
             row.addText(if (o.firstAction.isNotEmpty()) "At the start · ${o.firstAction}" else reason(o, plan.options) + if (delay >= 60) " · traffic +${(delay / 60).toInt()} min" else "")
             if (o.closed) row.setTitle(timed("road closed on this way"))
             list.addItem(row.build())

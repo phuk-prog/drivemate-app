@@ -88,6 +88,13 @@ class FuelPrices(folder: File, private val now: () -> Long = System::currentTime
         return best
     }
 
+    /** What this fuel usually costs round about: the middle price within some ten miles. Null: too few are known. */
+    fun usual(lat: Double, lon: Double, fuel: Vehicle.Fuel): Double? {
+        val p = prices?.takeIf { now() - it.madeMs < OLD_MS } ?: return null
+        val all = p.stations.filter { kotlin.math.abs(it.lat - lat) < 0.15 && kotlin.math.abs(it.lon - lon) < 0.25 }.mapNotNull { it.of(fuel) }.sorted()
+        return if (all.size < 3) null else all[all.size / 2]
+    }
+
     /** Pence a litre at a place of the map, for this fuel. */
     fun pence(lat: Double, lon: Double, fuel: Vehicle.Fuel): Double? = at(lat, lon)?.of(fuel)
 

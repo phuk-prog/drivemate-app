@@ -266,10 +266,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
             // Home: how long to Home, Work and the last places from here. Worked out again after two minutes or 300 m.
+            // Where the driver usually goes about now: looked at again when Home comes back and every ten minutes.
+            val pastDrives by app.book.all.collectAsState()
+            val usual by androidx.compose.runtime.produceState<SavedPlace?>(null, pastDrives.past, screen == Screen.Home, v.keepTrips) {
+                while (true) {
+                    value = if (v.keepTrips) com.drivemate.app.data.UsualDrive.now(pastDrives.past) else null
+                    kotlinx.coroutines.delay(10 * 60_000)
+                }
+            }
             var times by remember { mutableStateOf<Map<SavedPlace, com.drivemate.app.ui.TripTime>>(emptyMap()) }
-            LaunchedEffect(dataReady, screen, drive == null, v.home, v.work, v.recents, v.favourites, v.avoid) {
+            LaunchedEffect(dataReady, screen, drive == null, usual, v.home, v.work, v.recents, v.favourites, v.avoid) {
                 if (!dataReady || screen != Screen.Home || drive != null) return@LaunchedEffect
-                val places = (listOfNotNull(v.home, v.work) + v.favourites.take(4) + v.recents.take(4)).distinct()
+                val places = (listOfNotNull(usual, v.home, v.work) + v.favourites.take(4) + v.recents.take(4)).distinct()
                 var atLat = 0.0
                 var atLon = 0.0
                 var atMs = 0L
@@ -432,6 +440,7 @@ class MainActivity : ComponentActivity() {
             }
             // Back in the app with a drive that has no destination still going on.
             LaunchedEffect(free, screen) { if (free != null && screen == Screen.Home) screen = Screen.Free else if (free == null && screen == Screen.Free) goHome() }
+            var forgotten by remember { mutableStateOf(0) }
             // Fuel, parking and the like on Home's map.
             val round = remember { com.drivemate.app.map.PlacesRound(app.phoneMap, routing::nearby, app::fuelPence) }
             val placesOn = screen == Screen.Home && drive == null && free == null && v.layers.places && routing.searchData.installed()
@@ -659,7 +668,7 @@ class MainActivity : ComponentActivity() {
                         onForgetCar = { settings.update { it.copy(parked = null, walkTo = null, carsLeft = it.carsLeft.filterValues { p -> p.place.lat != it.parked?.lat || p.place.lon != it.parked?.lon }) } },
                         parkedNote = v.pin?.takeIf { it.atMs == v.parkedMs }?.let(::pinWords).orEmpty(),
                         onJustDrive = if (!dataReady || !allowed) null else app::startFreeDrive,
-                        onTrips = { screen = Screen.Trips }, onLayers = { layers = true },
+                        usual = usual, onTrips = { screen = Screen.Trips }, onLayers = { layers = true },
                         onRecentre = { app.phoneMap.recentre(); homeZoom = 15.8 },
                         onZoom = { d -> app.phoneMap.recentre(); homeZoom = (homeZoom + d).coerceIn(11.0, 18.5) },
                         onAllowLocation = {
@@ -732,6 +741,8 @@ class MainActivity : ComponentActivity() {
                         onShare = { r -> sendRoute(r) }, onGpx = { r -> sendGpx(r) }, onImport = { pickGpx.launch(arrayOf("*/*")) },
                         keepPast = v.keepTrips, onKeepPast = { on -> settings.update { it.copy(keepTrips = on) } }, onForgetPast = { app.book.forgetPast() },
                         onGo = { preview(it) }, onBack = { goHome() },
+                        record = remember(v.drivingRecord, forgotten) { com.drivemate.app.data.DrivingRecord.lines(app.record.read()) }, keepRecord = v.drivingRecord,
+                        onKeepRecord = { on -> settings.update { it.copy(drivingRecord = on) } }, onForgetRecord = { app.record.clear(); forgotten++ },
                     )
                     Screen.Replay -> com.drivemate.app.diagnostics.ReplayScreen(
                         java.io.File(filesDir, com.drivemate.app.location.TraceRecorder.DIR),
@@ -811,6 +822,16 @@ class MainActivity : ComponentActivity() {
                             charging = p?.takeIf { v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric && v.ev.set }?.let { now ->
                                 com.drivemate.app.ui.ChargeWays(plan = { routing.chargePlan(now, v.ev) }, use = { c -> charge = c; stops = c.places; wanted?.let { plan(it, now.wayIn) } },
                                     used = charge?.takeIf { c -> c.stops.isNotEmpty() && c.places == now.stops })
+                            },
+                            costOf = app::costWords, fuelOf = app::fuelPounds,
+                            detail = mapPacks.ui.collectAsState().value.let { packs ->
+                                val way = p?.plan?.options?.getOrNull(p.selected)
+                                remember(way, packs.status, packs.packs) { way?.let { mapPacks.missing(it.points) }.orEmpty() }.takeIf { it.isNotEmpty() && !v.offlineOnly }?.let { l ->
+                                    "No detailed map yet for ${l.take(3).joinToString(", ") { it.name }}${if (l.size > 3) " and ${l.size - 3} more" else ""} (${l.sumOf { it.bytes } / 1_000_000} MB). The way is right without it, but streets and buildings are missing." to {
+                                        l.forEach { mapPacks.download(it, false) }
+                                        if (routing.core.onWifi()) "Fetching them now" else "They need Wi-Fi: get them in Settings, under Offline Maps & System"
+                                    }
+                                }
                             },
                             range = v.ev.takeIf { v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric && it.set },
                             preview = p ?: RoutingController.Preview(wanted ?: SavedPlace("Places near you", "", 0.0, 0.0), planning = false, error = startError),
@@ -896,6 +917,7 @@ class MainActivity : ComponentActivity() {
                                     app.book.all.collectAsState().value.let { b -> kept("Where you drove", if (b.past.isEmpty()) "None" else "${b.past.size} drives", app.book::forgetPast) },
                                     kept("Where cars were left", "${maxOf(v.carsLeft.size, if (v.parked != null) 1 else 0)}", { settings.update { it.copy(parked = null, walkTo = null, carsLeft = emptyMap()) } }),
                                     kept("Where you stopped at places", "${v.stoppedAt.size}", { settings.update { it.copy(stoppedAt = emptyList()) } }),
+                                    kept("How you drive", remember(changed) { "${app.record.read().size} drives, no places" }, app.record::clear),
                                     kept("Crossings and zones to pay for", remember(changed) { "${PayLater.count(app)}" }, { PayLater.forget(app) }),
                                     kept("Hazards others sent you", "${app.friends.all.collectAsState().value.size}", app.friends::clear),
                                     kept("Recorded drives", if (drives.isEmpty()) "None" else "${drives.size} files, ${maxOf(1, drives.sumOf { it.length() } / 1_000_000)} MB. They hold where you were", if (app.routing.drive.value != null) null else ({ drives.forEach { it.delete() } })),

@@ -379,6 +379,10 @@ fun SettingsScreen(
                             Toggle("Remind me to take a break", v.breakReminder) { on -> onChange { it.copy(breakReminder = on) } }
                             Text("After two hours of driving, as the Highway Code says: stop for 15 minutes. A stop of 15 minutes starts the time again.", color = c.textMuted, fontSize = 15.sp)
                         }
+                        Section("Warn me of a low sun", untitled = true) {
+                            Toggle("Warn me of a low sun", v.sunWarnings) { on -> onChange { it.copy(sunWarnings = on) } }
+                            Text("When your route runs into it for a mile or more. Worked out on this phone; clouds and hills are not known.", color = c.textMuted, fontSize = 15.sp)
+                        }
                         Section("Remind me to pay", untitled = true) {
                             Toggle("Remind me to pay", v.payReminders) { on -> onChange { it.copy(payReminders = on) } }
                             Text("After a drive with a route through a crossing or zone that you pay for later, such as Dartford, the Mersey Gateway, the Tyne Tunnels, London or a clean air zone. And again on the last day. DriveMate cannot see whether you have paid.", color = c.textMuted, fontSize = 14.sp)
@@ -799,7 +803,7 @@ internal fun shareFile(context: Context, file: File, mime: String, title: String
 @Composable
 internal fun VehicleSection(v: com.drivemate.app.data.Vehicle, onChange: (com.drivemate.app.data.Vehicle) -> Unit) = Section("Your vehicle", Glyph.Car, Brand.Sapphire) {
     val c = LocalDmColors.current
-    Choice(com.drivemate.app.data.VehicleKind.entries.map { it to it.label }, v.kind) { k -> if (k != v.kind) onChange(com.drivemate.app.data.Vehicle(k, clean = v.clean, avoidZones = v.avoidZones, fuel = v.fuel)) }
+    Choice(com.drivemate.app.data.VehicleKind.entries.map { it to it.label }, v.kind) { k -> if (k != v.kind) onChange(com.drivemate.app.data.Vehicle(k, clean = v.clean, avoidZones = v.avoidZones, fuel = v.fuel, mpg = v.mpg)) }
     if (v.kind.sized) {
         val text = com.drivemate.app.data.Vehicle.Companion
         Size("Height", text.metresText(v.heightM), { onChange(v.copy(heightM = step(v.heightM, -0.05, 1.5, 5.5))) }) { onChange(v.copy(heightM = step(v.heightM, 0.05, 1.5, 5.5))) }
@@ -814,6 +818,8 @@ internal fun VehicleSection(v: com.drivemate.app.data.Vehicle, onChange: (com.dr
     if (v.kind != com.drivemate.app.data.VehicleKind.Electric) {
         Text("Runs on", color = c.text, fontSize = 16.sp)
         Choice(com.drivemate.app.data.Vehicle.Fuel.entries.map { it to it.label }, v.fuel) { f -> onChange(v.copy(fuel = f)) }
+        Size("Miles to the gallon", if (v.mpg == 0) "Not given" else "${v.mpg} mpg", { onChange(v.copy(mpg = if (v.mpg <= 10) 0 else v.mpg - 1)) }) { onChange(v.copy(mpg = if (v.mpg == 0) 40 else minOf(120, v.mpg + 1))) }
+        Text("With this, a route shows about what its fuel costs. Use what you really get.", color = c.textMuted, fontSize = 15.sp)
         Toggle("Meets the clean air standard", v.clean) { on -> onChange(v.copy(clean = on)) }
         Text(when (v.fuel) {
             com.drivemate.app.data.Vehicle.Fuel.Petrol -> "Most petrol from 2006 does. Check yours on GOV.UK."

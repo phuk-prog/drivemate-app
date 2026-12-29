@@ -29,18 +29,20 @@ data class Vehicle(
     /** The most on one axle, in tonnes; 0: not given, and worked out from the weight. */
     val axleT: Double = 0.0,
     val fuel: Fuel = Fuel.Petrol,
+    /** Miles to the gallon, as the driver finds it; 0: not given, and no journey is priced. */
+    val mpg: Int = 0,
 ) {
     enum class Fuel(val label: String) { Petrol("Petrol"), Diesel("Diesel"), Hybrid("Hybrid") }
 
     val isClean: Boolean get() = clean || kind == VehicleKind.Electric
 
-    fun toJson(): JSONObject = JSONObject().put("kind", kind.name).put("h", heightM).put("w", widthM).put("l", lengthM).put("t", weightT).put("clean", clean).put("avoid", avoidZones).put("axle", axleT).put("fuel", fuel.name)
+    fun toJson(): JSONObject = JSONObject().put("kind", kind.name).put("h", heightM).put("w", widthM).put("l", lengthM).put("t", weightT).put("clean", clean).put("avoid", avoidZones).put("axle", axleT).put("fuel", fuel.name).put("mpg", mpg)
 
     companion object {
         fun fromJson(o: JSONObject): Vehicle {
             val k = VehicleKind.valueOf(o.getString("kind"))
             return Vehicle(k, o.optDouble("h", k.heightM), o.optDouble("w", k.widthM), o.optDouble("l", k.lengthM), o.optDouble("t", k.weightT), o.optBoolean("clean", true), o.optBoolean("avoid"), o.optDouble("axle", 0.0),
-                runCatching { Fuel.valueOf(o.getString("fuel")) }.getOrDefault(Fuel.Petrol))
+                runCatching { Fuel.valueOf(o.getString("fuel")) }.getOrDefault(Fuel.Petrol), o.optInt("mpg"))
         }
 
         /** As on British signs, both ways: 4.5 m (14'9"). The inches are rounded down, as on a sign. */

@@ -36,7 +36,9 @@ class VoiceControl(private val app: DriveMateApp, private val scope: CoroutineSc
 
     internal fun heard(said: List<String>) {
         // The recogniser's guesses must agree about what is asked for.
-        val c = said.mapNotNull(Commands::parse).distinct().singleOrNull()
+        // Of a name each guess is a little different: then the first, which it is surest of, and the driver is asked anyway.
+        val meant = said.mapNotNull(Commands::parse).distinct()
+        val c = meant.singleOrNull() ?: meant.firstOrNull()?.takeIf { f -> (f is Command.GoTo && meant.all { it is Command.GoTo }) || (f is Command.StopAt && meant.all { it is Command.StopAt }) }
         val yes = pending.takeIf { android.os.SystemClock.elapsedRealtime() < pendingUntil }
         pending = null
         if (yes != null && c == Command.Yes) { scope.launch { yes() }; return }
@@ -53,6 +55,12 @@ class VoiceControl(private val app: DriveMateApp, private val scope: CoroutineSc
             Command.EndDrive -> ask("Shall I end the drive?") { asks.emit(Ask.End) }
             Command.GoHome -> go("home", app.settings.values.value.home)
             Command.GoToWork -> go("to work", app.settings.values.value.work)
+            Command.FindCheapFuel -> cheapFuel()
+            Command.FindFood -> find(NearbyKind.Food, "food")
+            Command.NextServices -> services()
+            Command.WhatLimit -> say(app.routing.drive.value?.ui?.value?.state?.speedLimitMph?.takeIf { it > 0 }?.let { "$it miles an hour, by the map" } ?: "The map does not know the limit here")
+            is Command.GoTo -> named(c.name, false)
+            is Command.StopAt -> named(c.name, true)
             Command.FindFuel -> find(NearbyKind.Fuel, "petrol")
             Command.FindParking -> find(NearbyKind.Parking, "parking")
             Command.FindCharging -> find(NearbyKind.Charging, "charging")
@@ -92,6 +100,53 @@ class VoiceControl(private val app: DriveMateApp, private val scope: CoroutineSc
             ask("${best.name.ifBlank { what }}, ${spokenDistance(best.distanceM)} from here. Shall I stop there?") {
                 val error = app.routing.drive.value?.addStop(SavedPlace(best.name, best.area, best.lat, best.lon))
                 say(if (error == null) "Added" else "There is no way there")
+            }
+        }
+    }
+
+    /** Somewhere by its name: the likeliest one, said back with its town, and only then gone to. */
+    private fun named(name: String, stop: Boolean) {
+        val s = app.routing.drive.value?.ui?.value?.state ?: return say("Waiting for your position")
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { app.routing.search(name, s.snappedLat, s.snappedLon, app.settings.values.value.addresses) }.getOrDefault(emptyList()) }.firstOrNull()
+                ?: return@launch say("I cannot find $name on the map")
+            val p = SavedPlace(r.name, r.area, r.lat, r.lon)
+            val where = r.name + (if (r.area.isBlank()) "" else ", ${r.area.substringAfter(" \u00B7 ")}") + if (r.distanceM > 0) ", ${spokenDistance(r.distanceM)} from here" else ""
+            if (stop) ask("$where. Shall I stop there?") { stopAt(p) } else ask("$where. Shall I take you there instead?") { asks.emit(Ask.GoTo(p)) }
+        }
+    }
+
+    private suspend fun stopAt(p: SavedPlace) {
+        val d = app.routing.drive.value ?: return
+        say(if (d.off { addStop(p) } == null) "Added" else "There is no way there")
+    }
+
+    private suspend fun along(kind: NearbyKind, price: ((Double, Double) -> Double?)? = null): List<com.drivemate.app.routing.RoutingController.OnTheWay> {
+        val d = app.routing.drive.value ?: return emptyList()
+        val e = d.place ?: return emptyList()
+        val u = d.ui.value
+        return app.routing.onTheWay(kind.offlineKinds, d.routePoints(), d.alongM(), doubleArrayOf(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN), doubleArrayOf(u.toLat, u.toLon), d.stops(), d.avoid, price = price)
+    }
+
+    /** The cheapest on the way that does not cost ten minutes to get to. */
+    private fun cheapFuel() {
+        say("One moment") // each is a route of its own to work out
+        scope.launch {
+            val all = along(NearbyKind.Fuel, app::fuelPence).filter { it.extraS < 600 }
+            val best = all.mapNotNull { w -> app.fuelPence(w.place.lat, w.place.lon)?.let { w to it } }.minByOrNull { it.second }
+                ?: return@launch say("I know no fuel prices on this way")
+            val (w, pence) = best
+            ask("${w.place.name.ifBlank { "Petrol station" }}, ${spokenDistance(w.aheadM)} on, at ${"%.1f".format(java.util.Locale.UK, pence)} pence. Shall I stop there?") { stopAt(SavedPlace(w.place.name, w.place.area, w.place.lat, w.place.lon)) }
+        }
+    }
+
+    private fun services() {
+        say("One moment")
+        scope.launch {
+            val all = along(NearbyKind.Rest)
+            val w = all.firstOrNull() ?: return@launch say("There are no services on this way that the map knows of")
+            ask("${w.place.name.ifBlank { "Services" }} in ${spokenDistance(w.aheadM)}" + (all.getOrNull(1)?.let { ", then ${it.place.name.ifBlank { "the next" }} in ${spokenDistance(it.aheadM)}" } ?: "") + ". Shall I stop at the first?") {
+                stopAt(SavedPlace(w.place.name, w.place.area, w.place.lat, w.place.lon))
             }
         }
     }

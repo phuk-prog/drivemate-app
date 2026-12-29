@@ -22,6 +22,7 @@ import com.drivemate.app.routing.RoutingController
 import com.drivemate.app.routing.TripKeeper
 import com.drivemate.app.voice.Voice
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +111,8 @@ class DriveMateApp : Application() {
         dashcam = com.drivemate.app.dashcam.Dashcam(this, scope,
             choice = { settings.values.value.let { com.drivemate.app.dashcam.Dashcam.Choice(it.dashcam, it.dashcamGb, it.dashcamSound) } },
             driving = { routing.drive.value.let { it != null && it.ui.value.state?.arrived != true } }, onScreen = { onScreen.value })
+        val knock = com.drivemate.app.dashcam.Knock(getSystemService(android.hardware.SensorManager::class.java)) { dashcam.keep() }
+        scope.launch { dashcam.state.map { it.filming }.distinctUntilChanged().collect { knock.watch(it && settings.values.value.dashcamKnock) } }
         trips = TripKeeper(this)
         texts = com.drivemate.app.routing.TripTexts(this)
         friends = com.drivemate.app.routing.SharedHazards(this)
@@ -234,6 +237,8 @@ class DriveMateApp : Application() {
                 gps.watchSignals(d != null)
                 if (d != null && settings.values.value.recordDrives) driveLog.start() else driveLog.stop()
                 if (d != null) lastMinutes.start() else lastMinutes.stop()
+                tally?.done(System.currentTimeMillis())?.let { t -> scope.launch(Dispatchers.IO) { record.add(t) } }
+                tally = if (d != null && !test.on && settings.values.value.drivingRecord) com.drivemate.app.data.DrivingRecord.Tally() else null
                 trafficJob?.cancel()
                 noticeJob?.cancel()
                 testJob?.cancel()
@@ -285,6 +290,7 @@ class DriveMateApp : Application() {
         if (d != null) {
             d.estimate(e, System.currentTimeMillis())
             if (routing.drive.value !== d) return // it has ended meanwhile
+            tally?.add(e.tSeconds, e.speedMps, d.ui.value.overLimit, !e.coasting)
             val phone = com.drivemate.app.diagnostics.DriveLog.Phone(
                 com.drivemate.app.map.FrameStats.fps, com.drivemate.app.map.FrameStats.worstMs, com.drivemate.app.map.Heat.level, battery(),
                 com.drivemate.app.map.FrameStats.answerMs, if (driveLog.on) com.drivemate.app.map.Tidying.count() else null, phoneMap.cameraMode.name)
@@ -588,6 +594,13 @@ class DriveMateApp : Application() {
     /** What fuel costs, for the whole UK at once. */
     val fuel by lazy { com.drivemate.app.online.FuelPrices(filesDir) }
 
+    /** About what a way costs in fuel, in pounds, and in words with its charges. Null until the driver has given the miles to the gallon. */
+    fun fuelPounds(o: com.drivemate.app.engine.Planner.Option): Double? = usualPence(o)?.let { com.drivemate.app.data.JourneyCost.fuel(o.metres, choices().vehicle.mpg, it) }
+    fun costWords(o: com.drivemate.app.engine.Planner.Option): String? = usualPence(o)?.let { com.drivemate.app.data.JourneyCost.words(o, choices().vehicle.mpg, it) }
+    private fun usualPence(o: com.drivemate.app.engine.Planner.Option): Double? = choices().let { v ->
+        if (v.vehicle.mpg <= 0 || !v.fuelPrices || v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric || o.points.size < 2) null else fuel.usual(o.points[0], o.points[1], v.vehicle.fuel)
+    }
+
     /** The price of the driver's fuel at a place of the map, or null: electric cars need none. */
     fun fuelPence(lat: Double, lon: Double): Double? = settings.values.value.let { v ->
         if (!v.fuelPrices || v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric) null else fuel.pence(lat, lon, v.vehicle.fuel)
@@ -599,6 +612,9 @@ class DriveMateApp : Application() {
     val contacts by lazy { com.drivemate.app.data.Contacts(this) }
     val book by lazy { com.drivemate.app.data.TripBook(this) }
     val arrivals by lazy { com.drivemate.app.data.ArrivalLog(this) }
+
+    val record by lazy { com.drivemate.app.data.DrivingRecord(File(filesDir, "driving.jsonl")) }
+    private var tally: com.drivemate.app.data.DrivingRecord.Tally? = null
 
     private var weatherJob: Job? = null
     @Volatile private var movedAt = 0L

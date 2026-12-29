@@ -140,6 +140,20 @@ class MapPacks(private val context: Context, private val scope: CoroutineScope, 
         onChanged()
     }
 
+    /** The detailed maps that a way (lat, lon, ...) goes through and the phone lacks: of those that overlap the smallest, the first met first. */
+    fun missing(way: DoubleArray): List<Pack> {
+        val now = _ui.value
+        val n = way.size / 2
+        if (n < 2 || now.packs.isEmpty()) return emptyList()
+        val out = LinkedHashSet<Pack>()
+        for (i in 0 until n step maxOf(1, n / 300)) {
+            val here = now.packs.filter { it.contains(way[2 * i], way[2 * i + 1]) }
+            if (here.isEmpty() || here.any { now.status[it.id] == Status.OnPhone || it in out }) continue
+            out += here.minBy { (it.east - it.west) * (it.north - it.south) }
+        }
+        return out.toList()
+    }
+
     private fun setPacks(packs: List<Pack>) {
         val status = packs.associate { p ->
             p.id to (_ui.value.status[p.id]?.takeIf { it is Status.Downloading || it is Status.Checking }

@@ -165,6 +165,12 @@ fun PreviewScreen(
     /** For an electric car that has to charge on the way. */
     charging: ChargeWays? = null,
     keeping: TripKeeping? = null,
+    /** About what a way costs, in words; null: not known. */
+    costOf: (Planner.Option) -> String? = { null },
+    /** The fuel of a way in pounds, to set one against another; null: not known. */
+    fuelOf: (Planner.Option) -> Double? = { null },
+    /** Detailed maps that this way needs and the phone lacks: what to say, and fetching them, which says what came of it. */
+    detail: Pair<String, () -> String>? = null,
 ) {
     val c = LocalDmColors.current
     var top by remember { mutableStateOf(Rect.Zero) }
@@ -214,7 +220,7 @@ fun PreviewScreen(
                     preview.planning -> Text("Planning routes…", color = c.text, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
                     plan == null -> Text(preview.error ?: "No route", color = c.alarm, fontSize = 17.sp, modifier = Modifier.padding(8.dp))
                     else -> {
-                        plan.options.getOrNull(preview.selected)?.let { RouteCard(it, plan.options, preview.traffic) }
+                        plan.options.getOrNull(preview.selected)?.let { RouteCard(it, plan.options, preview.traffic, costOf(it)) }
                         if (!full) plan.options.getOrNull(preview.selected)?.firstAction?.takeIf { it.isNotBlank() }?.let {
                             Text("At the start · $it", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -230,6 +236,11 @@ fun PreviewScreen(
                                 else -> "No way that takes less fuel was found. This is the quickest."
                             }, color = c.textMuted, fontSize = 14.sp)
                         startError?.let { Text(it, color = c.alarm, fontSize = 14.sp) }
+                        if (detail != null) {
+                            var got by remember(detail.first) { mutableStateOf("") }
+                            Text(got.ifEmpty { detail.first }, color = c.textMuted, fontSize = 15.sp)
+                            if (got.isEmpty()) TextLine(Glyph.Layers, "Get them on Wi-Fi") { got = detail.second() }
+                        }
                     }
                 }
                 if (charging != null && plan != null && (charged != null || (reach?.short == true && preview.stops.isEmpty()))) ChargeStops(charging, plan)
@@ -264,7 +275,7 @@ fun PreviewScreen(
                 if (full && plan != null) {
                     val all = plan.options.filter { it.index != preview.selected }
                     if (all.isNotEmpty()) Text("Other ways", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    for (o in all) OtherWay(o, plan.options, preview) { onSelect(o.index) }
+                    for (o in all) OtherWay(o, plan.options, preview, fuelOf(o)) { onSelect(o.index) }
                     Text("Every turn", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     steps?.let { TurnList(it) } ?: Text("Reading the route…", color = c.text, fontSize = 15.sp)
                 }
@@ -366,7 +377,7 @@ private fun Bubbles(plan: Planner, preview: RoutingController.Preview, placeOf: 
 /** What is known about the route picked. "Fastest" only when live traffic is known for them all. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, traffic: Map<Int, TrafficResult>) {
+private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, traffic: Map<Int, TrafficResult>, cost: String?) {
     val c = LocalDmColors.current
     val delayS = traffic[o.index]?.delayS
     val secs = times(all, traffic)
@@ -387,6 +398,7 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, traffic: Map
             Text(arrivalText(o.secondsWith(delayS)), color = c.text, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
         }
         Text(distanceText(o.metres) + if (o.via.isEmpty()) "" else " · via ${o.via.joinToString(", ")}", color = c.textMuted, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        cost?.let { Text(it, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         onTheRoute(o.cameras, o.humps, o.lights, o.hard)?.let { Text(it, color = c.textMuted, fontSize = 15.sp) }
         val over = o.limits.filter { !it.endsThere }
         for (l in over.take(2)) Text(l.text + " on this way", color = c.alarm, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -404,7 +416,7 @@ private fun Badge(text: String, tint: Color, ink: Color) =
     Text(text, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(tint.copy(alpha = 0.1f), CircleShape).padding(horizontal = 10.dp, vertical = 3.dp))
 
 @Composable
-private fun OtherWay(o: Planner.Option, all: List<Planner.Option>, preview: RoutingController.Preview, onClick: () -> Unit) {
+private fun OtherWay(o: Planner.Option, all: List<Planner.Option>, preview: RoutingController.Preview, fuel: Double?, onClick: () -> Unit) {
     val c = LocalDmColors.current
     val secs = times(all, preview.traffic)
     Row(
@@ -414,7 +426,7 @@ private fun OtherWay(o: Planner.Option, all: List<Planner.Option>, preview: Rout
     ) {
         Column(Modifier.weight(1f)) {
             Text(durationText(secs.getValue(o.index)) + " · " + distanceText(o.metres), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text(listOfNotNull(if (o.closed) "Road closed on this way" else reason(o, all), o.via.takeIf { it.isNotEmpty() }?.let { "via ${it.joinToString(", ")}" }, "Toll".takeIf { o.toll }, "Ferry".takeIf { o.ferry }).joinToString(" · "),
+            Text(listOfNotNull(if (o.closed) "Road closed on this way" else reason(o, all), o.via.takeIf { it.isNotEmpty() }?.let { "via ${it.joinToString(", ")}" }, "Toll".takeIf { o.toll }, "Ferry".takeIf { o.ferry }, fuel?.let { "fuel about ${com.drivemate.app.data.JourneyCost.pounds(it)}" }).joinToString(" · "),
                 color = if (o.closed) c.alarm else c.textMuted, fontSize = 14.sp)
             for (l in o.limits.filter { !it.endsThere }.take(1)) Text(l.text + " on this way", color = c.alarm, fontSize = 14.sp)
             for (x in o.charges) Text(x.text, color = if (x.banned) c.alarm else c.caution, fontSize = 14.sp)

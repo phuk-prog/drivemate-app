@@ -14,6 +14,8 @@ internal class DriveCare(private val app: DriveMateApp) {
      */
     suspend fun loop() = kotlinx.coroutines.coroutineScope {
         var askedReports = 0L
+        var sunAsked = 0L
+        var sunSaid = 0L
         // The same list for as long as nothing in it changes, so that it is laid on the route once.
         var from: Triple<Any, Any, Boolean>? = null
         var list = emptyList<com.drivemate.app.routing.SharedHazards.Hazard>()
@@ -59,6 +61,12 @@ internal class DriveCare(private val app: DriveMateApp) {
                 if (met != null) { said += same(met); tell("Take care ahead. ${com.drivemate.app.routing.SharedHazards.words(met, now)}") }
             }
             val s = d?.ui?.value?.state
+            // A low sun on the road ahead: looked for once a minute, said no more than once in forty.
+            if (d != null && s != null && s.onRoute && !s.arrived && speed > 9 && app.settings.values.value.sunWarnings && now - sunAsked > 60_000 && now - sunSaid > 40 * 60_000) {
+                sunAsked = now
+                val into = withContext(Dispatchers.Default) { com.drivemate.app.data.SunGlare.ahead(d.routePoints(), d.alongM(), now) }
+                if (into > 0 && app.routing.drive.value === d) { sunSaid = now; tell("Low sun ahead if it is clear. Have your visor ready") }
+            }
             if (d != null && s != null) {
                 if (s.arrived) app.texts.end(arrived = true)
                 else if (s.onRoute) app.texts.arrival(now + ((s.remainingS + (d.ui.value.trafficDelayS ?: 0.0)) * 1000).toLong(), now)
