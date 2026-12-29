@@ -89,7 +89,7 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
       const std::string_view ref = f.str("ref");
       const float x = static_cast<float>(f.lines[0][0].x) * scale, y = static_cast<float>(f.lines[0][0].y) * scale;
       if (ref.empty() || ref.size() > 5 || !inside(x, y)) continue;
-      TileLabel l{TileLabel::Kind::Junction, (ref[0] >= '0' && ref[0] <= '9' ? "J" : "") + std::string(ref), x, y, 0, 0, 24, 11};
+      TileLabel l{TileLabel::Kind::Junction, (ref[0] >= '0' && ref[0] <= '9' ? "J" : "") + std::string(ref), x, y, 0, 24, 11};
       l.tier = 1;
       out.push_back(std::move(l));
     }
@@ -108,13 +108,13 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
         if (!midpoint(v, &x, &y, &a, &curve, &len) || !inside(x, y)) continue;
         const std::string_view ref = f.str("ref");
         if (!ref.empty() && rank >= 5) {
-          TileLabel l{TileLabel::Kind::RoadRef, std::string(ref), x, y, a, 0, 20 + rank, 9};
+          TileLabel l{TileLabel::Kind::RoadRef, std::string(ref), x, y, a, 20 + rank, 9};
           l.tier = roadTier(kind);
           out.push_back(std::move(l));
         }
         const std::string_view n = nameOf(f);
         if (!n.empty() && len > 0.022f) {
-          TileLabel l{TileLabel::Kind::Road, std::string(n), x, y, a, 0, 10 + rank + len, rank >= 4 ? 13.0f : 15.0f};
+          TileLabel l{TileLabel::Kind::Road, std::string(n), x, y, a, 10 + rank + len, rank >= 4 ? 13.0f : 15.0f};
           l.curve = curve;
           l.tier = roadTier(kind);
           out.push_back(std::move(l));
@@ -150,7 +150,7 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
     }
     if (protomapsPlaces && tileZoom > 6) continue;
     rank += static_cast<float>(std::log10(pop + 1));
-    out.push_back(TileLabel{TileLabel::Kind::Place, std::string(n), x, y, 0, 0, rank, minZoom});
+    out.push_back(TileLabel{TileLabel::Kind::Place, std::string(n), x, y, 0, rank, minZoom});
   }
 }
 

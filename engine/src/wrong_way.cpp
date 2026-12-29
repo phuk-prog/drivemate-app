@@ -7,9 +7,9 @@
 
 namespace dm {
 
-bool WrongWay::against(const RoutingCore& core, LatLon p, double headingDeg) {
+WrongWay::Look WrongWay::look(const RoutingCore& core, LatLon p, double headingDeg) {
+  Look l;
   const double pad = 0.0005, wide = pad / std::max(0.2, std::cos(p.lat * 3.14159265358979 / 180.0));
-  double wrong = 1e9, right = 1e9;
   for (const int32_t piece : core.piecesIn(p.lat - pad, p.lon - wide, p.lat + pad, p.lon + wide)) {
     RoutingCore::SegmentInfo s;
     if (!core.segment(piece, &s)) continue;
@@ -18,32 +18,67 @@ bool WrongWay::against(const RoutingCore& core, LatLon p, double headingDeg) {
       if (d > 45.0) continue;
       const double off = bearingDiffDeg(headingDeg, bearingDeg(s.points[i - 1], s.points[i]));
       const bool forth = off <= 30.0, back = off >= 150.0;
-      // A road that crosses, or one at an angle that may be driven: the car may be turning into it.
       if (!forth && !back) {
-        if (d < 12.0) right = std::min(right, d + 8.0);
+        l.crossing |= d < 12.0;
         continue;
       }
-      if (forth ? s.along : s.back) right = std::min(right, d);
-      else if (forth ? s.back : s.along) wrong = std::min(wrong, d);
+      if (forth ? s.along : s.back) {
+        l.right = std::min(l.right, d);
+        if (s.along != s.back) l.oneWay = std::min(l.oneWay, d);
+      }
+      else if (forth ? s.back : s.along) l.wrong = std::min(l.wrong, d);
     }
   }
-  return wrong <= 7.0 && right > std::max(20.0, wrong + 14.0);
+  return l;
 }
+
+void WrongWay::forget() { sinceT_ = -1.0, wrongSum_ = rightSum_ = 0.0, looks_ = 0, alone_ = true; }
 
 bool WrongWay::update(const RoutingCore& core, const GpsEstimate& est) {
   if (est.t - lookedT_ < 0.9) return on_;
-  if (est.t - lookedT_ > 10.0) on_ = false, sinceT_ = -1.0;  // too long ago to go on from
+  if (est.t - lookedT_ > 10.0) on_ = false, forget();  // too long ago to go on from
   // Slow, or not sure where: nothing new is known. (Someone who parks or reverses is not on the wrong side of a motorway.)
-  if (!est.valid || est.coasting || est.accuracyM > 10.0 || est.speedMps < 5.0) return on_ && est.t - lookedT_ < 8.0;
+  const double heading = std::isnan(est.courseDeg) ? est.headingDeg : est.courseDeg;
+  if (est.valid && !est.coasting && est.speedMps >= 2.0 && !std::isnan(heading)) {
+    // A turn at a junction, not a bend: from here on it can be on the other side.
+    while (!headings_.empty() && est.t - headings_.front().first > 15.0) headings_.pop_front();
+    if (std::any_of(headings_.begin(), headings_.end(), [&](const auto& h) { return bearingDiffDeg(h.second, heading) > 60.0; })) {
+      proper_ = false, properLooks_ = 0, entered_ = true;
+      headings_.clear();
+    }
+    headings_.emplace_back(est.t, heading);
+  }
+  if (!est.valid || est.coasting || est.accuracyM > 10.0 || est.speedMps < 5.0 || std::isnan(heading)) return on_ && est.t - lookedT_ < 8.0;
   lookedT_ = est.t;
-  if (!against(core, est.pos, std::isnan(est.courseDeg) ? est.headingDeg : est.courseDeg)) {
-    sinceT_ = -1.0;
-    if (++clear_ >= 2) on_ = false;
+  const Look l = look(core, est.pos, heading);
+  if (l.crossing) return on_;
+
+  if (l.oneWay <= 9.0 && l.oneWay <= l.right + 1.0 && l.wrong - l.right >= 3.0) {
+    if (++properLooks_ >= 4) proper_ = true;
+  } else if (l.wrong - l.right < 0.0) {
+    properLooks_ = 0;
+  }
+  // On a road for both directions for a while: what was true before says nothing about the next one.
+  noneLooks_ = l.right <= 9.0 && l.oneWay > 25.0 ? noneLooks_ + 1 : 0;
+  if (noneLooks_ >= 8) proper_ = false;
+  if (l.wrong - l.right > 3.0 && ++otherLooks_ >= 4) entered_ = true;
+
+  if (l.wrong > 9.0 || l.right - l.wrong < 3.0) {
+    if (++clear_ >= 2) on_ = false, forget();
     return on_;
   }
   clear_ = 0;
   if (sinceT_ < 0.0) sinceT_ = est.t, since_ = est.pos;
-  if (est.t - sinceT_ >= 4.0 && distanceM(since_, est.pos) >= 50.0) on_ = true;
+  ++looks_;
+  wrongSum_ += l.wrong;
+  rightSum_ += std::min(l.right, 45.0);
+  alone_ = alone_ && l.wrong <= 7.0 && l.right > std::max(20.0, l.wrong + 14.0);
+  if (proper_) return on_;
+  const double lasted = est.t - sinceT_, gone = distanceM(since_, est.pos), wrong = wrongSum_ / looks_, right = rightSum_ / looks_;
+  if (alone_ && (entered_ || right >= 40.0) && lasted >= 4.0 && gone >= 50.0) on_ = true;
+  if (!entered_) return on_;
+  // Two carriageways: plainly nearer to the wrong one than half way between them.
+  if (lasted >= 7.0 && gone >= 100.0 && looks_ >= 5 && wrong <= 6.0 && right - wrong >= std::max(8.0, 0.45 * (right + wrong))) on_ = true;
   return on_;
 }
 

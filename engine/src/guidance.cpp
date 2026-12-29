@@ -152,6 +152,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     if (leaving == 0) return;
     for (const std::string& a : lanes.follow)
       if (!a.empty() && a != "through" && a != "none") return;  // not what a driver would call straight on
+    if (addedToLeave(c, i, lanes)) return;
     LanePass p;
     p.atM = c.d[i];
     p.point = static_cast<int>(i);
@@ -201,10 +202,8 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     LanePass& p = g.passes.back();
     const FastLanes had = fastLanesBefore(c, i);
     p.say = had.usual > after;
-    if (p.say) return;
-    // A lane opens for the exit: the lanes of the road first, then with the new one from where it is there. Up for a
-    // quarter of a mile, or since it opened.
-    if (had.openedM > 0.0) p.fromM = std::min(had.openedM, c.d[i] - 400.0);
+    // A lane that opened for the exit: nobody is in it, every lane the driver can be in goes on, and there is nothing to show.
+    if (!p.say) g.passes.pop_back();
   };
   for (size_t i = 1; i + 1 < n; ++i) {
     const size_t at = i;  // i moves on past a roundabout

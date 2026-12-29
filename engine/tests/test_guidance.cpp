@@ -900,24 +900,10 @@ TEST(guidance_staying_on_a_motorway_past_a_lane_that_leaves) {
     CHECK_EQ(g.passes[0].road, std::string("the M6"));
     CHECK_EQ(dm::laneAdvice(g.passes[0].lanes), std::string("Use the right three lanes"));
   }
-  // Three lanes, and a fourth that opens for the exit: nobody is in it. Shown from where it opens, and not said.
+  // Three lanes, and a fourth that opens for the exit: nobody is in it, and every lane there was goes on. Nothing to show or say.
   m6(1, "3", "");
-  auto g = drive(500);
-  CHECK_EQ(g.passes.size(), static_cast<size_t>(1));
-  if (!g.passes.empty()) {
-    CHECK(!g.passes[0].say);
-    CHECK_NEAR(g.passes[0].fromM, 2500, 5);
-  }
-  // It opens just before the exit: three lanes on the screen while there are three, and then four.
-  g = drive(150);
-  CHECK_EQ(g.passes.size(), static_cast<size_t>(1));
-  if (!g.passes.empty()) {
-    const auto& p = g.passes[0];
-    CHECK_NEAR(p.fromM, 2600, 5);
-    CHECK_EQ(p.stages.size(), static_cast<size_t>(2));
-    CHECK(dm::lanesAt(p.lanes, p.stages, 2800)->use == std::vector<bool>({true, true, true}));
-    CHECK(dm::lanesAt(p.lanes, p.stages, 2900)->use == rightThree);
-  }
+  CHECK(drive(500).passes.empty());
+  CHECK(drive(150).passes.empty());
   // The same place, taking the exit: the left lane of three, then the fourth.
   {
     m6(2, "4", "");
@@ -934,7 +920,7 @@ TEST(guidance_staying_on_a_motorway_past_a_lane_that_leaves) {
     }
   }
   // Open for over half a mile, people have moved into it.
-  g = drive(1200);
+  auto g = drive(1200);
   CHECK(g.passes.size() == 1 && g.passes[0].say);
   // Joined the motorway on the lane that leaves next.
   t.way(1, {{"highway", "motorway_link"}, {"oneway", "yes"}, {"lanes", "1"}});
@@ -945,6 +931,23 @@ TEST(guidance_staying_on_a_motorway_past_a_lane_that_leaves) {
   m6(2, "4", "");
   m6(3, "4", "");
   CHECK(drive(1200).passes.empty());
+}
+
+// An A road with a lane added for a side road: the two that were there go on.
+TEST(guidance_no_lanes_past_one_added_for_a_turning) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"ref", "A6"}, {"oneway", "yes"}, {"lanes", "2"}});
+  t.way(2, {{"highway", "primary"}, {"ref", "A6"}, {"oneway", "yes"}, {"lanes", "3"}, {"turn:lanes", "left|through|through"}});
+  t.way(3, {{"highway", "primary"}, {"ref", "A6"}, {"oneway", "yes"}, {"lanes", "2"}});
+  t.way(4, {{"highway", "secondary"}, {"name", "Side Road"}});
+  auto r = route({at(180, 900), at(180, 150), kC, at(0, 500)}, {1, 2, 3});
+  r.exits[2] = {{4, 270.0}};
+  r.choices[2] = 2;
+  CHECK(dm::buildGuidance(r, t, r.points.back()).passes.empty());
+  // Three lanes all the way, and then the left one leaves: whoever is in it has to move.
+  t.way(1, {{"highway", "primary"}, {"ref", "A6"}, {"oneway", "yes"}, {"lanes", "3"}});
+  const auto g = dm::buildGuidance(r, t, r.points.back());
+  CHECK(g.passes.size() == 1 && g.passes[0].say);
 }
 
 // The M40 for the M42, the M6 for the M62: a slip road with more lanes than the motorway loses, and no arrows on the map.

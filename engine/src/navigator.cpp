@@ -389,10 +389,12 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
     }
   }
   // Only what is still to come when the words are out: once it is behind, the driver would wait for the next one.
+  // "Go past this exit, then take the next one" has been said of the exit before it: once is enough.
+  const bool pastSaid = s.type == Maneuver::ExitLeft && !s.openings.empty() && std::fabs(s.openings.back().atM - wentPastAtM_) < 1.0;
   // Lights or a landmark at the turn are better than a count: there is then no other road to take it for.
   std::string text = s.atLights ? "At the lights, " + lowerFirst(own) : !s.landmark.empty() && !cfg_.brief && s.landmarkAtM > nowM_ + 2.0 * speed &&
                              s.atM - nowM_ < (s.landmark == "petrol station" || s.landmark == "church" ? 300.0 : 550.0)
-                         ? "After the " + s.landmark + ", " + lowerFirst(own) : withCount(s, own, nowM_, 2.0 * speed);
+                         ? "After the " + s.landmark + ", " + lowerFirst(own) : pastSaid ? own : withCount(s, own, nowM_, 2.0 * speed);
   if (withChain && k + 1 < static_cast<int>(guidance_.steps.size())) {
     const Step& n = guidance_.steps[k + 1];
     const double end = std::max(s.atM, s.leaveAtM);
@@ -432,7 +434,12 @@ NavState Navigator::update(const GpsEstimate& raw) {
 
   if (firstT_ < 0.0) firstT_ = lastRerouteTry_ = est.t;
   // Before all else, on the route or off it.
-  s.wrongWay = wrongWay_.update(core_, raw);
+  {
+    // Known to have slid to one side lately: then it cannot say which of two carriageways the car is on.
+    GpsEstimate seen = raw;
+    if (std::hypot(biasE_, biasN_) >= 6.0) seen.accuracyM = std::max(seen.accuracyM, 99.0);
+    s.wrongWay = wrongWay_.update(core_, seen);
+  }
   if (wrongWay_.toSay(est.t)) {
     lastAlertKind_ = Alert::WrongWay;
     s.say.push_back(lastAlert_ = WrongWay::kSaid);
@@ -898,7 +905,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
 void Navigator::goPast(const GpsEstimate& est, NavState& s) {
   if (s.stepIndex < 0 || !s.say.empty() || est.coasting || est.speedMps < 8.0) return;
   const Step& st = guidance_.steps[static_cast<size_t>(s.stepIndex)];
-  if (st.type != Maneuver::ExitLeft || est.t - lastPromptT_ < cfg_.minPromptGapS) return;
+  if (st.type != Maneuver::ExitLeft || est.t - lastPromptT_ < cfg_.minPromptGapS || est.t - notBeforeT_ < 15.0) return;
   for (size_t k = 0; k < st.openings.size(); ++k) {
     const double to = st.openings[k].atM - nowM_;
     if (to < est.speedMps * 3.0) continue;
@@ -906,7 +913,7 @@ void Navigator::goPast(const GpsEstimate& est, NavState& s) {
     if (k + 1 != st.openings.size() || to > est.speedMps * 12.0 || std::fabs(st.openings[k].atM - wentPastAtM_) < 1.0) return;
     wentPastAtM_ = st.openings[k].atM;
     s.say.push_back("Go past this exit, then take the next one" + (st.junction.empty() ? std::string() : ", junction " + st.junction));
-    lastPromptT_ = est.t;
+    lastPromptT_ = est.t + 1.0;  // three seconds of words
     return;
   }
 }
@@ -1177,6 +1184,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     const LatLon place = route_.points[static_cast<size_t>(steps[k].point)];
     if (level == kAct && text == lastSpoken_ && est.t - lastSpokenT_ < 20.0 && distanceM(place, lastSpokenPlace_) < 40.0) return;
     lastSpokenT_ = est.t;
+    if (text.find(", not the one before it") != std::string::npos) notBeforeT_ = est.t;
     lastSpokenPlace_ = place;
     s.say.push_back(text);
     lastSpoken_ = text;
@@ -1209,7 +1217,9 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     // further than for one alone, as this line takes some seconds to say.
     double lowerInM = 0.0;
     const int lower = s.speedLimitMph >= 40 ? lowerLimitAhead(guidance_, static_cast<size_t>(pieceAt(s.match.alongM)), s.match.alongM, lowerInM, 200.0 + v * 5.0) : 0;
-    if (!cfg_.brief && lower > 0 && lowerInM >= 10.0 && std::fabs(s.match.alongM + lowerInM - limitWarnedAtM_) >= 1.0) {
+    // Only with time to say it all before the turn. Without, the turn alone: the limit is on the screen, and is said by itself when it can be.
+    const bool time = 1.0 + static_cast<double>(action.size() + 40) / 14.0 <= d / std::max(1.0, v);
+    if (time && !cfg_.brief && lower > 0 && lowerInM >= 10.0 && std::fabs(s.match.alongM + lowerInM - limitWarnedAtM_) >= 1.0) {
       action += ". Speed limit " + std::to_string(lower) + " miles per hour ahead";
       limitWarnedAtM_ = s.match.alongM + lowerInM;
     }

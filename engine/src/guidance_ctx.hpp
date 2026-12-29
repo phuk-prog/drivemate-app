@@ -439,8 +439,9 @@ inline int lanesBefore(const Ctx& c, size_t until) {
   const std::string& painted = c.piece[until - 1]->get("turn:lanes");
   const std::string& wide = c.piece[until - 1]->get("lanes");
   size_t k = until - 1;
-  while (k > 0 && c.piece[k]->get("turn:lanes") == painted && c.piece[k]->get("lanes") == wide) --k;
-  if (k == 0) return 0;
+  const auto same = [&](size_t j) { return c.piece[j]->get("turn:lanes") == painted && c.piece[j]->get("lanes") == wide; };
+  while (k > 0 && same(k)) --k;
+  if (same(k)) return 0;
   return std::atoi(c.piece[k]->get("lanes").c_str());
 }
 
@@ -478,6 +479,30 @@ inline FastLanes fastLanesBefore(const Ctx& c, size_t i) {
     f.usual = std::min(f.usual, lanes);
   }
   return f;
+}
+
+// The lanes that leave have only been added for that, within half a mile, in one go or in two: everybody already on the road is in a lane that
+// goes on, and there is nothing to know. A lane that merges goes on too.
+inline bool addedToLeave(const Ctx& c, size_t i, const LaneHint& lanes) {
+  if (lanes.use.empty()) return false;
+  long on = 0, leaving = 0;
+  for (size_t k = 0; k < lanes.use.size(); ++k) {
+    if (lanes.use[k]) ++on;
+    else if (lanes.arrows[k].rfind("merge_to", 0) != 0) ++leaving;
+  }
+  if (leaving == 0) return true;
+  const size_t until = c.paintedUpTo(i).until;
+  for (size_t k = until; k-- > 0 && c.d[until] - c.d[k + 1] < 800.0;) {
+    const Tags& t = *c.piece[k];
+    // Joined here, or turned on to this road: in any lane at all.
+    if (isLink(t) || isRoundabout(t)) return false;
+    int had = laneCount(t);
+    // Of a two-way road the map has the lanes of both directions together: two of them are one each way, more could be anything.
+    if (!isOneway(t)) had = had == 2 ? 1 : 0;
+    if (had > 0 && had <= on) return true;
+    if (k > 0 && std::fabs(norm180(c.outBearing(k) - c.inBearing(k))) > 45.0) return false;
+  }
+  return false;
 }
 
 // Lanes for junction i, back along the road to where each of them begins, so that a driver on three lanes is shown three.

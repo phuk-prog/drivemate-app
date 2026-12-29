@@ -244,6 +244,7 @@ class Navigator {
   std::unique_ptr<RouteMatcher> matcher_;
   RoadTracker tracker_{core_};
   WrongWay wrongWay_;
+  double notBeforeT_ = -1e9;   // when "not the one before it" was said
   double wentPastAtM_ = -1e9;  // the last exit that was said to be the wrong one
   bool active_ = false;
   bool arrived_ = false;

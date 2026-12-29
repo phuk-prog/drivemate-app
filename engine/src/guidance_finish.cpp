@@ -171,6 +171,14 @@ void finish(const Ctx& c, Guidance& g, LatLon destination) {
     }
   }
 
+  // Told to stay on the road, or to go on ahead, past a lane that was added for others to leave by: the lanes say nothing to anybody.
+  for (Step& s : g.steps) {
+    if ((s.type != Maneuver::Continue && s.type != Maneuver::KeepLeft && s.type != Maneuver::KeepRight) || s.point < 1 || s.lanes.use.empty()) continue;
+    const Tags &in = *c.piece[static_cast<size_t>(s.point) - 1], &out = *c.piece[static_cast<size_t>(s.point)];
+    const bool same = (!refOf(in).empty() && refOf(in) == refOf(out)) || (!nameOf(in).empty() && nameOf(in) == nameOf(out));
+    if (same && !isLink(out) && addedToLeave(c, static_cast<size_t>(s.point), s.lanes)) s.lanes = {}, s.stages.clear();
+  }
+
   // Two or more lanes would do, and another turn follows soon: the ones on that side save a lane change.
   auto towards = [](const Step& s) {
     switch (s.type) {

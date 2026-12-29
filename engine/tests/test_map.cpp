@@ -555,8 +555,8 @@ TEST(label_texts_go_over_by_number) {
   CHECK_EQ(f.count(), 5);
   CHECK_EQ(id(f, 0), id(f, 2));
   CHECK_EQ(id(f, 1), id(f, 3));  // the markers follow, the most important last
-  CHECK_EQ(static_cast<int>(f.data()[3 * 7]), 14);
-  CHECK_EQ(static_cast<int>(f.data()[4 * 7]), 10);
+  CHECK_EQ(static_cast<int>(f.data()[3 * LabelFrame::kStride]), 14);
+  CHECK_EQ(static_cast<int>(f.data()[4 * LabelFrame::kStride]), 10);
   CHECK_EQ(f.text(id(f, 1)), std::string("High Street"));
   CHECK_EQ(f.text(id(f, 4)), std::string());
   const int was = id(f, 1);
