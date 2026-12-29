@@ -302,6 +302,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     fun limitsOver(at: java.time.LocalDateTime = java.time.LocalDateTime.now()): List<com.drivemate.app.data.RouteLimit> =
         RoadRules.limits(nativeRules(handle, RoadRules.minute(at), RoadRules.day(at))).filter { !it.endsThere }
 
+    /** What the rest of this route costs in zones and at tolls, and where each begins. */
+    fun charges(at: java.time.LocalDateTime = java.time.LocalDateTime.now()): List<com.drivemate.app.data.RouteCharge> =
+        RoadRules.charges(nativeRules(handle, RoadRules.minute(at), RoadRules.day(at)))
+
     /** The driver says what the limit is on the road the car is on (0: none known). In use at once; the stretch, with what was shown before. */
     fun correctLimit(mph: Int): Difference? = nativeCorrectLimit(handle, mph)?.let(::readDifference)
 

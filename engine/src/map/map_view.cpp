@@ -71,12 +71,13 @@ void main() {
 const char* kHazeFs = R"(#version 300 es
 precision mediump float;
 uniform vec4 u_color;
+uniform vec4 u_passed;  // the sky higher up
 uniform float u_half;
 in float v_y;
 out vec4 o_color;
 void main() {
   float a = 1.0 - smoothstep(0.0, u_half, v_y);
-  o_color = vec4(u_color.rgb, u_color.a * a * 0.92);
+  o_color = vec4(mix(u_passed.rgb, u_color.rgb, smoothstep(0.0, 0.7 * u_half, v_y)), u_color.a * a * 0.92);
 }
 )";
 
@@ -113,13 +114,16 @@ void main() {
 const char* kHighVs = R"(#version 300 es
 layout(location = 0) in vec2 a_pos;
 layout(location = 1) in vec2 a_up;  // metres above the ground, light
+layout(location = 2) in vec2 a_part;  // wall, roof or tree, and metres along the wall
 uniform mat4 u_matrix;
 uniform highp float u_farW;
 out mediump float v_light;
 out mediump float v_near;
+out highp vec3 v_part;  // which part, along the wall, up it
 void main() {
   gl_Position = u_matrix * vec4(a_pos, a_up.x, 1.0);
   v_light = a_up.y;
+  v_part = vec3(a_part, a_up.x);
   v_near = 1.0 - smoothstep(0.55 * u_farW, u_farW, gl_Position.w);
 }
 )";
@@ -127,10 +131,27 @@ void main() {
 const char* kHighFs = R"(#version 300 es
 precision mediump float;
 uniform vec4 u_color;
+uniform vec4 u_passed;  // roofs
+uniform vec4 u_tree;
+uniform vec4 u_glass;  // alpha: how strong the windows are, 0 for none
 in float v_light;
 in float v_near;
+in highp vec3 v_part;
 out vec4 o_color;
-void main() { o_color = vec4(min(u_color.rgb * v_light, 1.0), u_color.a * v_near); }
+void main() {
+  vec3 c = v_part.x > 1.5 ? u_tree.rgb : v_part.x > 0.5 ? u_passed.rgb : u_color.rgb;
+  // Where a pixel is the size of a window there are none: they would only flicker.
+  highp vec2 at = v_part.yz * vec2(1.0 / 2.7, 1.0 / 2.8);
+  highp float blur = max(fwidth(at.x), fwidth(at.y));
+  if (u_glass.a > 0.0 && v_part.x < 0.5 && v_part.y >= 0.0) {
+    highp vec2 f = fract(at);
+    float e = clamp(blur, 0.02, 0.5);
+    float pane = smoothstep(0.26 - e, 0.26 + e, f.x) * (1.0 - smoothstep(0.74 - e, 0.74 + e, f.x)) *
+                 smoothstep(0.34 - e, 0.34 + e, f.y) * (1.0 - smoothstep(0.78 - e, 0.78 + e, f.y));
+    c = mix(c, u_glass.rgb, pane * u_glass.a * (1.0 - smoothstep(0.18, 0.45, blur)));
+  }
+  o_color = vec4(min(c * v_light, 1.0), u_color.a * v_near);
+}
 )";
 
 // Hills: how light (up to 1) or dark (down to -1) the slope is, at each corner of the net over the ground.
@@ -204,7 +225,7 @@ GLuint compile(GLenum type, const char* src) {
 
 struct Program {
   GLuint id = 0;
-  GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1, farW = -1, dash = -1;
+  GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1, farW = -1, dash = -1, tree = -1, glass = -1;
   void build(const char* vs, const char* fs) {
     const GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
     id = glCreateProgram();
@@ -223,6 +244,8 @@ struct Program {
     progress = glGetUniformLocation(id, "u_progress");
     farW = glGetUniformLocation(id, "u_farW");
     dash = glGetUniformLocation(id, "u_dash");
+    tree = glGetUniformLocation(id, "u_tree");
+    glass = glGetUniformLocation(id, "u_glass");
   }
 };
 
@@ -598,7 +621,7 @@ struct MapView::Impl {
         }
         const double across = guess ? 40075016.7 * std::cos(Camera::latOf((dk.y + 0.5) / (1 << 14)) * kPi / 180) / (1 << 14) : 0.0;
         if (h || guess) t->high = raise(decoded, h ? h->tile(dk.x, dk.y) : std::vector<Heights::Known>{}, across);
-        if (guess) t->bridges = bridgesIn(decoded), t->middles = middlesIn(decoded);
+        if (guess) t->bridges = bridgesIn(decoded), t->middles = middlesIn(decoded), addTrees(t->high, decoded, across);
       }
       t->z = dk.z;
       t->x = dk.x;
@@ -901,6 +924,8 @@ struct MapView::Impl {
       glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(HighVertex), nullptr);
       glEnableVertexAttribArray(1);
       glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(HighVertex), reinterpret_cast<void*>(2 * sizeof(float)));
+      glEnableVertexAttribArray(2);
+      glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(HighVertex), reinterpret_cast<void*>(4 * sizeof(float)));
       glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo[2]);
       glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(t->high.idx.size() * 4), t->high.idx.data(), GL_STATIC_DRAW);
     }
@@ -1034,6 +1059,10 @@ struct MapView::Impl {
     const bool day = isDay(th);
     const Rgba c = rgb(day ? 0xCFC6B8 : 0x2B4166);
     glUniform1f(high.farW, static_cast<float>(carW + kBuildingReachM * perM));
+    const float in3d = sceneStrength();
+    setColor(high.passed, rgb(day ? 0xB98672 : 0x3A3A58));
+    setColor(high.tree, rgb(day ? 0x86AD78 : 0x21503F));
+    setColor(high.glass, rgb(day ? 0x7F93AC : 0x8E8A6C), in3d * (day ? 0.55f : 0.38f));
     std::vector<std::pair<const GlTile*, uint32_t>> near;
     std::vector<Mat4> at;
     for (const BuiltTile* t : tiles) {
@@ -1054,7 +1083,8 @@ struct MapView::Impl {
     for (const bool colour : {false, true}) {
       const GLboolean on = colour ? GL_TRUE : GL_FALSE;
       glColorMask(on, on, on, on);
-      setColor(high.color, c, strength * (day ? 0.55f : 0.60f));
+      // Firmer in the immersive view on a plain stretch: a street, not a sketch of one. The route is drawn over them all the same.
+      setColor(high.color, c, strength * ((day ? 0.55f : 0.60f) + (strength > 0.6f ? (strength - 0.6f) / 0.4f : 0.0f) * 0.25f * in3d));
       for (size_t i = 0; i < near.size(); ++i) {
         setMatrix(high.matrix, at[i]);
         glBindVertexArray(near[i].first->vao[2]);
@@ -1601,6 +1631,10 @@ struct MapView::Impl {
     const Rgba sky = routeLook(th).haze;
     glUseProgram(haze.id);
     glUniform4f(haze.color, sky.r, sky.g, sky.b, 1);
+    // Over it a sky, in the immersive view: a horizon says at once which way is on.
+    const float in3d = th == Theme::Black ? 0.0f : sceneStrength();
+    const Rgba up = rgb(isDay(th) ? 0x9CC3EA : 0x0A1330);
+    glUniform4f(haze.passed, sky.r + (up.r - sky.r) * in3d, sky.g + (up.g - sky.g) * in3d, sky.b + (up.b - sky.b) * in3d, 1);
     glUniform1f(haze.half, bottom);
     glBindVertexArray(quadVao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

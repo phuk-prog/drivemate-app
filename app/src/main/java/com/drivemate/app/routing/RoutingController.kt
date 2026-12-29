@@ -182,8 +182,13 @@ class RoutingController(
      * the real way there and on: one on the other carriageway of a motorway costs the drive to the next junction and back, and is told so
      * or left out. Both ways of each pair are worked out from the same place at the same moment. Off the main thread.
      */
-    suspend fun onTheWay(kinds: List<String>, route: DoubleArray, fromM: Double, from: DoubleArray, to: DoubleArray, stops: DoubleArray, avoid: Int, most: Int = 6): List<OnTheWay> = withContext(Dispatchers.Default) {
-        val near = Corridor.along(route, fromM) { lat, lon, radius -> nearby(kinds, lat, lon, radius, 12) }
+    suspend fun onTheWay(kinds: List<String>, route: DoubleArray, fromM: Double, from: DoubleArray, to: DoubleArray, stops: DoubleArray, avoid: Int, most: Int = 6,
+        /** What it costs at a place, when that matters: then the cheap ones further on are looked at as well as the nearest. */
+        price: ((Double, Double) -> Double?)? = null): List<OnTheWay> = withContext(Dispatchers.Default) {
+        val services = "Services" in kinds
+        val close = Corridor.along(route, fromM, if (services) 250_000.0 else 130_000.0, if (price == null) Corridor.MOST else 45) { lat, lon, radius -> nearby(kinds, lat, lon, radius, 12) }
+        val cheap = if (price == null) emptyList() else close.mapNotNull { p -> price(p.first.lat, p.first.lon)?.let { p to it } }.sortedBy { it.second }.take(7).map { it.first }
+        val near = if (cheap.isEmpty()) close.take(Corridor.MOST) else (close.take(5) + cheap).distinct().sortedBy { it.second }
         if (near.isEmpty()) return@withContext emptyList()
         val (c, w) = runCatching { openRouting() }.getOrNull() ?: return@withContext emptyList()
         val now = conditions()
@@ -197,7 +202,7 @@ class RoutingController(
             if (by.third && !plain.third) continue
             val extra = maxOf(0.0, by.first - plain.first)
             if (extra <= MOST_EXTRA_S) out += OnTheWay(p, at, extra, maxOf(0.0, by.second - plain.second))
-            if (out.size >= most) break
+            if (out.size >= (if (cheap.isEmpty()) most else 12)) break
         }
         out
     }

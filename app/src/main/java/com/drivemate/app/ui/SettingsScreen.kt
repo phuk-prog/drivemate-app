@@ -117,7 +117,7 @@ internal fun findSettings(text: String): List<SettingsEntry> {
 @Composable
 internal fun StyleChoice(v: Settings.Values, onChange: ((Settings.Values) -> Settings.Values) -> Unit) = Column {
     Choice(com.drivemate.app.data.ScreenStyle.entries.map { it to it.label }, v.screenStyle) { x -> onChange { x.on(it) } }
-    Text(v.screenStyle.about, color = LocalDmColors.current.textMuted, fontSize = 13.sp)
+    Text(v.screenStyle.about, color = LocalDmColors.current.textMuted, fontSize = 15.sp)
 }
 
 /** The name of the setting that was looked for: its card comes into view with a thick edge. */
@@ -194,7 +194,7 @@ fun SettingsScreen(
             val (g, colour) = x.look()
             PartRow(x.title, x.about, g, colour) { open(x) }
         }
-        Text("DriveMate $VERSION", color = c.textMuted, fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
+        Text("DriveMate $VERSION", color = c.textMuted, fontSize = 15.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
     }
     androidx.compose.runtime.CompositionLocalProvider(LocalSought provides sought) {
         SettingsPage(p.title, places.getValue(p), { open(null) }) {
@@ -205,16 +205,16 @@ fun SettingsScreen(
                         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (t in listOf(ThemeChoice.Auto, ThemeChoice.Day, ThemeChoice.Night)) ThemeTile(t, v.theme == t, Modifier.weight(1f)) { onChange { it.copy(theme = t) } }
                         }
-                        Text("Auto: Day map from sunrise to sunset where you are, Night Blue after dark.", color = c.textMuted, fontSize = 13.sp)
+                        Text("Auto: Day map from sunrise to sunset where you are, Night Blue after dark.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("Distance units", Glyph.Route, Brand.Cobalt) {
                         Choice(listOf(false to "Miles and yards", true to "Kilometres and metres"), v.kilometres) { x -> onChange { it.copy(kilometres = x) } }
-                        Text("On the screen, in the voice and in the car. Speeds stay in miles an hour, as on the signs.", color = c.textMuted, fontSize = 13.sp)
+                        Text("On the screen, in the voice and in the car. Speeds stay in miles an hour, as on the signs.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("How much on the screen", Glyph.Screen, Brand.Cobalt) { StyleChoice(v, onChange) }
                     Section("How the map lies", Glyph.Recentre, Brand.Cobalt) {
                         Choice(com.drivemate.app.data.MapView.entries.map { it to it.label }, v.mapView) { x -> onChange { it.copy(mapView = x) } }
-                        Text("On this phone while driving. A tap on the compass goes to the next one.", color = c.textMuted, fontSize = 13.sp)
+                        Text("On this phone while driving. A tap on the compass goes to the next one.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("Map layers", Glyph.Layers, Brand.Cobalt) { LayerToggles(v, onChange) }
                     Section("Your vehicle on the map", Glyph.Car, Brand.Cobalt) {
@@ -226,14 +226,14 @@ fun SettingsScreen(
                     }
                     Section("Phone is on my right", untitled = true) {
                         Toggle("Phone is on my right", v.sound(car).phoneOnRight) { on -> onChange { it.copy(cars = it.cars + (car.orEmpty() to it.sound(car).copy(phoneOnRight = on))) } }
-                        Text("Puts the driving buttons on its left, where your hand is." + if (car == null) "" else " For $car.", color = c.textMuted, fontSize = 13.sp)
+                        Text("Puts the driving buttons on its left, where your hand is." + if (car == null) "" else " For $car.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Advanced(advanced, { advanced = !advanced }) {
                         Section("True black at night", untitled = true) { Toggle("True black at night", v.blackNight) { on -> onChange { it.copy(blackNight = on) } } }
                         Section("Stronger colours in bright sun", untitled = true) { Toggle("Stronger colours in bright sun", v.sunTheme) { on -> onChange { it.copy(sunTheme = on) } } }
                         Section("Less movement of the map", untitled = true) {
                             Toggle("Less movement of the map", v.calmMap) { on -> onChange { it.copy(calmMap = on) } }
-                            Text("One tilt all the way and slower zooming. Also on when Android's animations are off.", color = c.textMuted, fontSize = 13.sp)
+                            Text("One tilt all the way and slower zooming. Also on when Android's animations are off.", color = c.textMuted, fontSize = 15.sp)
                         }
                     }
                 }
@@ -245,8 +245,8 @@ fun SettingsScreen(
                         Toggle("Avoid ferries", v.avoidFerries) { on -> onChange { it.copy(avoidFerries = on) } }
                         Toggle("Avoid unpaved roads", v.avoidUnpaved) { on -> onChange { it.copy(avoidUnpaved = on) } }
                         Toggle("Avoid difficult junctions", v.avoidHard) { on -> onChange { it.copy(avoidHard = on) } }
-                        if (v.avoidHard) Text("Of the ways found, one with fewer right turns over a main road without traffic lights comes first, if it is not much slower. A new route while you drive is still the quickest.", color = c.textMuted, fontSize = 13.sp)
-                        Text("Used only where there is no other way. With unpaved roads avoided, a route to a place on a track ends at the last paved road. Limits and bans for your vehicle are not a choice: they always count.", color = c.textMuted, fontSize = 13.sp)
+                        if (v.avoidHard) Text("Of the ways found, one with fewer right turns over a main road without traffic lights comes first, if it is not much slower. A new route while you drive is still the quickest.", color = c.textMuted, fontSize = 15.sp)
+                        Text("Used only where there is no other way. With unpaved roads avoided, a route to a place on a track ends at the last paved road. Limits and bans for your vehicle are not a choice: they always count.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("Home and Work", Glyph.Pin, Brand.Cobalt) {
                         SavedLine("Home", v.home?.let { "${it.name}${if (it.area.isNotEmpty()) ", " + it.area else ""}" }) { onChange { it.copy(home = null) } }
@@ -259,16 +259,16 @@ fun SettingsScreen(
                     Advanced(advanced, { advanced = !advanced }) {
                         Section("Which way is picked first") {
                             Choice(com.drivemate.app.data.RouteGoal.entries.map { it to it.label }, v.goal) { x -> onChange { it.copy(goal = x) } }
-                            Text("The shortest and the thriftiest are looked for road by road, among ways that take no more than two fifths longer, and ten minutes. The fuel is worked out from speed, bends, hills and the kind of vehicle: an estimate to choose by, not litres. For a very long trip it can be too much to look at: then you get the quickest, and it says so.", color = c.textMuted, fontSize = 13.sp)
+                            Text("The shortest and the thriftiest are looked for road by road, among ways that take no more than two fifths longer, and ten minutes. The fuel is worked out from speed, bends, hills and the kind of vehicle: an estimate to choose by, not litres. For a very long trip it can be too much to look at: then you get the quickest, and it says so.", color = c.textMuted, fontSize = 15.sp)
                         }
                         Section("New routes") {
                             Choice(com.drivemate.app.data.Rerouting.entries.map { it to it.label }, v.rerouting) { x -> onChange { it.copy(rerouting = x) } }
                             Text(if (v.rerouting == com.drivemate.app.data.Rerouting.Manual) "After a wrong turn you press New route from here, or go back to the route yourself. Only a way round a closed road is offered."
-                                else "After a wrong turn there is a new route at once.", color = c.textMuted, fontSize = 13.sp)
+                                else "After a wrong turn there is a new route at once.", color = c.textMuted, fontSize = 15.sp)
                         }
                         if (v.rerouting != com.drivemate.app.data.Rerouting.Manual) Section("Faster ways") {
                             Choice(listOf(3 to "One that saves 3 minutes", 5 to "One that saves 5 minutes", 10 to "One that saves 10 minutes", 0 to "Only round a closed road"), v.fasterFromMin) { x -> onChange { it.copy(fasterFromMin = x) } }
-                            Text("Needs live traffic. On a long trip it has to save 5% as well. Above you choose whether it is taken or offered.", color = c.textMuted, fontSize = 13.sp)
+                            Text("Needs live traffic. On a long trip it has to save 5% as well. Above you choose whether it is taken or offered.", color = c.textMuted, fontSize = 15.sp)
                         }
                         EvSection(v.ev) { x -> onChange { it.copy(ev = x) } }
                         Section("Live traffic keys") {
@@ -282,24 +282,24 @@ fun SettingsScreen(
                             if (v.tomtomKey.isNotBlank() && compareLanes != null) CompareLanes(compareLanes)
                             KeyRow("HERE key (search only)", v.hereKey, { k -> onChange { it.copy(hereKey = k) } }, testHere)
                             KeyRow("National Highways key (closed motorways)", v.highwaysKey, { k -> onChange { it.copy(highwaysKey = k) } }, testHighways)
-                            Text("Free, for \"Road and Lane Closures\". Closed motorways and big A roads in England, with or without a TomTom key. Where you go is not sent.", color = c.textMuted, fontSize = 13.sp)
-                            if (v.highwaysKey.isNotBlank()) Text("Powered by National Highways' Transport Data Feeds.", color = c.textMuted, fontSize = 13.sp)
+                            Text("Free, for \"Road and Lane Closures\". Closed motorways and big A roads in England, with or without a TomTom key. Where you go is not sent.", color = c.textMuted, fontSize = 15.sp)
+                            if (v.highwaysKey.isNotBlank()) Text("Powered by National Highways' Transport Data Feeds.", color = c.textMuted, fontSize = 15.sp)
                         }
                         Section("Free traffic news: London") {
                             Toggle("Crashes and closed roads in London", v.londonNews) { on -> onChange { it.copy(londonNews = on) } }
-                            Text("No key needed. The list for all of London is fetched, so nobody learns where you go. With a TomTom key, TomTom's news is used instead.", color = c.textMuted, fontSize = 13.sp)
-                            if (v.londonNews) Text("Powered by TfL Open Data. Contains OS data © Crown copyright and database rights.", color = c.textMuted, fontSize = 13.sp)
+                            Text("No key needed. The list for all of London is fetched, so nobody learns where you go. With a TomTom key, TomTom's news is used instead.", color = c.textMuted, fontSize = 15.sp)
+                            if (v.londonNews) Text("Powered by TfL Open Data. Contains OS data © Crown copyright and database rights.", color = c.textMuted, fontSize = 15.sp)
                         }
                         Section("Reports shared with other drivers") {
                             Toggle("Share reports", v.shareReports) { on -> onChange { it.copy(shareReports = on) } }
-                            Text("What you report goes to other drivers on the same server, and you are warned of theirs. The server gets what, where, which way and when, and about where you are, to some ten miles. Not your name, and never your route.", color = c.textMuted, fontSize = 13.sp)
+                            Text("What you report goes to other drivers on the same server, and you are warned of theirs. The server gets what, where, which way and when, and about where you are, to some ten miles. Not your name, and never your route.", color = c.textMuted, fontSize = 15.sp)
                             if (v.shareReports) {
                                 var address by androidx.compose.runtime.remember(v.reportsServer) { androidx.compose.runtime.mutableStateOf(v.reportsServer) }
                                 androidx.compose.material3.OutlinedTextField(address, { address = it.take(200) }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Address of the server") }, placeholder = { Text("https://") })
                                 val ok = com.drivemate.app.online.SharedReports.address(address)
-                                if (address.isNotBlank() && ok == null) Text("That is not an https address.", color = c.alarm, fontSize = 13.sp)
+                                if (address.isNotBlank() && ok == null) Text("That is not an https address.", color = c.alarm, fontSize = 15.sp)
                                 if (address.trim() != v.reportsServer && (ok != null || address.isBlank())) TextButton(onClick = { onChange { it.copy(reportsServer = ok.orEmpty()) } }) { Text("Use this address", color = c.route) }
-                                if (v.reportsServer.isBlank()) Text("There is no server yet: nothing is shared until its address is here.", color = c.textMuted, fontSize = 13.sp)
+                                if (v.reportsServer.isBlank()) Text("There is no server yet: nothing is shared until its address is here.", color = c.textMuted, fontSize = 15.sp)
                             }
                         }
                         Section("Saved addresses") {
@@ -345,47 +345,51 @@ fun SettingsScreen(
                             1 -> "One call to get ready and one at the turn, with the lanes, cameras, queues and closed roads. The rest is on the screen."
                             3 -> "No directions. Cameras, lower limits, sharp bends, queues and closed roads are said, and messages about the trip."
                             else -> "Nothing is said and nothing chimes, warnings too. All of it stays on the screen."
-                        }, color = c.textMuted, fontSize = 13.sp)
+                        }, color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("How loud", Glyph.Sound, Brand.EmeraldDeep) {
                         Choice(listOf(100 to "Full", 70 to "Softer", 40 to "Softest"), v.voiceVolume) { x -> onChange { it.copy(voiceVolume = x) } }
-                        Text("Full is as loud as the phone or the car is turned up.", color = c.textMuted, fontSize = 13.sp)
+                        Text("Full is as loud as the phone or the car is turned up.", color = c.textMuted, fontSize = 15.sp)
                         TextButton(onClick = onTrySound) { Text("Hear how loud it is", color = c.route) }
                     }
                     if (speakers.size > 1) Section("Whose voice", Glyph.Person, Brand.EmeraldDeep) {
                         Choice(listOf("" to "The phone's own choice") + speakers, v.speaker) { x -> onChange { it.copy(speaker = x) } }
-                        Text("The English voices on this phone. More of them are in Android's settings, under Text-to-speech.", color = c.textMuted, fontSize = 13.sp)
+                        Text("The English voices on this phone. More of them are in Android's settings, under Text-to-speech.", color = c.textMuted, fontSize = 15.sp)
                         TextButton(onClick = onTrySound) { Text("Hear it", color = c.route) }
                     }
                     Section("Warnings to leave out", Glyph.Alert, Brand.Coral) {
                         for (a in com.drivemate.app.data.Alert.entries) Toggle(a.label, a !in v.quiet) { on -> onChange { it.copy(quiet = if (on) it.quiet - a else it.quiet + a) } }
-                        Text("What is off is neither said nor shown. Closed roads always are.", color = c.textMuted, fontSize = 13.sp)
+                        Text("What is off is neither said nor shown. Closed roads always are.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("Too fast", Glyph.Screen, Brand.Coral) {
                         Choice(com.drivemate.app.data.SpeedWarning.entries.map { it to it.label }, v.speedWarning) { x -> onChange { it.copy(speedWarning = x) } }
-                        Text("Your speed turns red, with one chime unless directions are muted. The limit on the sign is still the law.", color = c.textMuted, fontSize = 13.sp)
+                        Text("Your speed turns red, with one chime unless directions are muted. The limit on the sign is still the law.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("Speed camera warnings", untitled = true) {
                         Toggle("Speed camera warnings", v.cameraWarnings) { on -> onChange { it.copy(cameraWarnings = on) } }
-                        Text("Fixed cameras and average-speed sections that are on the map. There can be others.", color = c.textMuted, fontSize = 13.sp)
+                        Text("Fixed cameras and average-speed sections that are on the map. There can be others.", color = c.textMuted, fontSize = 15.sp)
                     }
                     PartRow("Where directions come out", "Now: ${v.sound(car).output.label}. In Car & Sound", Glyph.Car, Brand.Violet) { open(SettingsPart.Car, false, "Navigation voice output") }
                     Advanced(advanced, { advanced = !advanced }) {
                         Section("Say very sharp bends", untitled = true) {
                             Toggle("Say very sharp bends", v.sayBends) { on -> onChange { it.copy(sayBends = on) } }
-                            Text("Not with Brief. They are always on the screen.", color = c.textMuted, fontSize = 13.sp)
+                            Text("Not with Brief. They are always on the screen.", color = c.textMuted, fontSize = 15.sp)
                         }
                         Section("Remind me to take a break", untitled = true) {
                             Toggle("Remind me to take a break", v.breakReminder) { on -> onChange { it.copy(breakReminder = on) } }
-                            Text("After two hours of driving, as the Highway Code says: stop for 15 minutes. A stop of 15 minutes starts the time again.", color = c.textMuted, fontSize = 13.sp)
+                            Text("After two hours of driving, as the Highway Code says: stop for 15 minutes. A stop of 15 minutes starts the time again.", color = c.textMuted, fontSize = 15.sp)
+                        }
+                        Section("Remind me to pay", untitled = true) {
+                            Toggle("Remind me to pay", v.payReminders) { on -> onChange { it.copy(payReminders = on) } }
+                            Text("After a drive with a route through a crossing or zone that you pay for later, such as Dartford, the Mersey Gateway, the Tyne Tunnels, London or a clean air zone. And again on the last day. DriveMate cannot see whether you have paid.", color = c.textMuted, fontSize = 14.sp)
                         }
                         Section("During a phone call") {
                             Choice(listOf(InCalls.Silent to "Show only", InCalls.Vibrate to "Show and vibrate", InCalls.Speak to "Speak as usual"), v.inCalls) { x -> onChange { it.copy(inCalls = x) } }
                         }
                         Section("Weather on the way") {
                             Toggle("Warn about ice, snow, wind, rain and fog", v.weather) { on -> onChange { it.copy(weather = on) } }
-                            Text("Needs a signal. Places along your route are sent to Open-Meteo, rounded to about two miles, and nothing about you. It is a forecast, not the state of the road.", color = c.textMuted, fontSize = 13.sp)
-                            if (v.weather) Text("Weather data by Open-Meteo.com, CC BY 4.0", color = c.textMuted, fontSize = 13.sp)
+                            Text("Needs a signal. Places along your route are sent to Open-Meteo, rounded to about two miles, and nothing about you. It is a forecast, not the state of the road.", color = c.textMuted, fontSize = 15.sp)
+                            if (v.weather) Text("Weather data by Open-Meteo.com, CC BY 4.0", color = c.textMuted, fontSize = 15.sp)
                         }
                     }
                 }
@@ -398,19 +402,19 @@ fun SettingsScreen(
                         // One that is not connected cannot be picked, unless it is the one picked already.
                         val can = Output.entries.associateWith(canPlay)
                         Choice(Output.entries.map { it to it.label }, now.output, enabled = { can.getValue(it) || it == now.output }, note = { if (can.getValue(it)) "" else "Not connected" }) { set(now.copy(output = it, leadMs = null)) }
-                        Text("Like a phone call: for cars that only play directions over the radio that way.", color = c.textMuted, fontSize = 13.sp)
+                        Text("Like a phone call: for cars that only play directions over the radio that way.", color = c.textMuted, fontSize = 15.sp)
                         val at = playsAt()
                         if (at.isNotEmpty()) Text("Plays at the moment: $at", color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         TextButton(onClick = onTrySound) { Text("Hear it", color = c.route) }
                     }
                     Section("Music", Glyph.Play, Brand.EmeraldDeep) {
                         Toggle("Pause podcasts while speaking", v.pausePodcasts) { on -> onChange { it.copy(pausePodcasts = on) } }
-                        Text("Music goes quieter instead.", color = c.textMuted, fontSize = 13.sp)
+                        Text("Music goes quieter instead.", color = c.textMuted, fontSize = 15.sp)
                         Toggle("Music buttons while driving", v.musicStrip) { on -> onChange { it.copy(musicStrip = on) }; if (on && !musicAllowed) onAllowMusic() }
-                        if (v.musicStrip) Text("With more than one music app open, tap the picture to change to the next.", color = c.textMuted, fontSize = 13.sp)
+                        if (v.musicStrip) Text("With more than one music app open, tap the picture to change to the next.", color = c.textMuted, fontSize = 15.sp)
                         if (v.musicStrip && !musicAllowed) {
                             Text("Android asks you to allow \"notification access\" for this. DriveMate uses it only for the name of what is playing and its buttons, and reads no notifications.",
-                                color = c.textMuted, fontSize = 13.sp)
+                                color = c.textMuted, fontSize = 15.sp)
                             TextButton(onClick = onAllowMusic) { Text("Allow it", color = c.route) }
                         }
                     }
@@ -423,17 +427,17 @@ fun SettingsScreen(
                             }
                         }
                         Section("When it is not connected") {
-                            Text("What to do when the output picked above has gone.", color = c.textMuted, fontSize = 13.sp)
+                            Text("What to do when the output picked above has gone.", color = c.textMuted, fontSize = 15.sp)
                             Choice(Fallback.entries.map { it to it.label }, now.fallback) { set(now.copy(fallback = it)) }
                         }
                         if (car != null) Section("Ask when this car connects") {
                             Toggle("Ask to open DriveMate when $car connects", car in v.askWhenConnected) { on -> onAskWhenConnected(car, on) }
-                            Text("A notification to tap. Nothing starts by itself. Android asks for the \"nearby devices\" permission to know which car it is.", color = c.textMuted, fontSize = 13.sp)
+                            Text("A notification to tap. Nothing starts by itself. Android asks for the \"nearby devices\" permission to know which car it is.", color = c.textMuted, fontSize = 15.sp)
                         }
                         Section("Where you park") {
                             Toggle("Remember it at the end of a drive", v.rememberCar) { on -> onChange { it.copy(rememberCar = on) } }
                             Toggle("And when the car's Bluetooth goes", v.parkOnDisconnect) { on -> onChange { it.copy(parkOnDisconnect = on) } }
-                            Text("Only when GPS is sure of the place and the car stands still. On this phone only.", color = c.textMuted, fontSize = 13.sp)
+                            Text("Only when GPS is sure of the place and the car stands still. On this phone only.", color = c.textMuted, fontSize = 15.sp)
                         }
                         Sought("Dashcam") { dashcamCard() }
                     }
@@ -442,9 +446,9 @@ fun SettingsScreen(
                     Sought("Maps on this phone") { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { offlineCard(); mapsCard() } }
                     Section("Only on Wi-Fi", untitled = true) {
                         Toggle("Only on Wi-Fi", v.wifiOnly) { on -> onChange { it.copy(wifiOnly = on) } }
-                        Text("Map and routing downloads start only on Wi-Fi. One that is under way when Wi-Fi goes can carry on over mobile data: tap Stop.", color = c.textMuted, fontSize = 13.sp)
+                        Text("Map and routing downloads start only on Wi-Fi. One that is under way when Wi-Fi goes can carry on over mobile data: tap Stop.", color = c.textMuted, fontSize = 15.sp)
                     }
-                    Sought("Privacy") { privacyCard() }
+                    Sought("Privacy") { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { privacyCard() } }
                     Advanced(advanced, { advanced = !advanced }) {
                         Sought("GPS check") { gpsCard() }
                         Section("Drive logs") {
@@ -463,14 +467,14 @@ fun SettingsScreen(
                                     kotlinx.coroutines.delay(1000)
                                 }
                             }
-                            Text(mapLine, color = c.textMuted, fontSize = 13.sp)
+                            Text(mapLine, color = c.textMuted, fontSize = 15.sp)
                             Toggle("Record drives on this phone", v.recordDrives) { on -> onChange { it.copy(recordDrives = on) } }
-                            Text("Where you were, what was shown and said, and how the phone did. Never sent anywhere. The last ten drives, for two weeks.", color = c.textMuted, fontSize = 13.sp)
+                            Text("Where you were, what was shown and said, and how the phone did. Never sent anywhere. The last ten drives, for two weeks.", color = c.textMuted, fontSize = 15.sp)
                             TextButton(onClick = onReplay) { Text("Look at recorded drives", color = c.route, fontSize = 16.sp) }
                             val ctx = LocalContext.current
                             val scope = androidx.compose.runtime.rememberCoroutineScope()
                             val latest = remember { TraceRecorder.latest(File(ctx.filesDir, TraceRecorder.DIR)) }
-                            Text(if (latest == null) "No drive log yet." else "Latest: ${latest.name}", color = c.textMuted, fontSize = 13.sp)
+                            Text(if (latest == null) "No drive log yet." else "Latest: ${latest.name}", color = c.textMuted, fontSize = 15.sp)
                             if (latest != null) Box(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.action, RoundedCornerShape(12.dp))
                                     .clickable { shareTrace(ctx, latest) },
@@ -478,14 +482,14 @@ fun SettingsScreen(
                             ) { Text("Share latest drive log", color = c.onAction, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                             if (latest != null) {
                                 TextButton(onClick = { scope.launch { com.drivemate.app.location.Gpx.of(latest)?.let { shareFile(ctx, it, "application/gpx+xml", "Share the track") } } }) { Text("Share it as a GPX track", color = c.route, fontSize = 16.sp) }
-                                Text("A log and a track show where you were, to the metre. They go only where you send them.", color = c.textMuted, fontSize = 13.sp)
+                                Text("A log and a track show where you were, to the metre. They go only where you send them.", color = c.textMuted, fontSize = 15.sp)
                             }
                             // Crashes are kept on this phone only; the driver decides whether to share them.
                             val crash = remember { CrashLog.file(ctx).takeIf { it.exists() } }
                             Text(
                                 if (crash == null) "Crash log: none. Nothing has crashed on this phone."
                                 else "Crash log: ${crash.length() / 1000} KB, kept on this phone only.",
-                                color = c.textMuted, fontSize = 13.sp,
+                                color = c.textMuted, fontSize = 15.sp,
                             )
                             if (crash != null) Box(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).background(c.surfaceLine, RoundedCornerShape(12.dp))
@@ -495,10 +499,10 @@ fun SettingsScreen(
                         }
                         Section("About") {
                             Text("DriveMate $VERSION, engine ${Engine.version}. Our own GPS, routing, guidance and map, offline.", color = c.text, fontSize = 14.sp)
-                            if (v.tomtomKey.isNotBlank()) Text("Live traffic © TomTom.", color = c.textMuted, fontSize = 13.sp)
+                            if (v.tomtomKey.isNotBlank()) Text("Live traffic © TomTom.", color = c.textMuted, fontSize = 15.sp)
                             Text(
                                 "Map data © OpenStreetMap contributors. Contains OS data © Crown copyright and database right.",
-                                color = c.textMuted, fontSize = 13.sp,
+                                color = c.textMuted, fontSize = 15.sp,
                             )
                         }
                     }
@@ -640,17 +644,21 @@ private fun Toggle(label: String, on: Boolean, onToggle: (Boolean) -> Unit) {
 internal fun LayerToggles(v: Settings.Values, onChange: ((Settings.Values) -> Settings.Values) -> Unit) = Column {
     val l = v.layers
     Toggle("Live traffic", l.traffic) { on -> onChange { it.copy(layers = it.layers.copy(traffic = on)) } }
+    Toggle("Street names", l.streets) { on -> onChange { it.copy(layers = it.layers.copy(streets = on)) } }
+    Toggle("Speed limit signs", l.limits) { on -> onChange { it.copy(layers = it.layers.copy(limits = on)) } }
+    Toggle("Fuel, parking and charging", l.places) { on -> onChange { it.copy(layers = it.layers.copy(places = on)) } }
+    if (l.places) Text("On Home, before you set off. Tap one to see the way there.", color = LocalDmColors.current.textMuted, fontSize = 14.sp)
     Toggle("Speed cameras", l.cameras) { on -> onChange { it.copy(layers = it.layers.copy(cameras = on)) } }
     Toggle("Immersive 3D", l.immersive) { on -> onChange { it.copy(layers = it.layers.copy(immersive = on)) } }
-    if (l.immersive) Text("A close, low view of the road with its lanes. The lanes to use light up before a junction. Traffic lights, crossings and bridges stand on the road while you follow a route, and every building has a height. It takes more battery, and stops by itself when the phone gets warm. The lamps of a light do not show which is on.", color = LocalDmColors.current.textMuted, fontSize = 13.sp)
+    if (l.immersive) Text("A close, low view of the road with its lanes. The lanes to use light up before a junction. Traffic lights, crossings, speed cameras and bridges stand on the road while you follow a route. Buildings have windows and roofs, and there are trees where the map has a wood. Heights and roofs that the map does not know are a guess. It takes more battery, and stops by itself when the phone gets warm. The lamps of a light do not show which is on.", color = LocalDmColors.current.textMuted, fontSize = 15.sp)
     Toggle("Buildings in 3D", l.buildings) { on -> onChange { it.copy(layers = it.layers.copy(buildings = on)) } }
     Toggle("Hills", l.hills) { on -> onChange { it.copy(layers = it.layers.copy(hills = on)) } }
     if (v.tomtomKey.isNotBlank()) Toggle("Where TomTom's map differs", l.differs) { on -> onChange { it.copy(layers = it.layers.copy(differs = on)) } }
     Toggle("Satellite pictures", l.satellite) { on -> onChange { it.copy(layers = it.layers.copy(satellite = on)) } }
     if (l.satellite) Text(
         if (v.offlineOnly) "Not now: Offline only is on." else if (v.tomtomKey.isBlank()) "They need your TomTom key: Settings, Navigation, Advanced."
-        else "On the phone's map when you are not driving. TomTom gets which part of the map you look at. Pictures © TomTom and its suppliers.", color = LocalDmColors.current.textMuted, fontSize = 13.sp)
-    Text("Only what is drawn on the map. Camera warnings have their own switch, under Voice.", color = LocalDmColors.current.textMuted, fontSize = 13.sp)
+        else "On the phone's map when you are not driving. TomTom gets which part of the map you look at. Pictures © TomTom and its suppliers.", color = LocalDmColors.current.textMuted, fontSize = 15.sp)
+    Text("Only what is drawn on the map. Camera warnings have their own switch, under Voice.", color = LocalDmColors.current.textMuted, fontSize = 15.sp)
 }
 
 /** What is worth changing in the middle of a drive: big, few, and one tap each. */
@@ -682,7 +690,7 @@ internal fun <T> Choice(all: List<Pair<T, String>>, now: T, enabled: (T) -> Bool
         for ((x, label) in all) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(x == now, enabled = enabled(x), role = Role.RadioButton) { onPick(x) }, verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = x == now, onClick = null, enabled = enabled(x), colors = RadioButtonDefaults.colors(selectedColor = c.route, unselectedColor = c.textMuted))
             Text(label, color = if (enabled(x)) c.text else c.textMuted, fontSize = 16.sp, modifier = Modifier.weight(1f).padding(start = 10.dp))
-            if (note(x).isNotEmpty()) Text(note(x), color = c.textMuted, fontSize = 13.sp)
+            if (note(x).isNotEmpty()) Text(note(x), color = c.textMuted, fontSize = 15.sp)
         }
     }
 }
@@ -800,9 +808,9 @@ internal fun VehicleSection(v: com.drivemate.app.data.Vehicle, onChange: (com.dr
         Size("Weight, fully loaded", text.tonnesText(v.weightT), { onChange(v.copy(weightT = step(v.weightT, -0.5, 1.0, 44.0))) }) { onChange(v.copy(weightT = step(v.weightT, 0.5, 1.0, 44.0))) }
         Size("Heaviest axle", if (v.axleT == 0.0) "Not given: worked out from the weight" else text.tonnesText(v.axleT), { onChange(v.copy(axleT = if (v.axleT <= 1.0) 0.0 else step(v.axleT, -0.5, 1.0, 12.0))) }) { onChange(v.copy(axleT = if (v.axleT == 0.0) 2.0 else step(v.axleT, 0.5, 1.0, 12.0))) }
         Text("Routes keep off roads with a lower limit, and the speed limits shown are the ones for this vehicle. The map does not know every sign: the signs on the road come first.",
-            color = c.textMuted, fontSize = 13.sp)
+            color = c.textMuted, fontSize = 15.sp)
     }
-    if (v.kind == com.drivemate.app.data.VehicleKind.Taxi) Text("Routes are a car's: bus lanes that let taxis in are not used.", color = c.textMuted, fontSize = 13.sp)
+    if (v.kind == com.drivemate.app.data.VehicleKind.Taxi) Text("Routes are a car's: bus lanes that let taxis in are not used.", color = c.textMuted, fontSize = 15.sp)
     if (v.kind != com.drivemate.app.data.VehicleKind.Electric) {
         Text("Runs on", color = c.text, fontSize = 16.sp)
         Choice(com.drivemate.app.data.Vehicle.Fuel.entries.map { it to it.label }, v.fuel) { f -> onChange(v.copy(fuel = f)) }
@@ -811,10 +819,10 @@ internal fun VehicleSection(v: com.drivemate.app.data.Vehicle, onChange: (com.dr
             com.drivemate.app.data.Vehicle.Fuel.Petrol -> "Most petrol from 2006 does. Check yours on GOV.UK."
             com.drivemate.app.data.Vehicle.Fuel.Diesel -> "Most diesel from late 2015 does. Check yours on GOV.UK."
             com.drivemate.app.data.Vehicle.Fuel.Hybrid -> "It goes by the engine: most petrol from 2006 and diesel from late 2015. Check yours on GOV.UK."
-        }, color = c.textMuted, fontSize = 13.sp)
+        }, color = c.textMuted, fontSize = 15.sp)
     }
     Toggle("Keep out of paid zones", v.avoidZones) { on -> onChange(v.copy(avoidZones = on)) }
-    Text("Prices looked up on 26 December 2026. Bradford's and Portsmouth's zones are not on our map yet.", color = c.textMuted, fontSize = 13.sp)
+    Text("Prices looked up on 26 December 2026. Bradford's and Portsmouth's zones are not on our map yet.", color = c.textMuted, fontSize = 15.sp)
 }
 
 private fun step(now: Double, by: Double, least: Double, most: Double): Double = (Math.round((now + by) * 100) / 100.0).coerceIn(least, most)
@@ -847,5 +855,5 @@ private fun EvSection(e: com.drivemate.app.data.EvRange, onChange: (com.drivemat
         Text("Plug", color = c.text, fontSize = 16.sp)
         Choice(com.drivemate.app.data.EvRange.Plug.entries.map { it to it.label }, e.plug) { onChange(e.copy(plug = it)) }
     }
-    Text("For an electric car, set above. DriveMate cannot read your car: what it says about range is worked out from these figures with 12% taken off, and is an estimate. Cold, wind and speed take more.", color = c.textMuted, fontSize = 13.sp)
+    Text("For an electric car, set above. DriveMate cannot read your car: what it says about range is worked out from these figures with 12% taken off, and is an estimate. Cold, wind and speed take more.", color = c.textMuted, fontSize = 15.sp)
 }

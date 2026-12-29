@@ -71,7 +71,7 @@ fun MapsCard(
                         is MapPacks.Status.Failed -> st.message
                         MapPacks.Status.NotOnPhone -> "${p.bytes / 1_000_000} MB"
                     }
-                    Text(line, color = if (st is MapPacks.Status.Failed) c.caution else c.textMuted, fontSize = 13.sp)
+                    Text(line, color = if (st is MapPacks.Status.Failed) c.caution else c.textMuted, fontSize = 15.sp)
                 }
                 when (st) {
                     MapPacks.Status.OnPhone -> OutlinedButton(

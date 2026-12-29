@@ -187,6 +187,15 @@ class DriveMateApp : Application() {
                 .distinctUntilChanged().collectLatest { if (it) com.drivemate.app.map.Pictures(phoneMap, online::picture).run() }
         }
         scope.launch(Dispatchers.IO) { TripAlarm.schedule(this@DriveMateApp) }
+        // Fuel prices: the kept list at once; a newer one while the app is in use and the driver allows it.
+        scope.launch(Dispatchers.IO) {
+            fuel.readKept()
+            while (true) {
+                val v = settings.values.value
+                if (v.fuelPrices && !v.offlineOnly && v.vehicle.kind != com.drivemate.app.data.VehicleKind.Electric && (onScreen.value || routing.drive.value != null) && (!v.wifiOnly || routing.core.onWifi())) fuel.refresh()
+                delay(60_000)
+            }
+        }
         startGpsIfAllowed()
         // Every GPS estimate (fix or prediction) goes to the drive, if there is one, and to the maps.
         var gpsOffSaid = false
@@ -224,6 +233,7 @@ class DriveMateApp : Application() {
                 dashcam.drive(d != null)
                 gps.watchSignals(d != null)
                 if (d != null && settings.values.value.recordDrives) driveLog.start() else driveLog.stop()
+                if (d != null) lastMinutes.start() else lastMinutes.stop()
                 trafficJob?.cancel()
                 noticeJob?.cancel()
                 testJob?.cancel()
@@ -235,6 +245,7 @@ class DriveMateApp : Application() {
                     texts.end(arrived = false)
                     music.stop()
                     if (_free.value == null) stopService(Intent(this@DriveMateApp, NavigationService::class.java))
+                    scope.launch(Dispatchers.IO) { delay(3_000); PayLater.due(this@DriveMateApp) }
                     return@collect
                 }
                 ContextCompat.startForegroundService(this@DriveMateApp, Intent(this@DriveMateApp, NavigationService::class.java))
@@ -244,6 +255,7 @@ class DriveMateApp : Application() {
                 toReview.value = null
                 stopFreeDrive()
                 if (!test.on) cars.drivenAway()
+                d.onCharge = { charge -> if (!test.on) scope.launch(Dispatchers.IO) { PayLater.drove(this@DriveMateApp, charge) } }
                 d.onLanes = feed::setLanes
                 d.onAhead = feed::setDiffers
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
@@ -273,9 +285,11 @@ class DriveMateApp : Application() {
         if (d != null) {
             d.estimate(e, System.currentTimeMillis())
             if (routing.drive.value !== d) return // it has ended meanwhile
-            driveLog.put(d.ui.value, e.lat, e.lon, rawAccuracyM, com.drivemate.app.diagnostics.DriveLog.Phone(
+            val phone = com.drivemate.app.diagnostics.DriveLog.Phone(
                 com.drivemate.app.map.FrameStats.fps, com.drivemate.app.map.FrameStats.worstMs, com.drivemate.app.map.Heat.level, battery(),
-                com.drivemate.app.map.FrameStats.answerMs, if (driveLog.on) com.drivemate.app.map.Tidying.count() else null, phoneMap.cameraMode.name))
+                com.drivemate.app.map.FrameStats.answerMs, if (driveLog.on) com.drivemate.app.map.Tidying.count() else null, phoneMap.cameraMode.name)
+            driveLog.put(d.ui.value, e.lat, e.lon, rawAccuracyM, phone)
+            lastMinutes.put(d.ui.value, e.lat, e.lon, rawAccuracyM, phone)
             val n = d.ui.value.state
             if (n != null && n.onRoute && !n.turnRound) {
                 // The step to do next, unless it is just "carry on" or the arrival.
@@ -558,7 +572,26 @@ class DriveMateApp : Application() {
     }
 
     /** What the app did during a drive, for looking at faults: only when recording is on, and only on this phone. */
-    private val driveLog by lazy { com.drivemate.app.diagnostics.DriveLog(File(filesDir, TraceRecorder.DIR)).also { log -> voice.asked = { log.event("Said: $it") }; voice.fate = { line, what -> if (what != com.drivemate.app.voice.Voice.Fate.Finished) log.event("${what.name}: $line") } } }
+    private val driveLog by lazy { com.drivemate.app.diagnostics.DriveLog(File(filesDir, TraceRecorder.DIR)).also { log ->
+        voice.asked = { log.event("Said: $it"); lastMinutes.event("Said: $it") }
+        voice.fate = { line, what -> if (what != com.drivemate.app.voice.Voice.Fate.Finished) { log.event("${what.name}: $line"); lastMinutes.event("${what.name}: $line") } }
+    } }
+
+    /** The last two minutes of a drive, in memory only, for "That was wrong". */
+    private val lastMinutes by lazy { com.drivemate.app.diagnostics.DriveLog(File(filesDir, TraceRecorder.DIR), seconds = 120) }
+
+    /** The driver says that a direction was wrong: the last two minutes are kept on this phone, to look at again. What was done, in words. */
+    fun thatWasWrong(kind: String): String =
+        if (lastMinutes.keep("Driver: that was wrong" + if (kind.isBlank()) "" else ". $kind")) "Kept. It is in Settings, under Offline Maps & System, Look at recorded drives".also { if (kind.isBlank()) routing.drive.value?.tell("Kept") }
+        else "Nothing to keep yet"
+
+    /** What fuel costs, for the whole UK at once. */
+    val fuel by lazy { com.drivemate.app.online.FuelPrices(filesDir) }
+
+    /** The price of the driver's fuel at a place of the map, or null: electric cars need none. */
+    fun fuelPence(lat: Double, lon: Double): Double? = settings.values.value.let { v ->
+        if (!v.fuelPrices || v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric) null else fuel.pence(lat, lon, v.vehicle.fuel)
+    }
 
     private fun battery(): Int = getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: -1
 

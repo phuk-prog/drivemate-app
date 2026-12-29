@@ -47,7 +47,7 @@ the GPU; CPU copies are dropped after upload.
 ## Known gaps
 - Outside downloaded regions the street detail is the UK overview's (main roads only).
 - Zoomed right out, the sea is only drawn inside the UK file's outline.
-- Labels: straight road names (no curved text yet); no motorway junction numbers.
+- Labels: straight road names (no curved text yet).
 
 ## Immersive 3D
 A switch in Map layers, on as installed. It takes away what stands when the phone is warm (`Heat.level`), and draws nothing while the map is moved by hand or shows the whole route.

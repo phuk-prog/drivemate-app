@@ -13,7 +13,7 @@
 namespace dm::map {
 
 struct TileLabel {
-  enum class Kind : uint8_t { Place, Road, RoadRef } kind = Kind::Place;
+  enum class Kind : uint8_t { Place, Road, RoadRef, Junction } kind = Kind::Place;
   std::string text;
   float x = 0, y = 0;    // anchor in tile coordinates (0..1)
   float angle = 0;       // road direction, radians from east (clockwise, y down)

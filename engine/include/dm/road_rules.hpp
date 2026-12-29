@@ -65,6 +65,7 @@ class RoadRules {
     std::string name, note;
     int lowPence = 0, highPence = 0;  // -1: there is a charge, but how much is not known
     bool banned = false;              // kept out, not charged
+    double atM = 0;                   // where on the route it begins
   };
   // A limit that the route goes through all the same.
   struct Passed {

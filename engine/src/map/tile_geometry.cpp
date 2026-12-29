@@ -73,6 +73,19 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
   const bool streets = name == "street_labels";
   const bool shortbreadPlaces = name == "place_labels";
   const bool protomapsPlaces = name == "places";
+  if (name == "street_labels_points") {
+    // The numbers of motorway junctions, as on the signs.
+    for (const Feature& f : layer.features) {
+      if (f.type != Feature::Geom::Point || !f.is("kind", "motorway_junction") || f.lines.empty() || f.lines[0].empty()) continue;
+      const std::string_view ref = f.str("ref");
+      const float x = static_cast<float>(f.lines[0][0].x) * scale, y = static_cast<float>(f.lines[0][0].y) * scale;
+      if (ref.empty() || ref.size() > 5 || !inside(x, y)) continue;
+      TileLabel l{TileLabel::Kind::Junction, (ref[0] >= '0' && ref[0] <= '9' ? "J" : "") + std::string(ref), x, y, 0, 24, 11};
+      l.tier = 1;
+      out.push_back(std::move(l));
+    }
+    return;
+  }
   if (!streets && !shortbreadPlaces && !protomapsPlaces) return;
   for (const Feature& f : layer.features) {
     if (streets) {

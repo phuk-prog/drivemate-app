@@ -11,7 +11,32 @@ import java.io.Writer
  * driver turns recording on; on this phone only; the last ten drives, for two weeks. Only the fields below are written: no keys, no saved
  * places, no names of people.
  */
-class DriveLog(private val dir: File, private val nowMs: () -> Long = System::currentTimeMillis) {
+class DriveLog(private val dir: File,
+    /** Only the last [seconds] are kept, in memory and not in a file, until [keep] is called ("That was wrong"). 0: the whole drive, in a file. */
+    private val seconds: Int = 0, private val nowMs: () -> Long = System::currentTimeMillis) {
+    private val ring = ArrayDeque<String>()
+    private inner class Ring : Writer() {
+        override fun write(b: CharArray, off: Int, len: Int) {
+            val line = String(b, off, len).trim()
+            if (line.isEmpty()) return
+            ring.addLast(line)
+            while (ring.size > seconds) ring.removeFirst()
+        }
+        override fun flush() {}
+        override fun close() = ring.clear()
+    }
+
+    /** Puts the last minutes in a file, with [words] for what was wrong as the last thing that happened. False: there is nothing yet. */
+    @Synchronized
+    fun keep(words: String): Boolean {
+        if (ring.isEmpty()) return false
+        val last = runCatching { JSONObject(ring.last()) }.getOrNull() ?: return false
+        last.put("ev", (last.optJSONArray("ev") ?: org.json.JSONArray()).put(words))
+        dir.mkdirs()
+        tidy(dir, nowMs())
+        return runCatching { File(dir, "$PREFIX${nowMs()}$ENDING").writeText((ring.dropLast(1) + last.toString()).joinToString("\n", postfix = "\n")) }.isSuccess
+    }
+
     /** A moment of a drive. [events]: what happened in that second, in words. */
     data class Moment(
         val t: Double, val lat: Double, val lon: Double, val shownLat: Double, val shownLon: Double, val accuracyM: Double, val mph: Int, val limitMph: Int,
@@ -38,14 +63,16 @@ class DriveLog(private val dir: File, private val nowMs: () -> Long = System::cu
 
     fun start() {
         stop()
-        dir.mkdirs()
-        tidy(dir, nowMs())
+        if (seconds == 0) {
+            dir.mkdirs()
+            tidy(dir, nowMs())
+        }
         startMs = nowMs()
         lastS = -1
         was = null
         memoryWas = null
         events.clear()
-        out = File(dir, "$PREFIX$startMs$ENDING").bufferedWriter()
+        out = if (seconds > 0) Ring() else File(dir, "$PREFIX$startMs$ENDING").bufferedWriter()
     }
 
     /** Something that happened: a line said, a button pressed. */

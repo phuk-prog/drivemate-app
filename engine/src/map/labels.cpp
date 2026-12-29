@@ -43,6 +43,7 @@ const std::vector<ScreenLabel>& LabelPlacer::place(const Camera& cam, const std:
       // Road names and numbers: by road tier and zoom.
       if (l.kind != TileLabel::Kind::Place) {
         if (l.tier < 1 || l.tier > 4 || cam.zoom < opt.roadTierMinZoom[l.tier]) continue;
+        if (l.tier >= 3 && dist > 2.2) continue;  // the streets round about, not those of the next village
       }
       float angle = 0;
       if (l.kind == TileLabel::Kind::Road) {

@@ -106,7 +106,7 @@ private fun Past(t: PastTrip, onGo: () -> Unit) {
         GlyphIcon(Glyph.Clock, c.textMuted, 22.dp)
         Column(Modifier.weight(1f)) {
             Text(t.to.name, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${dayText(t.atMs)} · " + (if (t.arrived) "there after " else "ended after ") + "${t.minutes} min", color = c.textMuted, fontSize = 13.sp)
+            Text("${dayText(t.atMs)} · " + (if (t.arrived) "there after " else "ended after ") + "${t.minutes} min", color = c.textMuted, fontSize = 15.sp)
         }
     }
 }

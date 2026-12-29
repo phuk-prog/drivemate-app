@@ -36,7 +36,9 @@ import com.drivemate.app.ui.theme.LocalDmColors
 import kotlin.math.roundToInt
 
 /** Fuel, food and the like along the way, each with what stopping there costs. [find]: the places of a kind; [pick]: goes there, null when done, else why not. */
-class OnTheWay(val find: suspend (NearbyKind) -> List<RoutingController.OnTheWay>, val pick: (RoutingController.OnTheWay) -> String?)
+class OnTheWay(val find: suspend (NearbyKind) -> List<RoutingController.OnTheWay>, /** Pence a litre at a filling station, or null. */ val pence: (Double, Double) -> Double? = { _, _ -> null }, val pick: (RoutingController.OnTheWay) -> String?)
+
+internal const val FUEL_NOTE = "Prices a litre, as the station last reported them. Check the sign before you turn in. Contains public sector information licensed under the Open Government Licence v3.0. Data via fuelpricetoday.co.uk."
 
 /** "+6 min", or that it costs nothing worth telling. */
 internal fun extraText(seconds: Double): String = (seconds / 60).roundToInt().let { if (it < 1) "on your way" else "+$it min" }
@@ -54,6 +56,10 @@ fun OnTheWayList(way: OnTheWay, first: NearbyKind = NearbyKind.Fuel, /** No furt
         val near = all?.filter { it.aheadM <= withinM }
         if (near == null) Text("Looking along the way…", color = c.textMuted, fontSize = 15.sp)
         else if (near.isEmpty()) Text(if (all.isEmpty()) "None on the way that the map knows of." else "None within your range that the map knows of.", color = c.textMuted, fontSize = 15.sp)
+        val prices = if (kind != NearbyKind.Fuel) emptyMap() else near.orEmpty().mapNotNull { p -> way.pence(p.place.lat, p.place.lon)?.let { p to it } }.toMap()
+        val least = prices.values.minOrNull()?.takeIf { prices.size > 1 }
+        // On a long road what matters is how far it is from one to the next.
+        if (kind == NearbyKind.Rest && near.orEmpty().size > 1) Text("Services in " + near.orEmpty().take(4).joinToString(", then ") { distanceText(it.aheadM) }, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         for (p in near.orEmpty()) Row(
             Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(14.dp)).background(c.surfaceLine).clickable(role = Role.Button) { problem = way.pick(p); if (problem == null) onDone() }.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -62,9 +68,14 @@ fun OnTheWayList(way: OnTheWay, first: NearbyKind = NearbyKind.Fuel, /** No furt
                 Text(p.place.name.ifBlank { kind.label }, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${distanceText(p.aheadM)} ahead" + if (p.extraM >= 160) " \u00B7 ${distanceText(p.extraM)} further" else "", color = c.textMuted, fontSize = 14.sp)
             }
-            Text(extraText(p.extraS), color = c.violet, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.End) {
+                prices[p]?.let { Text(com.drivemate.app.online.FuelPrices.text(it), color = if (it == least) c.ok else c.text, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+                if (prices[p] != null && prices[p] == least) Text("Cheapest here", color = c.ok, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(extraText(p.extraS), color = c.violet, fontSize = if (prices[p] == null) 17.sp else 15.sp, fontWeight = FontWeight.Bold)
+            }
         }
-        if (kind == NearbyKind.Charging && !near.isNullOrEmpty()) Text("The map does not know whether a charger works, is free, or fits your plug. Check before you count on it.", color = c.textMuted, fontSize = 13.sp)
+        if (prices.isNotEmpty()) Text(FUEL_NOTE, color = c.textMuted, fontSize = 15.sp)
+        if (kind == NearbyKind.Charging && !near.isNullOrEmpty()) Text("The map does not know whether a charger works, is free, or fits your plug. Check before you count on it.", color = c.textMuted, fontSize = 15.sp)
         problem?.let { Text(it, color = c.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
     }
 }

@@ -63,4 +63,7 @@ enum class CarIcon(val label: String) { Arrow("Arrow"), Car("Car"), Van("Van"), 
 data class MapLayers(val traffic: Boolean = true, val buildings: Boolean = true, val hills: Boolean = true, val cameras: Boolean = true,
     /** Pictures from above: online, with a TomTom key, on the phone and not on a drive. */ val satellite: Boolean = false,
     /** Where TomTom's map says something else than ours. */ val differs: Boolean = true,
-    /** Traffic lights, crossings and bridges in 3D, and a height for every building. */ val immersive: Boolean = true)
+    /** Traffic lights, crossings and bridges in 3D, and a height for every building. */ val immersive: Boolean = true,
+    /** The names of streets, close up. */ val streets: Boolean = true,
+    /** Fuel, parking, charging and services on the map before setting off. */ val places: Boolean = true,
+    /** A sign on the route where the speed limit changes. */ val limits: Boolean = true)

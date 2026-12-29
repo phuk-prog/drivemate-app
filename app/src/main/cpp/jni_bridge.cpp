@@ -662,6 +662,17 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRo
   for (double at : g.humpsAtM) add(dm::map::MarkerKind::Hump, at);
   // For the immersive view, in one number with what it is: thousands, 1 to 3; five hundreds, one way; and half the road's width in decimetres.
   for (const dm::RoadProp& p : g.props) v.insert(v.end(), {1000.0 * (1 + p.kind) + (p.oneWay ? 500 : 0) + std::round(p.halfM * 10), p.atM});
+  // Where the limit changes: 4000 and the new one. Not a change that is over at once, nor one in the first metres.
+  int limit = g.pieces.empty() ? 0 : g.pieces[0].speedLimitMph;
+  for (size_t i = 1; i < g.pieces.size() && i < g.pointAtM.size(); ++i) {
+    const int now = g.pieces[i].speedLimitMph;
+    if (now <= 0 || now == limit) continue;
+    size_t k = i + 1;
+    while (k < g.pieces.size() && g.pieces[k].speedLimitMph == now && g.pointAtM[k] - g.pointAtM[i] < 60) ++k;
+    if (k < g.pointAtM.size() && g.pointAtM[k] - g.pointAtM[i] < 60) continue;
+    if (limit > 0 && now < 200) v.insert(v.end(), {4000.0 + now, g.pointAtM[i]});
+    limit = now;
+  }
   if (!g.pointAtM.empty()) add(dm::map::MarkerKind::Destination, g.pointAtM.back());
   jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
   env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
@@ -968,14 +979,14 @@ JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Planner_nativePlan(JNIEnv*
 }
 
 namespace {
-// "C name low high banned note" and "L kind value endsThere atM", tab separated.
+// "C name low high banned note atM" and "L kind value endsThere atM", tab separated.
 std::vector<std::string> ruleLines(const dm::Route& r, int minute, int day) {
   std::vector<std::string> out;
   const auto rr = roadRules();
   if (!rr) return out;
   const dm::Vehicle v = vehicle();
   for (const auto& c : rr->charges(r, v, minute, day))
-    out.push_back("C\t" + c.name + "\t" + std::to_string(c.lowPence) + "\t" + std::to_string(c.highPence) + "\t" + (c.banned ? "1" : "0") + "\t" + c.note);
+    out.push_back("C\t" + c.name + "\t" + std::to_string(c.lowPence) + "\t" + std::to_string(c.highPence) + "\t" + (c.banned ? "1" : "0") + "\t" + c.note + "\t" + std::to_string(c.atM));
   for (const auto& l : rr->passed(r, v, minute))
     out.push_back(std::string("L\t") + l.kind + "\t" + std::to_string(l.value) + "\t" + (l.endsThere ? "1" : "0") + "\t" + std::to_string(l.atM));
   return out;

@@ -146,6 +146,19 @@ class DriveController(
         limitText = over
         if (over != null && over != limitSaid) voice.say("Careful. $over on this route")
         limitSaid = over
+        charges = navigation.charges()
+    }
+    /** Zones and tolls that are still to come on this route, and what is told when the car has driven into one. */
+    private var charges = emptyList<com.drivemate.app.data.RouteCharge>()
+    @Volatile var onCharge: (com.drivemate.app.data.RouteCharge) -> Unit = {}
+
+    /** Well into it, and moving: a car that turns off before a crossing has not been through. */
+    private fun charged(s: Navigation.State, speedMps: Double) {
+        if (charges.isEmpty() || !s.onRoute || s.offRoute || speedMps < 2.0) return
+        val (now, later) = charges.partition { s.alongM > it.atM + 60 }
+        if (now.isEmpty()) return
+        charges = later
+        toMain { now.forEach(onCharge) }
     }
     private var limitText: String? = null
     @Volatile private var route = DoubleArray(0)
@@ -360,6 +373,7 @@ class DriveController(
         along = s.alongM
         s.say.forEachIndexed { i, line -> speak(line, s.cues.getOrNull(i)) }
         spots(s, e.speedMps)
+        charged(s, e.speedMps)
         if (s.differences > differences) {
             differences = s.differences
             val all = navigation.differences()

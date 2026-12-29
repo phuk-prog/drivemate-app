@@ -82,13 +82,13 @@ fun DashcamCard(v: Settings.Values, onChange: ((Settings.Values) -> Settings.Val
         Switched("Film the road while driving", v.dashcam) { on -> if (on) explain = true else onChange { it.copy(dashcam = false) } }
         if (refused) Text("Android has not allowed it. You can allow the camera and the microphone in the phone's own settings, under Apps, DriveMate.", color = c.text, fontSize = 14.sp)
         if (v.dashcam) {
-            Text("Starts when DriveMate is on the phone's screen during a drive. The film button on the driving screen keeps about the last two minutes.", color = c.textMuted, fontSize = 13.sp)
+            Text("Starts when DriveMate is on the phone's screen during a drive. The film button on the driving screen keeps about the last two minutes.", color = c.textMuted, fontSize = 15.sp)
             Text("Space it may use", color = c.text, fontSize = 16.sp)
             Choice(SIZES.map { it to "$it GB, about ${it * 1000 / 60 / 5 * 5} minutes" }, v.dashcamGb) { g -> onChange { it.copy(dashcamGb = g) } }
-            Text("Videos you keep count too. When it is full the oldest video is overwritten, never one you kept.", color = c.textMuted, fontSize = 13.sp)
+            Text("Videos you keep count too. When it is full the oldest video is overwritten, never one you kept.", color = c.textMuted, fontSize = 15.sp)
             Switched("Record sound as well", v.dashcamSound) { on -> if (on) onSound() else onChange { it.copy(dashcamSound = false) } }
-            Text("Everyone in the car will be heard. Voice commands may not work while it records sound.", color = c.textMuted, fontSize = 13.sp)
-        } else Text("Off. Films the road in a loop, on this phone only, so you can keep the last minutes if something happens.", color = c.textMuted, fontSize = 13.sp)
+            Text("Everyone in the car will be heard. Voice commands may not work while it records sound.", color = c.textMuted, fontSize = 15.sp)
+        } else Text("Off. Films the road in a loop, on this phone only, so you can keep the last minutes if something happens.", color = c.textMuted, fontSize = 15.sp)
         TextButton(onClick = onVideos) { Text("Look at videos", color = c.route, fontSize = 16.sp) }
     }
 }

@@ -353,6 +353,7 @@ internal class LabelOverlay(context: Context) : View(context) {
             canvas.translate(x, y)
             if (angle != 0f) canvas.rotate(angle)
             when (kind) {
+                3 -> RouteMarkers.junction(canvas, bold, s, size, alpha)
                 2 -> { // road number, as on UK signs: motorways (and A-road motorways) blue, others green
                     val motorway = s.startsWith("M") || s.endsWith("(M)")
                     bold.textSize = size

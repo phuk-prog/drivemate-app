@@ -97,6 +97,15 @@
         </receiver>
 
         <receiver
+            android:name=".PayLater"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".TripAlarm"
             android:exported="false">
             <intent-filter>

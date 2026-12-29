@@ -432,6 +432,10 @@ class MainActivity : ComponentActivity() {
             }
             // Back in the app with a drive that has no destination still going on.
             LaunchedEffect(free, screen) { if (free != null && screen == Screen.Home) screen = Screen.Free else if (free == null && screen == Screen.Free) goHome() }
+            // Fuel, parking and the like on Home's map.
+            val round = remember { com.drivemate.app.map.PlacesRound(app.phoneMap, routing::nearby, app::fuelPence) }
+            val placesOn = screen == Screen.Home && drive == null && free == null && v.layers.places && routing.searchData.installed()
+            LaunchedEffect(placesOn, v.vehicle, v.fuelPrices) { if (placesOn) round.run() }
             LaunchedEffect(screen, drive, homeZoom) {
                 if ((screen == Screen.Home || screen == Screen.Walk) && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
@@ -510,7 +514,7 @@ class MainActivity : ComponentActivity() {
                         searchStops = { text -> routing.searchStops(text, ui.state?.snappedLat, ui.state?.snappedLon) },
                         onAddStop = { r -> d.addStop(SavedPlace(r.name, r.area, r.lat, r.lon)) },
                         onStops = d::setStops, onBestOrder = app::bestOrder,
-                        report = com.drivemate.app.ui.Report(app::correctLimit, app::undoLimit, app::markHere, ::sendHazard, shared = v.shareReports && !v.offlineOnly && com.drivemate.app.online.SharedReports.address(v.reportsServer) != null), onHud = { hud = true },
+                        report = com.drivemate.app.ui.Report(wrong = app::thatWasWrong, limit = app::correctLimit, undoLimit = app::undoLimit, mark = app::markHere, send = ::sendHazard, shared = v.shareReports && !v.offlineOnly && com.drivemate.app.online.SharedReports.address(v.reportsServer) != null), onHud = { hud = true },
                         mic = if (!app.control.listener.available) null else com.drivemate.app.ui.Mic(listening == com.drivemate.app.voice.Listener.State.Listening) {
                             if (app.control.listener.allowed) app.control.tap() else askMic.launch(Manifest.permission.RECORD_AUDIO)
                         },
@@ -523,8 +527,10 @@ class MainActivity : ComponentActivity() {
                                         val e = d.place
                                         val u = d.ui.value
                                         if (e == null) emptyList() else routing.onTheWay(kind.offlineKinds, d.routePoints(), d.alongM(),
-                                            doubleArrayOf(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN), doubleArrayOf(u.toLat, u.toLon), d.stops(), d.avoid)
+                                            doubleArrayOf(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN), doubleArrayOf(u.toLat, u.toLon), d.stops(), d.avoid,
+                                            price = if (kind == NearbyKind.Fuel) app::fuelPence else null)
                                     },
+                                    pence = app::fuelPence,
                                     pick = { w -> d.addStop(SavedPlace(w.place.name, w.place.area, w.place.lat, w.place.lon)) },
                                 ),
                                 onShare = { shareArrival() },
@@ -635,7 +641,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Home -> HomeScreen(
                         map = { m, keep -> mapView(m.pointerInput(app.phoneMap) {
                             // Two taps come closer at that place, as everywhere; pinching does the rest.
-                            detectTapGestures(onDoubleTap = { p -> app.phoneMap.gesture(p.x, p.y, 0f, 0f, 2f) }, onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
+                            detectTapGestures(onTap = { p -> round.under(p.x, p.y, 30 * resources.displayMetrics.density)?.let { f -> preview(SavedPlace(f.name, f.area, f.lat, f.lon)) } }, onDoubleTap = { p -> app.phoneMap.gesture(p.x, p.y, 0f, 0f, 2f) }, onLongPress = { pos -> pin = app.phoneMap.pointAt(pos.x, pos.y) })
                         }, 0.48f, keep) },
                         home = v.home, work = v.work, recents = v.recents, favourites = v.favourites, times = times, estimate = gpsState.estimate,
                         hasLocation = allowed, dataReady = dataReady, offlineCard = offline,
@@ -764,7 +770,9 @@ class MainActivity : ComponentActivity() {
                             onBestOrder = { p?.let { routing.bestOrder(it) }?.let { best -> stops = best; wanted?.let { w -> plan(w, p.wayIn) }; "In the quickest order" } ?: "This is the quickest order" },
                             onTheWay = p?.plan?.options?.getOrNull(p.selected)?.let { way ->
                                 com.drivemate.app.ui.OnTheWay(
-                                    find = { k -> routing.onTheWay(k.offlineKinds, way.points, 0.0, p.from, doubleArrayOf(p.aim.lat, p.aim.lon), p.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), tv.avoid) },
+                                    find = { k -> routing.onTheWay(k.offlineKinds, way.points, 0.0, p.from, doubleArrayOf(p.aim.lat, p.aim.lon), p.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray(), tv.avoid,
+                                        price = if (k == NearbyKind.Fuel) app::fuelPence else null) },
+                                    pence = app::fuelPence,
                                     // Where it comes along the way, among the stops there are already, the quickest order decides if the driver asks.
                                     pick = { w -> stops = listOf(SavedPlace(w.place.name, w.place.area, w.place.lat, w.place.lon)) + stops; wanted?.let { x -> plan(x, p.wayIn) }; null },
                                 )
@@ -836,6 +844,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 online = if (online.canSearch) { k -> online.nearby(k, at.lat, at.lon) } else null,
                                 plug = v.ev.plug, chargingNow = if (online.canChargers) { id -> online.chargingNow(id) } else null,
+                                pence = app::fuelPence,
                                 onBack = { goHome() },
                                 onPick = ::preview,
                             )
@@ -866,6 +875,18 @@ class MainActivity : ComponentActivity() {
                             val drives = remember(changed) { com.drivemate.app.data.PrivacyReport.files(traces, ".csv", ".jsonl", ".json", ".gpx") }
                             val times = remember(changed) { app.arrivals.read().size }
                             val keys = listOf(v.tomtomKey, v.hereKey, v.highwaysKey).count { it.isNotBlank() }
+                            var backupSaid by remember { mutableStateOf("") }
+                            val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { to ->
+                                if (to != null) backupSaid = runCatching { contentResolver.openOutputStream(to)!!.use { it.write(com.drivemate.app.data.Backup.write(settings, app.book).toByteArray()) } }.fold({ "Saved. Send it to your new phone, and open it there from this page" }, { "It could not be saved there" })
+                            }
+                            val bring = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { from ->
+                                if (from != null) {
+                                    val text = runCatching { contentResolver.openInputStream(from)!!.use { i -> String(i.readNBytes(4_000_000)) } }.getOrNull()
+                                    backupSaid = if (text == null) "It could not be read" else com.drivemate.app.data.Backup.read(text, settings, app.book)
+                                    TripAlarm.schedule(app)
+                                }
+                            }
+                            com.drivemate.app.ui.BackupCard(backupSaid, onSave = { save.launch(com.drivemate.app.data.Backup.NAME) }, onBring = { bring.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
                             com.drivemate.app.ui.PrivacyCard(
                                 v, settings::update,
                                 listOf(
@@ -875,6 +896,7 @@ class MainActivity : ComponentActivity() {
                                     app.book.all.collectAsState().value.let { b -> kept("Where you drove", if (b.past.isEmpty()) "None" else "${b.past.size} drives", app.book::forgetPast) },
                                     kept("Where cars were left", "${maxOf(v.carsLeft.size, if (v.parked != null) 1 else 0)}", { settings.update { it.copy(parked = null, walkTo = null, carsLeft = emptyMap()) } }),
                                     kept("Where you stopped at places", "${v.stoppedAt.size}", { settings.update { it.copy(stoppedAt = emptyList()) } }),
+                                    kept("Crossings and zones to pay for", remember(changed) { "${PayLater.count(app)}" }, { PayLater.forget(app) }),
                                     kept("Hazards others sent you", "${app.friends.all.collectAsState().value.size}", app.friends::clear),
                                     kept("Recorded drives", if (drives.isEmpty()) "None" else "${drives.size} files, ${maxOf(1, drives.sumOf { it.length() } / 1_000_000)} MB. They hold where you were", if (app.routing.drive.value != null) null else ({ drives.forEach { it.delete() } })),
                                     kept("Arrival times and your pace", "$times drives, no places", { app.arrivals.clear(); settings.update { it.copy(driveRatios = emptyList()) } }),

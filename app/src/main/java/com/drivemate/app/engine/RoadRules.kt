@@ -40,7 +40,7 @@ object RoadRules {
     fun minute(at: LocalDateTime): Int = (at.dayOfWeek.value - 1) * 1440 + at.hour * 60 + at.minute
     fun day(at: LocalDateTime): Int = at.monthValue * 100 + at.dayOfMonth
 
-    internal fun charges(lines: Array<String>): List<RouteCharge> = lines.filter { it[0] == 'C' }.map { l -> l.split('\t').let { RouteCharge(it[1], it[2].toInt(), it[3].toInt(), it[4] == "1", it[5]) } }
+    internal fun charges(lines: Array<String>): List<RouteCharge> = lines.filter { it[0] == 'C' }.map { l -> l.split('\t').let { RouteCharge(it[1], it[2].toInt(), it[3].toInt(), it[4] == "1", it[5], it.getOrNull(6)?.toDoubleOrNull() ?: 0.0) } }
     internal fun limits(lines: Array<String>): List<RouteLimit> = lines.filter { it[0] == 'L' }.map { l -> l.split('\t').let { RouteLimit(it[1][0], it[2].toDouble(), it[3] == "1", it[4].toDouble()) } }
 
     /** When the prices were last looked up, and the map the limits are from. */

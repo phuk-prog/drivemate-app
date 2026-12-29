@@ -11,8 +11,14 @@ int priority(MarkerKind k) {
     case MarkerKind::Destination: return 0;
     case MarkerKind::Camera: return 1;
     case MarkerKind::NextRoad: return 2;
-    case MarkerKind::Signal: return 3;
-    default: return 4;
+    case MarkerKind::Limit: return 3;
+    case MarkerKind::Signal: return 4;
+    case MarkerKind::Fuel:
+    case MarkerKind::Services: return 6;
+    case MarkerKind::Charging: return 7;
+    case MarkerKind::Parking: return 8;
+    case MarkerKind::Food: return 9;
+    default: return 5;
   }
 }
 
@@ -21,6 +27,7 @@ double rangeM(MarkerKind k) {
     case MarkerKind::Camera: return 1609.344;
     case MarkerKind::Signal: return 804.672;
     case MarkerKind::Hump: return 500.0;
+    case MarkerKind::Limit: return 804.672;
     case MarkerKind::Differs: return 3218.688;
     default: return 1e9;
   }
@@ -33,6 +40,12 @@ float sizeDp(MarkerKind k) {
     case MarkerKind::NextRoad: return 15.0f;  // text size
     case MarkerKind::Signal: return 28.0f;
     case MarkerKind::Differs: return 28.0f;
+    case MarkerKind::Limit: return 30.0f;
+    case MarkerKind::Fuel:
+    case MarkerKind::Parking:
+    case MarkerKind::Charging:
+    case MarkerKind::Food:
+    case MarkerKind::Services: return 30.0f;
     default: return 24.0f;
   }
 }
@@ -50,6 +63,8 @@ std::array<float, 4> markerBox(const ScreenMarker& m) {
     return {m.x - half, m.y - m.size * 3.2f, m.x + half, m.y};
   }
   if (m.kind == MarkerKind::Destination) return {m.x - m.size * 0.4f, m.y - m.size, m.x + m.size * 0.4f, m.y};
+  // A price stands under its place.
+  if (isPlace(m.kind) && !m.text.empty()) return {m.x - m.size * 0.85f, m.y - m.size / 2, m.x + m.size * 0.85f, m.y + m.size * 1.1f};
   return {m.x - m.size / 2, m.y - m.size / 2, m.x + m.size / 2, m.y + m.size / 2};
 }
 
@@ -66,7 +81,7 @@ void placeMarkers(const Camera& cam, const std::vector<RouteMarker>& markers, co
   for (const RouteMarker& m : markers) {
     const double ahead = m.alongM - opt.carAlongM;
     // The destination and the road plate stay until the car is there.
-    if (ahead < (m.kind == MarkerKind::Destination ? -1e9 : 3.0) || ahead > rangeM(m.kind)) continue;
+    if (!isPlace(m.kind) && (ahead < (m.kind == MarkerKind::Destination ? -1e9 : 3.0) || ahead > rangeM(m.kind))) continue;
     order.push_back(&m);
   }
   // (The last of it, their place in the list, does what a stable sort would, without its borrowed memory.)

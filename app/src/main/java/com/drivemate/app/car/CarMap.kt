@@ -232,7 +232,9 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
                 text.textSize = size
                 text.typeface = if (kind == 1) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
                 val w = text.measureText(s)
-                if (kind == 2) {
+                if (kind == 3) {
+                    RouteMarkers.junction(c, text, s, size, alpha)
+                } else if (kind == 2) {
                     box.color = if (s.startsWith("M") || s.endsWith("(M)")) 0xFF0B3C9A.toInt() else 0xFF006B3F.toInt()
                     box.alpha = alpha
                     c.drawRoundRect(-w / 2 - size * 0.35f, -size * 0.72f, w / 2 + size * 0.35f, size * 0.5f, size * 0.25f, size * 0.25f, box)

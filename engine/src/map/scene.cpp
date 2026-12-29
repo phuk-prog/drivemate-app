@@ -80,6 +80,16 @@ void trafficLight(SceneMesh& m, P foot, P ahead, double s) {
   lamp(m, glass, side, 2.53 * s, 0.15 * s, kLampGreen);
 }
 
+// A speed camera on its pole: the yellow box that they are in Britain.
+void speedCamera(SceneMesh& m, P foot, P ahead, double s) {
+  const P side = leftOf(ahead);
+  box(m, foot, ahead, 0.08 * s, side, 0.08 * s, 0, 2.5 * s, kPole);
+  box(m, foot, ahead, 0.36 * s, side, 0.27 * s, 2.45 * s, 3.25 * s, {250, 204, 21});
+  const P front = foot - ahead * (0.38 * s);
+  lamp(m, front - side * (0.02 * s), side, 2.98 * s, 0.13 * s, kHead);
+  lamp(m, front + side * (0.02 * s), side, 2.65 * s, 0.09 * s, kRim);
+}
+
 // The striped pole with an amber ball at either end of a zebra crossing.
 void beacon(SceneMesh& m, P foot, P ahead, double s) {
   const P side = leftOf(ahead);
@@ -142,7 +152,9 @@ SceneMesh buildScene(const std::vector<SceneItem>& items, LatLon origin, SceneSc
       const P mid = at - ahead * before;
       flat(m, it.oneWay ? mid : mid + left * (h / 2), ahead, 0.22 * l, left, it.oneWay ? h : h / 2 - 0.1, kWhite);
     };
-    if (it.kind == SceneItem::Zebra) {
+    if (it.kind == SceneItem::SpeedCamera) {
+      speedCamera(m, at + left * (h + 0.5 * s), ahead, s);
+    } else if (it.kind == SceneItem::Zebra) {
       const int n = std::clamp(static_cast<int>(2 * it.halfM / 1.1), 4, 9);
       const double step = 2 * h / n;
       for (int i = 0; i < n; ++i) flat(m, at + left * (-h + step * (i + 0.25)), ahead, 1.5 * l, left, step / 4, kWhite);

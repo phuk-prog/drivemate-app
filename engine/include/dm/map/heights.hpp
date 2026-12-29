@@ -11,9 +11,11 @@
 
 namespace dm::map {
 
-// A corner of a building in space: place in the tile (0..1), metres above the ground, and how light that side is.
+// A corner of a building in space: place in the tile (0..1), metres above the ground, and how light that side is. `part`: a wall (0),
+// a pitched roof (1) or a tree (2). `along`: metres along the wall, for its windows; below 0: a wall without any.
 struct HighVertex {
   float x, y, up, light;
+  float part = 0, along = -1;
 };
 struct HighMesh {
   std::vector<HighVertex> verts;
@@ -43,8 +45,12 @@ class Heights {
 };
 
 // Walls and roofs of the buildings of a tile that have a height. `tileM`: how many metres the tile is across; above 0, buildings without a
-// height get one that is usual in Britain for their size on the ground (the immersive view). It is a guess, for the look of a street.
+// height get one that is usual in Britain for their size on the ground (the immersive view), and houses get a pitched roof. It is a guess, for
+// the look of a street.
 HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known, double tileM = 0);
+
+// Trees in the woods and forests the map has, beside the roads only and never on one. Where each stands is not known: only that it is a wood.
+void addTrees(HighMesh& mesh, const Tile& tile, double tileM);
 
 // What is usual for a building of so many square metres; 0: too small to be one.
 float usualHeightM(double groundM2);

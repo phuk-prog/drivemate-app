@@ -53,7 +53,7 @@ data class Vehicle(
 }
 
 /** What a way costs in a zone or at a toll. */
-data class RouteCharge(val name: String, val lowPence: Int, val highPence: Int, val banned: Boolean, val note: String) {
+data class RouteCharge(val name: String, val lowPence: Int, val highPence: Int, val banned: Boolean, val note: String, /** How far along the route it begins. */ val atM: Double = 0.0) {
     val text: String get() = when {
         banned -> "$name: your vehicle is not allowed in"
         highPence < 0 -> "$name: there is a charge"

@@ -236,6 +236,7 @@ internal fun DriveLayout(
             follow = { overview = false; follow() },
             onTrip = { stopSearch = false; ending = false; tripSheet = true },
             onSearch = { stopSearch = true; ending = false; tripSheet = true },
+            onWrong = report.wrong?.let { keep -> { keep(""); Unit } },
             onReport = { stopSearch = false; ending = false; reporting = true; tripSheet = true },
             onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music, phoneOnRight = phoneOnRight, mic = mic, dashcam = dashcam,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
@@ -293,7 +294,7 @@ private fun DriveCards(
     follow: () -> Unit,
     onTrip: () -> Unit,
     onSearch: () -> Unit,
-    onReport: () -> Unit,
+    onReport: () -> Unit, onWrong: (() -> Unit)? = null,
     onEnd: () -> Unit,
     onDone: () -> Unit,
     onFaster: (Boolean) -> Unit,
@@ -397,7 +398,7 @@ private fun DriveCards(
             MapButton(if (overview) Glyph.Recentre else Glyph.Route, if (overview) "Recentre" else "Overview", toggleOverview)
         }
         if (show.calm) MoreKeys(
-            Modifier.reportBox("tools", report), voiceOn, show.alertsOnly, toggleVoice, mic, overview, toggleOverview, onReport, onSearch, dashcam,
+            Modifier.reportBox("tools", report), voiceOn, show.alertsOnly, toggleVoice, mic, overview, toggleOverview, onReport, onSearch, dashcam, wrong = onWrong,
             mapWay = { if (!overview) show.onCompass(); follow() },
         )
         else if (inARow) Row(Modifier.reportBox("tools", report), horizontalArrangement = Arrangement.spacedBy(10.dp)) { keys() }
@@ -817,7 +818,7 @@ private val KEY = 76.dp
 @Composable
 private fun MoreKeys(
     modifier: Modifier, voiceOn: Boolean, alertsOnly: Boolean?, toggleVoice: () -> Unit, mic: Mic?, overview: Boolean, toggleOverview: () -> Unit,
-    onReport: () -> Unit, onSearch: () -> Unit, dashcam: Dashcam?, mapWay: () -> Unit,
+    onReport: () -> Unit, onSearch: () -> Unit, dashcam: Dashcam?, /** Keeps the last two minutes. */ wrong: (() -> Unit)?, mapWay: () -> Unit,
 ) {
     val c = LocalDmColors.current
     var open by remember { mutableStateOf(false) }
@@ -843,11 +844,12 @@ private fun MoreKeys(
             if (!voiceOn) "Nothing is said. Tap for all directions" else if (alertsOnly == true) "Only warnings are said. Tap to mute" else "Directions are said. Tap to say less", stays = true, onClick = toggleVoice)
         key(Glyph.Route, "Overview") { toggleOverview() }
         key(Glyph.Alert, "Report", "Report something here", onClick = onReport)
+        if (wrong != null) key(Glyph.Close, "Wrong", "That direction was wrong. Keep the last two minutes", onClick = wrong)
         key(Glyph.Search, "Add stop", "Add a stop", onClick = onSearch)
         if (mic != null) key(Glyph.Mic, "Talk", "Talk to DriveMate", onClick = mic.tap)
         key(Glyph.Layers, "Map view", "Turn or tilt the map", stays = true, onClick = mapWay)
         if (dashcam != null) key(Glyph.Film, "Keep film", "Keep the last minutes of video", onClick = dashcam.keep)
-        key(Glyph.Close, "Close") {}
+        key(Glyph.Back, "Close") {}
     }
 }
 
@@ -1360,7 +1362,8 @@ class Dashcam(val filming: Boolean, val line: String?, val keep: () -> Unit)
 
 /** What the driver can say about the road the car is on. Each gives back what was done, in words. */
 class Report(val limit: (Int) -> String = { "" }, val undoLimit: () -> String = { "" }, val mark: (String) -> String = { "" }, /** Sends what was marked last to somebody the driver picks. */ val send: (() -> Unit)? = null,
-    /** What is marked goes to other drivers too. */ val shared: Boolean = false)
+    /** What is marked goes to other drivers too. */ val shared: Boolean = false,
+    /** A direction was wrong: the last two minutes are kept. What it was, or "". */ val wrong: ((String) -> String)? = null)
 
 /** One tap marks the place. The limit can be put right when standing still: it takes a look at the sign and a choice. */
 @Composable
@@ -1372,6 +1375,18 @@ private fun ReportPage(report: Report, moving: Boolean) {
         onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
     ) { Text(label, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+    if (report.wrong != null) {
+        Text("DriveMate got it wrong", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        for (pair in listOf("Wrong turn", "Wrong lane", "Said too late", "Something else").chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (kind in pair) Button(
+                onClick = { said = report.wrong.invoke(kind); undo = false }, modifier = Modifier.weight(1f).heightIn(min = 60.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+            ) { Text(kind, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+        }
+        Text("Keeps the last two minutes on this phone, to look at later.", color = c.textMuted, fontSize = 14.sp)
+        if (said.isNotEmpty()) Text(said, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text("Something on the road", color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    }
     key("Mark this place") { said = report.mark("Marked on a drive"); undo = false }
     var marked by remember { mutableStateOf(false) }
     for (pair in listOf("Traffic", "Crash", "Police", "Blocked lane", "Bad weather", "Flood", "Pothole", "Something on the road", "Mobile speed camera", "Ice").chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
