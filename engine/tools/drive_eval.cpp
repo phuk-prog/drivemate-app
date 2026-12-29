@@ -267,7 +267,10 @@ int main(int argc, char** argv) {
       }
       reroutes += rr;
       if (rr == 0) {
-        camTotal += static_cast<int>(guide.camerasAtM.size());
+        // Cameras within 250 m of each other get one warning between them, as in the navigator.
+        double group = -1e9;
+        for (const double at : guide.camerasAtM)
+          if (at - group >= 250.0) ++camTotal, group = at;
         for (size_t i = 1; i < guide.pieces.size(); ++i) {
           const int prev = guide.pieces[i - 1].speedLimitMph, cur = guide.pieces[i].speedLimitMph;
           if (prev >= 40 && cur > 0 && cur < prev) ++limitDrops;

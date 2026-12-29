@@ -48,7 +48,7 @@ class RoadReviewScreenTest {
         rule.setContent {
             DriveMateTheme(if (night) ThemeChoice.Night else ThemeChoice.Day) {
                 Box(Modifier.size(w.dp, h.dp)) {
-                    RoadReviewScreen(left.value, { _, m -> next("$m") }, { _, l -> next(l) }, { next("not sure") }, { said += "done" })
+                    RoadReviewScreen(left.value, { _, m -> next("$m") }, { _, l -> next(l) }, onNotSure = { next("not sure") }, onDone = { said += "done" })
                 }
             }
         }
@@ -75,7 +75,7 @@ class RoadReviewScreenTest {
         val left = mutableStateOf(listOf(a, a.copy(timeMs = 2), b))
         val said = mutableListOf<String>()
         fun next(what: String) { said += what; left.value = left.value.drop(1) }
-        rule.setContent { DriveMateTheme { Box(Modifier.size(360.dp, 640.dp)) { RoadReviewScreen(left.value, { _, m -> next("$m") }, { _, l -> next(l) }, { next("not sure") }, {}) } } }
+        rule.setContent { DriveMateTheme { Box(Modifier.size(360.dp, 640.dp)) { RoadReviewScreen(left.value, { _, m -> next("$m") }, { _, l -> next(l) }, onNotSure = { next("not sure") }, onDone = {}) } } }
         rule.onNodeWithText("Which is right?").assertIsDisplayed()
         rule.onNodeWithText("TomTom").performClick()
         rule.onNodeWithText("DriveMate's map").performClick()

@@ -256,7 +256,7 @@ class RoutingController(
     private var routingCore: RoutingCore? = null
     private var ways: WayDetails? = null
     private var walking: com.drivemate.app.engine.WalkPaths? = null
-    private val search = Search()
+    @Volatile private var search = Search()
     private val _preview = MutableStateFlow<Preview?>(null)
     val preview: StateFlow<Preview?> = _preview.asStateFlow()
     private val _drive = MutableStateFlow<DriveController?>(null)
@@ -284,13 +284,16 @@ class RoutingController(
         walking = null
     }
 
+    /** After a new search file has come. The one before is not closed: a search may be using it this moment. */
+    fun reopenSearch() { search = Search() }
+
     fun download(allowMobileData: Boolean) {
         if (job?.isActive == true) return
         val last = job
         job = scope.launch {
             last?.join() // one that was stopped may still be letting go of its files
             core.download(allowMobileData, newestRouting)
-            if (core.installed() && (allowMobileData || core.onWifi())) searchData.download()
+            if (core.installed() && (allowMobileData || core.onWifi())) searchData.download().also { if (it) reopenSearch() }
         }
     }
 

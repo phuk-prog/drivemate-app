@@ -88,7 +88,7 @@ internal class SettingsEntry(val label: String, val part: SettingsPart, val adva
 internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
     fun add(part: SettingsPart, advanced: Boolean, vararg e: Pair<String, String>) = e.forEach { (l, w) -> add(SettingsEntry(l, part, advanced, w)) }
     add(SettingsPart.Display, false, "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
-        "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay immersive lights bridges", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
+        "How much on the screen" to "simple standard everything calm buttons clutter driving layout", "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay immersive lights bridges", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
     add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough difficult hard junctions right turns easy", "Home and Work" to "places address recent saved favourites favorites")
     add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "New routes" to "reroute rerouting wrong turn automatic manual ask", "Faster ways" to "traffic offer save minutes", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
@@ -111,6 +111,13 @@ internal fun findSettings(text: String): List<SettingsEntry> {
         val rest = words(e.words) + words(e.part.title)
         if (typed.all { t -> (name + rest).any { it.startsWith(t) } }) e to typed.count { t -> name.any { it.startsWith(t) } } else null
     }.sortedByDescending { it.second }.map { it.first }
+}
+
+/** Simple, Standard or Everything. */
+@Composable
+internal fun StyleChoice(v: Settings.Values, onChange: ((Settings.Values) -> Settings.Values) -> Unit) = Column {
+    Choice(com.drivemate.app.data.ScreenStyle.entries.map { it to it.label }, v.screenStyle) { x -> onChange { x.on(it) } }
+    Text(v.screenStyle.about, color = LocalDmColors.current.textMuted, fontSize = 13.sp)
 }
 
 /** The name of the setting that was looked for: its card comes into view with a thick edge. */
@@ -204,6 +211,7 @@ fun SettingsScreen(
                         Choice(listOf(false to "Miles and yards", true to "Kilometres and metres"), v.kilometres) { x -> onChange { it.copy(kilometres = x) } }
                         Text("On the screen, in the voice and in the car. Speeds stay in miles an hour, as on the signs.", color = c.textMuted, fontSize = 13.sp)
                     }
+                    Section("How much on the screen", Glyph.Screen, Brand.Cobalt) { StyleChoice(v, onChange) }
                     Section("How the map lies", Glyph.Recentre, Brand.Cobalt) {
                         Choice(com.drivemate.app.data.MapView.entries.map { it to it.label }, v.mapView) { x -> onChange { it.copy(mapView = x) } }
                         Text("On this phone while driving. A tap on the compass goes to the next one.", color = c.textMuted, fontSize = 13.sp)

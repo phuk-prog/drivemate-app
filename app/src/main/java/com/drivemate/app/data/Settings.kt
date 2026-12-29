@@ -59,6 +59,7 @@ class Settings(context: Context) {
         /** On the phone's driving screens. */
         val showSpeed: Boolean = true, val showLimit: Boolean = true,
         val mapView: MapView = MapView.Tilted,
+        val screenStyle: ScreenStyle = ScreenStyle.Standard,
         /** A faster way is offered when it saves this many minutes; 0: only round a closed road. */
         val fasterFromMin: Int = 3,
         val rerouting: Rerouting = Rerouting.Ask,
@@ -183,6 +184,7 @@ class Settings(context: Context) {
             recordDrives = prefs.getBoolean("recordDrives", false),
             alertsOnly = prefs.getBoolean("alertsOnly", false), voiceVolume = prefs.getInt("voiceVolume", 100).coerceIn(10, 100),
             speedWarning = runCatching { SpeedWarning.valueOf(prefs.getString("speedWarning", "AtLimit")!!) }.getOrDefault(SpeedWarning.AtLimit),
+            screenStyle = runCatching { ScreenStyle.valueOf(prefs.getString("screenStyle", "Standard")!!) }.getOrDefault(ScreenStyle.Standard),
             keepTrips = prefs.getBoolean("keepTrips", false),
             carIcon = runCatching { CarIcon.valueOf(prefs.getString("carIcon", "Arrow")!!) }.getOrDefault(CarIcon.Arrow),
             layers = MapLayers(prefs.getBoolean("layerTraffic", true), prefs.getBoolean("layerBuildings", true), prefs.getBoolean("layerHills", true), prefs.getBoolean("layerCameras", true), prefs.getBoolean("layerSatellite", false), prefs.getBoolean("layerDiffers", true), prefs.getBoolean("layerImmersive", true)),
@@ -251,7 +253,7 @@ class Settings(context: Context) {
             .putBoolean("alertsOnly", v.alertsOnly).putInt("voiceVolume", v.voiceVolume).putString("speedWarning", v.speedWarning.name)
             .putString("carIcon", v.carIcon.name).putBoolean("layerTraffic", v.layers.traffic).putBoolean("layerBuildings", v.layers.buildings)
             .putBoolean("layerHills", v.layers.hills).putBoolean("layerCameras", v.layers.cameras).putBoolean("layerSatellite", v.layers.satellite).putBoolean("layerDiffers", v.layers.differs).putBoolean("layerImmersive", v.layers.immersive)
-            .putBoolean("keepTrips", v.keepTrips).putString("rerouting", v.rerouting.name).putStringSet("quietAlerts", v.quiet.map { it.name }.toSet()).putString("speaker", v.speaker)
+            .putString("screenStyle", v.screenStyle.name).putBoolean("keepTrips", v.keepTrips).putString("rerouting", v.rerouting.name).putStringSet("quietAlerts", v.quiet.map { it.name }.toSet()).putString("speaker", v.speaker)
             .putBoolean("showSpeed", v.showSpeed).putBoolean("showLimit", v.showLimit).putString("mapView", v.mapView.name)
             .putInt("fasterFromMin", v.fasterFromMin).putBoolean("wifiOnly", v.wifiOnly).putString("favourites", JSONArray(v.favourites.map { it.toJson() }).toString())
             .putBoolean("brief", v.brief).putBoolean("kilometres", v.kilometres).putBoolean("calmMap", v.calmMap)

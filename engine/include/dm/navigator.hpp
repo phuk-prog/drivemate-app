@@ -127,7 +127,7 @@ class Navigator {
   // Optional direction-specific section selected before driving.
   void setSection(LatLon from, LatLon to) { saved_.from = from; saved_.to = to; }
   // Avoid settings for this and later plans (reroutes).
-  void setOptions(const RouteOptions& o) { options_ = o; }
+  void setOptions(const RouteOptions& o) { options_ = o; legs_.clear(); }
   // Where motorway junction numbers come from (the map packs); may be null. Not owned.
   void setJunctions(const JunctionSource* j) { junctions_ = j; }
   void setRoadside(const Roadside* r) { roadside_ = r; }
@@ -135,11 +135,13 @@ class Navigator {
   void setBrief(bool on) { cfg_.brief = on; }
   // What a line of the last update's `say` is about, so that it can be dropped when it no longer holds: a direction is for one step of
   // one route, and is worth nothing once the car is past `untilM` along it. A warning (camera, bend, limit, trouble) is step -2; anything
-  // else is a notice (step -1).
+  // else is a notice (step -1). `kind` says which warning it is, so that nobody has to tell it from its words.
+  enum class Alert { None = 0, Camera = 1, LowerLimit = 2, Bend = 3, Trouble = 4, Closed = 5 };
   struct Cue {
     int route = 0;        // counts up with every new route
     int step = -1;
     double untilM = -1.0;
+    Alert kind = Alert::None;
   };
   Cue cueOf(const std::string& said) const;
   // Off: after a wrong turn the car stays off the route until replan() is called or it comes back by itself.
@@ -158,7 +160,10 @@ class Navigator {
     return line_ ? routeRail(line_->lengthM(), alongM, guidance_.camerasAtM, delays_ ? &*delays_ : nullptr, gap) : Rail{};
   }
   // Live trouble to go round when a new route is planned (reroutes, stops, replan).
-  void setLive(std::shared_ptr<const LiveRoads> live) { live_ = std::move(live); }
+  void setLive(std::shared_ptr<const LiveRoads> live) {
+    if (live != live_) legs_.clear();
+    live_ = std::move(live);
+  }
   // What is driven: its legal speeds, from the next route on. (Its limits come with setLive.)
   void setVehicle(const Vehicle& v) { vehicle_ = v; }
   // The driver took the faster way offered: plans again from the car, with the live trouble.
@@ -189,6 +194,11 @@ class Navigator {
   bool plan(LatLon from, double headingDeg, std::string* error, int liveEffort = 60'000, double speedMps = 0.0, bool mayTurn = false);
   std::optional<Route> turningRound(LatLon from, const RouteOptions& o, const Route& on) const;
   void use(Route r);
+  struct Leg {
+    LatLon from, to;
+    Route route;
+  };
+  Route legBetween(LatLon from, LatLon to, const RouteOptions& o, std::vector<Leg>& kept);
   bool pastFirstTurn(LatLon from, const RouteOptions& o, double speedMps);
   bool shutAhead(double alongM) const;
   void prompts(const GpsEstimate& est, NavState& s);
@@ -216,6 +226,9 @@ class Navigator {
   LatLon to_;
   Vehicle vehicle_;
   std::vector<LatLon> stops_;  // still to be made, the next one first
+  // The ways from stop to stop, and on to the end. A wrong turn changes only the way to the first of them, so these are kept until the
+  // choices or the live trouble change.
+  std::vector<Leg> legs_;
   SavedSection saved_;
   SectionAverage section_;
   Route route_;
@@ -269,6 +282,7 @@ class Navigator {
   double lastRerouteTry_ = -1e9;
   double lastPromptT_ = -1e9;
   std::string lastAlert_;   // the last warning said (see Cue)
+  Alert lastAlertKind_ = Alert::None;
   std::string lastSpoken_;  // the last instruction said, to avoid repeating it
   double lastSpokenT_ = -1e9;
   LatLon lastSpokenPlace_;  // the junction it was for

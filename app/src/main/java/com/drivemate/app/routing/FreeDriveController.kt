@@ -22,6 +22,7 @@ class FreeDriveController(private val engine: FreeDrive, private val voice: Voic
     private val spotVoice = com.drivemate.app.data.SpotVoice()
 
     fun onEstimate(e: GpsFilter.Estimate) {
+        if (e.tSeconds == last?.tSeconds) return // the same place once more: it was the satellites' count that changed
         val s = engine.update(e, voice.leadS, voice.cameras)
         val was = _ui.value
         val mph = (e.speedMps * 2.236936).toInt()

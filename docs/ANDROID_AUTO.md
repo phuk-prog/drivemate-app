@@ -15,6 +15,8 @@ DriveMate runs on the car's screen as a navigation app (Car App Library,
 - **Not driving:** Search (offline; the car allows typing only when parked) and
   Places (Home, Work, recent). Picking one shows up to 3 routes (time, arrival,
   via roads, why, traffic); Go drives the chosen one.
+- A Mute button, and a card for cameras, crashes, closed roads and limits the vehicle may not fit.
+- "Take me to…" from the assistant or another app shows the routes; Go starts the drive. Test drive: `adb shell dumpsys activity service com.drivemate.app/.car.DriveMateCarService AUTO_DRIVE`.
 - Voice comes through the car speakers (the phone's voice, navigation audio).
 
 The drive lives in the app, not a screen: a foreground service ("Driving to …"

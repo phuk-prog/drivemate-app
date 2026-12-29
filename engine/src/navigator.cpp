@@ -52,6 +52,7 @@ Navigator::Cue Navigator::cueOf(const std::string& said) const {
   c.route = routeNo_;
   if (!said.empty() && said == lastAlert_) {
     c.step = -2;
+    c.kind = lastAlertKind_;
     return c;
   }
   if (said == lastSpoken_ && lastSpokenStep_ >= 0 && lastSpokenStep_ < static_cast<int>(guidance_.steps.size())) {
@@ -61,6 +62,18 @@ Navigator::Cue Navigator::cueOf(const std::string& said) const {
     c.untilM = std::max(st.atM, st.leaveAtM) + 5.0;
   }
   return c;
+}
+
+// The way from one stop to the next (or to the end): as it was planned before, when it was. `kept` gets those that are in use now.
+Route Navigator::legBetween(LatLon from, LatLon to, const RouteOptions& o, std::vector<Leg>& kept) {
+  const auto same = [](LatLon a, LatLon b) { return a.lat == b.lat && a.lon == b.lon; };
+  for (const Leg& l : legs_)
+    if (same(l.from, from) && same(l.to, to)) {
+      kept.push_back(l);
+      return l.route;
+    }
+  kept.push_back({from, to, core_.routes(from, to, o).front()});
+  return kept.back().route;
 }
 
 bool Navigator::replan(LatLon from, double headingDeg) {
@@ -108,10 +121,13 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
       Route whole;
       std::vector<double> atM;
       std::vector<LatLon> ends;
+      std::vector<Leg> kept;
       LatLon at = from;
       double done = 0.0;
+      bool first = true;
       for (const LatLon& stop : stops) {
-        const Route leg = core_.routes(at, stop, o).front();
+        const Route leg = first ? core_.routes(at, stop, o).front() : legBetween(at, stop, o, kept);
+        first = false;
         done += RouteLine(leg.points).lengthM();
         atM.push_back(done);
         ends.push_back(leg.points.back());
@@ -121,7 +137,9 @@ bool Navigator::plan(LatLon from, double headingDeg, std::string* error, int liv
         o.headingDeg = std::nan("");  // it may leave a stop either way
         o.liveEffort = std::min(o.liveEffort, 60'000);
       }
-      use(joinRoutes(whole, core_.routes(at, to_, o).front()));
+      const Route last = legBetween(at, to_, o, kept);
+      legs_ = std::move(kept);
+      use(joinRoutes(whole, last));
       stopAtM_ = std::move(atM);
       stopEnd_ = std::move(ends);
       stops_ = std::move(stops);
@@ -899,6 +917,7 @@ void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
     for (size_t j = i + 1; j < cams.size() && cams[j] - cams[i] < 250.0; ++j) cameraSaid_[j] = 1;
     const auto& zones = guidance_.averageFromM;
     const bool average = std::any_of(zones.begin(), zones.end(), [&](double z) { return std::fabs(z - cams[i]) < 60.0; });
+    lastAlertKind_ = Alert::Camera;
     s.say.push_back(lastAlert_ = average ? "Average speed cameras ahead" : "Speed camera ahead");
     lastPromptT_ = est.t;
     return;
@@ -928,6 +947,7 @@ void Navigator::bends(const GpsEstimate& est, NavState& s, double alongM) {
     bendSaidAtM_ = b.atM;
     if (b.kind != Bend::Hairpin || !cfg_.sayBends || cfg_.brief || !s.say.empty() || est.t - lastPromptT_ < cfg_.minPromptGapS) return;
     if (d < v * 2.0 || (s.stepIndex >= 0 && s.toStepM < v * 12.0)) return;
+    lastAlertKind_ = Alert::Bend;
     s.say.push_back(lastAlert_ = b.right() ? "Very sharp bend to the right" : "Very sharp bend to the left");
     lastPromptT_ = est.t;
     return;
@@ -953,6 +973,7 @@ void Navigator::trouble(const GpsEstimate& est, NavState& s, double alongM) {
     // Too close to be any use, or a turn is coming up first.
     if (d < v * 4.0 || (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive && s.toStepM < v * 12.0)) return;
     incidentsSaid_.push_back(i);
+    lastAlertKind_ = i.kind == IncidentKind::Closed ? Alert::Closed : Alert::Trouble;
     s.say.push_back(lastAlert_ = incidentSpoken(i, d));
     lastPromptT_ = est.t;
     return;
@@ -986,6 +1007,7 @@ void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
   const double talking = lastSpokenT_ == lastPromptT_ ? 0.5 + static_cast<double>(lastSpoken_.size()) / 14.0 : 0.0;
   if (est.t - lastPromptT_ < std::max(cfg_.minPromptGapS, talking)) return;
   limitWarnedAtM_ = changeAt;
+  lastAlertKind_ = Alert::LowerLimit;
   s.say.push_back(lastAlert_ = "Speed limit " + std::to_string(lower) + " miles per hour ahead");
   lastPromptT_ = est.t;
 }

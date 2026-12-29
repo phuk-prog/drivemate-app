@@ -141,6 +141,10 @@ class MainActivity : ComponentActivity() {
     private fun take(i: android.content.Intent?) {
         if (i == null) return
         i.getStringExtra(TripAlarm.PLAN)?.let { id -> opened.value = app.book.all.value.planned.firstOrNull { it.id == id }?.route }
+        com.drivemate.app.data.NavAsk.read(i)?.let { a ->
+            if (a.place != null) opened.value = com.drivemate.app.data.SavedRoute(a.place.name, null, emptyList(), a.place) else shared.value = a.words
+            return
+        }
         if (i.type == "application/gpx+xml") {
             val file = if (i.action == android.content.Intent.ACTION_VIEW) i.data else i.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
             file?.let(::readGpx)
@@ -432,8 +436,8 @@ class MainActivity : ComponentActivity() {
                 if ((screen == Screen.Home || screen == Screen.Walk) && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
             DriveMateTheme(choice = v.theme, daylight = daylight, black = v.blackNight, sunny = v.sunTheme && sunny) {
-                val show = remember(v.showSpeed, v.showLimit, v.mapView, v.alertsOnly, v.quiet, v.rerouting) {
-                    com.drivemate.app.ui.DriveShow(v.showSpeed, v.showLimit, v.mapView == com.drivemate.app.data.MapView.North, v.alertsOnly, v.quiet, v.rerouting == com.drivemate.app.data.Rerouting.Manual) {
+                val show = remember(v.showSpeed, v.showLimit, v.mapView, v.alertsOnly, v.quiet, v.rerouting, v.screenStyle) {
+                    com.drivemate.app.ui.DriveShow(v.showSpeed, v.showLimit, v.mapView == com.drivemate.app.data.MapView.North, v.alertsOnly, v.quiet, v.rerouting == com.drivemate.app.data.Rerouting.Manual, v.screenStyle != com.drivemate.app.data.ScreenStyle.Everything) {
                         if (!app.phoneMap.moved.value) settings.update { it.copy(mapView = it.mapView.next) }
                     }
                 }
@@ -536,7 +540,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onBlock = app::blockAhead,
                         onUnblock = if (blocked.isNotEmpty()) app::undoBlock else null,
-                        onFaster = { yes -> if (yes) d.takeFaster() else d.stay() },
+                        onFaster = { yes -> if (yes) app.scope.launch { d.off { takeFaster() } } else d.stay() },
                         music = track?.takeIf { v.musicStrip }?.let { t -> { com.drivemate.app.ui.MusicStrip(t, app.music::previous, app.music::toggle, app.music::next, app.music::switch) } },
                         onEnd = {
                             app.endDrive()
@@ -558,6 +562,8 @@ class MainActivity : ComponentActivity() {
                         text = {
                             androidx.compose.foundation.layout.Column {
                                 androidx.compose.material3.Text("Choose voice guidance. Allow location on Home, then download the UK routing and search files. Detailed maps are in Settings, under Offline Maps & System. Online keys are optional.")
+                                androidx.compose.material3.Text("How much on the screen while you drive?", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                com.drivemate.app.ui.StyleChoice(v, settings::update)
                                 androidx.compose.material3.TextButton(onClick = { settings.update { it.copy(voice = !it.voice) } }) {
                                     androidx.compose.material3.Text(if (v.voice) "Spoken directions on" else "Spoken directions off")
                                 }

@@ -2,11 +2,14 @@ package com.drivemate.app.car
 
 import android.os.SystemClock
 import android.text.SpannableString
+import androidx.car.app.AppManager
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.Alert
 import androidx.car.app.model.CarColor
+import androidx.car.app.model.CarText
 import androidx.car.app.model.DateTimeWithZone
 import androidx.car.app.model.Distance
 import androidx.car.app.model.Template
@@ -26,8 +29,12 @@ import androidx.lifecycle.lifecycleScope
 import com.drivemate.app.DriveMateApp
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.routing.DriveController
+import com.drivemate.app.ui.title
+import com.drivemate.app.ui.warningFor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.ZonedDateTime
 
@@ -47,6 +54,10 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             override fun onStopNavigation() {
                 app.endDrive()
             }
+
+            override fun onAutoDriveEnabled() {
+                app.test.on = true
+            }
         })
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onCreate(owner: LifecycleOwner) {
@@ -54,6 +65,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
                     app.routing.drive.collectLatest { d -> watch(d) }
                 }
                 lifecycleScope.launch { app.free.collect { invalidate() } }
+                lifecycleScope.launch { app.settings.values.map { it.voice }.distinctUntilChanged().collect { invalidate() } }
                 lifecycleScope.launch {
                     app.gps.state.collect { st ->
                         if (app.routing.drive.value == null) {
@@ -94,8 +106,24 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             if (wait > 0) delay(wait)
             lastDraw = SystemClock.elapsedRealtime()
             trip(ui)?.let { nav.updateTrip(it) }
+            warn(ui)
             invalidate()
         }
+    }
+
+    private var warned = ""
+
+    /** What the phone shows in its pill, for the car: only what matters most (cameras, crashes, closed roads, limits the vehicle may not fit), each once. */
+    private fun warn(ui: DriveController.Ui) {
+        val s = ui.state ?: return
+        if (carContext.carAppApiLevel < 5) return // cars before that have no such cards: the voice says it
+        val w = if (s.arrived || ui.gpsLost) null else warningFor(s, app.settings.values.value.quiet)?.takeIf { it.urgent && it.average < 0 && it.bend == 0 }
+        val what = w?.title.orEmpty()
+        if (what == warned) return
+        warned = what
+        val cards = carContext.getCarService(AppManager::class.java)
+        if (w == null) return cards.dismissAlert(ALERT)
+        runCatching { cards.showAlert(Alert.Builder(ALERT, CarText.create(w.trouble.ifEmpty { what }), 10_000).setSubtitle(CarText.create(w.text)).build()) }
     }
 
     override fun onGetTemplate(): Template {
@@ -114,7 +142,9 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
                 else Action.Builder().setTitle("Stop").setOnClickListener { app.stopFreeDrive() }.build(),
             )
         } else {
-            if (drive.ui.value.faster != null) strip.addAction(Action.Builder().setTitle("Faster way").setOnClickListener { drive.takeFaster() }.build())
+            if (drive.ui.value.faster != null) strip.addAction(Action.Builder().setTitle("Faster way").setOnClickListener { app.scope.launch { drive.off { takeFaster() } } }.build())
+            val on = app.settings.values.value.voice
+            strip.addAction(Action.Builder().setTitle(if (on) "Mute" else "Sound on").setOnClickListener { app.settings.update { it.copy(voice = !on) } }.build())
             strip.addAction(Action.Builder().setTitle("End").setOnClickListener { app.endDrive() }.build())
         }
         val b = NavigationTemplate.Builder()
@@ -210,4 +240,6 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             else -> if (whole) Distance.UNIT_MILES else Distance.UNIT_MILES_P1
         })
     }
+
+    private companion object { const val ALERT = 1 }
 }

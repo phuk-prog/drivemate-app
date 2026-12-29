@@ -85,8 +85,11 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     }
 
     /** What a line to say is about: a direction for [step] of the [route]th route, of no use past [untilM] along it; a warning (step -2), or a notice (step -1). */
-    data class Cue(val route: Int, val step: Int, val untilM: Double) {
+    data class Cue(val route: Int, val step: Int, val untilM: Double, /** Which warning it is. */ val alert: Alert = Alert.None) {
         val warning: Boolean get() = step == -2
+
+        /** In the engine's order (dm::Navigator::Alert). */
+        enum class Alert { None, Camera, LowerLimit, Bend, Trouble, Closed }
     }
 
     data class State(
@@ -213,7 +216,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val rerouted = v[9] != 0.0
         if (rerouted) steps = readSteps()
         val say = t.drop(3)
-        val cues = if (say.isEmpty()) emptyList() else nativeCues(handle).toList().chunked(3) { Cue(it[0].toInt(), it[1].toInt(), it[2]) }
+        val cues = if (say.isEmpty()) emptyList() else nativeCues(handle).toList().chunked(4) { Cue(it[0].toInt(), it[1].toInt(), it[2], Cue.Alert.entries.getOrElse(it[3].toInt()) { Cue.Alert.None }) }
         return State(
             cues = cues,
             active = v[0] != 0.0, stepIndex = v[1].toInt(), toStepM = v[2], thenIndex = v[3].toInt(),

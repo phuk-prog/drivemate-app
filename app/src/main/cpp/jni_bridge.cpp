@@ -1105,7 +1105,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeCu
   std::vector<double> v;
   for (const std::string& line : holder(h)->last.say) {
     const dm::Navigator::Cue c = holder(h)->nav.cueOf(line);
-    v.insert(v.end(), {static_cast<double>(c.route), static_cast<double>(c.step), c.untilM});
+    v.insert(v.end(), {static_cast<double>(c.route), static_cast<double>(c.step), c.untilM, static_cast<double>(static_cast<int>(c.kind))});
   }
   jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
   env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());

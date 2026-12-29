@@ -5,6 +5,7 @@ The maps are rebuilt on Mondays, Wednesdays and Fridays in Drivemate-map (`tools
 - **When:** while the app is open, on Wi-Fi, every six hours at most; or "Check for updates" in Settings. Never during a
   drive: a drive stops it, and it carries on afterwards with what it already has.
 - **What:** the routing data, with its cameras and lanes, and the detailed regions that are on this phone.
+- **Search:** a whole file, about once a month, on Wi-Fi only (`search-latest/search.json`, made by the Search data job). The one before works until it is there.
 - **How** (`engine/src/data_delta.cpp`): a delta says which parts of the new file are in the old one, and holds the rest.
   Roads are matched by what they are, not by their number, because one new road renumbers every road after it. Map
   squares are patched inside their compression, so `gzip_same.cpp` packs them again: it gives the same bytes on every
