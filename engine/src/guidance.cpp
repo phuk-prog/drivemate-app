@@ -1625,6 +1625,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     if (s.leaveAtM > s.atM) g.gapsAtM.push_back(s.leaveAtM);
   }
   std::sort(g.decks.begin(), g.decks.end(), [](const LaneDeck& a, const LaneDeck& b) { return a.toM < b.toM; });
+  afterTheLights(route, g);
   return g;
 }
 

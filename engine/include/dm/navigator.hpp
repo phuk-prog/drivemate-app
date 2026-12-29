@@ -209,6 +209,7 @@ class Navigator {
   void passes(const GpsEstimate& est, NavState& s);
   void bends(const GpsEstimate& est, NavState& s, double alongM);
   void trouble(const GpsEstimate& est, NavState& s, double alongM);
+  double nowM_ = 0.0;  // where the car is along the route, for spoken()
   std::string spoken(int stepIndex, bool withChain, double speed) const;
   int pieceAt(double alongM) const;
   double elapsedAt(double alongM) const;

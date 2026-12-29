@@ -82,7 +82,8 @@ struct Step {
   std::vector<LaneStage> stages;  // fast roads: the lanes as they open on the way there, the last being `lanes`; else empty
   bool lanesAnswered = false;  // the driver has said what is painted here
   bool atLights = false;    // a turn at traffic lights, and they are the first the driver meets there
-  std::string landmark;     // passed just before the turn and easy to see: what it is ("petrol station"), never its name; "" for none
+  std::string landmark;     // passed just before the turn, and nobody can mistake it: "traffic lights", "petrol station"; never a name; "" for none
+  double landmarkAtM = 0.0;  // where; it is said only while it is still to come
   std::vector<double> branches;  // chosen departure first, then alternatives, relative to approach
   bool destinationOnLeft = false;  // Arrive only
   bool destinationSideKnown = false;
@@ -209,7 +210,9 @@ struct Landmark {
   int kind = 0;
   LatLon pos;
 };
-// Gives each plain turn the landmark that the driver passes just before it, where there is one and no doubt which is meant.
+// "After the traffic lights" or "the level crossing", for a turn that is the first one after them and not at them.
+void afterTheLights(const Route& route, Guidance& g);
+// Gives each plain turn without those the landmark that the driver passes just before it, where there is one and no doubt which is meant.
 void setLandmarks(const Route& route, Guidance& g, const std::vector<Landmark>& all, const std::vector<std::string>& words);
 
 // From the road details and the zones: the whole run of road around `alongM`. start < 0: in none.

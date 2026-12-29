@@ -386,7 +386,10 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
         if (own.rfind(move, 0) == 0) own.insert(std::string(move).size(), " again");
     }
   }
-  std::string text = s.atLights ? "At the lights, " + lowerFirst(own) : !s.landmark.empty() && !cfg_.brief ? "After the " + s.landmark + ", " + lowerFirst(own) : own;
+  // Only what is still to come when the words are out: once it is behind, the driver would wait for the next one.
+  std::string text = s.atLights ? "At the lights, " + lowerFirst(own) : !s.landmark.empty() && !cfg_.brief && s.landmarkAtM > nowM_ + 2.0 * speed &&
+                             s.atM - nowM_ < (s.landmark == "petrol station" || s.landmark == "church" ? 300.0 : 550.0)
+                         ? "After the " + s.landmark + ", " + lowerFirst(own) : own;
   if (withChain && k + 1 < static_cast<int>(guidance_.steps.size())) {
     const Step& n = guidance_.steps[k + 1];
     const double end = std::max(s.atM, s.leaveAtM);
@@ -867,6 +870,7 @@ NavState Navigator::update(const GpsEstimate& raw) {
       }
       s.passIndex = -1;
     } else {
+      nowM_ = s.match.alongM;
       prompts(est, s);
       passes(est, s);
     }

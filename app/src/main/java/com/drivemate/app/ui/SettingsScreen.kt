@@ -373,7 +373,7 @@ fun SettingsScreen(
                     Advanced(advanced, { advanced = !advanced }) {
                         Section("Turn by what you can see", untitled = true) {
                             Toggle("Turn by what you can see", v.landmarks) { on -> onChange { it.copy(landmarks = on) } }
-                            Text("\"After the petrol station, turn left\". Only where the map has one just before the turn, and always what it is, never a name or a brand. Not with Brief. From the next drive.", color = c.textMuted, fontSize = 15.sp)
+                            Text("\"After the petrol station\" or \"after the church, turn left\", where one is just before the turn. Never a name or a brand. Traffic lights and level crossings are always used. Not with Brief. From the next drive.", color = c.textMuted, fontSize = 15.sp)
                         }
                         Section("Say very sharp bends", untitled = true) {
                             Toggle("Say very sharp bends", v.sayBends) { on -> onChange { it.copy(sayBends = on) } }
