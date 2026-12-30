@@ -63,8 +63,14 @@ internal fun SpeedDial(ui: DriveController.Ui, s: Navigation.State?, modifier: M
             Text("mph", color = if (ui.overLimit) Color.White else c.textMuted, fontSize = 13.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         // White round the red ring: it would be lost on the red of too fast.
-        if (show.limit && (limit > 0 || (s != null && s.onRoute && !s.arrived && !ui.gpsLost))) LimitOrNone(limit, 44)
+        if (show.limit && (limit > 0 || (s != null && s.onRoute && !s.arrived && !ui.gpsLost))) LimitOrNone(limit, 44, unsure = show.oldMap || limitUnsure(ui))
     }
+}
+
+/** TomTom's map has another limit here than ours. */
+internal fun limitUnsure(ui: DriveController.Ui): Boolean {
+    val at = ui.state?.alongM ?: return false
+    return ui.differs.any { !it.what.lanes && it.what.what.isEmpty() && at in it.fromM..it.toM }
 }
 
 /**
@@ -81,9 +87,9 @@ internal fun TripBar(
     val secs = if (s?.arrived == true) 0.0 else (s?.remainingS ?: 0.0) + (ui.trafficDelayS ?: 0.0)
     val mins = (secs / 60).roundToInt().coerceAtLeast(if (secs > 0) 1 else 0)
     val open by rememberUpdatedState(onTrip)
-    // Green while traffic costs little, amber, then red: by how much of the time left is delay.
+    // Green while traffic costs little, else amber: red is for danger. How many minutes it is stands under it, for those who see no difference.
     val late = ui.trafficDelayS ?: 0.0
-    val pace = if (late < 120 || late < secs * 0.05) Brand.Emerald else if (late < 600 && late < secs * 0.2) Brand.Amber else Brand.Coral
+    val pace = if (late < 120 || late < secs * 0.05) Brand.Emerald else Brand.Amber
     Column(
         modifier.fillMaxWidth().clip(shape).background(look.bar).border(1.dp, look.barLine, shape)
             .pointerInput(Unit) { detectVerticalDragGestures { _, dy -> if (dy < -6.dp.toPx()) open() } }
@@ -117,7 +123,7 @@ internal fun TripBar(
                 if (delay == null) Text("Traffic unavailable", color = look.quiet, fontSize = 12.sp, lineHeight = 14.sp)
                 else if (delay >= 60) Text("Traffic +${(delay / 60).roundToInt()} min", color = if (delay >= 300) Brand.Amber else look.quiet, fontSize = 12.sp, lineHeight = 14.sp)
             }
-            BarButton(Glyph.Close, "End drive", Brand.Coral, key, onEnd)
+            BarButton(Glyph.Close, "End drive", Color(0xFF475569), key, onEnd)
         }
     }
 }

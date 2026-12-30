@@ -61,6 +61,12 @@ class Settings(context: Context) {
         val mapView: MapView = MapView.Tilted,
         val screenStyle: ScreenStyle = ScreenStyle.Standard,
         /** A faster way is offered when it saves this many minutes; 0: only round a closed road. */
+        /** The driver's own time to react. */
+        val reaction: Reaction = Reaction.Usual,
+        /** Fewer words at turns made on several days ([KnownTurns]). Only when asked for: it means remembering them. */
+        val knownRoads: Boolean = false,
+        /** "Miss it: +2 min" under the turn. */
+        val missCost: Boolean = true,
         val fasterFromMin: Int = 3,
         val rerouting: Rerouting = Rerouting.Ask,
         val carIcon: CarIcon = CarIcon.Arrow,
@@ -211,6 +217,7 @@ class Settings(context: Context) {
             quiet = Alert.entries.filter { it.name in prefs.getStringSet("quietAlerts", emptySet()).orEmpty() }.toSet(), speaker = prefs.getString("speaker", "").orEmpty(),
             showSpeed = prefs.getBoolean("showSpeed", true), showLimit = prefs.getBoolean("showLimit", true),
             mapView = runCatching { MapView.valueOf(prefs.getString("mapView", "Tilted")!!) }.getOrDefault(MapView.Tilted),
+            reaction = runCatching { Reaction.valueOf(prefs.getString("reaction", "Usual")!!) }.getOrDefault(Reaction.Usual), knownRoads = prefs.getBoolean("knownRoads", false), missCost = prefs.getBoolean("missCost", true),
             fasterFromMin = prefs.getInt("fasterFromMin", 3), wifiOnly = prefs.getBoolean("wifiOnly", false), favourites = places("favourites"),
             brief = prefs.getBoolean("brief", false), kilometres = prefs.getBoolean("kilometres", false), calmMap = prefs.getBoolean("calmMap", false),
             offlineOnly = prefs.getBoolean("offlineOnly", false), onlineTraffic = prefs.getBoolean("onlineTraffic", true),
@@ -316,6 +323,7 @@ class Settings(context: Context) {
             .putBoolean("drivingRecord", v.drivingRecord).putBoolean("sunWarnings", v.sunWarnings).putBoolean("dashcamKnock", v.dashcamKnock)
             .putString("screenStyle", v.screenStyle.name).putBoolean("keepTrips", v.keepTrips).putString("rerouting", v.rerouting.name).putStringSet("quietAlerts", v.quiet.map { it.name }.toSet()).putString("speaker", v.speaker)
             .putBoolean("showSpeed", v.showSpeed).putBoolean("showLimit", v.showLimit).putString("mapView", v.mapView.name)
+            .putString("reaction", v.reaction.name).putBoolean("knownRoads", v.knownRoads).putBoolean("missCost", v.missCost)
             .putInt("fasterFromMin", v.fasterFromMin).putBoolean("wifiOnly", v.wifiOnly).putString("favourites", JSONArray(v.favourites.map { it.toJson() }).toString())
             .putBoolean("brief", v.brief).putBoolean("kilometres", v.kilometres).putBoolean("calmMap", v.calmMap)
             .putBoolean("offlineOnly", v.offlineOnly).putBoolean("onlineTraffic", v.onlineTraffic).putBoolean("onlineSearch", v.onlineSearch).putBoolean("onlineChargers", v.onlineChargers)

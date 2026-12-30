@@ -150,7 +150,7 @@ internal fun DriveLayout(
                     val dial = boxes["speed"]?.takeIf { it.top < y + h && it.bottom > y }
                     val x = maxOf((maxWidth.toPx() - w) / 2, (dial?.right ?: 0f) + gap)
                     val me = Rect(x, y, x + w, y + h)
-                    me.takeIf { maxHeight >= 560.dp && me.right < maxWidth.toPx() - gap && listOf("warning", "arrival", "music").none { k -> boxes[k]?.overlaps(me) == true } }
+                    me.takeIf { maxHeight >= 560.dp && me.right < maxWidth.toPx() - gap && listOf("warning", "arrival", "music", "tools", "compass").none { k -> boxes[k]?.overlaps(me) == true } }
                 }
                 if (at == null) DisposableEffect(Unit) { boxes.remove("road"); onDispose {} }
                 else Box(
@@ -395,18 +395,19 @@ internal fun DriveCards(
         } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val sides = Modifier.fillMaxWidth().padding(start = leftIn + 10.dp, end = rightIn + 10.dp)
             panel(Modifier, RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), PaddingValues(top = top, start = leftIn, end = rightIn))
-            // Under the panel, never over it: the compass, any message, and the map buttons.
-            Row(sides, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (phoneOnRight) tools(false) else if (!show.calm) compassAndFilm()
-                messages(Modifier.weight(1f))
+            messages(sides)
+            rail(sides.weight(1f))
+            // The buttons are down here, counted from the bottom, where the hand is: they stay where they are whatever the turn's card does.
+            Row(sides, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                if (phoneOnRight) tools(false) else if (!show.calm) compassAndFilm() else Spacer(Modifier.width(1.dp))
                 if (!phoneOnRight) tools(false) else if (!show.calm) compassAndFilm()
             }
-            rail(sides.weight(1f))
-            Row(sides, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(sides.heightIn(min = 68.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 dial()
                 pill()
             }
-            Box(sides) { strip(this@BoxWithConstraints.maxHeight >= 620.dp) }
+            // Its room is kept while the music is away near a turn, for the same reason.
+            Box(sides.heightIn(min = if (music != null && this@BoxWithConstraints.maxHeight >= 620.dp) MUSIC_ROOM else 0.dp)) { strip(this@BoxWithConstraints.maxHeight >= 620.dp) }
             bar(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), PaddingValues(bottom = bottom, start = leftIn, end = rightIn), this@BoxWithConstraints.maxHeight < 700.dp)
         }
     }
@@ -418,3 +419,6 @@ private fun Gone(key: String, report: (String, Rect?) -> Unit) {
     DisposableEffect(Unit) { report(key, null); onDispose {} }
     Box(Modifier.size(52.dp))
 }
+
+/** How high the strip with the music is. */
+private val MUSIC_ROOM = 60.dp

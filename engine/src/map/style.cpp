@@ -142,6 +142,8 @@ Paint paint(Bucket b, Theme t, double z) {
     case kWater: return {day ? hex(0xA5D3F2) : hex(0x0A2A4E), 0, true};
     case kRiver: return {day ? hex(0xA5D3F2) : hex(0x0D3158), stops(z, {{12, 0.8f}, {15, 2.0f}, {18, 6.0f}}), z >= 12};
     case kStreetArea: return {day ? hex(0xFBFCFE) : hex(0x18254A), 0, z >= 15};
+    case kParking: return {t == Theme::Sun ? hex(0xDCE4FA) : day ? hex(0xDFE5F6) : t == Theme::Black ? hex(0x0C1424) : hex(0x1B2A55), 0, z >= 14.5};
+    case kParkingEdge: return {t == Theme::Sun ? hex(0x6F86C6) : day ? hex(0xA3B2DD) : t == Theme::Black ? hex(0x33456E) : hex(0x4560A3), stops(z, {{15, 0.8f}, {17, 1.4f}, {19, 2.0f}}), z >= 15};
     case kTunnel: return {t == Theme::Sun ? hex(0xC9C9C9) : day ? hex(0xCFD6E0) : t == Theme::Black ? hex(0x141D29) : hex(0x1A2747), roadWidth(6, z), z >= 12};
     case kBuilding: return {day ? hex(0xD8DEE8) : hex(0x1A2850), 0, z >= 15};
     case kBuildingEdge: return {day ? hex(0xB3BDCB) : hex(0x33466F), stops(z, {{15, 0.6f}, {17, 1.0f}, {18, 1.4f}}), z >= 15.5};
@@ -213,6 +215,11 @@ Classified classify(const Feature& f, std::string_view layer) {
     if (f.type == G::Polygon && kind == "pedestrian") c.bucket = kStreetArea;
     return c;
   }
+  // From the file of car parks (map_tiles.cpp), not from the map's own.
+  if (layer == "car_parks") {
+    if (f.type == G::Polygon) c.bucket = kParking;
+    return c;
+  }
   if (layer == "buildings") {
     if (f.type == G::Polygon) c.bucket = kBuilding;
     return c;
@@ -247,13 +254,22 @@ NearLook nearLook(Theme t) {
   return {hex(t == Theme::Black ? 0x202834 : 0x34415E), hex(t == Theme::Black ? 0x3C4757 : 0x5A6A8E), hex(0xC4D0E4), hex(0x22D3EE, 0.34f)};
 }
 
+Rgba nearRoad(Theme t, int cls) {
+  const Rgba plain = nearLook(t).road;
+  if (cls < 3 || cls >= kRoadClasses) return plain;
+  // Main roads keep their colour of the map, on the grey of the others: pale yellow, green, and gold for motorways.
+  const Rgba own = hex(isDay(t) ? kRoads[cls].day : kRoads[cls].night);
+  const float f = cls == 3 ? 0.35f : isDay(t) ? 0.60f : 0.50f;
+  return {plain.r + (own.r - plain.r) * f, plain.g + (own.g - plain.g) * f, plain.b + (own.b - plain.b) * f, plain.a};
+}
+
 Paint nearPaint(Bucket b, Theme t, Paint p, double near, double pxPerM) {
   if (near <= 0 || b < kFirstCasing || b >= kBucketCount) return p;
   const bool bridge = b >= kFirstBridgeCasing;
   const int k = b - (bridge ? kFirstBridgeCasing : kFirstCasing);
   const bool edge = k < kRoadClasses;
   const NearLook n = nearLook(t);
-  const Rgba to = edge ? n.kerb : n.road;
+  const Rgba to = edge ? n.kerb : nearRoad(t, k % kRoadClasses);
   const double metres = roadMetres(k % kRoadClasses) + (edge ? 2 * kKerbM * (bridge ? 2.0 : 1.0) : 0.0);
   const auto mix = [&](float a, float c) { return static_cast<float>(a + (c - a) * near); };
   p.color = {mix(p.color.r, to.r), mix(p.color.g, to.g), mix(p.color.b, to.b), mix(p.color.a, to.a)};

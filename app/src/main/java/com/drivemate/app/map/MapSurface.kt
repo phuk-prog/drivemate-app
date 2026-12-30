@@ -177,7 +177,7 @@ internal class MapRenderer(
 
     override fun onDrawFrame(gl: GL10?) {
         FrameStats.frame(System.nanoTime())
-        engine.setBuildings(Heat.level == 0)
+        engine.setWarmth(Heat.level)
         if (lastLook != look) {
             engine.setLook(look)
             lastLook = look

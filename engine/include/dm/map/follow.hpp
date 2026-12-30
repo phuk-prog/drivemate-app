@@ -73,6 +73,7 @@ struct FollowConfig {
 // Zoom and tilt for a road at a speed: close and high in town, far ahead and low on fast roads. `limitMph`: 0 not known.
 double zoomForSpeed(double speedMps, int limitMph = 0);
 double pitchForSpeed(double speedMps, int limitMph = 0);
+double closeZoom(double roadMph);  // in the immersive view
 
 class FollowCamera {
  public:
@@ -96,7 +97,7 @@ class FollowCamera {
   void setView(FollowView v) { view_ = v; }
   // Lanes to be seen in space, from here to there along the route: the view goes down low and close behind the car for them. -1: none.
   void setLanes(double fromM, double toM) { lanesFrom_ = fromM, lanesTo_ = toM; }
-  // The immersive view: close to the road and low all the way, so that one look runs through the whole drive.
+  // The immersive view: higher up on the open road, to see further the faster it is, and down to the road at a junction. The look is one all the way.
   void setClose(bool on) { close_ = on; }
 
  private:

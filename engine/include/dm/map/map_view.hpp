@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "dm/car_parks.hpp"
 #include "dm/geo.hpp"
 #include "dm/map/camera.hpp"
 #include "dm/map/labels.hpp"
@@ -49,6 +50,10 @@ class MapView {
   void setAlternatives(const std::vector<std::vector<LatLon>>& routes);
   // Heights of buildings (heights.hpp), for the tiles built from now on; "" or a file that is no good: none.
   void setHeights(const std::string& path);
+  // Car parks, drawn close up; null: none. The tiles are built again.
+  void setCarParks(std::shared_ptr<const CarParks> parks);
+  // The ground between the car and the road that the route begins on, and from its end to the place itself: dots, because no road is known there.
+  void setLeads(const std::vector<std::vector<LatLon>>& lines);
   // The heights of the ground (dm/terrain.hpp): hills are shaded, lit from the north-west as on a paper map. Missing: it is flat.
   void setTerrain(const std::string& path);
   // Pictures of the ground from above, laid over the fields and the water and under the roads. Off: none are drawn or wanted.
@@ -60,6 +65,10 @@ class MapView {
   // What stands for the car: 0 an arrow, 1 a car, 2 a van, 3 a motorbike, seen from above.
   void setCarIcon(int icon);
   void setBuildings(float strength);
+  // Without trees and windows: less to draw, for a phone that is getting warm.
+  void setPlainBuildings(bool on);
+  // The landmark that the next turn is told by ("after the petrol station"): its building stands out. NaN: none.
+  void setLandmark(double lat, double lon);
   // The immersive view (scene.hpp). Buildings without a known height get a usual one; the tiles are built again when this changes.
   void setGuessHeights(bool on);
   // How plain what stands on the road is, and the bridges over it: 0 (not drawn) to 1.

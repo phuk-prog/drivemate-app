@@ -18,6 +18,11 @@ sealed interface Command {
     data class AvoidAhead(val metres: Double) : Command
     data object Pothole : Command
     data object Mark : Command
+    /** Something on the road, by the name its button has ([com.drivemate.app.ui.ReportPage]). */
+    data class Report(val kind: String) : Command
+    /** "The limit here is 40": what the driver has seen on a sign. */
+    data class LimitIs(val mph: Int) : Command
+    data object Why : Command
     data object Repeat : Command
     data object Mute : Command
     data object Unmute : Command
@@ -44,10 +49,16 @@ object Commands {
         if (has("petrol", "fuel", "diesel", "petrol station", "garage") && (find || has("cheap", "cheapest", "cheaper") || t.trim().split(' ').size <= 2)) found += if (has("cheap", "cheapest", "cheaper")) Command.FindCheapFuel else Command.FindFuel
         if (has("food", "something to eat", "somewhere to eat", "coffee", "cafe", "restaurant", "hungry") && (find || has("hungry", "stop") || t.trim().split(' ').size <= 2)) found += Command.FindFood
         if (has("services", "service station", "service area")) found += Command.NextServices
+        // What was seen on the road. A question about it is not a report of it.
+        val asks = has("where", "when", "find", "is there", "are there", "any", "avoid", "how")
+        val limit = LIMIT.find(t)?.groupValues?.get(1)?.let { n -> n.toIntOrNull() ?: NUMBERS[n] }
+        if (limit != null && limit in 10..70 && limit % 10 == 0) return Command.LimitIs(limit)
         if (has("speed limit", "the limit")) found += Command.WhatLimit
+        if (has("why") && has("way", "route", "road", "going", "here")) return Command.Why
+        if (!asks) SEEN.firstOrNull { (_, words) -> words.any { " $it " in t } }?.let { found += Command.Report(it.first) }
         if (has("parking", "car park", "park", "somewhere to park") && (find || t.trim().split(' ').size <= 2)) found += Command.FindParking
         if (has("charger", "chargers", "charging", "charge", "charging point") && (find || t.trim().split(' ').size <= 2)) found += Command.FindCharging
-        if (has("road", "street", "route", "way") && has("blocked", "closed", "avoid", "shut", "block") && !has("why", "when", "is the")) found += Command.AvoidAhead(
+        if (has("road", "street", "route", "way") && has("blocked", "closed", "avoid", "shut", "block") && !has("lane", "lanes") && !has("why", "when", "is the")) found += Command.AvoidAhead(
             when {
                 has("half a mile", "half mile") -> 805.0
                 has("mile", "a mile", "one mile", "1 mile") -> 1609.0
@@ -71,6 +82,20 @@ object Commands {
         return found.singleOrNull()
     }
 
+    private val LIMIT = Regex(" limit (?:here |on this road )?(?:is|should be|says|has changed to) (?:now |really |actually )?([a-z0-9]+) ")
+    private val NUMBERS = mapOf("ten" to 10, "twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50, "sixty" to 60, "seventy" to 70)
+    /** The first that fits: "mobile camera" before "camera". */
+    private val SEEN = listOf(
+        "Crash" to listOf("crash", "accident", "collision", "crashed"),
+        "Mobile speed camera" to listOf("mobile camera", "mobile speed camera", "camera van", "speed van", "speed trap"),
+        "Police" to listOf("police", "police car"),
+        "Flood" to listOf("flood", "flooded", "flooding", "deep water"),
+        "Ice" to listOf("ice", "icy", "black ice"),
+        "Blocked lane" to listOf("lane blocked", "lane is blocked", "blocked lane", "lane closed", "lane is closed", "lane closure", "broken down", "breakdown"),
+        "Something on the road" to listOf("something on the road", "something in the road", "debris", "object on the road", "object in the road", "tree down", "fallen tree", "animal on the road", "animals on the road"),
+        "Bad weather" to listOf("fog", "foggy", "heavy rain", "snow", "bad weather"),
+        "Traffic" to listOf("traffic jam", "heavy traffic", "queue ahead", "traffic ahead", "standing traffic", "stuck in traffic"),
+    )
     private val GO = Regex("^(?:please |ok |can you |could you )*(?:take me to|navigate to|drive to|drive me to|go to|directions to|get me to|head to) (?:the )?(.{3,60}?)(?: please)?$")
     private val STOP = Regex("^(?:please |ok |can you |could you )*(?:stop at|stop off at|add a stop at|go via|via) (?:the )?(.{3,60}?)(?: please)?$")
     private val UNCLEAR = setOf("home", "work", "there", "here", "sleep", "bed")

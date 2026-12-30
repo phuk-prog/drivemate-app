@@ -89,6 +89,7 @@ struct Step {
   bool lanesAnswered = false;  // the driver has said what is painted here
   bool atLights = false;    // a turn at traffic lights, and they are the first the driver meets there
   std::string landmark;     // passed just before the turn, and nobody can mistake it: "traffic lights", "petrol station"; never a name; "" for none
+  double landmarkOffM = std::nan("");  // how far to the right of the route it is (left: below 0): its building stands out on the map; NaN: it is on the road
   double landmarkAtM = 0.0;  // where; it is said only while it is still to come
   std::vector<Opening> openings;  // before it, in order; for a slip road the exits before it
   bool countable = false;   // those are all there are, so they can be counted aloud

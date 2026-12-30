@@ -25,6 +25,8 @@ class MapFeed {
         maps += m
         m.loadFiles(files)
         m.setHeights(heights)
+        m.setCarParks(carParks)
+        m.setEnds(ends)
         m.setTerrain(terrain.takeIf { layers.hills })
         m.wantsBuildings = layers.buildings
         m.wantsImmersive = layers.immersive
@@ -69,6 +71,14 @@ class MapFeed {
         }
     }
 
+    /** The same route, with more on it: the landmarks that turns are told by. */
+    @Synchronized
+    fun setMarkers(marks: DoubleArray) {
+        if (route == null) return
+        markers = marks
+        maps.forEach { it.setMarkers(shown(marks)) }
+    }
+
     /** The lanes of the route have changed: TomTom has answered. */
     @Synchronized
     fun setLanes(lanesOnRoad: ByteArray) {
@@ -89,6 +99,23 @@ class MapFeed {
         if (file == heights) return
         heights = file
         maps.forEach { it.setHeights(file) }
+    }
+
+    private var carParks: File? = null
+    private var ends = Ends.NONE
+
+    @Synchronized
+    fun setCarParks(file: File?) {
+        carParks = file
+        maps.forEach { it.setCarParks(file) }
+    }
+
+    /** The dots and the ways into the car park at either end of the route on the map. */
+    @Synchronized
+    fun setEnds(e: Ends) {
+        if (e === ends) return
+        ends = e
+        maps.forEach { it.setEnds(e) }
     }
 
     private var terrain: File? = null

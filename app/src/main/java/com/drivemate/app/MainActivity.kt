@@ -135,12 +135,23 @@ class MainActivity : ComponentActivity() {
         }.onFailure { android.widget.Toast.makeText(this, "No calendar app on this phone", android.widget.Toast.LENGTH_LONG).show() }
     }
 
+    /** The widget was tapped with nothing planned: the search is what is wanted. */
+    private val asksSearch = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** The way back to the car, from the icon's menu. */
+    private val asksCar = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     /** Text shared to DriveMate from another app, not looked at yet. */
     private val shared = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
     private fun take(i: android.content.Intent?) {
         if (i == null) return
         i.getStringExtra(TripAlarm.PLAN)?.let { id -> opened.value = app.book.all.value.planned.firstOrNull { it.id == id }?.route }
+        i.getStringExtra(Shortcuts.GO)?.let { what ->
+            if (what == Shortcuts.CAR) { asksCar.value = true; return }
+            val to = Shortcuts.place(settings.values.value, what)
+            if (to != null) opened.value = com.drivemate.app.data.SavedRoute(to.name, null, emptyList(), to) else asksSearch.value = true
+            return
+        }
         com.drivemate.app.data.NavAsk.read(i)?.let { a ->
             if (a.place != null) opened.value = com.drivemate.app.data.SavedRoute(a.place.name, null, emptyList(), a.place) else shared.value = a.words
             return
@@ -449,8 +460,9 @@ class MainActivity : ComponentActivity() {
                 if ((screen == Screen.Home || screen == Screen.Walk) && drive == null) app.phoneMap.setBrowse(true, homeZoom) else app.phoneMap.setBrowse(false)
             }
             DriveMateTheme(choice = v.theme, daylight = daylight, black = v.blackNight, sunny = v.sunTheme && sunny) {
-                val show = remember(v.showSpeed, v.showLimit, v.mapView, v.alertsOnly, v.quiet, v.rerouting, v.screenStyle, v.nearTurn) {
-                    com.drivemate.app.ui.DriveShow(v.showSpeed, v.showLimit, v.mapView == com.drivemate.app.data.MapView.North, v.alertsOnly, v.quiet, v.rerouting == com.drivemate.app.data.Rerouting.Manual, v.screenStyle != com.drivemate.app.data.ScreenStyle.Everything, v.nearTurn) {
+                val show = remember(v.showSpeed, v.showLimit, v.mapView, v.alertsOnly, v.quiet, v.rerouting, v.screenStyle, v.nearTurn, drive == null) {
+                    com.drivemate.app.ui.DriveShow(v.showSpeed, v.showLimit, v.mapView == com.drivemate.app.data.MapView.North, v.alertsOnly, v.quiet, v.rerouting == com.drivemate.app.data.Rerouting.Manual, v.screenStyle != com.drivemate.app.data.ScreenStyle.Everything, v.nearTurn,
+                        oldMap = (com.drivemate.app.data.Ready.mapDays(routing.core.mapDate) ?: 0) > com.drivemate.app.data.Ready.OLD_DAYS) {
                         if (!app.phoneMap.moved.value) settings.update { it.copy(mapView = it.mapView.next) }
                     }
                 }
@@ -501,6 +513,10 @@ class MainActivity : ComponentActivity() {
                         onStop = routing::stopDownload,
                     )
                 }
+                val searchNow by asksSearch.collectAsState()
+                LaunchedEffect(searchNow) { if (searchNow) { asksSearch.value = false; if (drive == null && v.setupDone) { said = ""; screen = Screen.Search } } }
+                val carNow by asksCar.collectAsState()
+                LaunchedEffect(carNow) { if (carNow) { asksCar.value = false; if (drive == null) v.parked?.let { p -> walkTo(p.copy(name = "Your car")) } } }
                 val d = drive
                 if (d != null) {
                     val ui by d.ui.collectAsState()
@@ -549,6 +565,7 @@ class MainActivity : ComponentActivity() {
                                     Unit
                                 }),
                                 onStopTexts = app.texts::stop,
+                                why = { d.why.ifEmpty { "It is the quickest way that was found." } },
                                 differs = if (v.layers.differs) ui.differs else emptyList(),
                                 quick = { com.drivemate.app.ui.QuickSettings(settings.values.collectAsState().value, settings::update) },
                             )
@@ -823,6 +840,14 @@ class MainActivity : ComponentActivity() {
                                 com.drivemate.app.ui.ChargeWays(plan = { routing.chargePlan(now, v.ev) }, use = { c -> charge = c; stops = c.places; wanted?.let { plan(it, now.wayIn) } },
                                     used = charge?.takeIf { c -> c.stops.isNotEmpty() && c.places == now.stops })
                             },
+                            ready = p?.plan?.options?.getOrNull(p.selected)?.let { o ->
+                                val secs = o.secondsWith(p.traffic[o.index]?.delayS)
+                                remember(p, v.breakReminder) {
+                                    com.drivemate.app.data.Ready.items(o, secs, java.time.LocalDate.now(), routing.core.mapDate, app.battery(),
+                                        getSystemService(android.os.BatteryManager::class.java)?.isCharging == true,
+                                        weather = p.weather.orEmpty().map { it.text }, breaks = v.breakReminder && p.stops.isEmpty(), dataReady = p.rulesReady)
+                                }
+                            }.orEmpty(),
                             costOf = app::costWords, fuelOf = app::fuelPounds,
                             detail = mapPacks.ui.collectAsState().value.let { packs ->
                                 val way = p?.plan?.options?.getOrNull(p.selected)
@@ -882,6 +907,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Settings -> SettingsScreen(
                         onReplay = { rare = true; settingsPart = com.drivemate.app.ui.SettingsPart.System; screen = Screen.Replay }, startAdvanced = rare, start = settingsPart, onPart = { settingsPart = it; if (it == null) rare = false },
                         moving = (gpsState.estimate?.speedMps ?: 0.0) > 3.0,
+                        onForgetTurns = if (!v.knownRoads) null else ({ app.scope.launch(Dispatchers.IO) { app.knownTurns.forget() }; android.widget.Toast.makeText(app, "Forgotten", android.widget.Toast.LENGTH_SHORT).show() }),
                         canPlay = app.voice::available, playsAt = app.voice::actual,
                         onAskWhenConnected = { name, on ->
                             if (on && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) { askingFor = name; askNear.launch(Manifest.permission.BLUETOOTH_CONNECT) }

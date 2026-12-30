@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivemate.app.engine.Navigation
+import kotlin.math.roundToInt
 import com.drivemate.app.routing.DriveController
 import com.drivemate.app.ui.theme.LocalDmColors
 import com.drivemate.app.ui.theme.RoadSign
@@ -342,8 +343,26 @@ internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigati
                         fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
+            (quietWords(ui, s) ?: missWords(ui, s, step, stage))?.let { Text(it, color = look.quiet, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
         }
     }
+}
+
+/** On a long stretch: how long there is nothing to do, in time, which is easier to use than miles. Null when that is short, or not to be relied on. */
+internal fun quietWords(ui: DriveController.Ui, s: Navigation.State): String? {
+    if (ui.unsure || !s.onRoute || s.offRoute || s.quietS < QUIET_S || s.passIndex >= 0 || s.trouble.isNotEmpty()) return null
+    return "Nothing to do for ${durationText(s.quietS)}"
+}
+
+/** Five minutes: under that the distance says enough. */
+private const val QUIET_S = 300.0
+
+/** What it costs to go past the turn: a hard one is easier to take when missing it is no matter. Not far off, and not at the turn itself. */
+internal fun missWords(ui: DriveController.Ui, s: Navigation.State, step: Navigation.Step, stage: DriveStage): String? {
+    if (ui.unsure || !s.onRoute || s.offRoute || stage != DriveStage.Near || s.toStepM > maxOf(500.0, ui.speedMph * 0.447 * 45)) return null
+    if (step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0) return if (ui.missShown) "Miss it: go round again" else null
+    val costs = ui.missS?.takeIf { ui.missStep == s.stepIndex } ?: return null
+    return if (costs < 40) "Miss it: no time lost" else "Miss it: +${maxOf(1, (costs / 60).roundToInt())} min"
 }
 
 /** Overview: the next two decisions after this one. */

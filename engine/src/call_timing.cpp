@@ -31,8 +31,10 @@ double lastWordM(const Step& s, double v, bool fast) {
   return std::max(v * 4.0, v * kReactS + slowing);
 }
 
-double finalCallM(const Step& s, const std::string& words, double v, bool fast, double lateS) {
-  return std::clamp(std::max(v * 7.0, lastWordM(s, v, fast) + v * sayingS(words)), 40.0, 480.0) + v * (lateS + kFixS);
+double finalCallM(const Step& s, const std::string& words, double v, bool fast, double lateS, double more) {
+  // Less time: only what is over and above gentle braking goes, and a little of that braking. More time: all of it is longer.
+  const double last = lastWordM(s, v, fast) * (more >= 1.0 ? more : 0.5 + 0.5 * more);
+  return std::clamp(std::max(v * 7.0 * more, last + v * sayingS(words)), 40.0, 480.0 * std::max(1.0, more)) + v * (lateS + kFixS);
 }
 
 double paceMps(const RoadPiece& road, int mph, double v) {
@@ -42,16 +44,16 @@ double paceMps(const RoadPiece& road, int mph, double v) {
 
 bool signedAhead(const RoadPiece& road) { return road.motorway || road.dual; }
 
-double earlyCallM(double pace, bool fast) { return std::clamp(pace * (fast ? 28.0 : 25.0), 150.0, 800.0); }
+double earlyCallM(double pace, bool fast, double more) { return std::clamp(pace * (fast ? 28.0 : 25.0) * more, 150.0, 800.0 * std::max(1.0, more)); }
 
-double laneRangeM(const RoadPiece& road, int mph, double v) {
+double laneRangeM(const RoadPiece& road, int mph, double v, double more) {
   const double far = paceMps(road, mph, v) * 35.0;
-  return road.refStyle == RefStyle::Motorway || mph >= 50 ? std::clamp(far, 900.0, 1100.0) : std::clamp(far, 250.0, 700.0);
+  return more * (road.refStyle == RefStyle::Motorway || mph >= 50 ? std::clamp(far, 900.0, 1100.0) : std::clamp(far, 250.0, 700.0));
 }
 
-double lowerLimitReachM(double v, double lateS) {
+double lowerLimitReachM(double v, double lateS, double more) {
   const double down = std::max(0.0, v - 9.0);
-  return std::clamp(v * (lateS + 4.5) + (v * v - down * down) / 2.4, 150.0, 400.0);
+  return std::clamp((v * (lateS + 4.5) + (v * v - down * down) / 2.4) * more, 150.0, 400.0 * std::max(1.0, more));
 }
 
 Before roadsBefore(const Step& s, double alongM) {

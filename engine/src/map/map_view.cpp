@@ -53,6 +53,14 @@ void MapView::setDensity(float density) {
   d_->density = std::clamp(static_cast<double>(density), 0.75, 5.0);
 }
 
+void MapView::setCarParks(std::shared_ptr<const CarParks> parks) {
+  std::scoped_lock l(d_->mutex, d_->cacheMutex);
+  if (parks == d_->parks) return;
+  d_->parks = std::move(parks);
+  d_->dataCache.clear();
+  ++d_->sourcesVersion;
+}
+
 void MapView::setHeights(const std::string& path) {
   const auto h = Heights::open(path);
   std::scoped_lock l(d_->mutex, d_->cacheMutex);
@@ -63,7 +71,7 @@ void MapView::setHeights(const std::string& path) {
 }
 
 double MapView::nearness(double zoom) {
-  const double f = std::clamp((zoom - 16.3) / 1.0, 0.0, 1.0);
+  const double f = std::clamp((zoom - 15.9) / 0.9, 0.0, 1.0);
   return f * f * (3 - 2 * f);
 }
 
@@ -107,6 +115,19 @@ void MapView::setTarget(double lat, double lon) {
   d_->targetLat = lat;
   d_->targetLon = lon;
   d_->targetNew = true;
+}
+
+void MapView::setLandmark(double lat, double lon) {
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  if ((lat == d_->markLat && lon == d_->markLon) || (std::isnan(lat) && std::isnan(d_->markLat))) return;
+  d_->markLat = lat;
+  d_->markLon = lon;
+  d_->markNew = true;
+}
+
+void MapView::setPlainBuildings(bool on) {
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->plainHigh = on;
 }
 
 void MapView::setTheme(Theme t) {
@@ -190,6 +211,7 @@ void MapView::setRoute(const std::vector<LatLon>& pts, std::vector<double> cum) 
   d_->routeOy = oy;
   d_->routePts = pts;
   d_->routeDone = static_cast<size_t>(-1);  // its bridges are not known yet
+  ++d_->routeGen;
   d_->routeCum = std::move(cum);
   d_->progress = 0;
   d_->routeDirty = true;
@@ -217,6 +239,36 @@ void MapView::setAlternatives(const std::vector<std::vector<LatLon>>& routes) {
   d_->altOx = ox;
   d_->altOy = oy;
   d_->altDirty = true;
+}
+
+void MapView::setLeads(const std::vector<std::vector<LatLon>>& lines) {
+  std::vector<RouteVertex> verts;
+  std::vector<uint32_t> idx;
+  double ox = 0, oy = 0;
+  for (const auto& line : lines) {
+    if (line.size() < 2) continue;
+    if (verts.empty()) ox = Camera::mercX(line[0].lon), oy = Camera::mercY(line[0].lat);
+    double all = 0;
+    for (size_t i = 0; i + 1 < line.size(); ++i) all += distanceM(line[i], line[i + 1]);
+    // Some sixteen dots at the most, and never so near one another that they run together close up.
+    const double step = std::max(8.0, all / 16);
+    double at = 0, done = 0;
+    for (size_t i = 0; i + 1 < line.size(); ++i) {
+      const double l = distanceM(line[i], line[i + 1]);
+      for (; l > 0 && at <= done + l; at += step) {
+        const double f = (at - done) / l, g = std::min(1.0, f + 0.02 / l);
+        const auto on = [&](double k) { return LatLon{line[i].lat + (line[i + 1].lat - line[i].lat) * k, line[i].lon + (line[i + 1].lon - line[i].lon) * k}; };
+        buildRouteLine({on(f), on(g)}, ox, oy, verts, idx);
+      }
+      done += l;
+    }
+  }
+  std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->leadVerts = std::move(verts);
+  d_->leadIdx = std::move(idx);
+  d_->leadOx = ox;
+  d_->leadOy = oy;
+  d_->leadDirty = true;
 }
 
 void MapView::setTurnArrow(const std::vector<LatLon>& pts) {
@@ -374,6 +426,8 @@ void MapView::contextLost(int64_t who) {
   d.glBytes = 0;
   d.target.reset();
   d.targetLooked = false;
+  d.mark.reset();
+  d.markLooked = false;
   d.entries.clear();  // their triangles were only on the GPU
   {
     std::lock_guard<std::mutex> l(d.cacheMutex);
@@ -390,6 +444,7 @@ void MapView::contextLost(int64_t who) {
   std::lock_guard<std::mutex> l(d.stateMutex);
   d.routeDirty = true;
   d.altDirty = true;
+  d.leadDirty = true;
   d.arrowDirty = true;
   d.deckDirty = true;
   d.sceneDirty = true;

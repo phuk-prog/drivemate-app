@@ -190,9 +190,9 @@ TileGeometry buildTile(const Tile& tile, int tileZoom) {
           const uint32_t base = static_cast<uint32_t>(p.fill.size());
           for (const auto& r : rings) p.fill.insert(p.fill.end(), r.begin(), r.end());
           triangulate(rings, base, p.fillIdx);
-          // Building outlines: the rings again, as closed lines (street-level tiles only).
-          if (c.bucket == kBuilding && tileZoom >= 14) {
-            Pending& e = buckets[kBuildingEdge];
+          // The outlines of buildings and car parks: the rings again, as closed lines (street-level tiles only).
+          if ((c.bucket == kBuilding || c.bucket == kParking) && tileZoom >= 14) {
+            Pending& e = buckets[c.bucket == kParking ? kParkingEdge : kBuildingEdge];
             for (auto r : rings) {
               if (r.size() < 3) continue;
               r.push_back(r.front());

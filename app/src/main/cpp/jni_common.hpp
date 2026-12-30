@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 #include <cmath>
+#include "dm/car_parks.hpp"
 #include "dm/charging.hpp"
 #include "dm/doors.hpp"
 #include "dm/energy.hpp"
@@ -212,6 +213,7 @@ inline PlanHolder* plan(jlong h) { return reinterpret_cast<PlanHolder*>(h); }
 inline std::shared_ptr<const dm::Terrain> ground;  // under liveMutex
 inline std::shared_ptr<const std::vector<dm::Charger>> chargers;
 inline std::shared_ptr<const dm::Doors> doors;
+inline std::shared_ptr<const dm::CarParks> carParks;
 
 constexpr auto kept = [](const auto& what) {
   std::lock_guard<std::mutex> l(liveMutex);

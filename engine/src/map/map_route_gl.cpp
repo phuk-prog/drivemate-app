@@ -4,7 +4,7 @@
 namespace dm::map {
 
 void MapView::Impl::drawLine(const Camera& cam, GLuint vao, GLsizei count, double ox, double oy, double prog, double fillPx,
-                Rgba casing, Rgba fillC, Rgba passedCasing, Rgba passedFill, bool dashed, bool bare) {
+                Rgba casing, Rgba fillC, Rgba passedCasing, Rgba passedFill, int stripes, bool bare) {
   Mat4 m = multiply(cam.matrix, translateMatrix(ox * cam.worldSize, oy * cam.worldSize, 0));
   m = multiply(m, scaleMatrix(cam.worldSize / kRouteUnits, cam.worldSize / kRouteUnits, 1));
   const double unitsPerPx = kRouteUnits / cam.worldSize;
@@ -26,7 +26,10 @@ void MapView::Impl::drawLine(const Camera& cam, GLuint vao, GLsizei count, doubl
   setColor(route.passed, passedFill);
   glUniform1f(route.half, static_cast<float>(0.5 * fillPx * unitsPerPx));
   // Stripes about twice as long as the line is wide, whatever the zoom.
-  if (dashed) glUniform1f(route.dash, static_cast<float>(std::max(2.0, 2.6 * fillPx * 40075016.7 * std::cos(cam.lat * kPi / 180) / cam.worldSize)));
+  if (stripes) {
+    glUniform1f(route.dash, static_cast<float>(std::max(2.0, (stripes == 1 ? 2.6 : 1.5) * fillPx * 40075016.7 * std::cos(cam.lat * kPi / 180) / cam.worldSize)));
+    glUniform1f(route.gap, stripes == 1 ? 0.55f : 0.80f);
+  }
   glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
 }
 
@@ -45,7 +48,7 @@ void MapView::Impl::drawRoadTraffic(const Camera& cam, Theme th) {
   for (int k = 0; k < kLevels; ++k) {
     if (!roadsCount[k]) continue;
     const Rgba c = k == 0 ? look.slow : look.stopped;
-    drawLine(cam, roadsVao[k], roadsCount[k], ox, oy, -1, px, edge, c, edge, c, k == kClosed);
+    drawLine(cam, roadsVao[k], roadsCount[k], ox, oy, -1, px, edge, c, edge, c, k == 0 ? 0 : k == kClosed ? 1 : 2);
   }
 }
 
@@ -71,6 +74,12 @@ void MapView::Impl::drawDeck(const Camera& cam, Theme th) {
   }
 }
 
+// How much the lanes before the junction are what is looked at: 0 to 1.
+double MapView::Impl::laneStrength(const Camera& cam) {
+  std::lock_guard<std::mutex> l(stateMutex);
+  return deck.verts.empty() ? 0.0 : std::clamp((cam.zoom - 18.0) / 0.4, 0.0, 1.0);
+}
+
 void MapView::Impl::drawRoute(const Camera& cam, Theme th) {
   double ox, oy, ax, ay, tx, ty, prog;
   {
@@ -83,10 +92,11 @@ void MapView::Impl::drawRoute(const Camera& cam, Theme th) {
     ty = arrowOy;
     prog = progress;
   }
-  // Close up in the immersive view it is as wide as the lane it runs in, or a little less.
+  // Close up in the immersive view it is as bold as on the map, with a white edge. Where lanes are to be told apart it is as wide as the one to be in.
   const double near = sceneStrength() * MapView::nearness(cam.zoom), perM = cam.worldSize / (40075016.7 * std::cos(cam.lat * kPi / 180));
-  const double fillPx = routePx(cam.zoom, density) * (1 - near) + std::max(9.0 * density, 2.7 * perM) * near;
-  routeEdgePx = 4.0 - 2.6 * near;
+  const double bold = std::max(kNearRouteDp * density, 2.7 * perM), slim = std::max(10.0 * density, 2.9 * perM), lanes = laneStrength(cam);
+  const double fillPx = routePx(cam.zoom, density) * (1 - near) + (bold + (std::min(slim, bold) - bold) * lanes) * near;
+  routeEdgePx = 4.0;
   const RouteLook look = routeLook(th);
   if (altCount) drawLine(cam, altVao, altCount, ax, ay, 0, fillPx * 0.85, look.otherEdge, look.other, look.otherEdge, look.other);
   if (routeCount) {
@@ -99,7 +109,15 @@ void MapView::Impl::drawRoute(const Camera& cam, Theme th) {
     const int k = (n + kDiffers) % kLevels;
     if (!trafficCount[k] || !routeCount) continue;
     drawLine(cam, trafficVao[k], trafficCount[k], ox, oy, prog, fillPx, look.troubleEdge, k == kDiffers ? rgb(isDay(th) ? 0x7C3AED : 0xA78BFA) : k == 0 ? look.slow : look.stopped,
-             look.passedEdge, look.passed, k == kClosed);
+             look.passedEdge, look.passed, k == kClosed ? 1 : k == kStopped ? 2 : 0);
+  }
+  if (leadCount) {
+    double lx, ly;
+    {
+      std::lock_guard<std::mutex> l(stateMutex);
+      lx = leadOx, ly = leadOy;
+    }
+    drawLine(cam, leadVao, leadCount, lx, ly, -1, 8.0 * density, look.troubleEdge, isDay(th) ? look.line : rgb(0xF0FDFF), look.troubleEdge, look.line);
   }
   drawPaint(cam, th);
   drawDeck(cam, th);

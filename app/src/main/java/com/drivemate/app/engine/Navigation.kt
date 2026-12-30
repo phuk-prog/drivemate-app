@@ -166,6 +166,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** Other roads to the same side that come before the next turn, once it is near; and whether everybody would count them. */
         val roadsBefore: Int = 0,
         val roadsBeforeSure: Boolean = true,
+        /** Seconds until there is something to do: the next turn, or lanes to mind before it. */
+        val quietS: Double = 0.0,
+        /** The turn that has just been made, by the roads it goes from and to; 0: none. */
+        val turnMade: Double = 0.0,
         /** What each line of [say] is about, in the same order. */
         val cues: List<Cue> = emptyList(),
     ) {
@@ -176,6 +180,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             toStepM > 0.0 && toStepM <= laneRangeM
     }
 
+    private val coreHandle = core.nativeHandle
     private var handle: Long = nativeCreate(core.nativeHandle, ways.nativeHandle)
 
     /** Junctions the current route goes straight through that have lanes to mind. Changes with [steps]. */
@@ -206,9 +211,18 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private var speech: List<Any>? = null
 
     /** How many seconds late the car plays the voice, and whether very sharp bends are said and speed cameras are warned of. */
-    fun setSpeech(leadS: Double, sayBends: Boolean, cameras: Boolean = true, /** Only what has to be heard. */ brief: Boolean = false, /** How long the sound before the last call for a turn is, in seconds. */ soundS: Double = 0.0) {
-        val now = listOf(leadS, sayBends, cameras, brief, soundS)
-        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras, brief, soundS) }
+    fun setSpeech(leadS: Double, sayBends: Boolean, cameras: Boolean = true, /** Only what has to be heard. */ brief: Boolean = false, /** How long the sound before the last call for a turn is, in seconds. */ soundS: Double = 0.0, /** The driver's time to react: above 1 everything comes sooner. */ more: Double = 1.0) {
+        val now = listOf(leadS, sayBends, cameras, brief, soundS, more)
+        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras, brief, soundS, more) }
+    }
+
+    /** Turns made so often that the call at the turn is enough ([State.turnMade]). */
+    fun setKnownTurns(keys: Collection<Double>) = nativeSetKnownTurns(handle, keys.toDoubleArray())
+
+    /** What missing the turn of a step costs, to be worked out away from the drive: it takes as long as finding a route. Null where that is no question. */
+    fun missing(step: Int): (() -> Double?)? {
+        val ask = nativeMissAsk(handle, step)
+        return if (ask == 0L) null else ({ nativeMissCost(coreHandle, ask).takeIf { it >= 0 } })
     }
 
     private var auto = true
@@ -242,8 +256,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
             bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
             sectionLeftM = v[44], sectionLimitMph = v[45].toInt(), sectionWhole = v[46] != 0.0, sectionWaiting = v[47] != 0.0,
-            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 51),
-            roadsBefore = v[49].toInt(), roadsBeforeSure = v[50] != 0.0,
+            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 53),
+            roadsBefore = v[49].toInt(), roadsBeforeSure = v[50] != 0.0, quietS = v[51], turnMade = v[52],
         )
     }
 
@@ -433,6 +447,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nativeSetAnswers(lines.toTypedArray())
         }
 
+        @JvmStatic private external fun nativeMissCost(core: Long, ask: Long): Double
         @JvmStatic private external fun nativeSetAnswers(lines: Array<String>)
         @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
         @JvmStatic private external fun nativeSetRoadside(text: ByteArray): Int
@@ -474,7 +489,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)
-    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean, brief: Boolean, soundS: Double)
+    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean, brief: Boolean, soundS: Double, more: Double)
+    private external fun nativeSetKnownTurns(handle: Long, keys: DoubleArray)
+    private external fun nativeMissAsk(handle: Long, step: Int): Long
     private external fun nativeSetAutoReroute(handle: Long, on: Boolean)
     private external fun nativeCues(handle: Long): DoubleArray
 }

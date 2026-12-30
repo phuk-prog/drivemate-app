@@ -79,6 +79,60 @@ Route Navigator::legBetween(LatLon from, LatLon to, const RouteOptions& o, std::
   return kept.back().route;
 }
 
+int64_t Navigator::turnKey(int k) const {
+  if (k < 1 || k >= static_cast<int>(guidance_.steps.size()) || route_.ways.empty()) return 0;
+  const Step& st = guidance_.steps[static_cast<size_t>(k)];
+  if (st.type == Maneuver::Arrive || st.type == Maneuver::Depart || st.point < 1) return 0;
+  // Round a roundabout to the road it is left by.
+  size_t out = static_cast<size_t>(st.point);
+  while (st.leaveAtM > st.atM && out + 1 < route_.ways.size() && guidance_.pointAtM[out] < st.leaveAtM - 0.5) ++out;
+  if (out >= route_.ways.size()) return 0;
+  uint64_t h = 1469598103934665603ULL;
+  for (const int64_t w : {route_.ways[static_cast<size_t>(st.point) - 1], route_.ways[out]}) h = (h ^ static_cast<uint64_t>(w)) * 1099511628211ULL, h ^= h >> 29;
+  return static_cast<int64_t>(h & ((1ULL << 52) - 1)) | 1;  // (fits in a double, and is never 0)
+}
+
+std::optional<MissAsk> Navigator::missAsk(int k) const {
+  if (!active_ || arrived_ || !line_ || k < 1 || k >= static_cast<int>(guidance_.steps.size())) return std::nullopt;
+  const Step& st = guidance_.steps[static_cast<size_t>(k)];
+  switch (st.type) {
+    case Maneuver::Left: case Maneuver::Right: case Maneuver::SlightLeft: case Maneuver::SlightRight: case Maneuver::SharpLeft: case Maneuver::SharpRight:
+    case Maneuver::KeepLeft: case Maneuver::KeepRight: case Maneuver::ExitLeft: case Maneuver::ExitRight: break;
+    default: return std::nullopt;
+  }
+  const Step& last = guidance_.steps[static_cast<size_t>(k) - 1];
+  const double before = std::max({0.0, st.atM - 25.0, (st.atM + std::max(last.atM, last.leaveAtM)) / 2});
+  const size_t p = static_cast<size_t>(st.point);
+  if (p + 1 >= route_.points.size() || route_.elapsedS.size() != route_.points.size() || st.atM - before < 4.0) return std::nullopt;
+  MissAsk a;
+  a.from = line_->pointAt(before);
+  a.headingDeg = line_->bearingAt(before);
+  // Where the road parts gently the first metres of the one are nearly the other's: those are left out.
+  const bool gentle = st.type == Maneuver::KeepLeft || st.type == Maneuver::KeepRight || st.type == Maneuver::ExitLeft || st.type == Maneuver::ExitRight;
+  const double skip = st.atM + (gentle ? 50.0 : 0.0);
+  for (size_t i = p; i < route_.points.size() && (a.taken.size() < 2 || guidance_.pointAtM[i] < skip + 80.0); ++i)
+    if (guidance_.pointAtM[i] >= skip) a.taken.push_back(route_.points[i]);
+  if (a.taken.size() < 2) return std::nullopt;
+  a.takenNode = route_.nodeIds.size() > p + 1 ? route_.nodeIds[p + 1] : 0;
+  // As far as the next stop, or to the end.
+  a.to = to_;
+  double endM = line_->lengthM();
+  for (size_t i = 0; i < stopAtM_.size() && i < stops_.size(); ++i)
+    if (stopAtM_[i] > st.atM + 1.0) {
+      a.to = stops_[i];
+      endM = stopAtM_[i];
+      break;
+    }
+  size_t end = route_.points.size() - 1;
+  while (end > p && guidance_.pointAtM[end] > endM + 1.0) --end;
+  a.restS = route_.elapsedS[end] - route_.elapsedS[p] + (st.atM - before) / 12.0;
+  a.options = options_;
+  a.options.wanted = 1;
+  a.options.goal = RouteGoal::Quickest;
+  a.live = live_;
+  return a;
+}
+
 bool Navigator::replan(LatLon from, double headingDeg) {
   if (!active_ || arrived_) return false;
   return plan(from, headingDeg, nullptr, 400'000);
@@ -730,7 +784,7 @@ NavState Navigator::step(const GpsEstimate& raw) {
   s.road = guidance_.pieces[piece];
   s.speedLimitMph = m.onRoute && !m.coasting && !s.offRoute ? s.road.speedLimitMph : 0;
   if (s.speedLimitMph > 0) {
-    s.lowerLimitMph = lowerLimitAhead(guidance_, piece, along, s.lowerLimitInM, lowerLimitReachM(est.speedMps, cfg_.speechLeadS));
+    s.lowerLimitMph = lowerLimitAhead(guidance_, piece, along, s.lowerLimitInM, lowerLimitReachM(est.speedMps, cfg_.speechLeadS, cfg_.more));
   }
   {
     SectionSpan z;
@@ -796,7 +850,18 @@ NavState Navigator::step(const GpsEstimate& raw) {
     if (along > std::max(done.atM, done.leaveAtM) - 40.0) s.stepIndex = stepNow_;
   }
   const bool newStep = s.stepIndex != stepNow_;
+  if (newStep && stepNow_ >= 1 && s.stepIndex == stepNow_ + 1 && m.onRoute && !m.coasting && !s.offRoute) s.turnMade = turnKey(stepNow_);
   stepNow_ = s.stepIndex;
+  if (s.stepIndex >= 0) {
+    // Until there is something to do: the next step, or lanes to mind before it.
+    double next = steps[s.stepIndex].atM;
+    for (const LanePass& p : guidance_.passes)
+      if (p.say && p.atM > along) {
+        next = std::min(next, p.atM);
+        break;
+      }
+    s.quietS = std::max(0.0, elapsedAt(next) - elapsedAt(along));
+  }
   if (s.stepIndex >= 0) {
     const Step& st = steps[s.stepIndex];
     // At the turn is at the turn, though the GPS may wobble back a few metres.
@@ -819,12 +884,12 @@ NavState Navigator::step(const GpsEstimate& raw) {
   }
 
   // A junction on the way to that step where some lanes leave the road. Not once the step's own lanes matter more.
-  s.laneRangeM = laneRangeM(s.road, s.road.speedLimitMph, est.speedMps);
+  s.laneRangeM = laneRangeM(s.road, s.road.speedLimitMph, est.speedMps, cfg_.more);
   if (s.stepIndex >= 0) {
     const Before b = roadsBefore(steps[s.stepIndex], along);
     if (beforeStep_ != s.stepIndex) beforeStep_ = s.stepIndex, beforeLeast_ = b.count;
     beforeLeast_ = std::min(beforeLeast_, b.count);  // the GPS wobbling back does not bring one back
-    if (s.toStepM <= earlyCallM(paceMps(s.road, s.road.speedLimitMph, est.speedMps), fastRoad(s.road)) && steps[s.stepIndex].type != Maneuver::ExitLeft) s.roadsBefore = beforeLeast_, s.roadsBeforeSure = b.sure;
+    if (s.toStepM <= earlyCallM(paceMps(s.road, s.road.speedLimitMph, est.speedMps), fastRoad(s.road), cfg_.more) && steps[s.stepIndex].type != Maneuver::ExitLeft) s.roadsBefore = beforeLeast_, s.roadsBeforeSure = b.sure;
   }
   // Lanes that are up stay up (slowing down shortens the range), and a card is not shown for a moment only to
   // be replaced by them.
@@ -850,7 +915,7 @@ NavState Navigator::step(const GpsEstimate& raw) {
     }
     // Someone has to move over: as early as for a turn.
     const double share = guidance_.passes[k].say && s.road.motorway ? 1.0 : 0.5;
-    if ((to <= share * laneRangeM(s.road, s.road.speedLimitMph, est.speedMps) * (changed ? 1.3 : 1.0) + moment || passNow_ == k) && (s.stepIndex < 0 || to < s.toStepM) && !stepNear) s.passIndex = k, s.toPassM = to;
+    if ((to <= share * laneRangeM(s.road, s.road.speedLimitMph, est.speedMps, cfg_.more) * (changed ? 1.3 : 1.0) + moment || passNow_ == k) && (s.stepIndex < 0 || to < s.toStepM) && !stepNear) s.passIndex = k, s.toPassM = to;
     break;
   }
   passNow_ = s.passIndex;
@@ -994,7 +1059,7 @@ void Navigator::cameras(const GpsEstimate& est, NavState& s, double alongM) {
   if (!cfg_.warnCameras) return;
   const auto& cams = guidance_.camerasAtM;  // along the route, in order
   if (cameraSaid_.size() != cams.size()) cameraSaid_.assign(cams.size(), 0);
-  const double reach = std::clamp(std::max(est.speedMps, 8.0) * (20.0 + cfg_.speechLeadS), 150.0, 650.0);
+  const double reach = std::clamp(std::max(est.speedMps, 8.0) * (20.0 * cfg_.more + cfg_.speechLeadS), 150.0, 650.0 * std::max(1.0, cfg_.more));
   for (size_t i = 0; i < cams.size(); ++i) {
     if (cameraSaid_[i]) continue;
     const double d = cams[i] - alongM;
@@ -1080,7 +1145,7 @@ void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
   if (s.lowerLimitMph <= 0 || s.speedLimitMph < 40 || s.lowerLimitInM < 10.0) return;
   // A junction close before the change gets its own prompt first.
   // (Where the change comes first, and there is time to say both, it does not wait: it would be too late to slow gently.)
-  const double v = std::max(est.speedMps, 5.0), callM = s.stepIndex >= 0 ? finalCallM(guidance_.steps[s.stepIndex], guidance_.steps[s.stepIndex].text, v, fastRoad(s.road) || v > 22.0, cfg_.speechLeadS + cfg_.soundS) : 0.0;
+  const double v = std::max(est.speedMps, 5.0), callM = s.stepIndex >= 0 ? finalCallM(guidance_.steps[s.stepIndex], guidance_.steps[s.stepIndex].text, v, fastRoad(s.road) || v > 22.0, cfg_.speechLeadS + cfg_.soundS, cfg_.more) : 0.0;
   if (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive && s.toStepM < s.lowerLimitInM + 50.0 &&
       (s.toStepM < s.lowerLimitInM || s.toStepM - callM < v * 4.0))
     return;
@@ -1109,7 +1174,8 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const auto& steps = guidance_.steps;
   // A long way to go on this road: say so once after the last turn, so that silence is no worry.
   if (s.stepIndex != longStep_) longStep_ = s.stepIndex, longSaid_ = false;
-  if (!cfg_.brief && !longSaid_ && departSaid_ && s.stepIndex >= 1 && s.toStepM > 5.0 * kMetresPerMile && est.speedMps > 8.0 && !est.coasting &&
+  const bool known = s.stepIndex >= 0 && known_.count(turnKey(s.stepIndex)) > 0;
+  if (!cfg_.brief && !known && !longSaid_ && departSaid_ && s.stepIndex >= 1 && s.toStepM > 5.0 * kMetresPerMile && est.speedMps > 8.0 && !est.coasting &&
       est.t - lastPromptT_ > 8.0 && s.match.alongM - std::max(steps[s.stepIndex - 1].atM, steps[s.stepIndex - 1].leaveAtM) > 150.0) {
     longSaid_ = true;
     const std::string road = !s.road.ref.empty() ? "the " + s.road.ref : s.road.name;
@@ -1196,7 +1262,7 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   };
   // Another turn straight after: two short calls on top of each other would be muddled.
   const bool alone = static_cast<size_t>(k) + 1 >= steps.size() || steps[k + 1].type == Maneuver::Arrive || steps[k + 1].atM - st.atM > 80.0;
-  if (!cfg_.brief && alone && (said & kAct) && !(said & kNow) && k == lastSpokenStep_ && shortTurn(st.type) && !est.coasting && !fast && s.speedLimitMph <= 40 &&
+  if (!cfg_.brief && !known && alone && (said & kAct) && !(said & kNow) && k == lastSpokenStep_ && shortTurn(st.type) && !est.coasting && !fast && s.speedLimitMph <= 40 &&
       est.speedMps > 2.0 && d >= 12.0 && d <= cfg_.remindM + v * 0.7 && !wayOffBefore()) {
     // (Too soon after the last words: in a moment, while there is still room.)
     if (est.t - lastPromptT_ >= std::max(4.0, 1.0 + static_cast<double>(lastSpoken_.size()) / 14.0)) {
@@ -1269,13 +1335,13 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   std::string call = spoken(k, true, v);
   // (With the lanes, when they have not been said: more words take longer.)
   const bool lanesToo = !lanes.empty() && !(said & kLanes) && call == spoken(k, false, v);
-  double act = finalCallM(st, lanesToo ? withLanes(call, lanes) : call, callV, fast, lateS);
+  double act = finalCallM(st, lanesToo ? withLanes(call, lanes) : call, callV, fast, lateS, cfg_.more);
   const double sayS = std::min(9.0, 3.0 + static_cast<double>(call.size()) / kLettersPerS);
   // Another road to the same side comes first: "turn left" now would mean that one. (Lights or a landmark at the turn tell it apart.)
   if (const Before b = roadsBefore(st, nowM_); b.count > 0 && !unsure && st.countable && st.type != Maneuver::ExitLeft && call.rfind("At the ", 0) != 0 && call.rfind("After ", 0) != 0) {
     const std::string side = st.type == Maneuver::Left || st.type == Maneuver::SharpLeft || st.type == Maneuver::SlightLeft ? "left" : "right";
     const std::string past = b.count == 2 ? "Go past the next two " + side + "s, then " : "Go past the next " + side + ", then ";
-    const PastCall what = pastCall(b, d, finalCallM(st, past + call, callV, fast, lateS), v, lateS, (said & (kFar | kHalf | kPrepare)) != 0);
+    const PastCall what = pastCall(b, d, finalCallM(st, past + call, callV, fast, lateS, cfg_.more), v, lateS, (said & (kFar | kHalf | kPrepare)) != 0);
     switch (what) {
       case PastCall::Plain: break;
       case PastCall::Wait: act = 0.0, waitedStep_ = k; break;
@@ -1325,6 +1391,8 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const bool limitFirst = fast && !cfg_.brief && s.lowerLimitMph > 0 && s.speedLimitMph >= 40 && s.lowerLimitInM >= 10.0 &&
                           std::fabs(s.match.alongM + s.lowerLimitInM - limitWarnedAtM_) >= 1.0 && d >= 450.0 && d > s.lowerLimitInM + 250.0;
   if (limitFirst) return;
+  // A turn the driver has made time and again: the call at the turn is enough.
+  if (known) return;
   if (signedAhead(s.road)) {
     if (!cfg_.brief && !(said & kFar) && d <= 1800.0 && d >= 1300.0 && gapOk) {
       speak(kFar, "In " + spokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
@@ -1346,10 +1414,10 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   // Only with time to say it all before the call at the turn itself is due: so a long line starts sooner.
   // A car held up at a crossing is soon as fast as the road again, and by then it would be too late: so by the road's pace.
   const double pace = paceMps(s.road, s.speedLimitMph, v);
-  if (act <= 0.0) act = finalCallM(st, call, callV, fast, lateS);  // (it waits for another road to be passed)
+  if (act <= 0.0) act = finalCallM(st, call, callV, fast, lateS, cfg_.more);  // (it waits for another road to be passed)
   const std::string plain = spoken(k, false, v);
   const auto takesS = [&](bool withThem) { return 1.8 + static_cast<double>(plain.size() + 12 + (withThem ? 24 : 0)) / 14.0; };
-  const double prepare = std::clamp(std::max(earlyCallM(pace, fast), act + (pace + 3.0) * takesS(!lanes.empty()) + pace * 3.0), 150.0, 900.0) + v * cfg_.speechLeadS;
+  const double prepare = std::clamp(std::max(earlyCallM(pace, fast, cfg_.more), act + (pace + 3.0) * takesS(!lanes.empty()) + pace * 3.0), 150.0, 900.0 * std::max(1.0, cfg_.more)) + v * cfg_.speechLeadS;
   if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && gapOk) {
     // No time for the lanes as well: they come with the turn itself, and are on the screen.
     const bool withThem = !lanes.empty() && d - act >= (v + 3.0) * takesS(true);

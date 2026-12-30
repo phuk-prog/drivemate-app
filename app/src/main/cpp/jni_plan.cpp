@@ -79,6 +79,40 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Doors_nativeOf(JNIE
   return out;
 }
 
+JNIEXPORT jboolean JNICALL Java_com_drivemate_app_engine_CarParks_nativeOpen(JNIEnv* env, jclass, jstring path) {
+  const char* c = env->GetStringUTFChars(path, nullptr);
+  const auto p = dm::CarParks::open(c);
+  env->ReleaseStringUTFChars(path, c);
+  std::lock_guard<std::mutex> l(liveMutex);
+  if (p) carParks = p;
+  return p != nullptr;
+}
+
+// For each car park: its own, for customers, fee, how far off, how many ways in; then for each of those lat, lon, lat and lon within, sure. And
+// the names, as UTF-8.
+JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_CarParks_nativeFor(JNIEnv* env, jclass, jlong coreH, jdouble lat, jdouble lon, jdouble fromLat, jdouble fromLon) {
+  const auto p = kept(carParks);
+  if (!p) return nullptr;
+  std::vector<double> v;
+  const auto all = p->forPlace(*core(coreH), {lat, lon}, {fromLat, fromLon});
+  jobjectArray names = env->NewObjectArray(static_cast<jsize>(all.size()), env->FindClass("java/lang/Object"), nullptr);
+  for (size_t i = 0; i < all.size(); ++i) {
+    const auto& c = all[i];
+    v.insert(v.end(), {c.own ? 1.0 : 0.0, c.park.who == dm::CarPark::Customers ? 1.0 : 0.0, static_cast<double>(c.park.fee), c.offM, static_cast<double>(c.ways.size())});
+    for (const dm::ParkGate& g : c.ways) v.insert(v.end(), {g.at.lat, g.at.lon, g.within.lat, g.within.lon, g.sure ? 1.0 : 0.0});
+    jbyteArray name = env->NewByteArray(static_cast<jsize>(c.park.name.size()));
+    env->SetByteArrayRegion(name, 0, static_cast<jsize>(c.park.name.size()), reinterpret_cast<const jbyte*>(c.park.name.data()));
+    env->SetObjectArrayElement(names, static_cast<jsize>(i), name);
+    env->DeleteLocalRef(name);
+  }
+  jdoubleArray numbers = env->NewDoubleArray(static_cast<jsize>(v.size()));
+  env->SetDoubleArrayRegion(numbers, 0, static_cast<jsize>(v.size()), v.data());
+  jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/Object"), nullptr);
+  env->SetObjectArrayElement(out, 0, numbers);
+  env->SetObjectArrayElement(out, 1, names);
+  return out;
+}
+
 // The quickest order for stops (lat, lon, ...): their places in it, then the driving time as given and as found.
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Planner_nativeBestOrder(JNIEnv* env, jclass, jlong coreH, jdouble fromLat, jdouble fromLon,
                                                                                    jdoubleArray stops, jdouble toLat, jdouble toLon, jint avoid) {

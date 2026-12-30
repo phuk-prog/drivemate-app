@@ -20,6 +20,13 @@ struct HighVertex {
 struct HighMesh {
   std::vector<HighVertex> verts;
   std::vector<uint32_t> idx;
+  // One building or tree of it: its triangles, its middle in the tile (0..1) and how far it reaches from there.
+  struct Part {
+    uint32_t first, count;
+    float x, y, reach;
+    bool tree;
+  };
+  std::vector<Part> parts;
 };
 
 class Heights {
@@ -48,6 +55,9 @@ class Heights {
 // height get one that is usual in Britain for their size on the ground (the immersive view), and houses get a pitched roof. It is a guess, for
 // the look of a street.
 HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known, double tileM = 0);
+
+// Only the building at a place in the tile (0..1), or else the nearest with a corner within `reach` of it: a landmark. Empty when there is none.
+HighMesh raiseOne(const Tile& tile, const std::vector<Heights::Known>& known, float x, float y, float reach, double tileM);
 
 // Trees in the woods and forests the map has, beside the roads only and never on one. Where each stands is not known: only that it is a wood.
 void addTrees(HighMesh& mesh, const Tile& tile, double tileM);

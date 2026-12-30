@@ -31,6 +31,8 @@ object RouteMarkers {
     const val CHARGING = 22
     const val FOOD = 23
     const val SERVICES = 24
+    /** Where a car goes into a car park. */
+    const val WAY_IN = 25
 
     private const val NAVY = 0xFF0B1B33.toInt()
     private const val AMBER = 0xFFF59E0B.toInt()
@@ -61,6 +63,7 @@ object RouteMarkers {
             DIFFERS -> differs(canvas, p, size)
             LIMIT -> limit(canvas, p, text, size)
             FUEL, PARKING, CHARGING, FOOD, SERVICES -> place(canvas, p, brush.shape, kind, text, size, night)
+            WAY_IN -> wayIn(canvas, p, brush.shape, size)
             NEXT_ROAD -> plate(canvas, p, text, size, night)
         }
         canvas.restoreToCount(save)
@@ -167,11 +170,21 @@ object RouteMarkers {
         words(c, p, text, s * (if (text.length > 2) 0.34f else 0.46f), 0f, 0xFF111111.toInt())
     }
 
-    private fun words(c: Canvas, p: Paint, text: String, size: Float, y: Float, colour: Int) {
+    private fun words(c: Canvas, p: Paint, text: String, size: Float, y: Float, colour: Int, x: Float = 0f) {
         p.fill(colour)
         p.typeface = Typeface.DEFAULT_BOLD
         p.textSize = size
-        c.drawText(text, -p.measureText(text) / 2, y + size * 0.36f, p)
+        c.drawText(text, x - p.measureText(text) / 2, y + size * 0.36f, p)
+    }
+
+    /** A blue square with a P and an arrow that goes in: square, so that it is not mistaken for a car park's round P. */
+    private fun wayIn(c: Canvas, p: Paint, t: Path, s: Float) {
+        c.box(-s * 0.62f, -s * 0.42f, s * 0.62f, s * 0.42f, 0f, s * 0.14f, p.fill(Color.WHITE))
+        c.box(-s * 0.55f, -s * 0.35f, s * 0.55f, s * 0.35f, 0f, s * 0.09f, p.fill(BLUE))
+        words(c, p, "P", s * 0.56f, 0f, Color.WHITE, -s * 0.24f)
+        t.rewind()
+        t.moveTo(s * 0.02f, 0f); t.lineTo(s * 0.4f, 0f); t.moveTo(s * 0.24f, -s * 0.16f); t.lineTo(s * 0.41f, 0f); t.lineTo(s * 0.24f, s * 0.16f)
+        c.drawPath(t, p.line(Color.WHITE, s * 0.08f))
     }
 
     // A round badge, its colour that of the button for it on Home.

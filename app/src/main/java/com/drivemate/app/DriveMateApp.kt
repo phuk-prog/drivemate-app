@@ -138,11 +138,19 @@ class DriveMateApp : Application() {
         routing.vehicle = { choices().vehicle }
         scope.launch(Dispatchers.IO) { com.drivemate.app.engine.RoadRules.load(assets); while (!routing.core.installed()) delay(5_000); routing.bindRules() }
         com.drivemate.app.map.Heat.watch(this)
+        // The dots before the first road and after the last, and the ways into the car park: from the preview on, and as long as the drive lasts.
+        scope.launch {
+            var last = com.drivemate.app.map.Ends.NONE
+            kotlinx.coroutines.flow.combine(routing.preview, routing.drive) { p, d -> p to d }.collect { (p, d) ->
+                if (p?.plan != null) last = p.ends else if (p == null && d == null) last = com.drivemate.app.map.Ends.NONE
+                feed.setEnds(last)
+            }
+        }
         // The building driven to stands out; not for a postcode, which is many houses.
         scope.launch {
             routing.drive.collect { d ->
                 val u = d?.ui?.value
-                if (u == null || POSTCODE.matches(d.destinationName.trim())) feed.setTarget(Double.NaN, Double.NaN) else feed.setTarget(u.toLat, u.toLon)
+                if (u == null || POSTCODE.matches(d.destinationName.trim())) feed.setTarget(Double.NaN, Double.NaN) else (d.asked ?: com.drivemate.app.data.SavedPlace("", "", u.toLat, u.toLon)).let { feed.setTarget(it.lat, it.lon) }
             }
         }
         scope.launch { while (true) { com.drivemate.app.map.Heat.look(); delay(10_000) } }
@@ -170,6 +178,8 @@ class DriveMateApp : Application() {
             settings.values.collect {
                 voice.muted = !it.voice
                 voice.brief = it.brief
+                voice.more = it.reaction.more
+                routing.drive.value?.tellMissed = it.missCost
                 voice.alertsOnly = it.alertsOnly
                 voice.volume = it.voiceVolume / 100f
                 voice.speedWarning = it.speedWarning
@@ -192,6 +202,12 @@ class DriveMateApp : Application() {
                 .distinctUntilChanged().collectLatest { if (it) com.drivemate.app.map.Pictures(phoneMap, online::picture).run() }
         }
         scope.launch(Dispatchers.IO) { TripAlarm.schedule(this@DriveMateApp) }
+        // The icon's own menu and the widget know Home, Work, the car and the next drive.
+        scope.launch {
+            kotlinx.coroutines.flow.combine(settings.values.map { Triple(it.home, it.work, it.parked) }.distinctUntilChanged(), book.all) { _, _ -> }.collectLatest {
+                withContext(Dispatchers.IO) { Shortcuts.update(this@DriveMateApp, settings.values.value); LeaveWidget.refresh(this@DriveMateApp) }
+            }
+        }
         // Fuel prices: the kept list at once; a newer one while the app is in use and the driver allows it.
         scope.launch(Dispatchers.IO) {
             fuel.readKept()
@@ -247,6 +263,8 @@ class DriveMateApp : Application() {
                 keepJob?.cancel()
                 weatherJob?.cancel()
                 if (d == null) {
+                    com.drivemate.app.data.Passenger.set(false)
+                    if (settings.values.value.knownRoads) scope.launch(Dispatchers.IO) { knownTurns.save() }
                     drivenSince?.let { at -> if (reviews.waiting.any { it.timeMs == at }) toReview.value = at }
                     drivenSince = null
                     texts.end(arrived = false)
@@ -263,7 +281,13 @@ class DriveMateApp : Application() {
                 stopFreeDrive()
                 if (!test.on) cars.drivenAway()
                 d.onCharge = { charge -> if (!test.on) scope.launch(Dispatchers.IO) { PayLater.drove(this@DriveMateApp, charge) } }
+                d.tellMissed = settings.values.value.missCost
+                if (!test.on && settings.values.value.knownRoads) {
+                    d.knows(withContext(Dispatchers.IO) { knownTurns.known() })
+                    d.onTurn = { t -> knownTurns.made(t, java.time.LocalDate.now().toEpochDay()) }
+                }
                 d.onLanes = feed::setLanes
+                d.onMarkers = feed::setMarkers
                 d.onAhead = feed::setDiffers
                 d.onDifferences = { reviews.driven(startMs, it, routing.core.mapDate) }
                 trafficJob = scope.launch { news.traffic(d) }
@@ -288,6 +312,7 @@ class DriveMateApp : Application() {
 
     /** The car is here now, by the GPS or by a test drive: told to the drive, if there is one, and to the maps. */
     private suspend fun moved(e: com.drivemate.app.engine.GpsFilter.Estimate, rawAccuracyM: Double) {
+        com.drivemate.app.data.Passenger.moved(e.speedMps, e.tSeconds)
         val d = routing.drive.value
         if (d != null) {
             d.estimate(e, System.currentTimeMillis())
@@ -372,7 +397,7 @@ class DriveMateApp : Application() {
             undoBlock()
             return "There is no other way round".also(d::tell)
         }
-        d.off { useLive(); replanNow() }
+        d.off { useLive(); replanNow(com.drivemate.app.data.Why.BLOCKED) }
         return "Going round".also(d::tell)
     }
 
@@ -567,6 +592,7 @@ class DriveMateApp : Application() {
         Navigation.setRoadside(assets, routing.core.folder, File(noBackupFilesDir, "spots.bin"), packageManager.getPackageInfo(packageName, 0).lastUpdateTime)
         com.drivemate.app.engine.Charging.load(assets, routing.core.folder)
         com.drivemate.app.engine.Doors.load(assets, routing.core.folder)
+        feed.setCarParks(com.drivemate.app.engine.CarParks.load(this, routing.core.folder))
         terrain()?.let(com.drivemate.app.engine.Planner::terrain)
     }
 
@@ -608,7 +634,7 @@ class DriveMateApp : Application() {
         if (!v.fuelPrices || v.vehicle.kind == com.drivemate.app.data.VehicleKind.Electric) null else fuel.pence(lat, lon, v.vehicle.fuel)
     }
 
-    private fun battery(): Int = getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: -1
+    internal fun battery(): Int = getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 } ?: -1
 
     /** The times said against the times it took. */
     val contacts by lazy { com.drivemate.app.data.Contacts(this) }
@@ -616,6 +642,8 @@ class DriveMateApp : Application() {
     val arrivals by lazy { com.drivemate.app.data.ArrivalLog(this) }
 
     val record by lazy { com.drivemate.app.data.DrivingRecord(File(filesDir, "driving.jsonl")) }
+    /** Turns made on several days, for saying less there. */
+    val knownTurns by lazy { com.drivemate.app.data.KnownTurns(File(filesDir, "turns.txt")) }
     private var tally: com.drivemate.app.data.DrivingRecord.Tally? = null
 
     private var weatherJob: Job? = null

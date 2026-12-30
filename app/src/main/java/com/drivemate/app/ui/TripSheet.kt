@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Button
@@ -58,8 +59,8 @@ internal fun TripSheet(
     /** The turns still to come, and how far along the way the car is. */ turns: List<Navigation.Step> = emptyList(), alongM: Double = 0.0,
     startReporting: Boolean = false,
 ) {
-    // Typing is for a car that stands still, or for a passenger, who says so once a drive.
-    var passenger by rememberSaveable { mutableStateOf(false) }
+    // Typing is for a car that stands still, or for a passenger, who says so once for the whole app.
+    val passenger by com.drivemate.app.data.Passenger.on.collectAsState()
     // The magnifier: what is along the way first, which needs no typing. By name is one tap further.
     var onTheWay by remember { mutableStateOf(startSearching && trip.onTheWay != null) }
     val c = LocalDmColors.current
@@ -91,7 +92,7 @@ internal fun TripSheet(
                 if (moving && !passenger) {
                     Text("Typing is for when you stand still.", color = c.text, fontSize = 16.sp)
                     Button(
-                        onClick = { passenger = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        onClick = { com.drivemate.app.data.Passenger.set(true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                     ) { Text("I am a passenger", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 } else OutlinedTextField(
@@ -133,7 +134,7 @@ internal fun TripSheet(
             } else if (listing) {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) { TurnList(turns, alongM) }
             } else if (reporting) {
-                ReportPage(report, moving)
+                ReportPage(report, moving && !passenger)
             } else if (blocking && onBlock != null) {
                 Text("How much of the road ahead is blocked?", color = c.text, fontSize = 16.sp)
                 listOf("550 yards" to 503.0, "Half a mile" to 805.0, "1 mile" to 1609.0).forEach { (name, metres) ->
@@ -162,6 +163,14 @@ internal fun TripSheet(
                     onClick = { listing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Every turn", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (trip.why != null) {
+                    var asked by remember { mutableStateOf("") }
+                    if (asked.isEmpty()) Button(
+                        onClick = { asked = trip.why.invoke() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
+                    ) { Text("Why this way?", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                    else Text(asked, color = c.text, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 6.dp))
+                }
                 val differ = trip.differs.count { it.toM > alongM }
                 if (differ > 0) Button(
                     onClick = { comparing = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -175,7 +184,7 @@ internal fun TripSheet(
                     onClick = { trip.onStopTexts(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Stop texting ${trip.textsTo}", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
-                else if (trip.onTexts != null && !moving) Button(
+                else if (trip.onTexts != null && (!moving || passenger)) Button(
                     onClick = { trip.onTexts.invoke(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Keep somebody told by text", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
@@ -203,6 +212,10 @@ internal fun TripSheet(
                     onClick = { quick = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = c.surfaceLine, contentColor = c.text),
                 ) { Text("Quick settings", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                if (moving || passenger) Button(
+                    onClick = { com.drivemate.app.data.Passenger.set(!passenger) }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = if (passenger) c.action else c.surfaceLine, contentColor = if (passenger) c.onAction else c.text),
+                ) { Text(if (passenger) "Passenger: on. Tap to end" else "I am a passenger", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
                 if (stops.isNotEmpty()) StopList(stops, onStops, onBestOrder)
                 Button(
                     onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -230,6 +243,8 @@ class Trip(
     val quick: (@Composable () -> Unit)? = null,
     /** Where TomTom's map and ours disagree on this route. */
     val differs: List<Navigation.Ahead> = emptyList(),
+    /** Why the route goes this way, in a sentence. */
+    val why: (() -> String)? = null,
 )
 
 class Mic(val listening: Boolean, val tap: () -> Unit)

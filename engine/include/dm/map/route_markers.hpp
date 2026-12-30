@@ -17,8 +17,9 @@ enum class MarkerKind { Camera = 10, Signal = 11, Hump = 12, Destination = 13, N
                         Differs = 18,    // where a provider's map and ours disagree
                         Limit = 19,      // the speed limit changes; the text is the new one
                         // Places round about, not on the route. The text, if any, is a price.
-                        Fuel = 20, Parking = 21, Charging = 22, Food = 23, Services = 24 };
-constexpr bool isPlace(MarkerKind k) { return k >= MarkerKind::Fuel && k <= MarkerKind::Services; }
+                        Fuel = 20, Parking = 21, Charging = 22, Food = 23, Services = 24,
+                        WayIn = 25 };    // where a car goes into a car park
+constexpr bool isPlace(MarkerKind k) { return k >= MarkerKind::Fuel && k <= MarkerKind::WayIn; }
 
 struct RouteMarker {
   MarkerKind kind = MarkerKind::Camera;

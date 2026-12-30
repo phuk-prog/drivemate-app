@@ -17,6 +17,7 @@ bool MapView::Impl::render(const Camera& cam) {
       queue.clear();
       results.clear();
       targetLooked = target != nullptr;  // a new map may have it
+      markLooked = mark != nullptr;
       seenVersion = sourcesVersion;
     }
     for (auto& [k, t] : results) entries[k] = Entry{std::move(t), frame};
@@ -31,10 +32,11 @@ bool MapView::Impl::render(const Camera& cam) {
   bool dirty;
   {
     std::lock_guard<std::mutex> l(stateMutex);
-    dirty = routeDirty || altDirty || arrowDirty || deckDirty || trafficDirty || roadsDirty;
+    dirty = routeDirty || altDirty || leadDirty || arrowDirty || deckDirty || trafficDirty || roadsDirty;
   }
   if (dirty) uploadRoutes();
   lookForTarget(cam, srcs);
+  lookForMark(cam);
 
   // Which tiles, and what to draw for each.
   CoverOptions opt;
@@ -176,6 +178,7 @@ bool MapView::Impl::render(const Camera& cam) {
     for (const Item& it : items)
       if (it.tile->z == 14 && std::find(tiles.begin(), tiles.end(), it.tile) == tiles.end()) tiles.push_back(it.tile);
     drawBuildings(cam, th, tiles);
+    drawMark(cam, th);
     if (sceneStrength() > 0.01f) lookForBridges(tiles);
   }
   drawTarget(cam, th, roadScale);

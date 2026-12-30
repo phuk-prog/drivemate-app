@@ -148,7 +148,14 @@ float usualHeightM(double m2) {
   return 9.5f;                 // a hall, a supermarket, a school
 }
 
-HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known, double tileM) {
+namespace {
+
+void part(HighMesh& m, uint32_t first, float west, float east, float north, float south) {
+  m.parts.push_back({first, static_cast<uint32_t>(m.idx.size()) - first, (west + east) / 2, (north + south) / 2, std::hypot(east - west, south - north) / 2, false});
+}
+
+// `only`: just the building there. The others are passed over.
+HighMesh raiseSome(const Tile& tile, const std::vector<Heights::Known>& known, double tileM, const Ring* only) {
   HighMesh m;
   if (known.empty() && tileM <= 0) return m;
   for (const Layer& layer : tile.layers) {
@@ -156,7 +163,8 @@ HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known, doubl
     const float scale = 1.0f / static_cast<float>(layer.extent ? layer.extent : 4096);
     for (const Feature& f : layer.features)
       for (const auto& polygon : f.polygons) {
-        if (polygon.empty() || polygon[0].size() < 3) continue;
+        if (polygon.empty() || polygon[0].size() < 3 || (only && &polygon[0] != only)) continue;
+        const auto first = static_cast<uint32_t>(m.idx.size());
         std::vector<std::vector<Vec2>> rings;
         float west = 2, east = -1, north = 2, south = -1;
         for (const Ring& r : polygon) {
@@ -212,15 +220,45 @@ HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known, doubl
         }
         if (pitched) {
           pitchedRoof(m, house, eaves, high);
+          part(m, first, west, east, north, south);
           continue;
         }
         const auto b = static_cast<uint32_t>(m.verts.size());
         for (const auto& v : rings)
           for (const Vec2& p : v) m.verts.push_back({p.x, p.y, high, 1.06f, 0});
         triangulate(rings, b, m.idx);
+        part(m, first, west, east, north, south);
       }
   }
   return m;
+}
+
+}  // namespace
+
+HighMesh raise(const Tile& tile, const std::vector<Heights::Known>& known, double tileM) { return raiseSome(tile, known, tileM, nullptr); }
+
+HighMesh raiseOne(const Tile& tile, const std::vector<Heights::Known>& known, float x, float y, float reach, double tileM) {
+  const Ring* best = nullptr;
+  double least = reach;
+  for (const Layer& layer : tile.layers) {
+    if (layer.name != "buildings") continue;
+    const double scale = 1.0 / static_cast<double>(layer.extent ? layer.extent : 4096);
+    for (const Feature& f : layer.features)
+      for (const auto& polygon : f.polygons) {
+        if (polygon.empty() || polygon[0].size() < 3) continue;
+        const Ring& r = polygon[0];
+        bool in = false;
+        double near = 1e9;
+        for (size_t i = 0, j = r.size() - 1; i < r.size(); j = i++) {
+          const double ax = r[i].x * scale, ay = r[i].y * scale, bx = r[j].x * scale, by = r[j].y * scale;
+          if ((ay > y) != (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) in = !in;
+          near = std::min(near, std::hypot(ax - x, ay - y));
+        }
+        if (in) near = 0;
+        if (near < least) least = near, best = &r;
+      }
+  }
+  return best ? raiseSome(tile, known, tileM, best) : HighMesh{};
 }
 
 void addTrees(HighMesh& m, const Tile& tile, double tileM) {
@@ -301,6 +339,7 @@ void addTrees(HighMesh& m, const Tile& tile, double tileM) {
               const float a = 6.2831853f * static_cast<float>(k) / kSides, cx = std::cos(a), cy = std::sin(a);
               m.verts.push_back({fx + cx * r, fy + cy * r, top * 0.42f, (lightOf(cx, cy) - 0.12f) * tint, 2});
             }
+            m.parts.push_back({static_cast<uint32_t>(m.idx.size()), 6 * kSides, fx, fy, r, true});
             for (uint32_t k = 0; k < kSides; ++k) {
               const uint32_t p = b + 2 + k, q = b + 2 + (k + 1) % kSides;
               m.idx.insert(m.idx.end(), {b, p, q, b + 1, q, p});
