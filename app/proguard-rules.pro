@@ -4,7 +4,7 @@
 }
 
 # Android Auto reads the screens field by field, by name: the car library brings its own rules for them (@KeepFields), and the
-# service is kept because the manifest names it. tools/ci/phone_check.sh opens the shrunk app and looks for the service.
+# service is kept because the manifest names it.
 
 # So that a crash log can be read; the mapping file is kept beside each build.
 -keepattributes SourceFile,LineNumberTable

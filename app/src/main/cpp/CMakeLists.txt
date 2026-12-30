@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # The shared engine lives at the repo root; the app only adds the JNI bridge.
-set(DM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(DM_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(DM_BUILD_MAP_GL ON CACHE BOOL "" FORCE)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../../engine ${CMAKE_CURRENT_BINARY_DIR}/engine)
 

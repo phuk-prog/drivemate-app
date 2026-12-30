@@ -48,7 +48,7 @@ class PayLater : BroadcastReceiver() {
         /** On the last day, with the evening still to do it. */
         private val REMIND_AT = LocalTime.of(16, 30)
 
-        // Looked up on 29 December 2026 on the sites below. The names are those of tools/rules/build_rules.py.
+        // Looked up on 29 December 2026 on the sites below.
         private const val CAZ = "https://www.gov.uk/clean-air-zones"
         private const val TFL = "https://tfl.gov.uk/modes/driving/pay-to-drive-in-london"
         private val WAYS = mapOf(

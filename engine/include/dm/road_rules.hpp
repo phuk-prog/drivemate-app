@@ -1,6 +1,6 @@
 #pragma once
 // What this vehicle may not or should not drive on: limits of height, width, length and weight, bans, timed closures, narrow
-// roads; and what the way costs in charging zones and tolls. From uk-rules.tsv (tools/rules/build_rules.py).
+// roads; and what the way costs in charging zones and tolls. From uk-rules.tsv.
 //
 // The router takes it in as it does live trouble: a road that is shut to this vehicle is only used when nothing else gets there, and
 // then it is said. The map does not know every sign, so nothing here is a promise that a way is open.

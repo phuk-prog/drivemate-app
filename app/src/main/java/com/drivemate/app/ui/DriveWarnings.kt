@@ -135,7 +135,7 @@ internal const val TROUBLE_NEAR_M = 804.672 // half a mile
 internal const val CAMERA_M = 804.672 // half a mile
 internal const val HUMP_M = 183.0     // 200 yards
 
-/** As for turns: one way of saying how far, everywhere (decision 6 of 26 December 2026; it was in feet when close). */
+/** As for turns: one way of saying how far, everywhere. */
 internal fun cameraDistanceText(metres: Double): String = turnDistanceText(metres)
 
 @Composable

@@ -6,7 +6,6 @@ import kotlin.math.hypot
 /**
  * TomTom's lanes marked against real junctions read from street photos, beside DriveMate's marks for the same ones.
  * A test, run only when asked for. Only the marks are kept, never TomTom's lanes: they do not go into our map.
- * Same rules as tools/guidance/tomtom_lanes.py.
  */
 class LaneCompare(text: String) {
     enum class Mark(val label: String) { Right("right"), Wrong("wrong lanes"), Missing("missing"), NotNeeded("shown, not needed") }

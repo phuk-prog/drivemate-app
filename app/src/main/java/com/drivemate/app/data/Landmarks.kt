@@ -5,7 +5,7 @@ import com.drivemate.app.engine.Search
 /**
  * What nobody can mistake beside the road, for "After the petrol station, turn left": traffic lights and level crossings come first, and the
  * engine knows those itself (landmarks.cpp); then only these two. A pub, a shop or a fire station has to be known to be recognised. It is told by what it is and never by its name or brand:
- * not everybody knows those (Peter, 29 December 2026). The engine picks which of them, if any, is right for a turn.
+ * not everybody knows those. The engine picks which of them, if any, is right for a turn.
  */
 enum class Landmark(val kind: String, val words: String) {
     Petrol("Petrol station", "petrol station"), Church("Church", "church");

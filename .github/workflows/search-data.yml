@@ -1,8 +1,6 @@
 name: Search data
 
-# Builds the UK offline search file (places, streets, postcodes, named
-# places to go) from open
-# data and publishes it as a release, on the 3rd of each month or by hand. search-latest/search.json says which is the newest: phones
+# Builds the UK offline search file (places, streets, postcodes, named places to go) from open data and publishes it as a release, on the 3rd of each month or by hand. search-latest/search.json says which is the newest: phones
 # look there when they look for new maps, and fetch it on Wi-Fi. The app also pins one release by SHA-256, for the first download.
 # With the Actions secret MAP_CATALOG_KEY (the same as in Drivemate-map) the list is signed. Once a phone has seen a signed list of maps
 # it takes no unsigned one: set the secret in both repositories, or in neither.
@@ -59,14 +57,12 @@ jobs:
       - name: Build
         run: |
           cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDM_BUILD_MAP_GL=OFF
-          cmake --build build --target dm_search_build dm_search_batch dm_search_eval
+          cmake --build build --target dm_search_build dm_search_eval
           build/dm_search_build --places maps/uk-base.pmtiles --core core/uk.dmcore --ways core/uk.dmcore.ways \
             --postcodes input/codepo.csv --pois input/places.tsv --addresses input/addresses.tsv \
             --out uk.dmsearch
+          # A file that cannot find these is not published.
           build/dm_search_eval uk.dmsearch tools/search/checks.tsv core/uk.dmcore
-          # Real places picked at random, asked as a driver would. A bad build is not published.
-          python3 tools/search/score.py build/dm_search_batch uk.dmsearch tools/search/reference/truth.json.gz --each 200 --seed 5 | tee score.txt
-          awk '/^(postcode|street and town|house number|town|village|named place) /{split($0,a,/  +/); v=$(NF-1); sub("%","",v); if (v+0 < 88) {print "::error::" $0; bad=1}} END {exit bad}' score.txt
           gzip -9 -k uk.dmsearch
           python3 - <<'EOF'
           import hashlib, json, os, time

@@ -2,7 +2,7 @@
 """update_data.py routing_core|overview_map|search RELEASE: point the app at another published data release.
 
 Reads the sizes and SHA-256 values from the release's own list and writes them to data-versions.json, the only file
-to change. Nothing is typed by hand. Open a pull request with the result: CI runs every check on the new data.
+to change. Nothing is typed by hand.
 
 update_data.py check: every entry still matches what its release publishes."""
 import hashlib

@@ -3,7 +3,7 @@
 // key), shown in place of the map's, and the places where the two differ.
 //
 // A difference has what each of the two says, for the driver to say which is right
-// after the drive (the owner's wish, 26 Dec 2026). What the provider says is only
+// after the drive. What the provider says is only
 // for that question: it goes once it is answered, and only the driver's answer stays.
 
 #include <string>

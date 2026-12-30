@@ -4,7 +4,7 @@
 // it, so the road details file does not have them, and it does not say which way
 // a two-way road was drawn, so not which lanes face the driver. Two small files
 // do, and ship inside the app: cameras pinned to their road
-// (tools/roadside_build.cpp) and lanes (tools/roadside/lanes.py).
+// and lanes.
 
 #include <cstdint>
 #include <memory>
@@ -38,7 +38,7 @@ class Roadside {
   std::vector<double> camerasOn(const Route& route, const std::vector<double>& pointAtM) const;
   std::vector<std::pair<double, double>> zonesOn(const Route& route, const std::vector<double>& pointAtM) const;
 
-  // What to look out for (uk-spots.tsv, tools/roadside/spots.py, which has the same numbers).
+  // What to look out for (uk-spots.tsv has the same numbers).
   struct Spot {
     enum Kind : uint8_t { Crossing, RedLight, School, Hump, Pedestrian, Narrowing, Rumble, Ford, CattleGrid, Steep, HumpBridge, Animals, Height, Width, Weight };
     static constexpr int kKinds = 15;
@@ -92,8 +92,8 @@ class Roadside {
     return it == counts_.end() ? nullptr : &it->second;
   }
 
-  // Arrows or a lane count that a person has checked and put right (uk-lanes-reviewed.tsv, written by
-  // tools/roadside/lane_review.py). Lines without a source, a date or a reviewer are not read. Used only while the map still
+  // Arrows or a lane count that a person has checked and put right (uk-lanes-reviewed.tsv).
+  // Lines without a source, a date or a reviewer are not read. Used only while the map still
   // says `was`; the two-way ones are already in lanesTowards, the counts in checkedCount.
   struct Reviewed {
     std::string was, now;

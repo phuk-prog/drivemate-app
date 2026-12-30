@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <unordered_map>
 
 namespace dm {
@@ -145,7 +143,6 @@ RoadTracker::Verdict RoadTracker::update(const GpsEstimate& raw, double alongM) 
   v.apartM = off->apartM;
   v.place = off->at.foot;
   v.bearingDeg = off->at.bearingDeg;
-  if (std::getenv("DM_DBG") && v.odds > 3) { std::printf("t %.0f odds %.1f off %.1f fit %.1f |", raw.t, v.odds, off->apartM, off->fit); for (auto& g : guesses_) std::printf(" %d%s d%.0f s%.1f b%.0f,%.0f h%.0f;", g.state, g.off?"*":"", g.at.distanceM, g.score, g.e, g.n, g.at.bearingDeg); std::printf(" hdg %.0f\n", raw.headingDeg); }
   // A road that closes in on the route is on its way to join it: a slip road up from the services.
   const bool joining = off->state == offState_ && off->apartM < 25.0 && off->apartM < apartWas_ - 0.3;
   offState_ = off->state, apartWas_ = off->apartM;
