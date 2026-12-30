@@ -14,6 +14,7 @@ add_library(dm_engine STATIC
   src/geo.cpp
   src/landmarks.cpp
   src/turn_count.cpp
+  src/call_timing.cpp
   src/wrong_way.cpp
   src/uk_distance.cpp
   src/gnss_quality.cpp

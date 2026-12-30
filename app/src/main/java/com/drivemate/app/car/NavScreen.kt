@@ -172,7 +172,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
                         // Some lanes leave the road before the next turn: which stay on it, with the turn after.
                         info.setCurrentStep(carStep(passStep(pass, s), true), distance(s.toPassM)).setNextStep(carStep(step))
                     } else {
-                        info.setCurrentStep(carStep(here(step, s), s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null), distance(s.toStepM))
+                        info.setCurrentStep(carStep(here(step, s), s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null, s.turnNumber), distance(s.toStepM))
                         ui.steps.getOrNull(s.thenIndex)?.let { info.setNextStep(carStep(it)) }
                     }
                     b.setNavigationInfo(info.build())
@@ -194,17 +194,16 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         now.arrows, now.use, 0.0, 0.0, laneFollow = now.follow, laneBest = now.best,
     ) }
 
-    private fun carStep(st: Navigation.Step, approaching: Boolean = false): Step {
-        val ring = st.type == Navigation.Maneuver.Roundabout && st.ringExitDeg >= 0
-        val type = if (ring) Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW_WITH_ANGLE else CarIcons.type(st.type)
-        val icon = CarIcons.maneuver(st.type, if (ring) st.ringExitDeg else st.turnDeg, st.roundaboutExit, st.ringArmsDeg)
+    private fun carStep(st: Navigation.Step, approaching: Boolean = false, /** Which turn to its side it is from here, when it is not the first. */ number: Int = 0): Step {
+        val type = CarIcons.type(st)
+        val icon = CarIcons.maneuver(st.type, if (st.type == Navigation.Maneuver.Roundabout && st.ringExitDeg >= 0) st.ringExitDeg else st.turnDeg, st.roundaboutExit, st.ringArmsDeg)
         val m = Maneuver.Builder(type).setIcon(icon)
-        if ((st.type == Navigation.Maneuver.Roundabout || st.type == Navigation.Maneuver.MiniRoundabout) && st.roundaboutExit > 0) {
-            m.setRoundaboutExitNumber(st.roundaboutExit)
+        if (type == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW_WITH_ANGLE) {
+            if (st.roundaboutExit > 0) m.setRoundaboutExitNumber(st.roundaboutExit)
+            m.setRoundaboutExitAngle(CarIcons.roundBy(st))
         }
-        // Measured clockwise from the way in (at the bottom, 180) to the way out.
-        if (ring) m.setRoundaboutExitAngle((((st.ringExitDeg - 180.0) % 360 + 360) % 360).toInt().coerceIn(1, 360))
-        val cue = st.text.ifEmpty { st.road }
+        val side = if (st.type == Navigation.Maneuver.Left) "left" else "right"
+        val cue = if (number in 2..3 && st.text.startsWith("Turn $side")) (if (number == 2) "2nd " else "3rd ") + side + st.text.removePrefix("Turn $side") else st.text.ifEmpty { st.road }
         val b = Step.Builder(SpannableString(cue)).setManeuver(m.build())
         if (approaching) CarIcons.addLanes(b, st)
         if (st.road.isNotEmpty()) b.setRoad(st.road)
@@ -215,7 +214,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         val s = ui.state ?: return null
         val step = ui.steps.getOrNull(s.stepIndex) ?: return null
         val t = Trip.Builder()
-            .addStep(carStep(here(step, s), s.passIndex < 0 && s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null), estimate(s.toStepM, 0.0))
+            .addStep(carStep(here(step, s), s.passIndex < 0 && s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null, s.turnNumber), estimate(s.toStepM, 0.0))
             .addDestination(
                 Destination.Builder().setName(ui.let { app.routing.drive.value?.destinationName ?: "" }).build(),
                 estimate(s.remainingM, s.remainingS + (ui.trafficDelayS ?: 0.0)),

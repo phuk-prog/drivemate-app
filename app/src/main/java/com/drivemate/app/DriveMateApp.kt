@@ -180,6 +180,7 @@ class DriveMateApp : Application() {
                 feed.setLayers(it.layers)
                 feed.setCarIcon(it.carIcon)
                 voice.sayBends = it.sayBends
+                voice.sounds = it.turnSound
                 voice.cameras = it.cameraWarnings
                 if (com.drivemate.app.engine.Engine.kilometres != it.kilometres) com.drivemate.app.engine.Engine.kilometres = it.kilometres
                 feed.setCalm(it.calmMap || !android.animation.ValueAnimator.areAnimatorsEnabled())

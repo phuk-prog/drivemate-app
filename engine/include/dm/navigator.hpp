@@ -45,6 +45,8 @@ struct NavState {
   double laneRangeM = 0.0;     // lanes are shown from this far away
   int passIndex = -1;          // a junction to go straight through before the next step, near enough to show its lanes
   int laneStage = 0;           // which of the stages of that junction, or of the next step, is on the road here; -1: none yet
+  int roadsBefore = 0;         // other roads to the same side that come before that step's turn, once it is near: "2nd left"
+  bool roadsBeforeSure = true;  // ...everybody would count them
   double toPassM = 0.0;        // (into Guidance::passes); -1 when there is none
   int roundaboutExitsPassed = 0;  // on a roundabout: exits already passed
   RoadPiece road;              // the road the car is on
@@ -104,6 +106,7 @@ struct NavigatorConfig {
   double minPromptGapS = 3.0;   // between an early prompt and the one before it
   double turnRoundSavesS = 180.0;  // after a wrong turn, turning round must save this much to be suggested
   double speechLeadS = 0.0;     // the car plays the voice this much late: everything is said this much sooner
+  double soundS = 0.0;          // the sound before the last call for a turn: the words start this much later
   bool sayBends = true;         // hairpins and the like, aloud; they are on the screen anyway
   // Only what has to be heard: the call to prepare and the call at the turn, cameras, closed roads and queues. Not the first call a
   // mile off when another comes, "Continue for nine miles", the reminder at the corner, lower limits or bends: those are on the screen.
@@ -136,6 +139,7 @@ class Navigator {
   void setJunctions(const JunctionSource* j) { junctions_ = j; }
   void setRoadside(const Roadside* r) { roadside_ = r; }
   void setSpeech(double leadS, bool sayBends) { cfg_.speechLeadS = leadS; cfg_.sayBends = sayBends; }
+  void setTurnSound(double seconds) { cfg_.soundS = seconds; }
   void setBrief(bool on) { cfg_.brief = on; }
   // What a line of the last update's `say` is about, so that it can be dropped when it no longer holds: a direction is for one step of
   // one route, and is worth nothing once the car is past `untilM` along it. A warning (camera, bend, limit, trouble) is step -2; anything
@@ -146,6 +150,7 @@ class Navigator {
     int step = -1;
     double untilM = -1.0;
     Alert kind = Alert::None;
+    bool last = false;  // the last full call before the turn: the one a sound goes before
   };
   Cue cueOf(const std::string& said) const;
   // Off: after a wrong turn the car stays off the route until replan() is called or it comes back by itself.
@@ -308,6 +313,9 @@ class Navigator {
   double lastSpokenT_ = -1e9;
   LatLon lastSpokenPlace_;  // the junction it was for
   int lastSpokenStep_ = -1;
+  bool lastSpokenAct_ = false;  // it was the call at the turn
+  int waitedStep_ = -1;  // its last call waited until another road was passed
+  int beforeStep_ = -1, beforeLeast_ = 0;  // roads still to pass before that step's turn: only ever fewer
   double lastSpokenAtM_ = -1e9;  // route metres of the last instruction said
   std::vector<int> said_;  // per step: bit 0 far (1 mile), 1 near 880 yards, 2 prepare, 3 act
   std::vector<char> cameraSaid_;  // per speed camera on the route: warned, or passed

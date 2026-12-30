@@ -85,7 +85,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     }
 
     /** What a line to say is about: a direction for [step] of the [route]th route, of no use past [untilM] along it; a warning (step -2), or a notice (step -1). */
-    data class Cue(val route: Int, val step: Int, val untilM: Double, /** Which warning it is. */ val alert: Alert = Alert.None) {
+    data class Cue(val route: Int, val step: Int, val untilM: Double, /** Which warning it is. */ val alert: Alert = Alert.None, /** The last full call before a turn. */ val last: Boolean = false) {
         val warning: Boolean get() = step == -2
 
         /** In the engine's order (dm::Navigator::Alert). */
@@ -163,9 +163,15 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val toStopS: Double = -1.0,
         /** Along a one-way road against its traffic, as far as can be told. */
         val wrongWay: Boolean = false,
+        /** Other roads to the same side that come before the next turn, once it is near; and whether everybody would count them. */
+        val roadsBefore: Int = 0,
+        val roadsBeforeSure: Boolean = true,
         /** What each line of [say] is about, in the same order. */
         val cues: List<Cue> = emptyList(),
     ) {
+        /** The next turn is the 2nd or 3rd to its side from here: 2 or 3; 0 when it is the first, or when that cannot be told for certain. */
+        val turnNumber: Int get() = if (roadsBeforeSure && roadsBefore in 1..2) roadsBefore + 1 else 0
+
         fun showLanes(lost: Boolean) = active && !lost && !turnRound && onRoute && !offRoute && !arrived &&
             toStepM > 0.0 && toStepM <= laneRangeM
     }
@@ -200,9 +206,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private var speech: List<Any>? = null
 
     /** How many seconds late the car plays the voice, and whether very sharp bends are said and speed cameras are warned of. */
-    fun setSpeech(leadS: Double, sayBends: Boolean, cameras: Boolean = true, /** Only what has to be heard. */ brief: Boolean = false) {
-        val now = listOf(leadS, sayBends, cameras, brief)
-        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras, brief) }
+    fun setSpeech(leadS: Double, sayBends: Boolean, cameras: Boolean = true, /** Only what has to be heard. */ brief: Boolean = false, /** How long the sound before the last call for a turn is, in seconds. */ soundS: Double = 0.0) {
+        val now = listOf(leadS, sayBends, cameras, brief, soundS)
+        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras, brief, soundS) }
     }
 
     private var auto = true
@@ -218,7 +224,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val rerouted = v[9] != 0.0
         if (rerouted) steps = readSteps()
         val say = t.drop(3)
-        val cues = if (say.isEmpty()) emptyList() else nativeCues(handle).toList().chunked(4) { Cue(it[0].toInt(), it[1].toInt(), it[2], Cue.Alert.entries.getOrElse(it[3].toInt()) { Cue.Alert.None }) }
+        val cues = if (say.isEmpty()) emptyList() else nativeCues(handle).toList().chunked(5) { Cue(it[0].toInt(), it[1].toInt(), it[2], Cue.Alert.entries.getOrElse(it[3].toInt()) { Cue.Alert.None }, it[4] != 0.0) }
         return State(
             cues = cues,
             active = v[0] != 0.0, stepIndex = v[1].toInt(), toStepM = v[2], thenIndex = v[3].toInt(),
@@ -236,7 +242,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
             bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
             sectionLeftM = v[44], sectionLimitMph = v[45].toInt(), sectionWhole = v[46] != 0.0, sectionWaiting = v[47] != 0.0,
-            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 49),
+            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 51),
+            roadsBefore = v[49].toInt(), roadsBeforeSure = v[50] != 0.0,
         )
     }
 
@@ -467,7 +474,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)
-    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean, brief: Boolean)
+    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean, brief: Boolean, soundS: Double)
     private external fun nativeSetAutoReroute(handle: Long, on: Boolean)
     private external fun nativeCues(handle: Long): DoubleArray
 }

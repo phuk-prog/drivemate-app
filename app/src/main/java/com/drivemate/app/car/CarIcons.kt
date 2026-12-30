@@ -91,6 +91,12 @@ object CarIcons {
                 c.drawLine(ex, ey, tx, ty, p)
                 head(c, fill, tx, ty, a)
             }
+            Maneuver.Join -> {
+                // From the slip road on the left into the road that is there.
+                c.drawLine(80f, 118f, 80f, 12f, Paint(p).apply { alpha = 110; strokeWidth = 11f })
+                c.drawPath(Path().apply { moveTo(34f, 118f); lineTo(34f, 96f); cubicTo(34f, 66f, 80f, 76f, 80f, 44f); lineTo(80f, 36f) }, p)
+                head(c, fill, 80f, 26f, 0.0)
+            }
             Maneuver.Arrive -> {
                 c.drawCircle(64f, 48f, 24f, p)
                 val path = Path().apply { moveTo(44f, 62f); lineTo(64f, 112f); lineTo(84f, 62f) }
@@ -125,6 +131,24 @@ object CarIcons {
             close()
         }
         c.drawPath(path, fill)
+    }
+
+    /**
+     * The same for a step. A roundabout goes with the angle to go round by: the library stops the app when the kind that wants an exit's
+     * number has none, and a mini-roundabout never has one.
+     */
+    fun type(st: Navigation.Step): Int = when {
+        st.type != Maneuver.Roundabout && st.type != Maneuver.MiniRoundabout -> type(st.type)
+        st.text.startsWith("Leave the roundabout") -> androidx.car.app.navigation.model.Maneuver.TYPE_ROUNDABOUT_EXIT_CW
+        st.text.startsWith("Enter the roundabout") -> androidx.car.app.navigation.model.Maneuver.TYPE_ROUNDABOUT_ENTER_CW
+        else -> androidx.car.app.navigation.model.Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW_WITH_ANGLE
+    }
+
+    /** How far to go round, in degrees clockwise from the way in: a left is about 90, straight on 180, and back the way it came 360, not 0. */
+    fun roundBy(st: Navigation.Step): Int {
+        val out = if (st.type == Maneuver.Roundabout && st.ringExitDeg >= 0) st.ringExitDeg else st.turnDeg
+        val by = Math.round(((out - 180.0) % 360 + 360) % 360).toInt()
+        return if (by < 15) 360 else by
     }
 
     /** The car library's maneuver type for ours (UK: roundabouts clockwise, U-turns to the right). */

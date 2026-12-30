@@ -34,6 +34,7 @@ fun ManeuverIcon(
     type: Maneuver, turnDeg: Double, color: Color, size: Dp = 64.dp, description: String,
     /** Roundabouts: the real arms as clock bearings (entry at 180) and the one taken; empty / -1 when unknown. */
     ringArms: List<Double> = emptyList(), ringExit: Double = -1.0,
+    /** Roads to the same side that come first: drawn faint, to be counted. */ before: Int = 0,
 ) {
     Canvas(Modifier.size(size).semantics { contentDescription = description }) {
         val w = this.size.width
@@ -42,6 +43,7 @@ fun ManeuverIcon(
             Maneuver.Roundabout, Maneuver.MiniRoundabout ->
                 roundabout(if (ringExit >= 0) ringExit else turnDeg, ringArms, color, stroke)
             Maneuver.ExitLeft, Maneuver.ExitRight -> slipRoad(type == Maneuver.ExitLeft, color, stroke)
+            Maneuver.Join -> joinRoad(color, stroke)
             Maneuver.UTurn -> {
                 val p = Path().apply {
                     // UK: across to the right and back.
@@ -65,7 +67,7 @@ fun ManeuverIcon(
             }
             else -> {
                 val angle = com.drivemate.app.engine.Navigation.arrowDeg(type, turnDeg)
-                turn(angle, color, stroke)
+                turn(angle, color, stroke, cornerY = if (before > 0) 0.26f else 0.42f, before = before)
             }
         }
     }
@@ -91,7 +93,7 @@ private fun DrawScope.head(tip: Offset, bearingDeg: Double, color: Color, stroke
     arrowHead(tip, bearingDeg, color, stroke.width * 2.6f)
 
 /** Up the road, round a curved corner and away at [angleDeg]: the shaft stops inside the head, so the tip stays sharp. */
-private fun DrawScope.turn(angleDeg: Double, color: Color, stroke: Stroke, cornerY: Float = 0.42f) {
+private fun DrawScope.turn(angleDeg: Double, color: Color, stroke: Stroke, cornerY: Float = 0.42f, before: Int = 0) {
     val w = size.width
     val r = Math.toRadians(angleDeg)
     val d = Offset(sin(r).toFloat(), -cos(r).toFloat())
@@ -99,11 +101,16 @@ private fun DrawScope.turn(angleDeg: Double, color: Color, stroke: Stroke, corne
     // Shift sideways so the whole arrow sits in the middle; sharp turns need the corner higher up.
     val sharp = kotlin.math.abs(angleDeg) > 100
     val gentle = angleDeg != 0.0 && kotlin.math.abs(angleDeg) < 35
-    val corner = if (sharp) Offset(w * (0.5f + 0.2f * side), w * 0.16f)
+    val corner = if (sharp) Offset(w * (0.5f + 0.3f * side), w * 0.12f)
         else Offset(w * (0.5f + 0.16f * side * kotlin.math.abs(d.x)), w * (if (gentle) 0.5f else cornerY))
-    val tip = corner + d * (w * (if (angleDeg == 0.0) 0.36f else if (sharp) 0.66f else 0.52f))
+    val tip = corner + d * (w * (if (angleDeg == 0.0) 0.36f else if (sharp) 0.8f else 0.52f))
     val bend = w * 0.16f
     val end = tip - d * (stroke.width * 1.8f)
+    // The roads that are not the one: short and faint, off the stem below the corner.
+    if (before > 0 && angleDeg != 0.0) for (i in 0 until minOf(before, 2)) {
+        val y = w * (if (before == 1) 0.66f else 0.6f + 0.23f * i)
+        drawLine(color.copy(alpha = 0.45f), Offset(corner.x, y), Offset(corner.x - side * w * 0.42f, y), w * 0.1f, StrokeCap.Round)
+    }
     val p = Path().apply {
         moveTo(corner.x, w * 0.93f)
         lineTo(corner.x, corner.y + bend)
@@ -152,6 +159,22 @@ private fun DrawScope.slipRoad(left: Boolean, color: Color, stroke: Stroke) {
     head(Offset(end.x, w * 0.02f), 0.0, color, stroke)
 }
 
+// Joining a motorway: its lanes go straight on (faint), and the slip road comes into them from the left, as it does in the UK.
+private fun DrawScope.joinRoad(color: Color, stroke: Stroke) {
+    val w = size.width
+    val mainX = w * 0.64f
+    drawLine(color.copy(alpha = 0.4f), Offset(mainX, w * 0.95f), Offset(mainX, w * 0.08f), stroke.width * 0.8f, StrokeCap.Round)
+    val from = w * 0.26f
+    val p = Path().apply {
+        moveTo(from, w * 0.95f)
+        lineTo(from, w * 0.78f)
+        cubicTo(from, w * 0.54f, mainX, w * 0.62f, mainX, w * 0.36f)
+        lineTo(mainX, w * 0.26f)
+    }
+    drawPath(p, color, style = stroke)
+    head(Offset(mainX, w * 0.04f), 0.0, color, stroke)
+}
+
 private fun DrawScope.roundabout(exitBearingIn: Double, arms: List<Double>, color: Color, stroke: Stroke, ring: Float = 0.2f) {
     val w = size.width
     val c = Offset(w * 0.5f, w * 0.5f)
@@ -170,6 +193,19 @@ private fun DrawScope.roundabout(exitBearingIn: Double, arms: List<Double>, colo
         )
     }
     // Entry from the bottom, round clockwise (left side first, as in the UK), out at the exit.
+    // Back the way it came: in on the left of that road and out on its right, side by side, or the arrow would lie on the way in.
+    if (kotlin.math.abs(exitBearing - 180.0) < 20.0) {
+        val apart = rad * 0.72f
+        val low = c.y + rad * 0.7f
+        val back = Path().apply {
+            moveTo(c.x - apart, w * 0.97f); lineTo(c.x - apart, low)
+            for (i in 0..24) Math.toRadians(226.0 + 268.0 * i / 24).let { lineTo(c.x + (rad * sin(it)).toFloat(), c.y - (rad * cos(it)).toFloat()) }
+            lineTo(c.x + apart, w * 0.8f)
+        }
+        drawPath(back, color, style = stroke)
+        arrowHead(Offset(c.x + apart, w), 180.0, color, stroke.width * 2f)
+        return
+    }
     val path = Path().apply { moveTo(c.x, w * 0.97f); lineTo(c.x, c.y + rad) }
     val steps = 24
     val sweep = if (exitBearing <= 180.0) 180.0 + exitBearing else exitBearing - 180.0
