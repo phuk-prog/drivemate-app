@@ -73,13 +73,14 @@ bool WrongWay::update(const RoutingCore& core, const GpsEstimate& est) {
   ++looks_;
   wrongSum_ += l.wrong;
   rightSum_ += std::min(l.right, 45.0);
-  alone_ = alone_ && l.wrong <= 7.0 && l.right > std::max(20.0, l.wrong + 14.0);
+  alone_ = alone_ && l.wrong <= 7.0 && l.right > std::max(24.0, l.wrong + 18.0);
   if (proper_) return on_;
   const double lasted = est.t - sinceT_, gone = distanceM(since_, est.pos), wrong = wrongSum_ / looks_, right = rightSum_ / looks_;
   if (alone_ && (entered_ || right >= 40.0) && lasted >= 4.0 && gone >= 50.0) on_ = true;
   if (!entered_) return on_;
-  // Two carriageways: plainly nearer to the wrong one than half way between them.
-  if (lasted >= 7.0 && gone >= 100.0 && looks_ >= 5 && wrong <= 6.0 && right - wrong >= std::max(8.0, 0.45 * (right + wrong))) on_ = true;
+  // Two carriageways: right on the wrong one, and the proper one further off than a poor GPS wanders. Many are only 12 to 14 m apart: there
+  // nobody can tell from places alone, and nothing is said. (Most who go wrong come up a slip road, and that is told above.)
+  if (lasted >= 9.0 && gone >= 150.0 && looks_ >= 7 && wrong <= 5.0 && right - wrong >= 14.0) on_ = true;
   return on_;
 }
 

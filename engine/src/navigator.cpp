@@ -231,9 +231,11 @@ void Navigator::use(Route r) {
   saved_.match(r, g);
   route_ = std::move(r);
   guidance_ = std::move(g);
+  const double blind = matcher_ && matcher_->last().coasting ? matcher_->last().t - matcher_->blindS() : -1.0;
   matcher_.reset();
   line_ = std::make_unique<RouteLine>(route_.points);
   matcher_ = std::make_unique<RouteMatcher>(*line_);
+  if (blind >= 0.0) matcher_->startBlind(blind);
   tracker_.useRoute(line_.get());
   matcher_->setTiming(guidance_.pointAtM, etaElapsedS_);
   said_.assign(guidance_.steps.size(), 0);

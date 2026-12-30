@@ -619,7 +619,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
         }
         lastText = text;
         // (Someone who turns round and drives back may well go the wrong way for once.)
-        if (text.rfind("Warning.", 0) == 0 && !(has(Fault::TurnBack) && !onRoute)) ++sc.wrongWay, say("t=" + std::to_string(int(t)) + " FALSE wrong way");
+        if (text.rfind("Warning.", 0) == 0 && !(has(Fault::TurnBack) && !onRoute)) ++sc.wrongWay, say("t=" + std::to_string(int(t)) + " FALSE wrong way at " + std::to_string(car.lat) + "," + std::to_string(car.lon) + " heading " + std::to_string(int(heading)) + " err " + std::to_string(int(dm::distanceM(f.pos, car))));
         lastSay = t;
         if (w.log) say("t=" + std::to_string(int(t)) + " at " + std::to_string(int(along)) + ": " + text);
         const bool other_ = text.find("camera") != std::string::npos || text.rfind("Very sharp bend", 0) == 0 || text.rfind("Speed limit", 0) == 0 || text.rfind("In ", 0) == 0 ||

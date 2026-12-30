@@ -227,6 +227,12 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
     m.onRoute = c.offsetM < std::max(15.0, est.accuracyM) && (!headingKnown || c.headingDiff < 30.0);
     if (m.onRoute) turnCount_ = driftCount_ = steadyCount_ = 0;
   }
+  if (est.coasting) {
+    m.coasting = true;
+    m.leftRoute = false;
+    blindSince_ = !started_ && blindFrom_ >= 0.0 ? blindFrom_ : est.t;
+    blindFromM_ = m.alongM;
+  }
   cand_ = c;
   if (!m.onRoute) m.snapped = est.pos;  // off route: show where the car really is
   started_ = true;
