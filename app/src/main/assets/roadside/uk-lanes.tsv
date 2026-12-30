@@ -1,4 +1,4 @@
-# Turn lanes, (c) OpenStreetMap contributors, ODbL 1.0. Built by tools/roadside/lanes.py.
+# Turn lanes, (c) OpenStreetMap contributors, ODbL 1.0.
 L	209	333571	333586	-	left|through
 L	769	1372045434	207106	left;through|right	-
 O	2121	bus|

@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <unordered_map>
 
 namespace dm {
@@ -63,7 +61,10 @@ RoadTracker::Verdict RoadTracker::update(const GpsEstimate& raw, double alongM) 
   if (guesses_.empty() || dt < 0.0 || dt > 15.0) {
     begin(raw);
     last_ = raw.t;
-    for (Guess& g : guesses_) place(g, alongM);
+    for (Guess& g : guesses_) {
+      place(g, alongM);
+      if (g.off) g.score -= kLeaves;  // as for a car that leaves it later
+    }
     return v;
   }
   if (dt < 0.5) return v;
@@ -142,8 +143,10 @@ RoadTracker::Verdict RoadTracker::update(const GpsEstimate& raw, double alongM) 
   v.apartM = off->apartM;
   v.place = off->at.foot;
   v.bearingDeg = off->at.bearingDeg;
-  if (std::getenv("DM_DBG") && v.odds > 3) { std::printf("t %.0f odds %.1f off %.1f fit %.1f |", raw.t, v.odds, off->apartM, off->fit); for (auto& g : guesses_) std::printf(" %d%s d%.0f s%.1f b%.0f,%.0f h%.0f;", g.state, g.off?"*":"", g.at.distanceM, g.score, g.e, g.n, g.at.bearingDeg); std::printf(" hdg %.0f\n", raw.headingDeg); }
-  sure_ = v.odds > kSure && off->apartM > kApartM && off->fit < 4.0 ? sure_ + 1 : 0;
+  // A road that closes in on the route is on its way to join it: a slip road up from the services.
+  const bool joining = off->state == offState_ && off->apartM < 25.0 && off->apartM < apartWas_ - 0.3;
+  offState_ = off->state, apartWas_ = off->apartM;
+  sure_ = joining ? 0 : v.odds > kSure && off->apartM > kApartM && off->fit < 4.0 ? sure_ + 1 : 0;
   v.left = sure_ >= (raw.accuracyM > 10.0 ? 5 : 2) && dt <= 3.0;  // fixes far apart miss the bends between them: then the matcher's own rules decide
   return v;
 }

@@ -1,6 +1,6 @@
 #pragma once
 // What this vehicle may not or should not drive on: limits of height, width, length and weight, bans, timed closures, narrow
-// roads; and what the way costs in charging zones and tolls. From uk-rules.tsv (tools/rules/build_rules.py).
+// roads; and what the way costs in charging zones and tolls. From uk-rules.tsv.
 //
 // The router takes it in as it does live trouble: a road that is shut to this vehicle is only used when nothing else gets there, and
 // then it is said. The map does not know every sign, so nothing here is a promise that a way is open.
@@ -65,6 +65,7 @@ class RoadRules {
     std::string name, note;
     int lowPence = 0, highPence = 0;  // -1: there is a charge, but how much is not known
     bool banned = false;              // kept out, not charged
+    double atM = 0;                   // where on the route it begins
   };
   // A limit that the route goes through all the same.
   struct Passed {

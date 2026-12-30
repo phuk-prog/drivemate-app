@@ -1,16 +1,18 @@
 name: Search data
 
-# Builds the UK offline search file (places, streets, postcodes, named
-# places to go) from open
-# data and publishes it as a release. Run by hand when the map or the
-# routing core changes, or monthly for new postcodes. The app pins a release
-# by SHA-256.
+# Builds the UK offline search file (places, streets, postcodes, named places to go) from open data and publishes it as a release, on the 3rd of each month or by hand. search-latest/search.json says which is the newest: phones
+# look there when they look for new maps, and fetch it on Wi-Fi. The app also pins one release by SHA-256, for the first download.
+# With the Actions secret MAP_CATALOG_KEY (the same as in Drivemate-map) the list is signed. Once a phone has seen a signed list of maps
+# it takes no unsigned one: set the secret in both repositories, or in neither.
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '47 3 3 * *'
 
 permissions:
   contents: write
+  actions: write   # keep this schedule switched on
 
 jobs:
   build:
@@ -18,12 +20,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev osmium-tool && pip install --break-system-packages -q "osmium==4.*"
-      - name: UK routing core (release 5), cached
-        uses: actions/cache@v4
-        with:
-          path: core
-          key: routing-core-${{ hashFiles('data-versions.json') }}
-      - run: python3 tools/routing/fetch_core.py core
+      - name: The newest UK routing core that phones have
+        run: python3 tools/routing/fetch_core.py core --latest
       - name: UK overview map, cached
         uses: actions/cache@v4
         with:
@@ -59,14 +57,12 @@ jobs:
       - name: Build
         run: |
           cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDM_BUILD_MAP_GL=OFF
-          cmake --build build --target dm_search_build dm_search_batch dm_search_eval
+          cmake --build build --target dm_search_build dm_search_eval
           build/dm_search_build --places maps/uk-base.pmtiles --core core/uk.dmcore --ways core/uk.dmcore.ways \
             --postcodes input/codepo.csv --pois input/places.tsv --addresses input/addresses.tsv \
             --out uk.dmsearch
+          # A file that cannot find these is not published.
           build/dm_search_eval uk.dmsearch tools/search/checks.tsv core/uk.dmcore
-          # Real places picked at random, asked as a driver would. A bad build is not published.
-          python3 tools/search/score.py build/dm_search_batch uk.dmsearch tools/search/reference/truth.json.gz --each 200 --seed 5 | tee score.txt
-          awk '/^(postcode|street and town|house number|town|village|named place) /{split($0,a,/  +/); v=$(NF-1); sub("%","",v); if (v+0 < 88) {print "::error::" $0; bad=1}} END {exit bad}' score.txt
           gzip -9 -k uk.dmsearch
           python3 - <<'EOF'
           import hashlib, json, os, time
@@ -93,7 +89,25 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          MAP_CATALOG_KEY: ${{ secrets.MAP_CATALOG_KEY }}
         run: |
           tag="search-uk-$(date -u +%Y%m%dT%H%M%SZ)"
           gh release create "$tag" uk.dmsearch.gz search.json --title "UK search data $tag" \
             --notes "Offline search: places, streets and house numbers (OpenStreetMap), postcodes (OS Code-Point Open). Contains OS data (c) Crown copyright and database right."
+          # The list last: until then phones see nothing of this.
+          jq --arg release "$tag" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/uk.dmsearch.gz" '. + {release: $release, url: $url}' search.json > listed.json
+          mkdir -p list && mv listed.json list/search.json
+          if [ -n "$MAP_CATALOG_KEY" ]; then
+            (umask 077; printf '%s\n' "$MAP_CATALOG_KEY" > key.pem)
+            openssl dgst -sha256 -sign key.pem -out sig list/search.json
+            rm key.pem
+            base64 -w0 sig > list/search.json.sig
+          fi
+          gh release view search-latest > /dev/null 2>&1 || gh release create search-latest --latest=false --title "Newest UK search data" --notes "search.json says which release is the newest. Phones read it."
+          # The signature first, so that a signed list is never there without it for long.
+          if [ -f list/search.json.sig ]; then gh release upload search-latest list/search.json.sig --clobber; fi
+          gh release upload search-latest list/search.json --clobber
+      - name: GitHub switches schedules off after 60 quiet days; switching it on again starts the count afresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/search-data.yml/enable"

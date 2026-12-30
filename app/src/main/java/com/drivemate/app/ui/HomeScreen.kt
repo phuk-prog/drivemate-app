@@ -132,6 +132,8 @@ fun HomeScreen(
     onTrips: (() -> Unit)? = null,
     /** What the map shows over the roads. */
     onLayers: (() -> Unit)? = null,
+    /** Where the driver usually goes at this time of the week. */
+    usual: SavedPlace? = null,
     walkTo: SavedPlace? = null, onWalkThere: () -> Unit = {}, onForgetWalk: () -> Unit = {},
 ) {
     val c = LocalDmColors.current
@@ -186,6 +188,7 @@ fun HomeScreen(
                     }
                 }
                 if (dataReady && level > 0) {
+                    if (usual != null && times[usual]?.here != true) UsualRow(usual, times[usual]) { onGo(usual) }
                     if (walkTo != null && estimate != null) WalkRow(walkTo, estimate, onWalkThere, onForgetWalk)
                     if (parked != null && estimate != null) CarRow(parked, parkedNote, estimate, onWalk, onForgetCar, onCarNote)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -319,6 +322,24 @@ private fun PlaceTile(g: Glyph, name: String, place: SavedPlace?, time: TripTime
             if (time != null && !time.here) Text("Arrive ${arrivalText(time.seconds)}", color = Color(0xFFE0E7FF), fontSize = 13.sp,
                 lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
+    }
+}
+
+/** Where the driver usually goes about now, one tap away. */
+@Composable
+private fun UsualRow(p: SavedPlace, time: TripTime?, onGo: () -> Unit) {
+    val c = LocalDmColors.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(14.dp)).background(c.surfaceLine).clickable(onClick = onGo)
+            .semantics { contentDescription = "Drive to ${p.name}, where you usually go about now" }.padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        GlyphIcon(Glyph.Clock, c.route, 24.dp)
+        Column(Modifier.weight(1f)) {
+            Text(p.name, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Where you usually go about now", color = c.textMuted, fontSize = 14.sp)
+        }
+        if (time != null) Text(durationText(time.seconds), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

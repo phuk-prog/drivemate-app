@@ -71,9 +71,15 @@ Route FreeDrive::ahead(const RoutingCore::OnPiece& on) const {
 FreeDriveState FreeDrive::update(const GpsEstimate& est) {
   FreeDriveState s;
   if (!est.valid) return s;
+  s.wrongWay = wrongWay_.update(core_, est);
+  if (wrongWay_.toSay(est.t)) {
+    s.say.push_back(WrongWay::kSaid);
+    promptT_ = est.t;
+  }
   // Standing still, the direction is not known: it stays where it was.
   if (est.speedMps < 2.0 && last_.sure && distanceM(est.pos, last_.place) < 40.0) {
     last_.say.clear();
+    last_.wrongWay = s.wrongWay;
     return last_;
   }
   // Without a position that can be leaned on nothing is claimed: a tunnel may have any road over it.

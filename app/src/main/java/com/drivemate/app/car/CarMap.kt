@@ -199,6 +199,7 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
         private val text = Paint(Paint.ANTI_ALIAS_FLAG)
         private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
         private val box = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val curved = com.drivemate.app.map.CurvedName()
         private val mark = RouteMarkers.Brush()
         private val free = Rect()
         private var canvas = Canvas()
@@ -232,7 +233,9 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
                 text.textSize = size
                 text.typeface = if (kind == 1) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
                 val w = text.measureText(s)
-                if (kind == 2) {
+                if (kind == 3) {
+                    RouteMarkers.junction(c, text, s, size, alpha)
+                } else if (kind == 2) {
                     box.color = if (s.startsWith("M") || s.endsWith("(M)")) 0xFF0B3C9A.toInt() else 0xFF006B3F.toInt()
                     box.alpha = alpha
                     c.drawRoundRect(-w / 2 - size * 0.35f, -size * 0.72f, w / 2 + size * 0.35f, size * 0.5f, size * 0.25f, size * 0.25f, box)
@@ -247,8 +250,7 @@ class CarMap(private val car: CarContext, /** Behind the steering wheel: the map
                     halo.alpha = alpha
                     text.color = if (night) 0xFFEAF1FF.toInt() else 0xFF1E2837.toInt()
                     text.alpha = alpha
-                    c.drawText(s, -w / 2, size * 0.35f, halo)
-                    c.drawText(s, -w / 2, size * 0.35f, text)
+                    curved.draw(c, s, w, size, d[at + 7], text, halo)
                 }
                 c.restore()
             }

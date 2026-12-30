@@ -4,9 +4,10 @@
 // it, so the road details file does not have them, and it does not say which way
 // a two-way road was drawn, so not which lanes face the driver. Two small files
 // do, and ship inside the app: cameras pinned to their road
-// (tools/roadside_build.cpp) and lanes (tools/roadside/lanes.py).
+// and lanes.
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -37,7 +38,7 @@ class Roadside {
   std::vector<double> camerasOn(const Route& route, const std::vector<double>& pointAtM) const;
   std::vector<std::pair<double, double>> zonesOn(const Route& route, const std::vector<double>& pointAtM) const;
 
-  // What to look out for (uk-spots.tsv, tools/roadside/spots.py, which has the same numbers).
+  // What to look out for (uk-spots.tsv has the same numbers).
   struct Spot {
     enum Kind : uint8_t { Crossing, RedLight, School, Hump, Pedestrian, Narrowing, Rumble, Ford, CattleGrid, Steep, HumpBridge, Animals, Height, Width, Weight };
     static constexpr int kKinds = 15;
@@ -56,7 +57,13 @@ class Roadside {
   };
   // Those the route passes, in order.
   std::vector<Passed> spotsOn(const Route& route, const std::vector<double>& pointAtM) const;
-  size_t spotCount() const { return spots_.size(); }
+  size_t spotCount() const;
+
+  // The spots are nine tenths of the text, and reading it takes a while. So they are written once as a file that is used where it lies
+  // on the disk (only the few pages around the car are ever read), and from then on parse() is given the rest alone.
+  // `stamp` says what they were made from: a file with another one is not used.
+  bool writeSpots(const std::string& path, uint64_t stamp) const;
+  bool useSpots(const std::string& path, uint64_t stamp);
 
   // The turn lanes (as in OpenStreetMap's turn:lanes) facing a driver who comes
   // to `node` along the two-way road `way`; "" when not known.
@@ -85,8 +92,8 @@ class Roadside {
     return it == counts_.end() ? nullptr : &it->second;
   }
 
-  // Arrows or a lane count that a person has checked and put right (uk-lanes-reviewed.tsv, written by
-  // tools/roadside/lane_review.py). Lines without a source, a date or a reviewer are not read. Used only while the map still
+  // Arrows or a lane count that a person has checked and put right (uk-lanes-reviewed.tsv).
+  // Lines without a source, a date or a reviewer are not read. Used only while the map still
   // says `was`; the two-way ones are already in lanesTowards, the counts in checkedCount.
   struct Reviewed {
     std::string was, now;
@@ -113,8 +120,8 @@ class Roadside {
   std::vector<Camera> cameras_;
   std::vector<Zone> zones_;
   std::unordered_map<int64_t, std::vector<int>> cells_;  // cameras by 0.01 degree square
-  std::vector<Spot> spots_;
-  std::unordered_map<int64_t, std::vector<int>> spotCells_;  // the same for these
+  struct Spots;  // sorted by square: in memory, or a file
+  std::shared_ptr<const Spots> spots_;
 };
 
 // How far `p` is from the piece a-b, and where along it (0..1) the nearest point is.

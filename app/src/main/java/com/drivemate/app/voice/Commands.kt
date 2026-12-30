@@ -5,6 +5,13 @@ sealed interface Command {
     data object GoHome : Command
     data object GoToWork : Command
     data object FindFuel : Command
+    data object FindCheapFuel : Command
+    data object FindFood : Command
+    data object NextServices : Command
+    data object WhatLimit : Command
+    /** Somewhere by its name: to go there, or to stop there on the way. */
+    data class GoTo(val name: String) : Command
+    data class StopAt(val name: String) : Command
     data object FindParking : Command
     data object FindCharging : Command
     /** The road ahead is blocked; how much of it. */
@@ -34,7 +41,10 @@ object Commands {
         if (has("home") && has("go", "take", "drive", "navigate", "head", "get", "home please")) found += Command.GoHome
         if (has("work") && has("go", "take", "drive", "navigate", "head", "get")) found += Command.GoToWork
         val find = has("find", "where", "nearest", "need", "show", "look", "search", "any", "get")
-        if (has("petrol", "fuel", "diesel", "petrol station", "garage") && (find || t.trim().split(' ').size <= 2)) found += Command.FindFuel
+        if (has("petrol", "fuel", "diesel", "petrol station", "garage") && (find || has("cheap", "cheapest", "cheaper") || t.trim().split(' ').size <= 2)) found += if (has("cheap", "cheapest", "cheaper")) Command.FindCheapFuel else Command.FindFuel
+        if (has("food", "something to eat", "somewhere to eat", "coffee", "cafe", "restaurant", "hungry") && (find || has("hungry", "stop") || t.trim().split(' ').size <= 2)) found += Command.FindFood
+        if (has("services", "service station", "service area")) found += Command.NextServices
+        if (has("speed limit", "the limit")) found += Command.WhatLimit
         if (has("parking", "car park", "park", "somewhere to park") && (find || t.trim().split(' ').size <= 2)) found += Command.FindParking
         if (has("charger", "chargers", "charging", "charge", "charging point") && (find || t.trim().split(' ').size <= 2)) found += Command.FindCharging
         if (has("road", "street", "route", "way") && has("blocked", "closed", "avoid", "shut", "block") && !has("why", "when", "is the")) found += Command.AvoidAhead(
@@ -49,13 +59,19 @@ object Commands {
         if (has("repeat", "say that again", "say it again", "what was that", "again", "pardon")) found += Command.Repeat
         if (has("unmute", "voice on", "sound on", "speak again", "turn on the voice", "turn the voice on")) found += Command.Unmute
         else if (has("mute", "be quiet", "quiet", "voice off", "sound off", "stop talking", "shut up", "turn off the voice", "turn the voice off")) found += Command.Mute
-        if (has("how long", "how far", "when will", "what time", "how much longer", "arrival time", "eta")) found += Command.HowLong
+        if (Command.NextServices !in found && has("how long", "how far", "when will", "what time", "how much longer", "arrival time", "eta")) found += Command.HowLong
         if (has("end", "stop", "cancel", "finish", "exit") && has("navigation", "drive", "route", "trip", "guidance", "navigating", "directions") && !has("blocked", "closed", "avoid")) found += Command.EndDrive
         if (found.isEmpty()) {
             val words = t.trim().split(' ')
             if (words.size <= 3 && has("yes", "yeah", "yep", "ok", "okay", "do it", "please do")) return Command.Yes
             if (words.size <= 3 && has("no", "nope", "leave it", "cancel")) return Command.No
+            STOP.find(t.trim())?.let { return Command.StopAt(it.groupValues[1]) }
+            GO.find(t.trim())?.groupValues?.get(1)?.takeIf { it !in UNCLEAR }?.let { return Command.GoTo(it) }
         }
         return found.singleOrNull()
     }
+
+    private val GO = Regex("^(?:please |ok |can you |could you )*(?:take me to|navigate to|drive to|drive me to|go to|directions to|get me to|head to) (?:the )?(.{3,60}?)(?: please)?$")
+    private val STOP = Regex("^(?:please |ok |can you |could you )*(?:stop at|stop off at|add a stop at|go via|via) (?:the )?(.{3,60}?)(?: please)?$")
+    private val UNCLEAR = setOf("home", "work", "there", "here", "sleep", "bed")
 }

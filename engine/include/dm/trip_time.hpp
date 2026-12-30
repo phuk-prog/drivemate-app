@@ -5,7 +5,7 @@
 // The free speeds and the delays are set so that, over the UK test routes, the
 // average speeds come out at the Department for Transport's measured ones for
 // Great Britain, year to March 2026: 17.6 mph on urban A roads, 34.4 mph on
-// rural A roads, 56.6 mph on motorways and trunk roads. `dm_eta_eval` checks it.
+// rural A roads, 56.6 mph on motorways and trunk roads.
 
 #include <vector>
 

@@ -27,7 +27,7 @@ struct SceneMesh {
 };
 
 struct SceneItem {
-  enum Kind { Signal, Zebra, SignalCrossing };
+  enum Kind { Signal, Zebra, SignalCrossing, SpeedCamera };
   Kind kind = Signal;
   LatLon at;
   double bearingDeg = 0;  // the way the car goes there

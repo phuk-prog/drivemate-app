@@ -62,6 +62,9 @@ class MapUpdates(
     private val onNewRouting: () -> Unit,
     private val open: (String) -> InputStream = ::openUrl,
     private val trust: ListTrust = ListTrust(),
+    /** The search file, kept as new as the maps; and what to do when a new one has come. */
+    private val search: com.drivemate.app.search.SearchData? = null,
+    private val onNewSearch: () -> Unit = {},
 ) {
     data class Ui(
         /** What is being done now, "" when nothing. */
@@ -79,6 +82,8 @@ class MapUpdates(
 
     companion object {
         const val ALLOWED_PREFIX = "https://github.com/phuk-prog/Drivemate-map/releases/download/"
+        private const val SEARCH_PREFIX = "https://github.com/phuk-prog/drivemate-app/releases/download/"
+        const val SEARCH = SEARCH_PREFIX + "search-latest/search.json"
         const val ROUTING = ALLOWED_PREFIX + "routing-latest/routing.json"
 
         private fun openUrl(url: String): InputStream {
@@ -150,6 +155,7 @@ class MapUpdates(
         try {
             if (core.installed()) ask += updateRouting(whole)
             ask += updatePacks(whole)
+            updateSearch()
             _ui.value = _ui.value.copy(checkedMs = System.currentTimeMillis())
         } catch (_: Stopped) {
             _ui.value = _ui.value.copy(problem = "Stopped for the drive. It carries on afterwards.")
@@ -167,6 +173,24 @@ class MapUpdates(
         onNewRouting()
         _ui.value = _ui.value.copy(problem = null, askBytes = 0, wentBack = true) // and the card is drawn again with the day of the map
         return true
+    }
+
+    /**
+     * New postcodes, streets and places: a whole file, about once a month, so on Wi-Fi only. The one there is works until the new one is
+     * whole. When the list cannot be had or trusted, the edition this app was made with, if that is newer. Trouble here is no trouble with the map.
+     */
+    private suspend fun updateSearch() {
+        val s = search?.takeIf { it.installed() } ?: return
+        if (driving() || !onWifi()) return
+        val listed = runCatching {
+            val o = JSONObject(list(SEARCH))
+            com.drivemate.app.search.SearchData.Edition(o.getString("release"), o.getString("url"), o.getLong("bytes"), o.getString("sha256"), o.getLong("raw_bytes"), o.getString("raw_sha256"))
+                .takeIf { it.url.startsWith(SEARCH_PREFIX) && it.release.matches(Regex("search-uk-[0-9TZ]{8,20}")) }
+        }.getOrNull()
+        val want = listOfNotNull(listed, s.builtIn).maxBy { it.release }
+        if (want.release <= s.release) return
+        doing("New postcodes and places: ${size(want.gzBytes)}", null)
+        if (s.download(want, stop = driving)) onNewSearch()
     }
 
     /** Returns the bytes to ask about, when only whole files would do. */

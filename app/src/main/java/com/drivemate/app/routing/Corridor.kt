@@ -10,13 +10,13 @@ object Corridor {
     private const val OFF_M = 3_000.0
 
     /** No more than this are worked out exactly: each takes two routes. */
-    private const val MOST = 14
+    const val MOST = 14
 
     /**
      * [look] gives the places round a point. What comes back is in the order the car meets it, with how far on that is; the first two
      * kilometres are left out only for what is already behind.
      */
-    fun along(route: DoubleArray, fromM: Double, reachM: Double = 130_000.0, look: (Double, Double, Double) -> List<Search.Result>): List<Pair<Search.Result, Double>> {
+    fun along(route: DoubleArray, fromM: Double, reachM: Double = 130_000.0, most: Int = MOST, look: (Double, Double, Double) -> List<Search.Result>): List<Pair<Search.Result, Double>> {
         val n = route.size / 2
         if (n < 2) return emptyList()
         val at = DoubleArray(n)
@@ -25,7 +25,7 @@ object Corridor {
         var next = fromM
         for (i in 0 until n) {
             if (at[i] < next) continue
-            if (at[i] > fromM + reachM || found.size >= MOST) break
+            if (at[i] > fromM + reachM || found.size >= most) break
             next = at[i] + EVERY_M
             for (p in look(route[2 * i], route[2 * i + 1], RADIUS_M)) {
                 val key = "%.4f %.4f".format(java.util.Locale.ROOT, p.lat, p.lon)
@@ -34,7 +34,7 @@ object Corridor {
                 if (off <= OFF_M && along >= fromM) found[key] = p to along - fromM
             }
         }
-        return found.values.sortedBy { it.second }.take(MOST)
+        return found.values.sortedBy { it.second }.take(most)
     }
 
     /** How far off the route a place is, and how far along it, looking only between two distances. */

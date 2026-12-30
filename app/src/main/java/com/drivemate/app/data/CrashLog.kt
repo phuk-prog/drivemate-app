@@ -28,14 +28,20 @@ object CrashLog {
     }
 
     private fun write(context: Context, thread: String, error: Throwable) {
-        val f = file(context)
-        f.parentFile?.mkdirs()
         val trace = StringWriter().also { error.printStackTrace(PrintWriter(it)) }.toString()
         val entry = "${Date()} · DriveMate ${versionName(context)} · Android ${Build.VERSION.RELEASE} · " +
-            "${Build.MODEL}\nThread $thread\n$trace\n\n"
+            "${Build.MODEL}\nThread $thread\n$trace"
+        add(context, entry)
+    }
+
+    /** Puts [entry] at the end of the file. */
+    @Synchronized
+    internal fun add(context: Context, entry: String) {
+        val f = file(context)
+        f.parentFile?.mkdirs()
         val old = if (f.exists()) f.readText() else ""
         val kept = if (old.length > MAX_BYTES) old.takeLast((MAX_BYTES / 2).toInt()) else old
-        f.writeText(kept + entry)
+        f.writeText(kept + entry + "\n\n")
     }
 
     private fun versionName(context: Context): String = runCatching {

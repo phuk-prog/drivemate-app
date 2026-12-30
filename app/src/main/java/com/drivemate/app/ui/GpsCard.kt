@@ -52,7 +52,7 @@ fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("GPS", color = c.textMuted, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("GPS", color = c.textMuted, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         if (!hasPermission) {
             Text("DriveMate needs your location to navigate. It stays on this phone.", color = c.text, fontSize = 15.sp)
             Button(
@@ -67,7 +67,7 @@ fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit)
             Text("Finding satellites… (${state.satellitesUsed} of ${state.satellitesSeen} in use)", color = c.text, fontSize = 16.sp)
             Text("Go outside or near a window for the first fix.", color = c.textMuted, fontSize = 14.sp)
             state.rough?.let { Text(if (it.old) "Until then: where you last were" else "Until then: from Wi-Fi and masts, within ${it.place.accuracyM.roundToInt()} m", color = c.textMuted, fontSize = 14.sp) }
-            state.signals?.let { Text(signalWords(it), color = c.textMuted, fontSize = 13.sp) }
+            state.signals?.let { Text(signalWords(it), color = c.textMuted, fontSize = 15.sp) }
             return@Column
         }
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -86,8 +86,8 @@ fun GpsCard(state: GpsSource.State, hasPermission: Boolean, onAllow: () -> Unit)
         Text(status, color = if (e.coasting) c.caution else c.ok, fontSize = 15.sp)
         Text(
             "${state.satellitesUsed} of ${state.satellitesSeen} satellites · %.5f, %.5f".format(e.lat, e.lon),
-            color = c.textMuted, fontSize = 13.sp,
+            color = c.textMuted, fontSize = 15.sp,
         )
-        state.signals?.let { Text(signalWords(it), color = c.textMuted, fontSize = 13.sp) }
+        state.signals?.let { Text(signalWords(it), color = c.textMuted, fontSize = 15.sp) }
     }
 }

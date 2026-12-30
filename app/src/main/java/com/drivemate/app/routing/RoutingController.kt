@@ -114,6 +114,9 @@ class RoutingController(
     /** Whether the driver wants the weather on the way. Set by the app. */
     var wantsWeather: () -> Boolean = { false }
 
+    /** "After the petrol station, turn left", rather than by distance alone. */
+    var wantsLandmarks: () -> Boolean = { true }
+
     /** The weather for the rest of a route from [fromM] on, with place names; null when it is not wanted or not to be had. */
     suspend fun weather(route: DoubleArray, fromM: Double, seconds: Double): List<com.drivemate.app.online.Weather.Warning>? {
         if (!wantsWeather()) return null
@@ -182,8 +185,13 @@ class RoutingController(
      * the real way there and on: one on the other carriageway of a motorway costs the drive to the next junction and back, and is told so
      * or left out. Both ways of each pair are worked out from the same place at the same moment. Off the main thread.
      */
-    suspend fun onTheWay(kinds: List<String>, route: DoubleArray, fromM: Double, from: DoubleArray, to: DoubleArray, stops: DoubleArray, avoid: Int, most: Int = 6): List<OnTheWay> = withContext(Dispatchers.Default) {
-        val near = Corridor.along(route, fromM) { lat, lon, radius -> nearby(kinds, lat, lon, radius, 12) }
+    suspend fun onTheWay(kinds: List<String>, route: DoubleArray, fromM: Double, from: DoubleArray, to: DoubleArray, stops: DoubleArray, avoid: Int, most: Int = 6,
+        /** What it costs at a place, when that matters: then the cheap ones further on are looked at as well as the nearest. */
+        price: ((Double, Double) -> Double?)? = null): List<OnTheWay> = withContext(Dispatchers.Default) {
+        val services = "Services" in kinds
+        val close = Corridor.along(route, fromM, if (services) 250_000.0 else 130_000.0, if (price == null) Corridor.MOST else 45) { lat, lon, radius -> nearby(kinds, lat, lon, radius, 12) }
+        val cheap = if (price == null) emptyList() else close.mapNotNull { p -> price(p.first.lat, p.first.lon)?.let { p to it } }.sortedBy { it.second }.take(7).map { it.first }
+        val near = if (cheap.isEmpty()) close.take(Corridor.MOST) else (close.take(5) + cheap).distinct().sortedBy { it.second }
         if (near.isEmpty()) return@withContext emptyList()
         val (c, w) = runCatching { openRouting() }.getOrNull() ?: return@withContext emptyList()
         val now = conditions()
@@ -197,7 +205,7 @@ class RoutingController(
             if (by.third && !plain.third) continue
             val extra = maxOf(0.0, by.first - plain.first)
             if (extra <= MOST_EXTRA_S) out += OnTheWay(p, at, extra, maxOf(0.0, by.second - plain.second))
-            if (out.size >= most) break
+            if (out.size >= (if (cheap.isEmpty()) most else 12)) break
         }
         out
     }
@@ -256,7 +264,7 @@ class RoutingController(
     private var routingCore: RoutingCore? = null
     private var ways: WayDetails? = null
     private var walking: com.drivemate.app.engine.WalkPaths? = null
-    private val search = Search()
+    @Volatile private var search = Search()
     private val _preview = MutableStateFlow<Preview?>(null)
     val preview: StateFlow<Preview?> = _preview.asStateFlow()
     private val _drive = MutableStateFlow<DriveController?>(null)
@@ -284,13 +292,16 @@ class RoutingController(
         walking = null
     }
 
+    /** After a new search file has come. The one before is not closed: a search may be using it this moment. */
+    fun reopenSearch() { search = Search() }
+
     fun download(allowMobileData: Boolean) {
         if (job?.isActive == true) return
         val last = job
         job = scope.launch {
             last?.join() // one that was stopped may still be letting go of its files
             core.download(allowMobileData, newestRouting)
-            if (core.installed() && (allowMobileData || core.onWifi())) searchData.download()
+            if (core.installed() && (allowMobileData || core.onWifi())) searchData.download().also { if (it) reopenSearch() }
         }
     }
 
@@ -488,7 +499,7 @@ class RoutingController(
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.aim.lat, p.aim.lon,
                 plan.options[p.selected].secondsWith(live?.delayS), live, pace(),
                 // A drive with a stop in it says nothing about how good the time was.
-                if (p.stops.isEmpty()) onLearned else { _ -> }, if (p.stops.isEmpty()) onArrived else { _ -> }, avoid, p.stops, p.to)
+                if (p.stops.isEmpty()) onLearned else { _ -> }, if (p.stops.isEmpty()) onArrived else { _ -> }, avoid, p.stops, p.to).also { if (wantsLandmarks()) it.landmarks(::nearby) }
             closePreview()
             null
         } catch (e: IOException) {
@@ -519,7 +530,7 @@ class RoutingController(
             made.first.close()
             return false
         }
-        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, {}, t.avoid, kept)
+        _drive.value = DriveController(made.first, voice, t.to.name, onRoute, t.to.lat, t.to.lon, made.second, null, pace(), {}, {}, t.avoid, kept).also { if (wantsLandmarks()) it.landmarks(::nearby) }
         return true
     }
 

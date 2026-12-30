@@ -44,6 +44,7 @@ struct RouteMatch {
   bool onRoute = true;
   bool leftRoute = false;    // true once, on the update where the car is judged off route
   bool coasting = false;     // placed by dead reckoning along the route
+  const char* why = "";   // what showed that it left
   bool goingBack = false;    // with leftRoute: on its line, but driving back along it
   bool sameWay = false;      // with leftRoute: only to one side of the route, still heading its way
 };
@@ -79,6 +80,8 @@ class RouteMatcher {
   // Do not go past this without GPS (metres along the route).
   void holdAt(double alongM) { holdM_ = alongM; }
   // The last update judged the car off the route; the caller knows better (nothing else it could be on).
+  // A new route made while there is no GPS: the car's place is still the guess it has been since `sinceT`.
+  void startBlind(double sinceT) { blindFrom_ = sinceT; }
   RouteMatch stay();
   // How long there has been no GPS, seconds; 0 with it.
   double blindS() const { return last_.coasting ? last_.t - blindSince_ : 0.0; }
@@ -97,6 +100,7 @@ class RouteMatcher {
   const RouteLine& route_;
   RouteMatcherConfig cfg_;
   RouteMatch last_;
+  double blindFrom_ = -1.0;
   bool started_ = false;
   int turnCount_ = 0;
   int driftCount_ = 0;

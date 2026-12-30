@@ -6,8 +6,7 @@ import java.io.Writer
 
 /**
  * Writes the raw GPS fixes of a session to a CSV the replay tools can read
- * (engine `drive_eval traces`: the first seven columns, the same as the scorecard's
- * recorded drives). Files stay in the app's private storage until the driver shares one.
+ * (the first seven columns). Files stay in the app's private storage until the driver shares one.
  */
 class TraceRecorder(private val dir: File) {
     private var out: Writer? = null

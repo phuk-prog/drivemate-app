@@ -55,6 +55,8 @@ class RoadTracker {
   std::vector<Guess> guesses_;
   double last_ = -1.0, speed_ = -1.0, heading_ = -1.0;  // of the last fix
   int sure_ = 0;
+  int32_t offState_ = -1;    // the best road off the route, and how far from it it was one place ago
+  double apartWas_ = 0.0;
 };
 
 }  // namespace dm

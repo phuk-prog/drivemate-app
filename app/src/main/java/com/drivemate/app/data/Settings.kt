@@ -59,6 +59,7 @@ class Settings(context: Context) {
         /** On the phone's driving screens. */
         val showSpeed: Boolean = true, val showLimit: Boolean = true,
         val mapView: MapView = MapView.Tilted,
+        val screenStyle: ScreenStyle = ScreenStyle.Standard,
         /** A faster way is offered when it saves this many minutes; 0: only round a closed road. */
         val fasterFromMin: Int = 3,
         val rerouting: Rerouting = Rerouting.Ask,
@@ -131,10 +132,24 @@ class Settings(context: Context) {
         val sunTheme: Boolean = true,
         /** Hairpins said aloud; on the screen they always are. */
         val sayBends: Boolean = true,
+        /** "After the petrol station, turn left". What a place is, never its name. */
+        val landmarks: Boolean = true,
+        /** The driving screen shows less the nearer the turn is, and the turn larger. */
+        val nearTurn: Boolean = true,
         /** Speed cameras ahead, on the screen and aloud. */
         val cameraWarnings: Boolean = true,
         val hudMirrored: Boolean = false,
         val vehicle: Vehicle = Vehicle(),
+        /** Fetches the list of fuel prices for the whole UK; it needs no key and tells nobody where the phone is. */
+        val fuelPrices: Boolean = true,
+        /** Reminds of crossings and zones that have to be paid afterwards. */
+        val payReminders: Boolean = true,
+        /** Keeps how each drive went, in figures and without places. */
+        val drivingRecord: Boolean = false,
+        /** Says when the road runs into a low sun. */
+        val sunWarnings: Boolean = true,
+        /** A hard knock keeps the dashcam's last minutes. */
+        val dashcamKnock: Boolean = true,
         /** Weather warnings for the route: online, so only when asked for. */
         val weather: Boolean = false,
         /** Crashes and closures in London from TfL: online, so only when asked for. */
@@ -183,9 +198,13 @@ class Settings(context: Context) {
             recordDrives = prefs.getBoolean("recordDrives", false),
             alertsOnly = prefs.getBoolean("alertsOnly", false), voiceVolume = prefs.getInt("voiceVolume", 100).coerceIn(10, 100),
             speedWarning = runCatching { SpeedWarning.valueOf(prefs.getString("speedWarning", "AtLimit")!!) }.getOrDefault(SpeedWarning.AtLimit),
+            screenStyle = runCatching { ScreenStyle.valueOf(prefs.getString("screenStyle", "Standard")!!) }.getOrDefault(ScreenStyle.Standard),
             keepTrips = prefs.getBoolean("keepTrips", false),
             carIcon = runCatching { CarIcon.valueOf(prefs.getString("carIcon", "Arrow")!!) }.getOrDefault(CarIcon.Arrow),
-            layers = MapLayers(prefs.getBoolean("layerTraffic", true), prefs.getBoolean("layerBuildings", true), prefs.getBoolean("layerHills", true), prefs.getBoolean("layerCameras", true), prefs.getBoolean("layerSatellite", false), prefs.getBoolean("layerDiffers", true), prefs.getBoolean("layerImmersive", true)),
+            layers = MapLayers(prefs.getBoolean("layerTraffic", true), prefs.getBoolean("layerBuildings", true), prefs.getBoolean("layerHills", true), prefs.getBoolean("layerCameras", true), prefs.getBoolean("layerSatellite", false), prefs.getBoolean("layerDiffers", true), prefs.getBoolean("layerImmersive", true),
+                prefs.getBoolean("layerStreets", true), prefs.getBoolean("layerPlaces", true), prefs.getBoolean("layerLimits", true)),
+            landmarks = prefs.getBoolean("landmarks", true), nearTurn = prefs.getBoolean("nearTurn", true), fuelPrices = prefs.getBoolean("fuelPrices", true), payReminders = prefs.getBoolean("payReminders", true),
+            drivingRecord = prefs.getBoolean("drivingRecord", false), sunWarnings = prefs.getBoolean("sunWarnings", true), dashcamKnock = prefs.getBoolean("dashcamKnock", true),
             rerouting = runCatching { Rerouting.valueOf(prefs.getString("rerouting", "Ask")!!) }.getOrDefault(Rerouting.Ask),
             quiet = Alert.entries.filter { it.name in prefs.getStringSet("quietAlerts", emptySet()).orEmpty() }.toSet(), speaker = prefs.getString("speaker", "").orEmpty(),
             showSpeed = prefs.getBoolean("showSpeed", true), showLimit = prefs.getBoolean("showLimit", true),
@@ -236,6 +255,45 @@ class Settings(context: Context) {
         }.toMap()
     }
 
+    /** Every setting but the keys, and but the address that reports go to: each with its kind, as Android keeps them. */
+    fun backup(): JSONObject {
+        update { it } // all of them written, those never touched as well
+        val o = JSONObject()
+        for ((k, v) in prefs.all) if (k !in NOT_IN_BACKUP) when (v) {
+            is Boolean, is Int, is Long, is String -> o.put(k, v)
+            is Float -> o.put(k, v.toDouble())
+            is Set<*> -> o.put(k, JSONArray(v.toList()))
+        }
+        return o
+    }
+
+    /** False: it could not be read, and everything is as it was. A name or a kind of value that this app does not know is left out. */
+    fun restore(o: JSONObject): Boolean {
+        val was = _values.value
+        update { it }
+        val e = prefs.edit()
+        for ((k, now) in prefs.all) {
+            if (k in NOT_IN_BACKUP || !o.has(k)) continue
+            runCatching {
+                when (now) {
+                    is Boolean -> e.putBoolean(k, o.getBoolean(k))
+                    is Int -> e.putInt(k, o.getInt(k))
+                    is Long -> e.putLong(k, o.getLong(k))
+                    is Float -> e.putFloat(k, o.getDouble(k).toFloat())
+                    is String -> e.putString(k, o.getString(k))
+                    is Set<*> -> e.putStringSet(k, o.getJSONArray(k).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() })
+                    else -> {}
+                }
+            }
+        }
+        // Not written while there is none, so its kind is not to be seen above.
+        for (k in PLACES) if (o.has(k)) runCatching { e.putString(k, SavedPlace.fromJson(JSONObject(o.getString(k))).toJson().toString()) }
+        e.commit()
+        val new = runCatching { load() }.getOrNull()
+        update { new ?: was }
+        return new != null
+    }
+
     fun update(change: (Values) -> Values) {
         val was = _values.value
         val v = change(was)
@@ -251,7 +309,10 @@ class Settings(context: Context) {
             .putBoolean("alertsOnly", v.alertsOnly).putInt("voiceVolume", v.voiceVolume).putString("speedWarning", v.speedWarning.name)
             .putString("carIcon", v.carIcon.name).putBoolean("layerTraffic", v.layers.traffic).putBoolean("layerBuildings", v.layers.buildings)
             .putBoolean("layerHills", v.layers.hills).putBoolean("layerCameras", v.layers.cameras).putBoolean("layerSatellite", v.layers.satellite).putBoolean("layerDiffers", v.layers.differs).putBoolean("layerImmersive", v.layers.immersive)
-            .putBoolean("keepTrips", v.keepTrips).putString("rerouting", v.rerouting.name).putStringSet("quietAlerts", v.quiet.map { it.name }.toSet()).putString("speaker", v.speaker)
+            .putBoolean("layerStreets", v.layers.streets).putBoolean("layerPlaces", v.layers.places).putBoolean("layerLimits", v.layers.limits)
+            .putBoolean("landmarks", v.landmarks).putBoolean("nearTurn", v.nearTurn).putBoolean("fuelPrices", v.fuelPrices).putBoolean("payReminders", v.payReminders)
+            .putBoolean("drivingRecord", v.drivingRecord).putBoolean("sunWarnings", v.sunWarnings).putBoolean("dashcamKnock", v.dashcamKnock)
+            .putString("screenStyle", v.screenStyle.name).putBoolean("keepTrips", v.keepTrips).putString("rerouting", v.rerouting.name).putStringSet("quietAlerts", v.quiet.map { it.name }.toSet()).putString("speaker", v.speaker)
             .putBoolean("showSpeed", v.showSpeed).putBoolean("showLimit", v.showLimit).putString("mapView", v.mapView.name)
             .putInt("fasterFromMin", v.fasterFromMin).putBoolean("wifiOnly", v.wifiOnly).putString("favourites", JSONArray(v.favourites.map { it.toJson() }).toString())
             .putBoolean("brief", v.brief).putBoolean("kilometres", v.kilometres).putBoolean("calmMap", v.calmMap)
@@ -296,5 +357,11 @@ class Settings(context: Context) {
     /** Puts [p] first in the recent destinations (at most 12, no repeats). */
     fun addRecent(p: SavedPlace) = update { v ->
         v.copy(recents = (listOf(p) + v.recents.filterNot(p::samePlace)).take(12))
+    }
+
+    private companion object {
+        val PLACES = setOf("home", "work", "sectionFrom", "sectionTo")
+        /** The keys, sealed to this phone; the server for reports, which a file from somebody else must not change; and where the car is now. */
+        val NOT_IN_BACKUP = setOf("tomtomKey", "hereKey", "highwaysKey", "reportsServer", "shareReports", "parked", "parkedMs", "walkTo", "carsLeft", "setupDone")
     }
 }

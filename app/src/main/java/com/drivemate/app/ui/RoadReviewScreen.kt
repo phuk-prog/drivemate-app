@@ -160,7 +160,7 @@ private fun Lanes(item: RoadReviews.Item, onLanes: (RoadReviews.Item, String) ->
             Box(Modifier.size(56.dp, 64.dp).border(1.5.dp, Color(0xFF5B6B84), RoundedCornerShape(10.dp))
                 .clickable { lanes = lanes.toMutableList().also { it[i] = ARROWS[(ARROWS.indexOf(a) + 1) % ARROWS.size] } }
                 .semantics { contentDescription = "Lane ${i + 1}: ${laneWords(a)}" }, contentAlignment = Alignment.Center) {
-                if (a == "none") Text("No arrow", color = Color.White, fontSize = 12.sp, lineHeight = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (a == "none") Text("No arrow", color = Color.White, fontSize = 14.sp, lineHeight = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 else LaneArrow(a, use = true, best = false, follow = "", size = 42.dp)
             }
         }

@@ -6,6 +6,9 @@ import com.drivemate.app.engine.Engine
 import java.io.File
 import java.io.IOException
 
+/** A place to draw on the map. [kind]: of [RouteMarkers]; [price]: written under it, or "". */
+class MapPlace(val kind: Int, val name: String, val area: String, val lat: Double, val lon: Double, val price: String = "")
+
 /**
  * The engine's map: map files, route, car and camera. One per app; the map
  * view on screen draws it. Thread-safe except [render], which the GL thread calls.
@@ -17,7 +20,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
 
     /**
      * The labels of a picture, for the overlay. Used again for the next one, so that a picture makes nothing anew:
-     * only the first [count] hold. [data] has [STRIDE] numbers each: kind, x, y, angle, size, alpha, and the text's number.
+     * only the first [count] hold. [data] has [STRIDE] numbers each: kind, x, y, angle, size, alpha, the text's number, and how a name bends ([CurvedName]).
      */
     class Labels {
         var count = 0
@@ -118,6 +121,19 @@ class MapEngine(private val context: Context) : AutoCloseable {
 
     /** The lanes to draw on the road before the junctions of the route just set ([com.drivemate.app.engine.Navigation.routeLanes]). */
     fun setLanes(lanes: ByteArray) = nativeSetLanes(handle, lanes)
+
+    /** Fuel, parking and the like round about, drawn while nobody is being guided. */
+    fun setPlaces(l: List<MapPlace>) = nativeSetPlaces(handle, IntArray(l.size) { l[it].kind }, DoubleArray(l.size * 2) { if (it % 2 == 0) l[it / 2].lat else l[it / 2].lon },
+        l.joinToString("\n") { it.price }.toByteArray(Charsets.UTF_8))
+
+    /** The names of streets, close up. */
+    fun setStreetNames(on: Boolean) = nativeSetStreetNames(handle, on)
+
+    /** The size of the last picture, in pixels; 0 before the first. */
+    @Volatile var width = 0
+        private set
+    @Volatile var height = 0
+        private set
 
     /** The road after the next turn, shown on a plate there; "" for none. */
     fun setNextRoad(name: String) = nativeSetNextRoad(handle, name.toByteArray(Charsets.UTF_8))
@@ -236,6 +252,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
         centerX: Float = 0.5f, into: Labels,
     ): Boolean = synchronized(renderLock) {
         if (owner !== view || handle == 0L) return false
+        this.width = width
+        this.height = height
         nativeRender(handle, tSeconds, width, height, density, centerY, keepClear, centerX)
         labels(into)
         return true
@@ -272,7 +290,7 @@ class MapEngine(private val context: Context) : AutoCloseable {
 
     companion object {
         /** Numbers to a label, as the engine's LabelFrame writes them. */
-        const val STRIDE = 7
+        const val STRIDE = 8
         private const val NAMES = 4096
         const val BUNDLED_ASSET = "maps/uk-base.pmtiles"
 
@@ -290,6 +308,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeSetMarkers(h: Long, kinds: IntArray, along: DoubleArray)
         @JvmStatic private external fun nativeSetLanes(h: Long, utf8: ByteArray)
         @JvmStatic private external fun nativeSetNextRoad(h: Long, utf8: ByteArray)
+        @JvmStatic private external fun nativeSetPlaces(h: Long, kinds: IntArray, latLon: DoubleArray, texts: ByteArray)
+        @JvmStatic private external fun nativeSetStreetNames(h: Long, on: Boolean)
         @JvmStatic private external fun nativeUpdateCar(
             h: Long, t: Double, lat: Double, lon: Double, speed: Double, heading: Double, onRoute: Boolean, along: Double,
             nextTurnAt: Double, nextTurnEnd: Double, closeUp: Boolean, limitMph: Int, arriveAt: Double,

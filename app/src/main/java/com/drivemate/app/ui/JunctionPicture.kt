@@ -1,10 +1,12 @@
 package com.drivemate.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -19,9 +21,61 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.drivemate.app.engine.Navigation
+import com.drivemate.app.ui.theme.LocalDmColors
 
 /** There is something to see: more than one lane, and not all of them are right. */
 internal fun hasJunctionPicture(l: Navigation.Lanes): Boolean = l.use.size in 2..7 && l.use.any { it } && l.use.any { !it }
+
+/** The picture that helps at a hard junction, if any does. */
+internal enum class JunctionLook { /** The lanes seen from the car, some of them leaving. */ Lanes, /** The roads from above, where one parts into three or more. */ Arms, /** A roundabout with so many exits that the small ring on the card is hard to read. */ Ring }
+
+/** The same all the way in: from what the junction is, never from where the car is. */
+internal fun junctionLook(step: Navigation.Step): JunctionLook? {
+    val side = step.type == Navigation.Maneuver.ExitLeft || step.type == Navigation.Maneuver.ExitRight || step.type == Navigation.Maneuver.KeepLeft || step.type == Navigation.Maneuver.KeepRight
+    return when {
+        side && step.lanes?.let(::hasJunctionPicture) == true -> JunctionLook.Lanes
+        step.branches.size in 3..5 && step.type != Navigation.Maneuver.Continue && step.type != Navigation.Maneuver.Roundabout && separateArms(step) -> JunctionLook.Arms
+        step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0 && step.ringArmsDeg.size >= 5 -> JunctionLook.Ring
+        else -> null
+    }
+}
+
+@Composable
+internal fun JunctionLookBox(look: JunctionLook, step: Navigation.Step, motorway: Boolean) = when (look) {
+    JunctionLook.Lanes -> JunctionPicture(step.lanes!!, right = step.type == Navigation.Maneuver.ExitRight || step.type == Navigation.Maneuver.KeepRight, motorway = motorway)
+    JunctionLook.Arms -> ArmsPicture(step)
+    JunctionLook.Ring -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { RoundaboutIcon(step, DriveLook.of(LocalDmColors.current.map).ink, 150.dp) }
+}
+
+/** Where a road parts into three or more: each at its own angle, seen from above, the way to take lit up. */
+@Composable
+private fun ArmsPicture(step: Navigation.Step) {
+    val arms = forkAngles(step)
+    Canvas(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(10.dp)).semantics { contentDescription = "Picture of the junction: ${arms.size} roads. ${step.text}" }) {
+        drawRect(Color(0xFFDDE7D3))
+        val wide = 20.dp.toPx()
+        val from = Offset(size.width / 2, size.height)
+        val fork = Offset(size.width / 2, size.height * 0.66f)
+        fun way(deg: Double) = Math.toRadians(deg).let { Offset(kotlin.math.sin(it).toFloat(), -kotlin.math.cos(it).toFloat()) }
+        for (pass in 0..1) { // all the kerbs first, so that none lies over a road
+            val ink = if (pass == 0) Color.White else TARMAC
+            val w = if (pass == 0) wide + 4.dp.toPx() else wide
+            drawLine(ink, from, fork, w, StrokeCap.Round)
+            for ((deg, _) in arms) drawLine(ink, fork, fork + way(deg) * (size.height * 1.4f), w, StrokeCap.Round)
+        }
+        val mine = way(arms.first { it.second }.first)
+        val tip = fork + mine * (size.height * 0.40f)
+        val path = Path().apply { moveTo(from.x, from.y); lineTo(fork.x, fork.y); lineTo(tip.x, tip.y) }
+        drawPath(path, Color(0xFF22C55E), style = Stroke(9.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        val s = 12.dp.toPx()
+        drawPath(Path().apply {
+            moveTo(tip.x + mine.x * s * 1.2f, tip.y + mine.y * s * 1.2f)
+            lineTo(tip.x - mine.y * s, tip.y + mine.x * s)
+            lineTo(tip.x + mine.y * s, tip.y - mine.x * s)
+            close()
+        }, Color(0xFF22C55E))
+    }
+}
 
 /**
  * The road ahead as seen from the car, where a road leaves a fast one: every lane, and the ones to use lit up and going off to the side they

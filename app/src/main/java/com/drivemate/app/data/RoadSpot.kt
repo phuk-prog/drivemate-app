@@ -49,9 +49,9 @@ data class RoadSpot(val kind: Kind, val inM: Double, val value: Double, val lat:
             Kind.entries.getOrNull(v[i].toInt())?.let { RoadSpot(it, v[i + 1], v[i + 2], v[i + 3], v[i + 4]) }
         }
 
-        /** The one to show now, of those that come before the rest of the warnings ([later] false) or after them. */
-        fun toShow(all: List<RoadSpot>, quiet: Set<Alert>, school: Boolean, later: Boolean): RoadSpot? =
-            all.filter { (it.kind.rank >= LATER) == later && it.inM in 0.0..it.kind.fromM && it.wantedBy(quiet, school) }.minWithOrNull(compareBy({ it.kind.rank }, { it.inM }))
+        /** The one to show now, of those that belong to [danger]. */
+        fun toShow(all: List<RoadSpot>, danger: Danger, quiet: Set<Alert>, school: Boolean): RoadSpot? =
+            all.filter { Danger.of(it.kind) == danger && it.inM in 0.0..it.kind.fromM && it.wantedBy(quiet, school) }.minWithOrNull(compareBy({ it.kind.rank }, { it.inM }))
     }
 }
 
@@ -60,14 +60,14 @@ class SpotVoice {
     private val said = ArrayDeque<RoadSpot>()
 
     /** What to say now, or null. Call it only when nothing else is being said. */
-    fun next(all: List<RoadSpot>, speedMps: Double, quiet: Set<Alert>): String? {
-        val s = all.filter { it.kind.say != null && it.kind.alert !in quiet }.sortedBy { it.inM }.firstOrNull { s ->
+    fun next(all: List<RoadSpot>, speedMps: Double, quiet: Set<Alert>): RoadSpot.Kind? {
+        val s = all.filter { it.kind.say != null && it.kind.alert !in quiet }.sortedWith(compareBy({ Danger.of(it.kind) }, { it.inM })).firstOrNull { s ->
             // A limit that may mean turning off comes sooner.
             val reach = if (s.kind.alert == Alert.Size) (speedMps * 30).coerceIn(250.0, 800.0) else (speedMps * 15).coerceIn(150.0, 400.0)
             s.inM in 40.0..reach && said.none { it.kind == s.kind && Engine.distanceM(it.lat, it.lon, s.lat, s.lon) < 150 }
         } ?: return null
         said += s
         if (said.size > 30) said.removeFirst()
-        return s.kind.say
+        return s.kind
     }
 }

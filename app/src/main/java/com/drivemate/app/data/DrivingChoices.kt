@@ -29,6 +29,21 @@ enum class Rerouting(val label: String) {
     Auto("By itself, faster ways too"), Ask("By itself, but ask before a faster way"), Manual("Only when I ask");
 }
 
+/** How much is on the driving screen. A choice sets the voice and the warnings that go with it; each can be changed afterwards. */
+enum class ScreenStyle(val label: String, val about: String) {
+    Simple("Simple", "The turn, your speed and the arrival. Short directions, and only the warnings that matter most."),
+    Standard("Standard", "As simple to look at, with all directions and warnings."),
+    Everything("Everything", "All the buttons, the compass and the line of the whole drive.");
+
+    fun on(v: Settings.Values): Settings.Values = if (this == Simple) v.copy(screenStyle = this, brief = true, quiet = v.quiet + EXTRA)
+        // Back from Simple: what it left out comes back. What the driver left out otherwise stays out.
+        else if (v.screenStyle == Simple) v.copy(screenStyle = this, brief = false, quiet = v.quiet - EXTRA) else v.copy(screenStyle = this)
+
+    private companion object {
+        val EXTRA = setOf(Alert.Bump, Alert.Pedestrian, Alert.CattleGrid, Alert.Steep, Alert.Calming, Alert.HumpBridge, Alert.MapsDiffer)
+    }
+}
+
 /** Warnings that can be left out one by one. Closed roads always come through; cameras and bends have switches of their own. */
 enum class Alert(val label: String) {
     LowerLimit("A lower speed limit ahead"), Trouble("Queues, crashes and roadworks"), Bump("Speed bumps"),
@@ -48,4 +63,7 @@ enum class CarIcon(val label: String) { Arrow("Arrow"), Car("Car"), Van("Van"), 
 data class MapLayers(val traffic: Boolean = true, val buildings: Boolean = true, val hills: Boolean = true, val cameras: Boolean = true,
     /** Pictures from above: online, with a TomTom key, on the phone and not on a drive. */ val satellite: Boolean = false,
     /** Where TomTom's map says something else than ours. */ val differs: Boolean = true,
-    /** Traffic lights, crossings and bridges in 3D, and a height for every building. */ val immersive: Boolean = true)
+    /** Traffic lights, crossings and bridges in 3D, and a height for every building. */ val immersive: Boolean = true,
+    /** The names of streets, close up. */ val streets: Boolean = true,
+    /** Fuel, parking, charging and services on the map before setting off. */ val places: Boolean = true,
+    /** A sign on the route where the speed limit changes. */ val limits: Boolean = true)

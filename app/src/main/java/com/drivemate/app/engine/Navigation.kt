@@ -85,8 +85,11 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     }
 
     /** What a line to say is about: a direction for [step] of the [route]th route, of no use past [untilM] along it; a warning (step -2), or a notice (step -1). */
-    data class Cue(val route: Int, val step: Int, val untilM: Double) {
+    data class Cue(val route: Int, val step: Int, val untilM: Double, /** Which warning it is. */ val alert: Alert = Alert.None) {
         val warning: Boolean get() = step == -2
+
+        /** In the engine's order (dm::Navigator::Alert). */
+        enum class Alert { None, Camera, LowerLimit, Bend, Trouble, Closed, WrongWay }
     }
 
     data class State(
@@ -158,6 +161,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val stopsLeft: Int = 0,
         val toStopM: Double = -1.0,
         val toStopS: Double = -1.0,
+        /** Along a one-way road against its traffic, as far as can be told. */
+        val wrongWay: Boolean = false,
         /** What each line of [say] is about, in the same order. */
         val cues: List<Cue> = emptyList(),
     ) {
@@ -213,7 +218,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val rerouted = v[9] != 0.0
         if (rerouted) steps = readSteps()
         val say = t.drop(3)
-        val cues = if (say.isEmpty()) emptyList() else nativeCues(handle).toList().chunked(3) { Cue(it[0].toInt(), it[1].toInt(), it[2]) }
+        val cues = if (say.isEmpty()) emptyList() else nativeCues(handle).toList().chunked(4) { Cue(it[0].toInt(), it[1].toInt(), it[2], Cue.Alert.entries.getOrElse(it[3].toInt()) { Cue.Alert.None }) }
         return State(
             cues = cues,
             active = v[0] != 0.0, stepIndex = v[1].toInt(), toStepM = v[2], thenIndex = v[3].toInt(),
@@ -231,7 +236,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
             bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
             sectionLeftM = v[44], sectionLimitMph = v[45].toInt(), sectionWhole = v[46] != 0.0, sectionWaiting = v[47] != 0.0,
-            spots = com.drivemate.app.data.RoadSpot.read(v, 48),
+            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 49),
         )
     }
 
@@ -276,6 +281,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     fun stops(): DoubleArray = nativeStop(handle)
 
     /** All the stops still to be made: lat, lon, ... Null when there is a way through them, else why not (the old ones stay). */
+    /** What can be seen near the turns ([com.drivemate.app.data.Landmark.near]), for this route: spoken where it helps. */
+    fun setLandmarks(at: DoubleArray) = nativeSetLandmarks(handle, at, com.drivemate.app.data.Landmark.spoken.toTypedArray())
+
     fun setStops(stops: DoubleArray, fromLat: Double, fromLon: Double, headingDeg: Double = Double.NaN): String? {
         val error = nativeSetStops(handle, stops, fromLat, fromLon, headingDeg)
         if (error == null) steps = readSteps()
@@ -298,6 +306,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** The limits on the rest of this route that the vehicle is over and that are not only for through traffic. */
     fun limitsOver(at: java.time.LocalDateTime = java.time.LocalDateTime.now()): List<com.drivemate.app.data.RouteLimit> =
         RoadRules.limits(nativeRules(handle, RoadRules.minute(at), RoadRules.day(at))).filter { !it.endsThere }
+
+    /** What the rest of this route costs in zones and at tolls, and where each begins. */
+    fun charges(at: java.time.LocalDateTime = java.time.LocalDateTime.now()): List<com.drivemate.app.data.RouteCharge> =
+        RoadRules.charges(nativeRules(handle, RoadRules.minute(at), RoadRules.day(at)))
 
     /** The driver says what the limit is on the road the car is on (0: none known). In use at once; the stretch, with what was shown before. */
     fun correctLimit(mph: Int): Difference? = nativeCorrectLimit(handle, mph)?.let(::readDifference)
@@ -389,11 +401,24 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         fun setRoadside(text: ByteArray): Int = nativeSetRoadside(text)
 
         /** The roadside files, one after the other: from [newer] (they match its roads) where it has them, else the app's. */
-        fun roadsideText(assets: android.content.res.AssetManager, newer: java.io.File? = null): ByteArray =
-            listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv", "uk-spots.tsv").map { name ->
+        fun roadsideText(assets: android.content.res.AssetManager, newer: java.io.File? = null, spots: Boolean = true): ByteArray =
+            (listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv") + if (spots) listOf(SPOTS) else emptyList()).map { name ->
                 val file = newer?.let { java.io.File(it, name) }?.takeIf { it.exists() }
                 (file?.readBytes() ?: runCatching { assets.open("roadside/$name").use { it.readBytes() } }.getOrDefault(ByteArray(0))) + '\n'.code.toByte()
             }.reduce { a, b -> a + b }
+
+        private const val SPOTS = "uk-spots.tsv"
+
+        /**
+         * The same, but the largest of the files is read just once: from then on [kept], made from it, is used where it lies on the phone.
+         * [app]: changes with every install, for the files that come with the app.
+         */
+        fun setRoadside(assets: android.content.res.AssetManager, newer: java.io.File?, kept: java.io.File, app: Long): Int {
+            val from = newer?.let { java.io.File(it, SPOTS) }?.takeIf { it.exists() }
+            val stamp = if (from != null) from.lastModified() * 31 + from.length() else app
+            val cameras = nativeSetRoadsideKept(roadsideText(assets, newer, spots = false), kept.absolutePath, stamp, false)
+            return if (cameras >= 0) cameras else nativeSetRoadsideKept(roadsideText(assets, newer), kept.absolutePath, stamp, true)
+        }
 
         /** What the driver has said about roads ([com.drivemate.app.data.RoadReviews.answers]), for drives started after it. */
         fun setAnswers(lines: List<String>) {
@@ -404,6 +429,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         @JvmStatic private external fun nativeSetAnswers(lines: Array<String>)
         @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
         @JvmStatic private external fun nativeSetRoadside(text: ByteArray): Int
+        @JvmStatic private external fun nativeSetRoadsideKept(text: ByteArray, path: String, stamp: Long, make: Boolean): Int
     }
 
     fun setSection(lat: Double, lon: Double, endLat: Double, endLon: Double) =
@@ -425,6 +451,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeUseLive(handle: Long)
     private external fun nativeReplan(handle: Long, lat: Double, lon: Double, heading: Double): Boolean
     private external fun nativeStop(handle: Long): DoubleArray
+    private external fun nativeSetLandmarks(handle: Long, at: DoubleArray, words: Array<String>)
     private external fun nativeSetStops(handle: Long, stops: DoubleArray, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeSetProvider(handle: Long, limits: DoubleArray, laneAt: DoubleArray, lanes: Array<String>)
     private external fun nativeRules(handle: Long, minute: Int, day: Int): Array<String>

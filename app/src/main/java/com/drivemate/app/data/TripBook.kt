@@ -100,6 +100,19 @@ class TripBook(context: Context) {
         }
     }
 
+    /** All but the past drives, which stay on the phone they were driven with. */
+    fun backup(): JSONObject = _all.value.let { a -> JSONObject().put("routes", JSONArray(a.routes.map { it.toJson() })).put("planned", JSONArray(a.planned.map { it.toJson() })) }
+
+    /** Added to what there is; one of the same name is replaced. */
+    fun restore(o: JSONObject) {
+        val routes = list(o, "routes") { SavedRoute.fromJson(it) }
+        val planned = list(o, "planned") { PlannedDrive.fromJson(it) }
+        _all.value.let { a ->
+            set(a.copy(routes = (routes + a.routes.filterNot { k -> routes.any { it.name.equals(k.name, ignoreCase = true) } }).take(MOST),
+                planned = (planned + a.planned.filterNot { k -> planned.any { it.id == k.id } }).sortedBy { it.leaveMs }.takeLast(MOST)))
+        }
+    }
+
     /** One of the same name is replaced. */
     fun save(r: SavedRoute) = _all.value.let { a -> set(a.copy(routes = (listOf(r) + a.routes.filterNot { it.name.equals(r.name, ignoreCase = true) }).take(MOST))) }
     fun drop(r: SavedRoute) = _all.value.let { a -> set(a.copy(routes = a.routes - r)) }

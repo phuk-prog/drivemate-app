@@ -56,7 +56,12 @@ class TripTexts(private val context: Context) {
     private var plan = Plan()
 
     /** This phone can send texts at all. */
-    val possible: Boolean get() = context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_MESSAGING)
+    val possible: Boolean get() = context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_MESSAGING) && asks
+
+    /** The Play Store's edition (the release build) may not ask to send texts by itself: there "Send my arrival time" opens the messages app. */
+    private val asks: Boolean by lazy {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong())).requestedPermissions.orEmpty().contains(android.Manifest.permission.SEND_SMS) }.getOrDefault(false)
+    }
     val allowed: Boolean get() = ContextCompat.checkSelfPermission(context, android.Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
 
     init {

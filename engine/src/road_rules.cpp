@@ -329,12 +329,14 @@ std::shared_ptr<const LiveRoads> RoadRules::roads(const Vehicle& v, LatLon from,
 std::vector<RoadRules::Charge> RoadRules::charges(const Route& r, const Vehicle& v, int minute, int day) const {
   std::vector<Charge> out;
   const int c = feeClass(v);
+  std::vector<double> along(r.points.size(), 0.0);
+  for (size_t i = 1; i < r.points.size(); ++i) along[i] = along[i - 1] + distanceM(r.points[i - 1], r.points[i]);
   auto when = [&](size_t i) { return (minute + static_cast<int>((i < r.elapsedS.size() ? r.elapsedS[i] : 0.0) / 60.0)) % kWeek; };
   for (const Zone& z : zones_) {
     if ((z.kind != "all" && v.clean) || (z.high[c] == 0 && z.kind != "ban") || !z.open(day)) continue;
     for (size_t i = 0; i < r.points.size(); ++i) {
       if (!z.holds(r.points[i]) || !z.hours.within(when(i), when(i))) continue;
-      out.push_back({z.name, z.note, z.low[c], z.high[c], z.kind == "ban"});
+      out.push_back({z.name, z.note, z.low[c], z.high[c], z.kind == "ban", along[i]});
       break;
     }
   }
@@ -345,7 +347,7 @@ std::vector<RoadRules::Charge> RoadRules::charges(const Route& r, const Vehicle&
     const Toll& toll = tolls_[static_cast<size_t>(t->second)];
     if (toll.high[c] == 0 || !toll.hours.within(when(i), when(i))) continue;
     paid[static_cast<size_t>(t->second)] = 1;
-    out.push_back({toll.name, toll.note, toll.low[c], toll.high[c], false});
+    out.push_back({toll.name, toll.note, toll.low[c], toll.high[c], false, i < along.size() ? along[i] : 0.0});
   }
   return out;
 }

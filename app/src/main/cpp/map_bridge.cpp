@@ -27,6 +27,8 @@ struct MapHolder {
   // GL thread only: kept from frame to frame, so that a frame asks for no memory.
   dm::map::LabelFrame frame;                 // what the app draws on top
   dm::map::LabelOptions labelOptions;
+  std::atomic<bool> streetNames{true};
+  std::vector<dm::map::RouteMarker> places;  // round about, not on the route; under followMutex
   dm::map::MarkerOptions markerOptions;
   dm::map::MarkerWork marks;
   std::vector<dm::map::RouteMarker> shownMarkers;
@@ -260,8 +262,38 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetMarkers(JNI
       continue;
     }
     const auto at = m->follow.routeSlice(a[i] - 0.5, a[i] + 0.5);
+    // A new speed limit: 4000 and the limit.
+    if (k[i] > 4000 && k[i] < 4200) {
+      if (!at.empty()) m->markers.push_back({dm::map::MarkerKind::Limit, a[i], at.back(), std::to_string(k[i] - 4000)});
+      continue;
+    }
     if (!at.empty()) m->markers.push_back({static_cast<dm::map::MarkerKind>(k[i]), a[i], at.back(), {}});
   }
+}
+
+// Fuel, parking and the like round about: their kinds (MarkerKind), places (lat, lon, ...) and prices ("" for none), with a line for each.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetPlaces(JNIEnv* env, jclass, jlong h, jintArray kinds, jdoubleArray latLon, jbyteArray texts) {
+  const jsize n = std::min(env->GetArrayLength(kinds), env->GetArrayLength(latLon) / 2);
+  std::vector<jint> k(static_cast<size_t>(n));
+  std::vector<double> p(static_cast<size_t>(n) * 2);
+  std::string s(static_cast<size_t>(env->GetArrayLength(texts)), '\0');
+  env->GetIntArrayRegion(kinds, 0, n, k.data());
+  env->GetDoubleArrayRegion(latLon, 0, n * 2, p.data());
+  env->GetByteArrayRegion(texts, 0, static_cast<jsize>(s.size()), reinterpret_cast<jbyte*>(s.data()));
+  std::vector<dm::map::RouteMarker> places;
+  size_t from = 0;
+  for (size_t i = 0; i < k.size(); ++i) {
+    const size_t end = std::min(s.find('\n', from), s.size());
+    places.push_back({static_cast<dm::map::MarkerKind>(k[i]), 0, {p[2 * i], p[2 * i + 1]}, from < s.size() ? s.substr(from, end - from) : std::string()});
+    from = std::min(end + 1, s.size());
+  }
+  MapHolder* m = holder(h);
+  std::lock_guard<std::mutex> l(m->followMutex);
+  m->places = std::move(places);
+}
+
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetStreetNames(JNIEnv*, jclass, jlong h, jboolean on) {
+  holder(h)->streetNames = on == JNI_TRUE;
 }
 
 // The road after the next turn, for the plate on the map ("" for none).
@@ -612,6 +644,12 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
         const dm::LatLon at = m->road.place(p.alongM, &bearing);
         items.push_back({p.kind, at, bearing, m->road.known() ? m->road.halfM(p.alongM) : p.halfM, p.oneWay});
       }
+      for (const auto& k : m->markers) {
+        if (k.kind != dm::map::MarkerKind::Camera || k.alongM < pose.alongM - 40 || k.alongM > pose.alongM + 500) continue;
+        double bearing = 0;
+        const dm::LatLon at = m->road.place(k.alongM, &bearing);
+        items.push_back({dm::map::SceneItem::SpeedCamera, at, bearing, m->road.known() ? m->road.halfM(k.alongM) : 3.2, false});
+      }
       // Clear of the route's line, which is wider than the road until the view is close.
       dm::map::SceneMesh mesh = dm::map::buildScene(items, pose.pos, dm::map::sceneScale(metrePx, density, dm::map::MapView::routePx(zoom, density) * (1 - near)));
       m->road.add(mesh, pose.alongM, static_cast<dm::map::Theme>(m->theme.load()));
@@ -623,6 +661,7 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
   m->view.setDensity(density);
   dm::map::LabelOptions& lo = m->labelOptions;
   lo.density = density;
+  lo.setStreetNames(m->streetNames);
   lo.keepClear.clear();
   if (keepClear) {
     const jsize n = env->GetArrayLength(keepClear);
@@ -678,6 +717,8 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
       if (k.kind == dm::map::MarkerKind::Signal && m->standing > 0.5f && k.alongM - pose.alongM < 200) continue;
       if (!overview || k.kind == dm::map::MarkerKind::Destination) show(k.kind, k.alongM, k.pos, k.text);
     }
+    if (!overview && !m->driving && cam.zoom > 12.5)
+      for (const auto& k : m->places) show(k.kind, k.alongM, k.pos, k.text);
     if (!overview && !m->nextRoad.empty() && pose.toTurnM > 0 && pose.toTurnM < 500) {
       const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
       const double at = pose.alongM + pose.toTurnM + pose.turnLengthM + 70 * scale;

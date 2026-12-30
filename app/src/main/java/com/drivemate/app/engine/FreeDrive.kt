@@ -17,6 +17,8 @@ class FreeDrive(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val say: List<String> = emptyList(),
         /** What else is ahead on this road, the nearest of each kind. */
         val spots: List<com.drivemate.app.data.RoadSpot> = emptyList(),
+        /** Along a one-way road against its traffic, as far as can be told. */
+        val wrongWay: Boolean = false,
     )
 
     private var handle = nativeCreate(core.nativeHandle, ways.nativeHandle)
@@ -24,7 +26,7 @@ class FreeDrive(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     fun update(e: GpsFilter.Estimate, leadS: Double, cameras: Boolean): State {
         val v = nativeUpdate(handle, e.tSeconds, e.lat, e.lon, e.speedMps, e.headingDeg, e.track.ordinal, leadS, cameras)
         val t = nativeTexts(handle)
-        return State(v[0] != 0.0, t[0], t[1], Navigation.RefStyle.entries[v[1].toInt()], v[2].toInt(), v[3], v[4], v[5], v[6] != 0.0, t.drop(2), com.drivemate.app.data.RoadSpot.read(v, 7))
+        return State(v[0] != 0.0, t[0], t[1], Navigation.RefStyle.entries[v[1].toInt()], v[2].toInt(), v[3], v[4], v[5], v[6] != 0.0, t.drop(2), com.drivemate.app.data.RoadSpot.read(v, 8), v[7] != 0.0)
     }
 
     override fun close() {

@@ -5,11 +5,22 @@ import com.drivemate.app.engine.GpsFilter
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.voice.Priority
 import com.drivemate.app.voice.Voice
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** One drive: feeds GPS estimates to the navigator, speaks its prompts, and chimes once when over the limit. */
+/**
+ * One drive: feeds GPS estimates to the navigator, speaks its prompts, and chimes once when over the limit.
+ *
+ * A new route takes time to find, and the screen must not wait for it: positions come in on the drive's own thread ([estimate]), and so
+ * does whatever else may plan ([off]). Only one at a time uses the engine (the lock). What the maps, the settings and the logs are to be
+ * told is kept until that is done and then told on the main thread, in order. The rest of the app reads [ui], [routePoints] and [place],
+ * which never wait.
+ */
 class DriveController(
     private val navigation: Navigation,
     private val voice: Voice,
@@ -79,10 +90,33 @@ class DriveController(
     /** Another way that is quicker now ([savesS] seconds, or null when not known), or gets round a closed road. */
     data class FasterWay(val savesS: Double?, val closed: Boolean, val untilMs: Long)
 
+    private val lock = Any()
+    @Volatile private var closed = false
+    private val later = ArrayDeque<() -> Unit>()
+
+    /** On the main thread: at once. From the drive's own: when [settle] is called there. */
+    private fun toMain(tell: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) tell() else synchronized(later) { later.addLast(tell) }
+    }
+
+    private fun settle() {
+        while (true) (synchronized(later) { later.removeFirstOrNull() } ?: return)()
+    }
+
+    /** Does [work], which may take as long as finding a route, off the main thread; then what came of it is told. Call on the main thread. */
+    suspend fun <T> off(work: DriveController.() -> T): T {
+        val done = withContext(THREAD) { work() }
+        settle()
+        return done
+    }
+
+    /** A position, from the GPS or from the filter. Call on the main thread. */
+    suspend fun estimate(e: GpsFilter.Estimate, nowMs: Long) = off { onEstimate(e, nowMs) }
+
     private val liveAtStart = initialTraffic != null
     private var plannedM = 0.0
-    private var askedAt = -1e12.toLong()
-    private var last: GpsFilter.Estimate? = null
+    @Volatile private var askedAt = -1e12.toLong()
+    @Volatile private var last: GpsFilter.Estimate? = null
 
     /** Where to plan from when looking for a faster way; null when now is no time to ask (no position, off route, a turn close by, just asked). */
     fun placeToAsk(nowMs: Long): GpsFilter.Estimate? {
@@ -93,10 +127,10 @@ class DriveController(
     }
 
     /** The stops still to be made: lat, lon, ... */
-    fun stops(): DoubleArray = navigation.stops()
+    fun stops(): DoubleArray = _ui.value.stops.flatMap { listOf(it.lat, it.lon) }.toDoubleArray()
 
     /** Live trouble has been told to the engine: reroutes go round it. */
-    fun useLive() = navigation.useLive()
+    fun useLive() = synchronized(lock) { if (!closed) navigation.useLive() }
 
     private var limitSaid: String? = null
 
@@ -104,13 +138,72 @@ class DriveController(
     private fun newRoute() {
         routeNo++
         differs = emptyList()
-        onRoute(navigation.routePoints(), navigation.routeMarkers(), navigation.routeLanes())
+        val points = navigation.routePoints()
+        val markers = navigation.routeMarkers()
+        val lanes = navigation.routeLanes()
+        route = points
+        toMain { onRoute(points, markers, lanes) }
         val over = navigation.limitsOver().firstOrNull()?.text
         limitText = over
         if (over != null && over != limitSaid) voice.say("Careful. $over on this route")
         limitSaid = over
+        charges = navigation.charges()
+        findLandmarks()
+    }
+
+    private var lookRound: ((List<String>, Double, Double, Double, Int) -> List<com.drivemate.app.engine.Search.Result>)? = null
+
+    /** Looks for what can be seen near the turns, now and after every new route. [look]: the places of some kinds round a point. */
+    fun landmarks(look: (List<String>, Double, Double, Double, Int) -> List<com.drivemate.app.engine.Search.Result>) = synchronized(lock) {
+        lookRound = look
+        if (!closed) findLandmarks()
+    }
+
+    /** On a thread of its own: directions do not wait for it, and do without until it is done. */
+    private fun findLandmarks() {
+        val look = lookRound ?: return
+        val mine = routeNo
+        val way = route
+        val turns = navigation.steps.filter { it.type in TURNS }.map { it.atM }
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
+            runCatching {
+                val found = com.drivemate.app.data.Landmark.near(placesAt(way, turns), look)
+                synchronized(lock) { if (!closed && routeNo == mine) navigation.setLandmarks(found) }
+            }
+        }
+    }
+
+    /** Where along a way some distances are; these are in order. */
+    private fun placesAt(way: DoubleArray, atM: List<Double>): List<Pair<Double, Double>> {
+        val out = ArrayList<Pair<Double, Double>>()
+        var along = 0.0
+        var i = 1
+        for (m in atM) {
+            while (i < way.size / 2) {
+                val len = com.drivemate.app.engine.Engine.distanceM(way[2 * i - 2], way[2 * i - 1], way[2 * i], way[2 * i + 1])
+                if (along + len >= m) break
+                along += len
+                i++
+            }
+            if (i < way.size / 2) out += way[2 * i] to way[2 * i + 1]
+        }
+        return out
+    }
+
+    /** Zones and tolls that are still to come on this route, and what is told when the car has driven into one. */
+    private var charges = emptyList<com.drivemate.app.data.RouteCharge>()
+    @Volatile var onCharge: (com.drivemate.app.data.RouteCharge) -> Unit = {}
+
+    /** Well into it, and moving: a car that turns off before a crossing has not been through. */
+    private fun charged(s: Navigation.State, speedMps: Double) {
+        if (charges.isEmpty() || !s.onRoute || s.offRoute || speedMps < 2.0) return
+        val (now, later) = charges.partition { s.alongM > it.atM + 60 }
+        if (now.isEmpty()) return
+        charges = later
+        toMain { now.forEach(onCharge) }
     }
     private var limitText: String? = null
+    @Volatile private var route = DoubleArray(0)
     /** Counts the routes of this drive: what was to be said on the one before is not said on the next. */
     @Volatile private var routeNo = 0
     @Volatile private var along = 0.0
@@ -118,16 +211,15 @@ class DriveController(
     /** A direction holds until its turn is behind the car; a notice for as long as the route it was for. */
     private fun speak(line: String, cue: Navigation.Cue?) {
         if (voice.alertsOnly && cue?.warning != true) return
-        // Left out one by one. What cannot be told from its words is live trouble; a closed road is always said.
-        if (cue?.warning == true) {
-            val lower = line.startsWith("Speed limit ")
-            val other = lower || line.startsWith("Speed camera") || line.startsWith("Average speed cameras") || line.startsWith("Very sharp") || line.startsWith("Road closed")
-            if (lower && com.drivemate.app.data.Alert.LowerLimit in voice.quiet || !other && com.drivemate.app.data.Alert.Trouble in voice.quiet) return
+        // Left out one by one; a closed road is always said.
+        when (cue?.alert) {
+            Navigation.Cue.Alert.LowerLimit -> if (com.drivemate.app.data.Alert.LowerLimit in voice.quiet) return
+            Navigation.Cue.Alert.Trouble -> if (com.drivemate.app.data.Alert.Trouble in voice.quiet) return
+            else -> {}
         }
         val mine = routeNo
         val until = cue?.untilM?.takeIf { cue.step >= 0 && it >= 0 }
-        val urgent = line.startsWith("Speed camera") || line.startsWith("Average speed cameras") || line.startsWith("Road closed")
-        voice.say(line, priority = if (until != null) Priority.Direction else if (urgent) Priority.Urgent else Priority.Notice,
+        voice.say(line, priority = if (until != null) Priority.Direction else com.drivemate.app.data.Danger.of(cue?.alert)?.said ?: Priority.Notice,
             holds = { routeNo == mine && (until == null || along <= until) })
     }
 
@@ -136,7 +228,7 @@ class DriveController(
     /** What the map says to look out for: each said once, and not on top of a direction. */
     private fun spots(s: Navigation.State, speedMps: Double) {
         if (!s.onRoute || s.offRoute || s.say.isNotEmpty() || s.stepIndex >= 0 && s.toStepM < 150.0) return
-        spotVoice.next(s.spots, speedMps, voice.quiet)?.let { voice.say(it) }
+        spotVoice.next(s.spots, speedMps, voice.quiet)?.let { voice.say(it.say.orEmpty(), priority = com.drivemate.app.data.Danger.of(it).said) }
     }
 
     private var weatherSaid = setOf<com.drivemate.app.online.Weather.Kind>()
@@ -144,7 +236,7 @@ class DriveController(
     /** The forecast for the way ahead; null: not known. Each kind of weather is said once, and stays on the screen until it is passed. */
     fun setWeather(w: List<com.drivemate.app.online.Weather.Warning>?) {
         if (w.orEmpty() == _ui.value.weather) return
-        _ui.value = _ui.value.copy(weather = w.orEmpty())
+        _ui.update { it.copy(weather = w.orEmpty()) }
         val new = w.orEmpty().firstOrNull { it.kind !in weatherSaid } ?: return
         weatherSaid = weatherSaid + w.orEmpty().map { it.kind }
         voice.say(new.text)
@@ -152,7 +244,7 @@ class DriveController(
 
     fun offer(f: FasterWay, nowMs: Long) {
         askedAt = nowMs
-        _ui.value = _ui.value.copy(faster = f)
+        _ui.update { it.copy(faster = f) }
         val mins = f.savesS?.let { (it / 60).toInt() } ?: 0
         voice.say(if (f.closed) "The road is closed ahead. There is a way round." else "There is a faster way. It saves about $mins minutes.")
     }
@@ -164,27 +256,28 @@ class DriveController(
     val place: GpsFilter.Estimate? get() = last
 
     /** A new route at once, for a reason of the driver's. False: none was found, and the old one stays. */
-    fun replanNow(): Boolean {
-        val was = navigation.routePoints()
+    fun replanNow(): Boolean = synchronized(lock) {
+        val was = route
         takeFaster()
-        return !was.contentEquals(navigation.routePoints())
+        !was.contentEquals(route)
     }
 
-    fun correctLimit(mph: Int): Navigation.Difference? = navigation.correctLimit(mph)
+    fun correctLimit(mph: Int): Navigation.Difference? = synchronized(lock) { if (closed) null else navigation.correctLimit(mph) }
 
     fun tell(text: String) = voice.say(text)
 
     /** Said once, and on the screen for [forMs]. */
     fun notice(text: String, nowMs: Long, forMs: Long = 20_000) {
         voice.say(text)
-        _ui.value = _ui.value.copy(notice = text, noticeUntil = nowMs + forMs)
+        _ui.update { it.copy(notice = text, noticeUntil = nowMs + forMs) }
     }
 
     fun stay() {
-        _ui.value = _ui.value.copy(faster = null)
+        _ui.update { it.copy(faster = null) }
     }
 
-    fun takeFaster() {
+    fun takeFaster(): Unit = synchronized(lock) {
+        if (closed) return
         val e = last
         val done = e != null && navigation.replan(e.lat, e.lon, if (e.speedMps >= 3.0) e.headingDeg else Double.NaN)
         if (done) {
@@ -192,7 +285,9 @@ class DriveController(
             trafficAt = 0L
             newRoute()
         }
-        _ui.value = _ui.value.copy(faster = null, steps = navigation.steps, passes = navigation.passes, routeChanged = _ui.value.routeChanged || done, trafficDelayS = if (done) null else _ui.value.trafficDelayS)
+        val steps = navigation.steps
+        val passes = navigation.passes
+        _ui.update { it.copy(faster = null, steps = steps, passes = passes, routeChanged = it.routeChanged || done, trafficDelayS = if (done) null else it.trafficDelayS) }
     }
 
     private val _ui = MutableStateFlow(Ui(stops = stops, steps = navigation.steps, passes = navigation.passes, toLat = toLat, toLon = toLon))
@@ -202,13 +297,14 @@ class DriveController(
     val minutes: Int get() = ((android.os.SystemClock.elapsedRealtime() - startMs) / 60_000).toInt()
 
     /** The route's points now (for the traffic refresh). */
-    fun routePoints(): DoubleArray = navigation.routePoints()
+    fun routePoints(): DoubleArray = route
 
     /** Adds a stop, before any others. Null when planned, else why not. */
     fun addStop(p: SavedPlace): String? = setStops(listOf(p) + _ui.value.stops)
 
     /** All the stops still to be made, in this order: the route goes through each to the destination. Null when planned, else why not. */
-    fun setStops(stops: List<SavedPlace>): String? {
+    fun setStops(stops: List<SavedPlace>): String? = synchronized(lock) {
+        if (closed) return "Not driving"
         val s = _ui.value.state ?: return "Waiting for your position"
         val e = last
         if (stops.size > MOST_STOPS) return "No more than $MOST_STOPS stops"
@@ -218,9 +314,11 @@ class DriveController(
             voice.cancel()
             trafficAt = 0L
             newRoute()
-            _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes, routeChanged = true, stops = stops, faster = null, trafficDelayS = null)
+            val steps = navigation.steps
+            val passes = navigation.passes
+            _ui.update { it.copy(steps = steps, passes = passes, routeChanged = true, stops = stops, faster = null, trafficDelayS = null) }
         }
-        return error
+        error
     }
 
     /** How far along the route the car is, for the traffic refresh. */
@@ -233,36 +331,40 @@ class DriveController(
      * New live traffic for the route [on] from [alongM] on; dropped if the route has changed since. With no
      * answer the last one is kept while it is still worth something, then the usual delay for the time of day counts again.
      */
-    fun setTraffic(on: DoubleArray, t: com.drivemate.app.online.TrafficResult?, alongM: Double, nowMs: Long) {
-        if (!on.contentEquals(navigation.routePoints())) return
+    fun setTraffic(on: DoubleArray, t: com.drivemate.app.online.TrafficResult?, alongM: Double, nowMs: Long): Unit = synchronized(lock) {
+        if (closed || !on.contentEquals(route)) return
         if (t == null && nowMs - trafficAt < TRAFFIC_OLD_MS) return
         trafficAt = if (t == null) 0L else nowMs
         navigation.setDelays(t, alongM)
-        if (t == null) _ui.value = _ui.value.copy(trafficDelayS = null)
+        if (t == null) _ui.update { it.copy(trafficDelayS = null) }
     }
 
     /** Live traffic is known for the route now. */
     val hasTraffic get() = trafficAt > 0L
 
-    fun clearTraffic() {
+    fun clearTraffic(): Unit = synchronized(lock) {
+        if (closed) return
         trafficAt = 0L
         navigation.setDelays(null, 0.0)
-        _ui.value = _ui.value.copy(trafficDelayS = null)
+        _ui.update { it.copy(trafficDelayS = null) }
     }
 
     /** Live trouble on the route [on] (its points); dropped if the route has changed since. */
-    fun setIncidents(on: DoubleArray, laid: DoubleArray) {
-        if (on.contentEquals(navigation.routePoints())) navigation.setIncidents(laid)
+    fun setIncidents(on: DoubleArray, laid: DoubleArray): Unit = synchronized(lock) {
+        if (!closed && on.contentEquals(route)) navigation.setIncidents(laid)
     }
 
     /** Speed limits and lanes from online for the route [on]; dropped if the route has changed since. */
-    fun setRoadFacts(on: DoubleArray, facts: com.drivemate.app.online.TrafficLayer.LaidFacts) {
-        if (!on.contentEquals(navigation.routePoints())) return
+    fun setRoadFacts(on: DoubleArray, facts: com.drivemate.app.online.TrafficLayer.LaidFacts): Unit = synchronized(lock) {
+        if (closed || !on.contentEquals(route)) return
         navigation.setProvider(facts)
-        differs = navigation.differencesAhead()
-        onLanes(navigation.routeLanes())
-        onAhead(differs)
-        _ui.value = _ui.value.copy(steps = navigation.steps, passes = navigation.passes, differs = differs)
+        val ahead = navigation.differencesAhead()
+        val lanes = navigation.routeLanes()
+        val steps = navigation.steps
+        val passes = navigation.passes
+        differs = ahead
+        toMain { onLanes(lanes); onAhead(ahead) }
+        _ui.update { it.copy(steps = steps, passes = passes, differs = ahead) }
     }
 
     /** The lanes on the route, with TomTom's, for the map. */
@@ -283,11 +385,17 @@ class DriveController(
     private var learned = false
 
     init {
-        if (initialTraffic != null) setTraffic(navigation.routePoints(), initialTraffic, 0.0, android.os.SystemClock.elapsedRealtime())
+        route = navigation.routePoints()
+        if (initialTraffic != null) setTraffic(route, initialTraffic, 0.0, android.os.SystemClock.elapsedRealtime())
         newRoute()
     }
 
-    fun onEstimate(e: GpsFilter.Estimate, nowMs: Long) {
+    /** On the thread it is called on; [estimate] is for the app. */
+    fun onEstimate(e: GpsFilter.Estimate, nowMs: Long): Unit = synchronized(lock) {
+        if (closed) return
+        // The GPS says other things too (how many satellites it hears), and then with the place it said before. The engine counts places in a
+        // row to tell that the car has left the route: one that comes twice must not count twice.
+        if (e.tSeconds == last?.tSeconds) return
         // With live traffic its delay is added to clear roads; without, the usual delay for the time is in the time.
         val now = com.drivemate.app.engine.TripConditions.now(pace)
         navigation.setConditions(if (trafficAt == 0L) now else com.drivemate.app.engine.TripConditions.quiet(pace))
@@ -295,6 +403,7 @@ class DriveController(
         navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras, voice.brief && !voice.alertsOnly)
         navigation.setAutoReroute(voice.autoReroute)
         val s = navigation.update(e)
+        if (closed) return // ended meanwhile: nothing more is said
         if (s.offRoute && !offSaid && !voice.autoReroute) voice.say("You are off the route. Tap for a new one.")
         offSaid = s.offRoute
         if (s.rerouted) {
@@ -305,9 +414,11 @@ class DriveController(
         along = s.alongM
         s.say.forEachIndexed { i, line -> speak(line, s.cues.getOrNull(i)) }
         spots(s, e.speedMps)
+        charged(s, e.speedMps)
         if (s.differences > differences) {
             differences = s.differences
-            onDifferences(navigation.differences())
+            val all = navigation.differences()
+            toMain { onDifferences(all) }
         }
         val mph = (e.speedMps * 2.236936).toInt()
         // Over the limit: speed shown red, one soft chime when it starts. From when on is the driver's choice.
@@ -324,40 +435,51 @@ class DriveController(
             learned = true
             // Only a whole drive on one route says how good our time was. Not one with a stop added or a new route.
             val took = (android.os.SystemClock.elapsedRealtime() - movingSince) / 1000.0
-            if (movingSince > 0 && !prev.routeChanged && !s.rerouted && plannedSeconds >= 180.0) onLearned(took / (plannedSeconds / pace))
-            if (movingSince > 0) onArrived(com.drivemate.app.data.ArrivalLog.Drive(nowMs, plannedSeconds, took, plannedM, liveAtStart, !prev.routeChanged && !s.rerouted))
+            if (movingSince > 0 && !prev.routeChanged && !s.rerouted && plannedSeconds >= 180.0) toMain { onLearned(took / (plannedSeconds / pace)) }
+            if (movingSince > 0) toMain { onArrived(com.drivemate.app.data.ArrivalLog.Drive(nowMs, plannedSeconds, took, plannedM, liveAtStart, !prev.routeChanged && !s.rerouted)) }
         }
-        _ui.value = Ui(
+        val steps = navigation.steps
+        val passes = navigation.passes
+        val rail = if (s.onRoute && !s.arrived) navigation.rail(RAIL_GAP) else null
+        // The main thread may put a notice or an offer up meanwhile: made from what is there now, not from what was there before.
+        _ui.update { prev -> Ui(
             state = s, differs = differs,
             plannedS = plannedSeconds,
             actualS = prev.actualS ?: if (s.arrived) (android.os.SystemClock.elapsedRealtime() - startMs) / 1000.0 else null,
             routeChanged = prev.routeChanged || s.rerouted,
-            steps = navigation.steps, passes = navigation.passes,
+            steps = steps, passes = passes,
             speedMph = mph,
             overLimit = over,
             headingDeg = if (e.speedMps > 1.5 && !e.headingDeg.isNaN()) e.headingDeg else prev.headingDeg,
             newRouteUntil = if (s.rerouted) nowMs + 4000 else prev.newRouteUntil,
             gpsLost = e.coasting, track = e.track,
-            trafficDelayS = s.liveDelayS, rail = if (s.onRoute && !s.arrived) navigation.rail(RAIL_GAP) else null,
+            trafficDelayS = s.liveDelayS, rail = rail,
             faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
-            toLat = toLat, toLon = toLon, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText, notice = prev.notice?.takeIf { nowMs < prev.noticeUntil }, noticeUntil = prev.noticeUntil, weather = prev.weather.filter { it.alongM > s.alongM || s.rerouted },
-        )
+            toLat = toLat, toLon = toLon, gpsOff = prev.gpsOff, gpsDenied = prev.gpsDenied, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText, notice = prev.notice?.takeIf { nowMs < prev.noticeUntil }, noticeUntil = prev.noticeUntil, weather = prev.weather.filter { it.alongM > s.alongM || s.rerouted },
+        ) }
     }
 
     /** Location status from the GPS source. Called every second, and when it changes. */
     fun gpsStatus(providerOn: Boolean, permitted: Boolean) {
         val cur = _ui.value
         if (cur.gpsOff == !providerOn && cur.gpsDenied == !permitted) return
-        _ui.value = cur.copy(gpsOff = !providerOn, gpsDenied = !permitted)
+        _ui.update { it.copy(gpsOff = !providerOn, gpsDenied = !permitted) }
     }
 
     fun close() {
         voice.cancel()
-        navigation.close()
+        // Not on the main thread: a route may be being planned this moment, and the engine can only go after it.
+        closed = true
+        THREAD.executor.execute { synchronized(lock) { navigation.close() } }
+        synchronized(later) { later.clear() }
     }
 
     private companion object {
+        /** The one thread of all drives: there is only ever one. */
+        val THREAD = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "DriveMate drive").apply { isDaemon = true } }.asCoroutineDispatcher()
+
         const val MOST_STOPS = 100
+        val TURNS = setOf(Navigation.Maneuver.Left, Navigation.Maneuver.Right, Navigation.Maneuver.SharpLeft, Navigation.Maneuver.SharpRight)
         /** Over the limit for this long before anything is said of it, unless it is by a lot. */
         const val OVER_FOR_S = 2.0
         /** Pictures of 25 dp on the shortest line the screen shows (180 dp). */

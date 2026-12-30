@@ -28,6 +28,7 @@ class MapFeed {
         m.setTerrain(terrain.takeIf { layers.hills })
         m.wantsBuildings = layers.buildings
         m.wantsImmersive = layers.immersive
+        m.setStreetNames(layers.streets)
         m.setCarIcon(icon)
         m.setCalm(calm)
         m.setRoute(route)
@@ -126,9 +127,12 @@ class MapFeed {
     private fun lines(): DoubleArray =
         (if (layers.differs) differs.flatMap { listOf(it.fromM, it.toM, DIFFERS_LEVEL) }.toDoubleArray() else DoubleArray(0)) + if (layers.traffic) traffic else DoubleArray(0)
 
-    /** The markers, without the cameras where the driver does not want them drawn. */
+    /** Not what the driver does not want drawn. */
+    private fun wanted(kind: Int) = (layers.cameras || kind != RouteMarkers.CAMERA) && (layers.limits || kind !in 4_001..4_199)
+
+    /** The markers, without the cameras and the signs where the driver does not want them drawn. */
     private fun shown(m: DoubleArray): DoubleArray =
-        (if (layers.cameras) m else (0 until m.size / 2).filter { m[2 * it].toInt() != RouteMarkers.CAMERA }.flatMap { listOf(m[2 * it], m[2 * it + 1]) }.toDoubleArray()) +
+        (if (layers.cameras && layers.limits) m else (0 until m.size / 2).filter { wanted(m[2 * it].toInt()) }.flatMap { listOf(m[2 * it], m[2 * it + 1]) }.toDoubleArray()) +
             if (layers.differs) differs.flatMap { listOf(RouteMarkers.DIFFERS.toDouble(), it.fromM) }.toDoubleArray() else DoubleArray(0)
 
     /** What the driver wants to see over the roads: at once, on every map. */
@@ -139,6 +143,7 @@ class MapFeed {
         maps.forEach {
             it.wantsBuildings = l.buildings
             it.wantsImmersive = l.immersive
+            it.setStreetNames(l.streets)
             it.setTerrain(terrain.takeIf { l.hills })
             it.setMarkers(if (route == null) DoubleArray(0) else shown(markers))
             it.setTraffic(lines())

@@ -45,7 +45,7 @@ fun PrivacyCard(
     ) {
         Column(Modifier.weight(1f).padding(end = 10.dp)) {
             Text(label, color = if (enabled) c.text else c.textMuted, fontSize = 16.sp)
-            Text(about, color = c.textMuted, fontSize = 13.sp)
+            Text(about, color = c.textMuted, fontSize = 15.sp)
         }
         DmSwitch(on && enabled, null)
     }
@@ -60,11 +60,13 @@ fun PrivacyCard(
         toggle("Free chargers now", "TomTom gets which charger you look at.", v.onlineChargers, net) { on -> onChange { it.copy(onlineChargers = on) } }
         toggle("Satellite pictures", "TomTom gets which part of the map you look at.", v.layers.satellite, net) { on -> onChange { it.copy(layers = it.layers.copy(satellite = on)) } }
         toggle("Weather on the way", "Open-Meteo gets places on your route, to about two miles.", v.weather, net) { on -> onChange { it.copy(weather = on) } }
+        Text("Without a key", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        toggle("Fuel prices", "GitHub gets your phone's address on the internet. The list is for the whole UK, so nobody learns where you are.", v.fuelPrices, net) { on -> onChange { it.copy(fuelPrices = on) } }
         Text("Kept on this phone", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         for (k in kept) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(k.name, color = c.text, fontSize = 15.sp)
-                Text(k.amount, color = c.textMuted, fontSize = 13.sp)
+                Text(k.amount, color = c.textMuted, fontSize = 15.sp)
             }
             // Two taps, as for everything that cannot be got back.
             if (k.clear != null) TextButton(onClick = { if (armed == k.name) { k.clear.invoke(); armed = null } else armed = k.name }) {
@@ -79,7 +81,7 @@ fun PrivacyCard(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     toggle("With my places in it", "Home, Work and the others, to the metre.", places) { on -> places = on; preview = export(on) }
-                    Text(text, fontSize = 12.sp, modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
+                    Text(text, fontSize = 14.sp, modifier = Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()))
                 }
             },
             confirmButton = { TextButton(onClick = { preview = null; onSend(text) }) { Text("Send it somewhere") } },

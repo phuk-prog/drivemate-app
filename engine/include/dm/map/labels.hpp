@@ -19,6 +19,7 @@ struct ScreenLabel {
   float angle;     // radians, kept upright (-90..90 degrees)
   float size;      // text size, pixels
   float alpha;     // fades out towards the horizon
+  float curve = 0; // a name along a bend: how far its ends lie below its middle (above: less than 0), in halves of its length
 };
 
 struct LabelInput {
@@ -34,8 +35,9 @@ struct LabelOptions {
   float charWidth = 0.58f;  // average character width, in text sizes
   // Road names by tier (index 1..4, see TileLabel::tier): a tier shows at and
   // above its zoom. Set by zoom only, so panning never adds or removes names.
-  // A6: main roads only (motorway, trunk, A roads); minor roads are not named.
+  // Minor roads (tiers 3 and 4) are named only close up, and only when the driver wants that (setStreetNames).
   std::array<float, 5> roadTierMinZoom{0.0f, 5.5f, 9.5f, 999.0f, 999.0f};
+  void setStreetNames(bool on) { roadTierMinZoom[3] = on ? 14.6f : 999.0f, roadTierMinZoom[4] = on ? 15.6f : 999.0f; }
   // Keep clear of these screen rectangles (turn card, speed, the car): x0, y0, x1, y1.
   std::vector<std::array<float, 4>> keepClear;
 };
@@ -49,7 +51,7 @@ class LabelPlacer {
 
   struct Candidate {
     const TileLabel* label;
-    float x, y, angle, size, alpha;
+    float x, y, angle, size, alpha, curve;
     double wx, wy;  // world anchor: a fixed place on the map, for a stable order
   };
   struct Box {

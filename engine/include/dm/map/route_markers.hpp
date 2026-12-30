@@ -14,7 +14,11 @@ namespace dm::map {
 
 // The numbers go to the app with the labels, after TileLabel::Kind.
 enum class MarkerKind { Camera = 10, Signal = 11, Hump = 12, Destination = 13, NextRoad = 14,
-                        Differs = 18 };  // where a provider's map and ours disagree
+                        Differs = 18,    // where a provider's map and ours disagree
+                        Limit = 19,      // the speed limit changes; the text is the new one
+                        // Places round about, not on the route. The text, if any, is a price.
+                        Fuel = 20, Parking = 21, Charging = 22, Food = 23, Services = 24 };
+constexpr bool isPlace(MarkerKind k) { return k >= MarkerKind::Fuel && k <= MarkerKind::Services; }
 
 struct RouteMarker {
   MarkerKind kind = MarkerKind::Camera;

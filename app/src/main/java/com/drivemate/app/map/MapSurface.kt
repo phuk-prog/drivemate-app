@@ -326,6 +326,7 @@ internal class LabelOverlay(context: Context) : View(context) {
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
+    private val curved = CurvedName()
 
     /** Any thread: there are newer labels in [swap]. Asked for once until the screen's thread gets to it. */
     fun refresh() {
@@ -353,6 +354,7 @@ internal class LabelOverlay(context: Context) : View(context) {
             canvas.translate(x, y)
             if (angle != 0f) canvas.rotate(angle)
             when (kind) {
+                3 -> RouteMarkers.junction(canvas, bold, s, size, alpha)
                 2 -> { // road number, as on UK signs: motorways (and A-road motorways) blue, others green
                     val motorway = s.startsWith("M") || s.endsWith("(M)")
                     bold.textSize = size
@@ -388,8 +390,7 @@ internal class LabelOverlay(context: Context) : View(context) {
                     }
                     p.alpha = alpha
                     val w = p.measureText(s)
-                    canvas.drawText(s, -w / 2, size * 0.35f, halo)
-                    canvas.drawText(s, -w / 2, size * 0.35f, p)
+                    curved.draw(canvas, s, w, size, d[at + 7], p, halo)
                 }
             }
             canvas.restore()

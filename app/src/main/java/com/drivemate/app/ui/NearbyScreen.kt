@@ -52,6 +52,8 @@ fun NearbyScreen(
     chargingNow: ((String) -> ChargingNow?)?,
     /** The plug of the driver's car. */
     plug: com.drivemate.app.data.EvRange.Plug = com.drivemate.app.data.EvRange.Plug.Any,
+    /** Pence a litre at a filling station, or null. */
+    pence: (Double, Double) -> Double? = { _, _ -> null },
     onBack: () -> Unit,
     onPick: (SavedPlace) -> Unit,
 ) {
@@ -79,6 +81,9 @@ fun NearbyScreen(
         }
         loading = false
     }
+    val prices = remember(places) { if (kind != NearbyKind.Fuel) emptyMap() else places.mapNotNull { p -> pence(p.lat, p.lon)?.let { p to it } }.toMap() }
+    var cheapFirst by remember { mutableStateOf(false) }
+    val shown = if (cheapFirst && prices.isNotEmpty()) places.sortedBy { prices[it] ?: Double.MAX_VALUE } else places
     Column(Modifier.fillMaxSize().background(c.ground).safeDrawingPadding()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             RoundButton(Glyph.Back, "Back", onClick = onBack)
@@ -94,17 +99,26 @@ fun NearbyScreen(
                     )
                 }
             }
-            items(places) { p ->
+            if (prices.isNotEmpty()) item {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((on, label) in listOf(false to "Nearest first", true to "Cheapest first")) Box(
+                        Modifier.heightIn(min = 48.dp).background(if (on == cheapFirst) c.action else c.surface, RoundedCornerShape(24.dp)).clickable { cheapFirst = on }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    ) { Text(label, color = if (on == cheapFirst) c.onAction else c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+            items(shown) { p ->
                 val f = p.chargingId?.let { free[it] }
                 val area = listOfNotNull(
+                    prices[p]?.let { com.drivemate.app.online.FuelPrices.text(it) + " a litre" },
                     f?.let { "${it.available} of ${it.total} free" + if (it.kinds.isNotEmpty()) " · ${it.kinds.joinToString(", ")}" else "" },
                     if (f == null || plug == com.drivemate.app.data.EvRange.Plug.Any) null else when (plug.fits(f.kinds)) { true -> "has ${plug.label}"; false -> "no ${plug.label}"; null -> null },
                     p.area.takeIf { it.isNotEmpty() },
                 ).joinToString(" · ")
-                PlaceRow(Glyph.Pin, p.name, area, if (p.distanceM >= 0) distanceText(p.distanceM) else "") {
+                PlaceRow(if (kind == NearbyKind.Fuel) Glyph.Fuel else Glyph.Pin, p.name, area, if (p.distanceM >= 0) distanceText(p.distanceM) else "") {
                     onPick(SavedPlace(p.name, p.area, p.lat, p.lon))
                 }
             }
+            if (prices.isNotEmpty()) item { Text(FUEL_NOTE, color = c.textMuted, fontSize = 15.sp, modifier = Modifier.padding(16.dp)) }
         }
     }
 }

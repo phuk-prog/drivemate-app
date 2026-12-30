@@ -23,6 +23,14 @@ object RouteMarkers {
     const val DANGER = 17
     /** On the map and in the warning: two maps disagree. */
     const val DIFFERS = 18
+    /** On the map: a new speed limit, which is the text. */
+    const val LIMIT = 19
+    // Places round about; the text is a price.
+    const val FUEL = 20
+    const val PARKING = 21
+    const val CHARGING = 22
+    const val FOOD = 23
+    const val SERVICES = 24
 
     private const val NAVY = 0xFF0B1B33.toInt()
     private const val AMBER = 0xFFF59E0B.toInt()
@@ -51,6 +59,8 @@ object RouteMarkers {
             SCHOOL -> school(canvas, p, brush.shape, size)
             DANGER -> danger(canvas, p, brush.shape, size)
             DIFFERS -> differs(canvas, p, size)
+            LIMIT -> limit(canvas, p, text, size)
+            FUEL, PARKING, CHARGING, FOOD, SERVICES -> place(canvas, p, brush.shape, kind, text, size, night)
             NEXT_ROAD -> plate(canvas, p, text, size, night)
         }
         canvas.restoreToCount(save)
@@ -148,6 +158,68 @@ object RouteMarkers {
         c.drawPath(t, p.fill(NAVY))
         c.drawCircle(0f, cy, r * 0.58f, p.fill(Color.WHITE))
         c.drawCircle(0f, cy, r * 0.32f, p.fill(BLUE))
+    }
+
+    // As the sign at the roadside.
+    private fun limit(c: Canvas, p: Paint, text: String, s: Float) {
+        c.drawCircle(0f, 0f, s * 0.5f, p.fill(Color.WHITE))
+        c.drawCircle(0f, 0f, s * 0.4f, p.line(RED, s * 0.12f))
+        words(c, p, text, s * (if (text.length > 2) 0.34f else 0.46f), 0f, 0xFF111111.toInt())
+    }
+
+    private fun words(c: Canvas, p: Paint, text: String, size: Float, y: Float, colour: Int) {
+        p.fill(colour)
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = size
+        c.drawText(text, -p.measureText(text) / 2, y + size * 0.36f, p)
+    }
+
+    // A round badge, its colour that of the button for it on Home.
+    private fun place(c: Canvas, p: Paint, t: Path, kind: Int, text: String, s: Float, night: Boolean) {
+        val colour = when (kind) { FUEL -> 0xFFB45309.toInt(); PARKING -> BLUE; CHARGING -> 0xFF047857.toInt(); FOOD -> 0xFF9D174D.toInt(); else -> 0xFF0B3C9A.toInt() }
+        c.drawCircle(0f, 0f, s * 0.5f, p.fill(Color.WHITE))
+        c.drawCircle(0f, 0f, s * 0.43f, p.fill(colour))
+        when (kind) {
+            PARKING -> words(c, p, "P", s * 0.56f, 0f, Color.WHITE)
+            CHARGING -> {
+                t.rewind()
+                t.moveTo(s * 0.06f, -s * 0.28f); t.lineTo(-s * 0.17f, s * 0.05f); t.lineTo(-s * 0.02f, s * 0.05f)
+                t.lineTo(-s * 0.07f, s * 0.28f); t.lineTo(s * 0.17f, -s * 0.07f); t.lineTo(s * 0.02f, -s * 0.07f); t.close()
+                c.drawPath(t, p.fill(Color.WHITE))
+            }
+            FUEL -> {
+                c.box(-s * 0.19f, -s * 0.25f, s * 0.08f, s * 0.24f, 0f, s * 0.05f, p.fill(Color.WHITE))
+                c.box(-s * 0.13f, -s * 0.18f, s * 0.02f, -s * 0.03f, 0f, s * 0.02f, p.fill(colour))
+                p.line(Color.WHITE, s * 0.055f)
+                c.drawLine(s * 0.08f, s * 0.02f, s * 0.17f, s * 0.08f, p)
+                c.drawLine(s * 0.17f, s * 0.08f, s * 0.17f, -s * 0.14f, p)
+                c.drawLine(s * 0.17f, -s * 0.14f, s * 0.1f, -s * 0.21f, p)
+            }
+            else -> { // a knife and a fork
+                p.line(Color.WHITE, s * 0.07f)
+                c.drawLine(-s * 0.12f, -s * 0.24f, -s * 0.12f, s * 0.24f, p)
+                c.drawLine(s * 0.12f, -s * 0.02f, s * 0.12f, s * 0.24f, p)
+                p.line(Color.WHITE, s * 0.045f)
+                for (x in 0..2) c.drawLine(s * (0.04f + 0.08f * x), -s * 0.24f, s * (0.04f + 0.08f * x), -s * 0.06f, p)
+                c.drawLine(s * 0.04f, -s * 0.05f, s * 0.2f, -s * 0.05f, p)
+            }
+        }
+        if (text.isEmpty()) return
+        val size = s * 0.42f
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = size
+        val half = p.measureText(text) / 2 + size * 0.35f
+        c.box(-half, s * 0.52f, half, s * 1.08f, 0f, s * 0.14f, p.fill(if (night) 0xFF0B1B33.toInt() else Color.WHITE))
+        words(c, p, text, size, s * 0.8f, if (night) Color.WHITE else NAVY)
+    }
+
+    /** The number of a motorway junction, white on black as on the signs. (x, y) is the middle. */
+    fun junction(c: Canvas, p: Paint, text: String, s: Float, alpha: Int) {
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.textSize = s
+        val half = p.measureText(text) / 2 + s * 0.35f
+        c.drawRoundRect(-half, -s * 0.72f, half, s * 0.5f, s * 0.2f, s * 0.2f, p.fill(0xFF101418.toInt()).apply { this.alpha = alpha })
+        c.drawText(text, -p.measureText(text) / 2, s * 0.35f, p.fill(Color.WHITE).apply { this.alpha = alpha })
     }
 
     private fun plate(c: Canvas, p: Paint, text: String, s: Float, night: Boolean) {

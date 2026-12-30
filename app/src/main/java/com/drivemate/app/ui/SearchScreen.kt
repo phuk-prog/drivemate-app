@@ -200,7 +200,7 @@ fun SearchScreen(
                 if (other.isNotEmpty()) {
                     item {
                         Text(
-                            "Online (${onlineResults.first().source})", color = c.textMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            "Online (${onlineResults.first().source})", color = c.textMuted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
                         )
                     }

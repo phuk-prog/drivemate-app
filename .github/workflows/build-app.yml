@@ -1,6 +1,6 @@
 name: Build the app
 
-# Makes the APK for a phone, and nothing else: no tests, no emulator. Starts only when somebody presses Run workflow.
+# Makes the APK for a phone. Starts only when somebody presses Run workflow.
 on:
   workflow_dispatch:
 

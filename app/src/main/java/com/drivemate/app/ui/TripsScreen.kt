@@ -47,6 +47,8 @@ fun TripsScreen(
     all: TripBook.All, onOpen: (SavedRoute) -> Unit, onDropPlan: (PlannedDrive) -> Unit, onCalendar: (PlannedDrive) -> Unit, onDropRoute: (SavedRoute) -> Unit,
     onShare: (SavedRoute) -> Unit, onGpx: (SavedRoute) -> Unit, onImport: () -> Unit,
     keepPast: Boolean, onKeepPast: (Boolean) -> Unit, onForgetPast: () -> Unit, onGo: (SavedPlace) -> Unit, onBack: () -> Unit,
+    /** How the last drives went, in lines; and whether that is kept. */
+    record: List<String> = emptyList(), keepRecord: Boolean = false, onKeepRecord: (Boolean) -> Unit = {}, onForgetRecord: () -> Unit = {},
 ) {
     val c = LocalDmColors.current
     Column(Modifier.fillMaxSize().background(c.ground).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -70,12 +72,20 @@ fun TripsScreen(
             }
             TextButton(onClick = onImport) { Text("Open a GPX file", color = c.route, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             Note("DriveMate goes to the file's places by roads of its own choosing, so the way can differ from the file.")
+            Head("How you drive")
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onKeepRecord(!keepRecord) }, verticalAlignment = Alignment.CenterVertically) {
+                Text("Keep a driving record", color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                DmSwitch(keepRecord, null)
+            }
+            for (l in record) Text(l, color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Note(if (record.isEmpty()) "Miles, time, how much of it over the limit, and hard braking. No places. On this phone only." else "The last thirty days, by the GPS and the limits on our map. No places. On this phone only.")
+            if (record.isNotEmpty()) TextButton(onClick = onForgetRecord) { Text("Forget the record", color = c.alarm) }
             Head("Past drives")
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onKeepPast(!keepPast) }, verticalAlignment = Alignment.CenterVertically) {
                 Text("Remember where I drove", color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 DmSwitch(keepPast, null)
             }
-            Note("The place, the day and how long it took, on this phone only.")
+            Note("The place, the day and how long it took, on this phone only. With it, Home offers where you usually go at this time.")
             for (t in all.past) Past(t) { onGo(t.to) }
             if (all.past.isNotEmpty()) TextButton(onClick = onForgetPast) { Text("Forget them all", color = c.alarm) }
         }
@@ -106,7 +116,7 @@ private fun Past(t: PastTrip, onGo: () -> Unit) {
         GlyphIcon(Glyph.Clock, c.textMuted, 22.dp)
         Column(Modifier.weight(1f)) {
             Text(t.to.name, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${dayText(t.atMs)} · " + (if (t.arrived) "there after " else "ended after ") + "${t.minutes} min", color = c.textMuted, fontSize = 13.sp)
+            Text("${dayText(t.atMs)} · " + (if (t.arrived) "there after " else "ended after ") + "${t.minutes} min", color = c.textMuted, fontSize = 15.sp)
         }
     }
 }

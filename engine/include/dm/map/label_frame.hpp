@@ -14,7 +14,7 @@ namespace dm::map {
 
 class LabelFrame {
  public:
-  static constexpr int kStride = 7;  // kind, x, y, angle, size, alpha, the text's number
+  static constexpr int kStride = 8;  // kind, x, y, angle, size, alpha, the text's number, curve (ScreenLabel::curve)
 
   // The labels, then the markers, most important last so that it is drawn on top.
   void fill(const std::vector<ScreenLabel>& labels, const std::vector<ScreenMarker>& marks);
