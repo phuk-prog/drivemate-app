@@ -6,7 +6,7 @@ namespace {
 // Two fields: the arrows ("left|through;right"), and for each lane how far it is to be used (0 not, 1 will do, 2 best)
 // with the arrow to follow ("0|2through").
 std::string laneFields(const dm::LaneHint& l) {
-  std::string arrows, use;
+  std::string arrows, use = l.usual ? "u" : "";
   for (size_t k = 0; k < l.arrows.size(); ++k) {
     arrows += (k ? "|" : "") + l.arrows[k];
     use += k ? "|" : "";
@@ -270,7 +270,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage),
                          double(s.bendKind), s.bendRight ? 1.0 : 0.0, s.bendInM, double(s.stopsLeft), s.toStopM, s.toStopS,
                          s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0, s.wrongWay ? 1.0 : 0.0,
-                         double(s.roadsBefore), s.roadsBeforeSure ? 1.0 : 0.0, s.quietS, static_cast<double>(s.turnMade)};
+                         double(s.roadsBefore), s.roadsBeforeSure ? 1.0 : 0.0, s.quietS, static_cast<double>(s.turnMade), s.speedLimitMph > 0 || s.road.speedLimitMph == 0 ? double(s.road.advisedMph) : 0.0, s.forkDoubt ? 1.0 : 0.0};
   return withSpots(env, v, s.spots);
 }
 

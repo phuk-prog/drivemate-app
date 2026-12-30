@@ -31,6 +31,7 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
     p.ref = refOf(*t);
     p.refStyle = styleOf(*t, p.ref);
     p.speedLimitMph = speedLimitMph(*t);
+    p.advisedMph = advisedSpeedMph(*t);
     // Do not infer a section from a pair of unrelated speed cameras.
     p.averageZone = t->get("enforcement") == "average_speed" || t->get("average_speed") == "yes";
     p.motorway = isMotorway(*t) || highway(*t) == "motorway_link";
@@ -282,6 +283,9 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       // Nobody counts past 6, and a 1st exit most of the way round means that arms are missing from the map.
       // (Well to the right it can be true: the arms before it only lead onto the roundabout.)
       if (exitNo > 6 || (exitNo == 1 && overall > 130.0)) exitNo = 0;
+      // An exit well past straight on can point back to the left of the way in (Sharston, the 4th of 4: 149 degrees). To the driver it is
+      // nearly all the way round, to the right: how far round it is, the ring says.
+      if (leaves && exitNo != 1 && overall < -45.0 && s.ringExitDeg >= 0.0 && std::fmod(s.ringExitDeg + 180.0, 360.0) > 225.0) overall = std::min(179.0, overall + 360.0);
       s.type = Maneuver::Roundabout;
       s.roundaboutExit = exitNo;
       s.turnDeg = overall;
@@ -313,9 +317,13 @@ Guidance buildGuidance(const Route& route, const TagSource& tags, LatLon destina
       if (laneDir == -1 && overall > -45.0 && s.lanes.arrows.empty()) s.lanes = lanesFor(c.lanesUpTo(at), 0);
       // Signs often mark no lane "right": then "ahead" is every exit past the
       // left lane's. Not for an exit well round, where only the inner one may do.
-      if (laneDir == 1 && exitNo != 1 && overall <= 110.0 && s.lanes.arrows.empty()) {
+      if (laneDir == 1 && exitNo != 1 && s.lanes.arrows.empty()) {
         const std::string marked = c.lanesUpTo(at);
         if (marked.find("right") == std::string::npos) s.lanes = lanesFor(marked, 0);
+        // Of those the one on the right, for an exit well round.
+        if (overall > 110.0)
+          for (size_t k = 0, left = static_cast<size_t>(std::count(s.lanes.use.begin(), s.lanes.use.end(), true)); k < s.lanes.use.size() && left > 1; ++k)
+            if (s.lanes.use[k]) s.lanes.use[k] = false, s.lanes.follow[k].clear(), --left;
       }
       if (!leaves) {
         s.text = "Enter the roundabout";

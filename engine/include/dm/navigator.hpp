@@ -53,6 +53,7 @@ struct NavState {
   int roundaboutExitsPassed = 0;  // on a roundabout: exits already passed
   RoadPiece road;              // the road the car is on
   int speedLimitMph = 0;
+  bool forkDoubt = false;  // the car is more likely on the other of two roads that part here: nothing about ours is sure
   int lowerLimitMph = 0;
   double lowerLimitInM = 0;
   double nextCameraM = -1;     // to the nearest speed camera ahead (within 2 km), or -1
@@ -315,6 +316,10 @@ class Navigator {
   int against180_ = 0;  // fixes in a row going the other way beside the route
   int nowhere_ = 0;    // fixes in a row that looked off the route but on no road at all
   int beside_ = 0;     // fixes in a row that fit another road, steered there or not
+  bool forkDoubt_ = false;  // two roads part here, and the other one is the likelier by now
+  double stoodS_ = 0.0, promptsT_ = 0.0;  // standing since the last call, for saying it again
+  int againStep_ = -1, agains_ = 0;
+  int parted_ = 0;     // fixes in a row that show the car on the other of two roads that part at a small angle
   bool joined_ = true;   // the car has been on the current route since it was planned
   int misses_ = 0;       // reroutes in a row without the car joining the new route
   int onIt_ = 0;         // fixes in a row on the route, going its way

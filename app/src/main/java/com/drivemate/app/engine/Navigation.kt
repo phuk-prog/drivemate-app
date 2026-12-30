@@ -38,6 +38,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val laneFollow: List<String> = emptyList(),
         /** Per lane: whether it also suits the turn after this one. */
         val laneBest: List<Boolean> = laneUse,
+        val lanesUsual: Boolean = false,
         /** Fast roads: the lanes as they open on the way there; empty when they are always [lanes]. */
         val stages: List<Lanes> = emptyList(),
     ) {
@@ -46,12 +47,14 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
         /** The angle to draw the turn at: the road's own, kept to what the words say. */
         val arrowDeg: Double get() = arrowDeg(type, turnDeg)
-        val lanes: Lanes? get() = if (laneArrows.isEmpty()) null else Lanes(laneArrows, laneUse, laneFollow, laneBest)
+        val lanes: Lanes? get() = if (laneArrows.isEmpty()) null else Lanes(laneArrows, laneUse, laneFollow, laneBest, lanesUsual)
     }
 
     /** What is painted on the road, left to right, and which of it to use. */
     data class Lanes(
         val arrows: List<String>, val use: List<Boolean>, val follow: List<String> = emptyList(), val best: List<Boolean> = use,
+        /** The map does not know what is painted: this is the lane that is always right for that side. */
+        val usual: Boolean = false,
     )
 
     /** A junction to go straight through where some lanes leave the road: nothing to do, only the right lanes to be in. */
@@ -116,6 +119,10 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         /** From the next step to the one after it (only meaningful when [thenIndex] >= 0). */
         val thenGapM: Double = 0.0,
         val lowerLimitMph: Int = 0,
+        /** A speed that is only advised here, below the limit; 0: none. */
+        val advisedMph: Int = 0,
+        /** Two roads part here and the car is more likely on the other one: soon there is a new route. */
+        val forkDoubt: Boolean = false,
         val lowerLimitInM: Double = 0.0,
         val sectionMph: Double = 0.0,
         val sectionActive: Boolean = false,
@@ -256,7 +263,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
             bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
             sectionLeftM = v[44], sectionLimitMph = v[45].toInt(), sectionWhole = v[46] != 0.0, sectionWaiting = v[47] != 0.0,
-            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 53),
+            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 55), advisedMph = v[53].toInt(), forkDoubt = v[54] != 0.0,
             roadsBefore = v[49].toInt(), roadsBeforeSure = v[50] != 0.0, quietS = v[51], turnMade = v[52],
         )
     }
@@ -358,8 +365,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     // Two fields from the engine: the arrows, and "0", "1through" (will do) or "2through" (best) for each lane.
     private fun readLanes(arrows: String, use: String): Lanes {
         if (arrows.isEmpty()) return Lanes(emptyList(), emptyList())
-        val u = use.split('|')
-        return Lanes(arrows.split('|'), u.map { it != "0" }, u.map { it.drop(1) }, u.map { it.startsWith("2") })
+        val u = use.removePrefix("u").split('|')
+        return Lanes(arrows.split('|'), u.map { it != "0" }, u.map { it.drop(1) }, u.map { it.startsWith("2") }, use.startsWith("u"))
     }
 
     private fun readStages(text: String): List<Lanes> =
@@ -376,7 +383,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         return Step(
             type = Maneuver.entries[f[0].toInt()], roundaboutExit = f[1].toInt(), road = f[2], ref = f[3],
             refStyle = RefStyle.entries[f[4].toInt()], towards = f[5], text = f[6], laneArrows = lanes.arrows,
-            laneUse = lanes.use, laneFollow = lanes.follow, laneBest = lanes.best, turnDeg = f[9].toDouble(), atM = f[10].toDouble(),
+            laneUse = lanes.use, laneFollow = lanes.follow, laneBest = lanes.best, lanesUsual = lanes.usual, turnDeg = f[9].toDouble(), atM = f[10].toDouble(),
             branches = f.getOrElse(15) { "" }.split(',').mapNotNull { it.toDoubleOrNull() },
             junction = f.getOrElse(11) { "" },
             ringArmsDeg = f.getOrElse(12) { "" }.split(',').mapNotNull { it.toDoubleOrNull() },
@@ -423,12 +430,21 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
 
         /** The roadside files, one after the other: from [newer] (they match its roads) where it has them, else the app's. */
         fun roadsideText(assets: android.content.res.AssetManager, newer: java.io.File? = null, spots: Boolean = true): ByteArray =
-            (listOf("uk-cameras.tsv", "uk-lanes.tsv", "uk-lanes-checked.tsv", "uk-lanes-reviewed.tsv") + if (spots) listOf(SPOTS) else emptyList()).map { name ->
+            // The app's own lane links first: newer ones come at the end of the map's uk-lanes.tsv and take their place.
+            (listOf("uk-lane-links.tsv", "uk-cameras.tsv", "uk-lanes.tsv", CHECKED, "uk-lanes-reviewed.tsv") + if (spots) listOf(SPOTS) else emptyList()).map { name ->
                 val file = newer?.let { java.io.File(it, name) }?.takeIf { it.exists() }
-                (file?.readBytes() ?: runCatching { assets.open("roadside/$name").use { it.readBytes() } }.getOrDefault(ByteArray(0))) + '\n'.code.toByte()
+                val own by lazy { runCatching { assets.open("roadside/$name").use { it.readBytes() } }.getOrDefault(ByteArray(0)) }
+                val theirs = file?.readBytes()
+                // Lanes from photos: whichever was changed last, as the app may be newer than the map.
+                (if (theirs == null || (name == CHECKED && edition(own) > edition(theirs))) own else theirs) + '\n'.code.toByte()
             }.reduce { a, b -> a + b }
 
         private const val SPOTS = "uk-spots.tsv"
+        private const val CHECKED = "uk-lanes-checked.tsv"
+
+        /** "# edition 2" in its first lines; 0 without one. */
+        internal fun edition(text: ByteArray): Int =
+            Regex("^# edition (\\d+)", RegexOption.MULTILINE).find(String(text, 0, minOf(text.size, 600)))?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
         /**
          * The same, but the largest of the files is read just once: from then on [kept], made from it, is used where it lies on the phone.

@@ -208,6 +208,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
         if (speedMps > 1.5 && !headingDeg.isNaN()) lastHeading = headingDeg
         nativeUpdateCar(handle, tSeconds, lat, lon, speedMps, lastHeading, onRoute, alongM, nextTurnAtM, nextTurnEndM, closeUp, limitMph, arriveAtM)
         toldNs = System.nanoTime()
+        // Moved by hand a while ago, and driving: back to the car, whatever the screen is doing. Without it the driver is off his own map.
+        if (_moved.value && onRoute && speedMps > 2.0 && android.os.SystemClock.uptimeMillis() - touchedAt > BACK_MS) recentre()
         val toTurn = nextTurnAtM - alongM
         pace = when {
             speedMps < 0.5 -> Pace.Still
@@ -296,6 +298,8 @@ class MapEngine(private val context: Context) : AutoCloseable {
     }
 
     companion object {
+        /** So long after the last touch the map goes back to the car. */
+        const val BACK_MS = 6000L
         /** Numbers to a label, as the engine's LabelFrame writes them. */
         const val STRIDE = 8
         private const val NAMES = 4096

@@ -188,6 +188,40 @@ void buildRouteLine(const std::vector<LatLon>& pts, double ox, double oy, std::v
         static_cast<float>((Camera::mercY(b.lat) - oy) * kRouteUnits), static_cast<float>(cum ? cum->back() : dist), lastTx, lastTy);
   }
 }
+
+// Where the route comes back beside a part of itself, within 45 m and the other way: from and to along it, 200 m or more of it.
+std::vector<std::pair<double, double>> wayBack(const std::vector<LatLon>& pts, const std::vector<double>& cum) {
+  std::vector<std::pair<double, double>> out;
+  if (pts.size() < 3 || pts.size() > 60000) return out;
+  struct Mark { LatLon at; double along, way; };
+  std::unordered_map<int64_t, std::vector<Mark>> squares;
+  const double cos = std::cos(pts[0].lat * kPi / 180);
+  const auto key = [&](LatLon p, int dy, int dx) {
+    return (static_cast<int64_t>(std::floor(p.lat * 111195.0 / 60.0)) + dy) * 4000037 + static_cast<int64_t>(std::floor(p.lon * 111195.0 * cos / 60.0)) + dx;
+  };
+  double next = 0;
+  for (size_t i = 1; i < pts.size(); ++i) {
+    const double len = cum[i] - cum[i - 1];
+    if (len <= 0) continue;
+    const double way = bearingDeg(pts[i - 1], pts[i]);
+    for (; next <= cum[i]; next += 40.0) {
+      const double f = std::clamp((next - cum[i - 1]) / len, 0.0, 1.0);
+      const LatLon p{pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * f, pts[i - 1].lon + (pts[i].lon - pts[i - 1].lon) * f};
+      bool beside = false;
+      for (int dy = -1; dy <= 1 && !beside; ++dy)
+        for (int dx = -1; dx <= 1 && !beside; ++dx)
+          if (const auto q = squares.find(key(p, dy, dx)); q != squares.end())
+            for (const Mark& m : q->second) beside |= next - m.along > 100.0 && distanceM(m.at, p) < 45.0 && bearingDiffDeg(m.way, way) > 130.0;
+      if (beside) {
+        if (!out.empty() && next - out.back().second <= 170.0) out.back().second = next + 40.0;
+        else out.push_back({next, next + 40.0});
+      }
+      squares[key(p, 0, 0)].push_back({p, next, way});
+    }
+  }
+  std::erase_if(out, [](const auto& b) { return b.second - b.first < 200.0; });
+  return out;
+}
 }  // namespace
 
 void MapView::setRoute(const std::vector<LatLon>& pts, std::vector<double> cum) {
@@ -204,7 +238,9 @@ void MapView::setRoute(const std::vector<LatLon>& pts, std::vector<double> cum) 
     buildRouteLine(pts, ox, oy, verts, idx, 0, 0, &cum);
   }
   cum.resize(pts.size());
+  auto back = wayBack(pts, cum);
   std::lock_guard<std::mutex> l(d_->stateMutex);
+  d_->routeBack = std::move(back);
   d_->routeVerts = std::move(verts);
   d_->routeIdx = std::move(idx);
   d_->routeOx = ox;

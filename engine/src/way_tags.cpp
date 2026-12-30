@@ -170,6 +170,16 @@ int speedLimitMph(const Tags& way) {
   return 0;
 }
 
+int advisedSpeedMph(const Tags& way) {
+  const std::string& m = way.get("maxspeed:advisory");
+  if (m.empty()) return 0;
+  char* end = nullptr;
+  const double v = std::strtod(m.c_str(), &end);
+  if (end == m.c_str() || std::string_view(end).find("mph") == std::string_view::npos || v < 5 || v > 60 || std::fmod(v, 5.0) != 0.0) return 0;
+  const int limit = speedLimitMph(way);
+  return limit > 0 && v >= limit ? 0 : static_cast<int>(v);
+}
+
 std::unique_ptr<WayTagsFile> WayTagsFile::open(const std::string& path) {
   std::unique_ptr<WayTagsFile> f(new WayTagsFile());
   f->fd_ = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);

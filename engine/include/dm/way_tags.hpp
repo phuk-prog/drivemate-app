@@ -71,6 +71,7 @@ bool parseFlatJson(std::string_view text, std::vector<std::pair<std::string, std
 
 // Speed limit in mph from a way's tags (UK rules: national limits by road
 // type), or 0 when not known.
+int advisedSpeedMph(const Tags& way);  // below the limit, from maxspeed:advisory; 0: none
 int speedLimitMph(const Tags& way);
 
 }  // namespace dm

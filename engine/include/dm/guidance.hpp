@@ -51,6 +51,7 @@ struct LaneHint {
   std::vector<bool> use;            // the lanes that lead the route's way
   std::vector<std::string> follow;  // per lane: the arrow to follow, of those painted there ("" when not to use)
   std::vector<bool> best;           // of those to use, the ones that suit the turn after this; empty: any
+  bool usual = false;                // nobody knows what is painted: the lane that is always right for that side. Shown, never said
 };
 
 // The lanes that are on the road from here on: three, and a fourth only from where it opens for the exit.
@@ -117,6 +118,7 @@ struct RoadPiece {
   std::string name, ref;
   RefStyle refStyle = RefStyle::None;
   int speedLimitMph = 0;
+  int advisedMph = 0;  // a speed that is only advised (an advisory 20 zone, a tight slip road): never the limit
   bool motorway = false;
   bool averageZone = false;
   RoadKind kind = RoadKind::Minor;
@@ -171,6 +173,7 @@ struct RoadRun {
   int lanes = 0;  // both ways together on a two-way road; 0: not known
   int cls = 1;    // service road 0, minor 1, tertiary, secondary, primary, trunk, motorway 6
   bool oneWay = false, ring = false, link = false;
+  double shiftM = 0;  // the middle of the road is so far to the right of its line on the map (OpenStreetMap's placement)
 };
 
 struct Guidance {

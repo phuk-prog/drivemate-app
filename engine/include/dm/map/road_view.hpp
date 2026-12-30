@@ -34,6 +34,7 @@ class RoadView {
     int lanes = 0, ours = 0;  // in all, and those that go our way; 0: not known
     bool oneWay = false, ring = false;
     double half = 3;
+    double shift = 0;  // the road's middle, to the right of the line on the map
     int cls = 1;
     const LaneDeck* deck = nullptr;
   };
@@ -42,10 +43,12 @@ class RoadView {
   double laneAt(double alongM) const;    // metres right of the middle where to drive, before it is smoothed
   double steady(double alongM, double (RoadView::*of)(double) const, double reach) const;
   double rawHalf(double alongM) const { return at(alongM).half; }
+  double rawShift(double alongM) const { return at(alongM).shift; }
 
   std::vector<LatLon> points_;
   std::vector<double> cum_, gaps_;
   std::vector<RoadRun> runs_;
+  bool shifted_ = false;
   std::vector<LaneDeck> decks_;
 };
 

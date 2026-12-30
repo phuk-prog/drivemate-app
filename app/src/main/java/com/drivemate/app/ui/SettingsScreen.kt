@@ -382,7 +382,7 @@ fun SettingsScreen(
                         TextButton(onClick = onTrySound) { Text("Hear it", color = c.route) }
                     }
                     Section("Warnings to leave out", Glyph.Alert, Brand.Coral) {
-                        for (a in com.drivemate.app.data.Alert.entries) Toggle(a.label, a !in v.quiet) { on -> onChange { it.copy(quiet = if (on) it.quiet - a else it.quiet + a) } }
+                        for (a in com.drivemate.app.data.Alert.entries.filter { it != com.drivemate.app.data.Alert.MapsDiffer }) Toggle(a.label, a !in v.quiet) { on -> onChange { it.copy(quiet = if (on) it.quiet - a else it.quiet + a) } }
                         Text("What is off is neither said nor shown. Closed roads always are.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("Too fast", Glyph.Screen, Brand.Coral) {

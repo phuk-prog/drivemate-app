@@ -199,6 +199,7 @@ void preferLane(LaneHint& h, int side, int lanes) {
 }
 
 std::string laneAdvice(const LaneHint& h) {
+  if (h.usual) return "";
   const std::vector<bool>& use = h.best.empty() ? h.use : h.best;
   const int n = static_cast<int>(use.size());
   if (n < 2 || h.arrows.size() != use.size()) return "";
