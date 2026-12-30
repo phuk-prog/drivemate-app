@@ -169,10 +169,12 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
 
   // Off the piece of route it was matched to, but plainly on another close by: a roundabout or a loop,
   // where the match had run ahead. That is not leaving the route.
-  if (started_ && last_.onRoute && c.offsetM > cfg_.turnOffMinM * 0.7 && est.speedMps >= 1.5) {
+  // Nor is a car driving back along the route that is squarely on an earlier leg of it, on the same road the other way.
+  const bool otherLeg = backCount_ >= 1 && c.headingDiff > 120.0;
+  if (started_ && last_.onRoute && (c.offsetM > cfg_.turnOffMinM * 0.7 || otherLeg) && est.speedMps >= 1.5) {
     Candidate n;
     n.offsetM = 1e9;
-    const size_t end = route_.segmentAt(std::min(route_.lengthM(), last_.alongM + 300.0));
+    const size_t end = route_.segmentAt(std::min(route_.lengthM(), last_.alongM + (otherLeg ? 40.0 : 300.0)));
     for (size_t i = route_.segmentAt(std::max(0.0, last_.alongM - 200.0)); i <= end; ++i) {
       if (bearingDiffDeg(est.headingDeg, route_.segmentBearing(i)) >= 75.0) continue;
       const SegmentProjection p = projectOntoSegment(est.pos, route_.points()[i], route_.points()[i + 1]);
@@ -194,9 +196,11 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
   // Off-route decision. Three ways to leave: turning off (far enough and
   // heading the wrong way), drifting off (clearly too far, whatever the
   // heading), or steadily alongside (a slip road next to the route).
-  const bool headingKnown = est.speedMps >= cfg_.headingMinSpeed;
+  // A receiver that gives no direction leaves it to be worked out from its places: at a crawl those only wander.
+  const bool worked = std::isnan(est.courseDeg);
+  const bool headingKnown = est.speedMps >= (worked ? std::max(5.0, cfg_.headingMinSpeed) : cfg_.headingMinSpeed);
   // A poor receiver puts the car past a corner it has not reached, or short of one it has turned: look longer.
-  const bool poor = est.accuracyM > cfg_.poorAccuracyM;
+  const bool poor = est.accuracyM > cfg_.poorAccuracyM || worked;
   const bool turnedOff = headingKnown &&
                          c.offsetM > std::max(cfg_.turnOffMinM, cfg_.turnOffAccFactor * est.accuracyM) &&
                          c.headingDiff > cfg_.turnOffHeadingDeg;
@@ -208,8 +212,8 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
     backCount_ = back ? backCount_ + 1 : 0;
   }
   const bool goingBack = backCount_ >= cfg_.backFixes * (poor ? 2 : 1) && backFromM_ - c.alongM > 15.0;
-  const bool driftedOff = c.offsetM > std::max(cfg_.driftOffMinM, cfg_.driftOffAccFactor * est.accuracyM);
-  const bool steadyOff = c.offsetM > std::max(cfg_.steadyOffMinM, cfg_.steadyOffAccFactor * est.accuracyM);
+  const bool driftedOff = c.offsetM > (worked ? 1.5 : 1.0) * std::max(cfg_.driftOffMinM, cfg_.driftOffAccFactor * est.accuracyM);
+  const bool steadyOff = c.offsetM > (worked ? 1.5 : 1.0) * std::max(cfg_.steadyOffMinM, cfg_.steadyOffAccFactor * est.accuracyM);
   turnCount_ = turnedOff ? turnCount_ + 1 : 0;
   driftCount_ = driftedOff ? driftCount_ + 1 : 0;
   steadyCount_ = steadyOff ? steadyCount_ + 1 : 0;
@@ -219,6 +223,7 @@ RouteMatch RouteMatcher::update(const GpsEstimate& est) {
     m.onRoute = !(goingBack || turnCount_ >= cfg_.turnOffFixes * (poor ? 3 : 1) || driftCount_ >= cfg_.driftOffFixes ||
                   steadyCount_ >= cfg_.steadyOffFixes);
     m.leftRoute = !m.onRoute;
+    m.why = goingBack ? "back along it" : turnCount_ >= cfg_.turnOffFixes * (poor ? 3 : 1) ? "turned off" : driftCount_ >= cfg_.driftOffFixes ? "far off" : "beside it";
     m.goingBack = m.leftRoute && goingBack;
     m.sameWay = m.leftRoute && turnCount_ == 0 && backCount_ == 0 &&
                 bearingDiffDeg(est.headingDeg, route_.segmentBearing(c.seg)) < 25.0;

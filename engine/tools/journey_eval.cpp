@@ -566,13 +566,13 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
         const bool good = onRoute && leftAt < 0 && side < 15 && t - routeSince > 5;
         if (good) {
           ++sc.falseRoutes;
-          say("t=" + std::to_string(int(t)) + " FALSE new route, car on its route at " + std::to_string(int(along)) + " m " + was_);
+          say("t=" + std::to_string(int(t)) + " FALSE new route, car on its route at " + std::to_string(int(along)) + " m " + was_ + " why: " + s.why);
         } else if (leftAt >= 0) {
           if (t - leftAt < 5) ++sc.mistakes;
           ++sc.found;
           // A driver who ignores the new routes gets fewer of them: that is meant.
           if (t >= ignoreUntil || newRoutes.size() < 3) sc.lag.push_back(goneFor);
-          say("t=" + std::to_string(int(t)) + " new route after " + std::to_string(int(t - leftAt)) + " s");
+          say("t=" + std::to_string(int(t)) + " new route after " + std::to_string(int(t - leftAt)) + " s, why: " + s.why);
           leftAt = -1;
         }
         onRoute = false;

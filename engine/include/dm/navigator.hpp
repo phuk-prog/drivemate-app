@@ -81,6 +81,7 @@ struct NavState {
   bool rerouted = false;       // true on the update that switched to a new route
   bool arrived = false;
   bool wrongWay = false;       // along a one-way road against its traffic, as far as can be told
+  const char* why = "";        // with a new route: what showed that the car had left the old one (for the log and the tests)
   bool turnRound = false;      // the route goes the other way: no way on (a dead end), or going on costs minutes
   std::vector<std::string> say;  // speak these now, in order
 };
@@ -98,7 +99,8 @@ struct NavigatorConfig {
   double parkedS = 45.0;        // standing this long near the end...
   double parkedAtLightsS = 120.0;  // ...with traffic lights just ahead it may only be waiting
   double parkedWithinM = 130.0; // ...is having parked there
-  double besideM = 45.0;        // this far to one side with no other road there is the GPS, not the car
+  double farM = 45.0;           // from here on it matters whether it is still getting further
+  double besideM = 75.0;        // this far to one side with no other road there is the GPS, not the car
   double minPromptGapS = 3.0;   // between an early prompt and the one before it
   double turnRoundSavesS = 180.0;  // after a wrong turn, turning round must save this much to be suggested
   double speechLeadS = 0.0;     // the car plays the voice this much late: everything is said this much sooner
@@ -252,6 +254,11 @@ class Navigator {
   double wentPastAtM_ = -1e9;  // the last exit that was said to be the wrong one
   bool active_ = false;
   bool arrived_ = false;
+  const char* why_ = "";
+  double steeredVar_ = 0.0;  // how far steeredM_ can be out, squared
+  double offsetSlow_ = 0.0;  // how far off it was some seconds ago
+  int farS_ = 0;
+  double offsetWas_ = -1.0, jumpedT_ = -1e9;  // how far off it was one place ago, and when that last rose by more than a car can go
   double lastBlindT_ = -1e9;  // when it last went by guessing, after a while of that
   bool departSaid_ = false;
   int reroutes_ = 0;

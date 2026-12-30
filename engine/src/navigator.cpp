@@ -250,7 +250,8 @@ void Navigator::use(Route r) {
   delays_.reset();
   ahead_.clear();
   lastAlongM_ = 0;
-  steeredM_ = steeredT_ = 0.0;
+  steeredM_ = steeredT_ = steeredVar_ = 0.0;
+  offsetWas_ = -1.0;
   drivenM_ = 1e9;  // it may start off it
   beside_ = nowhere_ = other_ = 0;
   otherwise_ = false;
@@ -476,18 +477,30 @@ NavState Navigator::step(const GpsEstimate& raw) {
   if (!est.coasting && (biasE_ != 0.0 || biasN_ != 0.0))
     est.pos = destination(destination(est.pos, 90.0, -biasE_), 0.0, -biasN_);
   RouteMatch m = matcher_->update(est);
+  if (m.leftRoute) why_ = m.why;
+  else if (m.onRoute) why_ = "";
   // To one side of the route but still going its way: tall buildings and trees do that to GPS. The car has
   // only left if there is another road there for it to be on.
   // A car that has moved over has steered there; a drifting GPS moves over with the car still pointing
   // straight along the road. (The heading comes from Doppler, which walls hardly disturb.)
   if (m.coasting || !m.onRoute) {
-    if (!m.leftRoute) steeredM_ = 0.0;
+    if (!m.leftRoute) steeredM_ = steeredVar_ = 0.0;
     if (m.coasting) beside_ = 45, drivenM_ = 1e9;  // what it did without GPS is not known
   } else if (est.speedMps >= 2.0 && steeredT_ > 0.0) {
     const double dt = std::clamp(est.t - steeredT_, 0.0, 3.0);
     const double course = std::isnan(est.courseDeg) ? est.headingDeg : est.courseDeg;
-    const double d = std::remainder(course - line_->bearingAt(m.alongM), 360.0);
-    if (std::fabs(d) < 100.0) steeredM_ = steeredM_ * std::exp(-dt / 25.0) + est.speedMps * dt * std::sin(d * 3.14159265358979 / 180.0);
+    // Against the way the road goes about here: in a bend, a few metres early or late is no steering.
+    double d = std::remainder(course - line_->bearingAt(m.alongM), 360.0);
+    for (const double x : {-20.0, -10.0, 10.0, 20.0}) {
+      const double o = std::remainder(course - line_->bearingAt(std::clamp(m.alongM + x, 0.0, line_->lengthM())), 360.0);
+      if (d * o <= 0.0 && std::fabs(d - o) < 60.0) d = 0.0;
+      else if (std::fabs(o) < std::fabs(d)) d = o;
+    }
+    if (std::fabs(d) < 100.0) {
+      const double keep = std::exp(-dt / 25.0), doubt = est.speedMps * dt * 0.045;  // a receiver's direction is good to 2 or 3 degrees
+      steeredM_ = steeredM_ * keep + est.speedMps * dt * std::sin(d * 3.14159265358979 / 180.0);
+      steeredVar_ = steeredVar_ * keep * keep + doubt * doubt;
+    }
   }
   if (m.onRoute && !m.coasting && est.speedMps >= 2.0 && steeredT_ > 0.0 && m.headingDiffDeg < 25.0) {
     const double dt = std::clamp(est.t - steeredT_, 0.0, 3.0);
@@ -517,16 +530,25 @@ NavState Navigator::step(const GpsEstimate& raw) {
     const bool there = beside >= 14.0 && core_.nearestRoad(raw.pos, raw.headingDeg, 25.0, &q) && q.distanceM <= 6.0 &&
                        q.distanceM + 8.0 <= beside && !routeUsesWayNear(q.way, m.alongM);
     other_ = there ? other_ + 1 : std::max(0, other_ - 2);
-    if (other_ >= 25) {
+    if (other_ >= 60) {
       other_ = 0;
       m.onRoute = false;
       m.leftRoute = true;
       m.sameWay = false;
       otherwise_ = true;
+      why_ = "on another road for long";
     }
   } else if (est.speedMps >= 3.0) {
     other_ = 0;
   }
+  // Nor does it get far off in one go. (After a time without GPS nobody knows what it did.)
+  if (m.coasting) jumpedT_ = -1e9;
+  else if (offsetWas_ >= 0.0 && m.offsetM - offsetWas_ > est.speedMps * std::clamp(est.t - drivenT_, 0.0, 3.0) + 25.0) jumpedT_ = est.t;
+  offsetWas_ = m.coasting ? -1.0 : m.offsetM;
+  offsetSlow_ += (m.offsetM < offsetSlow_ ? 1.0 : 0.2) * (m.offsetM - offsetSlow_);
+  // Far out a GPS slides there and stays there; a car on another road gets further and further away.
+  farS_ = !m.coasting && est.speedMps >= 3.0 && m.offsetM >= cfg_.farM && m.offsetM - offsetSlow_ > 4.0 ? farS_ + 1 : 0;
+  const bool leaving = farS_ >= 8;
   // Nor can a car be further from the route than it has driven since it was on it.
   if (m.offsetM < 10.0) drivenM_ = 0.0;
   drivenM_ += est.speedMps * std::clamp(est.t - drivenT_, 0.0, 3.0);
@@ -537,14 +559,14 @@ NavState Navigator::step(const GpsEstimate& raw) {
   // more likely the GPS (a corner cut by an error of 30 m looks just like a turn): look for a few fixes more.
   if (otherwise_) {
     otherwise_ = false;  // settled above
-  } else if (m.leftRoute && !m.goingBack && m.offsetM < (est.accuracyM <= 10.0 && m.headingDiffDeg > 60.0 ? 45.0 : 70.0)) {
+  } else if (m.leftRoute && !m.goingBack && !leaving && m.offsetM < (est.accuracyM <= 10.0 && m.headingDiffDeg > 60.0 ? 45.0 : 70.0)) {
     RoutingCore::NearRoad q;
     // Hardly moving: wait until it goes somewhere.
     const bool still = est.speedMps < 2.0;
     // It plainly steered there: no need to look for the road. Unless the route itself goes that way a little
     // before or after: then it may be taking the route's own corner, with the GPS ahead or behind.
     bool corner = false;
-    for (double x = -80.0; x <= 80.0 && !corner; x += 10.0)
+    for (double x = -80.0; x <= 130.0 && !corner; x += 10.0)
       corner = bearingDiffDeg(est.headingDeg, line_->bearingAt(std::clamp(m.alongM + x, 0.0, line_->lengthM()))) < 25.0;
     const bool turned = !corner && std::fabs(steeredM_) >= 0.7 * m.offsetM && m.headingDiffDeg > 35.0;
     const bool fits = !still && (turned || (core_.nearestRoad(raw.pos, raw.headingDeg, 35.0, &q) && q.distanceM < std::max(10.0, est.accuracyM) &&
@@ -564,13 +586,19 @@ NavState Navigator::step(const GpsEstimate& raw) {
   // Once the GPS has been put right by a good deal, a little apparent steering is no proof (bends met early or late).
   const bool slid = std::hypot(biasE_, biasN_) >= 12.0;
   // Nor is it one where the receiver gives no direction of its own: what is worked out from its places turns whenever they wander.
-  const bool steered = (!slid && !std::isnan(raw.courseDeg) && std::fabs(steeredM_) >= 0.35 * m.offsetM) || beside_ >= (std::isnan(raw.courseDeg) ? 20 : 45);
+  // To the side that it is on: to the right is more than 0.
+  const double aside = m.offsetM * std::sin((bearingDeg(m.snapped, est.pos) - line_->bearingAt(m.alongM)) * 3.14159265358979 / 180.0);
+  const bool plainly = !slid && !std::isnan(raw.courseDeg) && std::fabs(steeredM_) >= 0.35 * m.offsetM && steeredM_ * aside > 0.0 &&
+                       std::fabs(steeredM_) >= 2.0 * std::sqrt(steeredVar_);  // more than the wobble of the direction adds up to at this speed
+  const bool steered = plainly || beside_ >= (std::isnan(raw.courseDeg) ? 20 : 45);
   if (m.leftRoute && m.sameWay && m.offsetM < cfg_.besideM) {
     RoutingCore::NearRoad q;
     const bool other = steered && core_.nearestRoad(est.pos, est.headingDeg, 30.0, &q) &&
                        q.distanceM < std::max(8.0, est.accuracyM) && q.distanceM + 8.0 <= m.offsetM && !routeUsesWayNear(q.way, m.alongM);
-    if (!other) m = matcher_->stay();
+    if (!other && !leaving) m = matcher_->stay();
   }
+  // Far to one side all at once, further than it can have driven, and still going the route's way: no car does that, a GPS does. Not for ever.
+  if (m.leftRoute && m.sameWay && m.offsetM >= cfg_.besideM && est.t - jumpedT_ <= 30.0) m = matcher_->stay();
   // With the road network: a few metres off the route but right on another road
   // going the same way (a slip road running alongside) means the car is on that road.
   if (m.onRoute && !m.coasting && est.speedMps >= 5.0 && m.offsetM >= std::max(14.0, 2.0 * est.accuracyM)) {
@@ -583,10 +611,12 @@ NavState Navigator::step(const GpsEstimate& raw) {
     otherRoad_ = 0;
     if (m.offsetM < 10.0) beside_ = 0;
   }
-  if (otherRoad_ >= 4) {
+  // Known to have steered there, a few fixes do. After a time without GPS only its places speak, and those are off for many seconds on end.
+  if (otherRoad_ >= (plainly ? 4 : 12)) {
     otherRoad_ = 0;
     m.onRoute = false;
     m.leftRoute = true;
+    why_ = "on another road";
   }
   // All the roads around weighed against each other (road_tracker.hpp).
   const RoadTracker::Verdict which = tracker_.update(raw, m.alongM);
@@ -605,6 +635,7 @@ NavState Navigator::step(const GpsEstimate& raw) {
   if (which.left && wentThere && !blunt && m.onRoute && !m.coasting && joined_) {
     m.onRoute = false;
     m.leftRoute = true;
+    why_ = "another road fits";
   }
   // Joined: on the route and going its way for a few fixes in a row.
   const bool goingItsWay = m.onRoute && !m.coasting && m.offsetM < 15.0 && (est.speedMps < 3.0 || m.headingDiffDeg < 45.0);
@@ -649,6 +680,7 @@ NavState Navigator::step(const GpsEstimate& raw) {
         if (turnRound_) turnAskedT_ = est.t;
         ++reroutes_;
         s.rerouted = true;
+        s.why = m.leftRoute && *why_ ? why_ : "not on it yet";
         s.offRoute = false;
         m = matcher_->update(est);
         // The next prompt may come at once, but not on top of the last one.
