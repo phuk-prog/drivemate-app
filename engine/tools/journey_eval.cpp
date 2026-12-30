@@ -237,7 +237,7 @@ void drive(const World& w, const std::string& id, dm::LatLon from, dm::LatLon to
       if (left < 1200) continue;
       const double b = std::min(path.length() - 500, a + 8000);
       if (has(Fault::TurnBack) ? turnBack(w, path, a, b, rng, &other, &leaveM)
-          : has(Fault::Fork)   ? detour(w, route, path.at, std::min(a, len * 0.15), path.length() - 400, rng, &other, &leaveM, 8, 40)
+          : has(Fault::Fork)   ? detour(w, route, path.at, mistake <= 1 ? std::min(a, len * 0.15) : a, path.length() - 400, rng, &other, &leaveM, 8, 40)
                                : detour(w, route, path.at, a, b, rng, &other, &leaveM)) return;
       leaveM = 1e12;
     }

@@ -252,6 +252,7 @@ class Navigator {
   double wentPastAtM_ = -1e9;  // the last exit that was said to be the wrong one
   bool active_ = false;
   bool arrived_ = false;
+  double lastBlindT_ = -1e9;  // when it last went by guessing, after a while of that
   bool departSaid_ = false;
   int reroutes_ = 0;
   int routeNo_ = 0;  // routes used so far on this drive, stops and all

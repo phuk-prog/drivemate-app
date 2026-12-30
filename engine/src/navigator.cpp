@@ -874,7 +874,10 @@ NavState Navigator::step(const GpsEstimate& raw) {
                         (s.remainingM < 60.0 || stoppedFor >= 3.0));
   // Without GPS the guess is out by a share of the way since: the driver slows for the end, or for a light.
   const bool sure = !m.coasting || (matcher_->blindS() <= cfg_.blindSureS && matcher_->blindS() * est.speedMps <= cfg_.blindArriveM);
-  const bool arriveNow = !arrived_ && sure && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace);
+  // The first places after a long time without GPS are still half a guess.
+  if (m.coasting && matcher_->blindS() > 10.0) lastBlindT_ = est.t;
+  const bool regained = m.coasting || est.t - lastBlindT_ >= 4.0;
+  const bool arriveNow = !arrived_ && sure && regained && ((atEnd && (finalApproach || s.remainingM <= 5.0)) || atPlace);
   // Still moving and a prompt was just said (e.g. "Bear right, then your destination is ahead"): hold the
   // arrival for the prompt gap, so the two are not spoken on top of each other. A stopped car, or a
   // drive that ends, is announced at once, so the arrival is never lost. (Arrival is still said.)
