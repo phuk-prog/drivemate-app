@@ -33,6 +33,9 @@ enum class Fallback(val label: String) { Automatic("Let Android choose"), PhoneS
 /** What is said first when several lines wait. */
 enum class Priority { Urgent, Direction, Notice }
 
+/** A short sound just before the words. */
+enum class Sound { None, /** Two soft notes, going up: this is the turn. */ Turn, /** Two firm notes, the same: look out. */ Danger }
+
 /** What directions do during a phone call. The screen always shows them. */
 enum class InCalls { Silent, Vibrate, Speak }
 
@@ -61,7 +64,7 @@ class Voice(
     /** Android Auto is connected: Android then sends directions to the car by itself. */
     private val projecting: () -> Boolean = { false },
 ) : TextToSpeech.OnInitListener {
-    private class Line(val id: String, val text: String, val atMs: Long, val then: (() -> Unit)?, val priority: Priority, /** Asked again just before it is said. */ val holds: () -> Boolean)
+    private class Line(val id: String, val text: String, val atMs: Long, val then: (() -> Unit)?, val priority: Priority, /** Asked again just before it is said. */ val holds: () -> Boolean, val sound: Sound)
 
     /** What became of a line. [Started]: the phone began to play it, which is as near to "heard" as a phone can tell. */
     enum class Fate { Started, Finished, CutOff, TooLate, NoSound }
@@ -94,6 +97,8 @@ class Voice(
 
     /** Whether very sharp bends are said. */
     @Volatile var sayBends = true
+    /** A sound before the last call for a turn, and before a danger. */
+    @Volatile var sounds = true
     /** Speed cameras ahead, on the screen and aloud. */
     @Volatile var cameras = true
     /** Only what has to be heard. */
@@ -111,6 +116,11 @@ class Voice(
 
     /** How late the first word is heard, in seconds: directions are given that much sooner. */
     val leadS: Double get() = carSound(_car.value).lead / 1000.0
+
+    /** How long the sound before a turn's last call takes, in seconds: it is said that much sooner. */
+    val soundS: Double get() = if (sounds) Tones.SECONDS else 0.0
+
+    private val tones = Tones(app.cacheDir)
 
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = findCar()
@@ -202,6 +212,7 @@ class Voice(
         main.post {
             if (closed) return@post
             useSpeaker()
+            for (s in listOf(Sound.Turn, Sound.Danger)) tones.file(s)?.let { runCatching { tts.addEarcon(s.name, it) } }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     main.post { current?.let { if (it.id == utteranceId && made == null) fate?.invoke(it.text, Fate.Started) } }
@@ -230,10 +241,10 @@ class Voice(
      * true, asked when its turn comes: a direction for a corner already passed, or for the route before, is never said. [then]: once it
      * has been said.
      */
-    fun say(text: String, always: Boolean = false, priority: Priority = Priority.Notice, holds: () -> Boolean = { true }, then: (() -> Unit)? = null) = onMain {
+    fun say(text: String, always: Boolean = false, priority: Priority = Priority.Notice, holds: () -> Boolean = { true }, sound: Sound = Sound.None, then: (() -> Unit)? = null) = onMain {
         if ((muted && !always) || closed || text.isBlank()) return@onMain
         if (!always) lastSaid = text
-        queue.addLast(Line("dm${count++}", text, SystemClock.elapsedRealtime(), then, priority, holds))
+        queue.addLast(Line("dm${count++}", text, SystemClock.elapsedRealtime(), then, priority, holds, if (sounds) sound else Sound.None))
         asked?.invoke(text)
         next()
     }
@@ -288,6 +299,8 @@ class Voice(
         if (way.device == null) {
             tts.setAudioAttributes(GUIDANCE)
             if (lead > 0) tts.playSilentUtterance(lead.toLong(), TextToSpeech.QUEUE_ADD, "lead")
+            // (When the voice cannot play it the words come all the same.)
+            if (line.sound != Sound.None) tts.playEarcon(line.sound.name, TextToSpeech.QUEUE_ADD, android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }, "sound")
             if (tts.speak(line.text, TextToSpeech.QUEUE_ADD, android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }, line.id) != TextToSpeech.SUCCESS) finished(line.id)
         } else {
             val f = File(app.cacheDir, "voice.wav")
@@ -307,13 +320,25 @@ class Voice(
         val to = way.device
         val p = MediaPlayer()
         player = p
-        val ok = runCatching {
+        fun ready(file: File) {
             p.setAudioAttributes(if (way.output == Output.BluetoothCall) CALL else GUIDANCE)
-            p.setDataSource(f.path)
+            p.setDataSource(file.path)
             p.prepare()
             p.setVolume(volume, volume)
             if (to != null) p.setPreferredDevice(to)
-            p.setOnCompletionListener { finished(line.id) }
+        }
+        // The sound first, then the words, with the same player: so both come out of the same speaker.
+        val first = tones.file(line.sound)
+        var words = first == null
+        val ok = runCatching {
+            ready(first ?: f)
+            p.setOnCompletionListener {
+                if (words) finished(line.id)
+                else {
+                    words = true
+                    runCatching { p.reset(); ready(f); p.start() }.onFailure { finished(line.id) }
+                }
+            }
             p.setOnErrorListener { _, _, _ -> finished(line.id); true }
         }.isSuccess
         if (!ok) return finished(id)

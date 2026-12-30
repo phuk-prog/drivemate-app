@@ -220,14 +220,19 @@ class DriveController(
         val mine = routeNo
         val until = cue?.untilM?.takeIf { cue.step >= 0 && it >= 0 }
         voice.say(line, priority = if (until != null) Priority.Direction else com.drivemate.app.data.Danger.of(cue?.alert)?.said ?: Priority.Notice,
-            holds = { routeNo == mine && (until == null || along <= until) })
+            holds = { routeNo == mine && (until == null || along <= until) },
+            sound = when {
+                cue?.last == true -> com.drivemate.app.voice.Sound.Turn
+                cue?.alert == Navigation.Cue.Alert.WrongWay || cue?.alert == Navigation.Cue.Alert.Closed || cue?.alert == Navigation.Cue.Alert.Camera -> com.drivemate.app.voice.Sound.Danger
+                else -> com.drivemate.app.voice.Sound.None
+            })
     }
 
     private val spotVoice = com.drivemate.app.data.SpotVoice()
 
     /** What the map says to look out for: each said once, and not on top of a direction. */
     private fun spots(s: Navigation.State, speedMps: Double) {
-        if (!s.onRoute || s.offRoute || s.say.isNotEmpty() || s.stepIndex >= 0 && s.toStepM < 150.0) return
+        if (!s.onRoute || s.offRoute || s.say.isNotEmpty() || s.stepIndex >= 0 && s.toStepM < (speedMps * 11).coerceIn(100.0, 350.0)) return // (the turn's own call is due then)
         spotVoice.next(s.spots, speedMps, voice.quiet)?.let { voice.say(it.say.orEmpty(), priority = com.drivemate.app.data.Danger.of(it).said) }
     }
 
@@ -400,7 +405,7 @@ class DriveController(
         val now = com.drivemate.app.engine.TripConditions.now(pace)
         navigation.setConditions(if (trafficAt == 0L) now else com.drivemate.app.engine.TripConditions.quiet(pace))
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
-        navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras, voice.brief && !voice.alertsOnly)
+        navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras, voice.brief && !voice.alertsOnly, voice.soundS)
         navigation.setAutoReroute(voice.autoReroute)
         val s = navigation.update(e)
         if (closed) return // ended meanwhile: nothing more is said

@@ -351,6 +351,10 @@ fun SettingsScreen(
                             else -> "Nothing is said and nothing chimes, warnings too. All of it stays on the screen."
                         }, color = c.textMuted, fontSize = 15.sp)
                     }
+                    Section("Sound before a turn", untitled = true) {
+                        Toggle("Sound before a turn", v.turnSound) { on -> onChange { it.copy(turnSound = on) } }
+                        Text("Two soft notes just before the last call for a turn. Two firm ones before a camera, a closed road or the wrong way.", color = c.textMuted, fontSize = 15.sp)
+                    }
                     Section("How loud", Glyph.Sound, Brand.EmeraldDeep) {
                         Choice(listOf(100 to "Full", 70 to "Softer", 40 to "Softest"), v.voiceVolume) { x -> onChange { it.copy(voiceVolume = x) } }
                         Text("Full is as loud as the phone or the car is turned up.", color = c.textMuted, fontSize = 15.sp)

@@ -29,7 +29,7 @@ double wayOn(const Route& r, size_t i) {
 }
 
 void openingsBefore(const RoutingCore& core, const TagSource& tags, const Route& route, const Guidance& g, Step& s, double fromM) {
-  const bool left = s.type == Maneuver::Left;
+  const bool left = s.type == Maneuver::Left || s.type == Maneuver::SharpLeft || s.type == Maneuver::SlightLeft;
   const auto turn = static_cast<size_t>(s.point);
   size_t first = turn;
   while (first > 1 && g.pointAtM[first - 1] > fromM) --first;
@@ -97,8 +97,8 @@ void countTurns(const RoutingCore& core, const TagSource& tags, const Route& rou
     const double from = done;
     done = std::max(s.atM, s.leaveAtM);
     if (s.point < 1 || static_cast<size_t>(s.point) >= g.pieces.size()) continue;
-    if (s.type == Maneuver::Left || s.type == Maneuver::Right) {
-      if (std::fabs(s.turnDeg) >= 50.0) openingsBefore(core, tags, route, g, s, std::max(from, s.atM - kBackM));
+    if (s.type == Maneuver::Left || s.type == Maneuver::Right || s.type == Maneuver::SharpLeft || s.type == Maneuver::SharpRight || s.type == Maneuver::SlightLeft || s.type == Maneuver::SlightRight) {
+      if (std::fabs(s.turnDeg) >= 25.0) openingsBefore(core, tags, route, g, s, std::max(from, s.atM - kBackM));
     } else if (s.type == Maneuver::ExitLeft) {
       for (int i = s.point - 1; i > 0; --i) {
         const double at = g.pointAtM[static_cast<size_t>(i)];

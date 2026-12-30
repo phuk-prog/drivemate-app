@@ -132,6 +132,8 @@ class Settings(context: Context) {
         val sunTheme: Boolean = true,
         /** Hairpins said aloud; on the screen they always are. */
         val sayBends: Boolean = true,
+        /** Two soft notes before the last call for a turn, two firm ones before a danger. */
+        val turnSound: Boolean = true,
         /** "After the petrol station, turn left". What a place is, never its name. */
         val landmarks: Boolean = true,
         /** The driving screen shows less the nearer the turn is, and the turn larger. */
@@ -227,7 +229,7 @@ class Settings(context: Context) {
             home = place("home"), work = place("work"), recents = recents,
             driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
             cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
-            blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), cameraWarnings = prefs.getBoolean("cameraWarnings", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
+            blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), turnSound = prefs.getBoolean("turnSound", true), cameraWarnings = prefs.getBoolean("cameraWarnings", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
             weather = prefs.getBoolean("weather", false),
             londonNews = prefs.getBoolean("londonNews", false), reportsServer = prefs.getString("reportsServer", "").orEmpty(), shareReports = prefs.getBoolean("shareReports", false),
             vehicle = prefs.getString("vehicle", null)?.let { runCatching { Vehicle.fromJson(JSONObject(it)) }.getOrNull() } ?: Vehicle(),
@@ -335,7 +337,7 @@ class Settings(context: Context) {
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
             .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).put("right", s.phoneOnRight).put("fallback", s.fallback.name).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
             .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
-            .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("cameraWarnings", v.cameraWarnings).putBoolean("hudMirrored", v.hudMirrored)
+            .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("turnSound", v.turnSound).putBoolean("cameraWarnings", v.cameraWarnings).putBoolean("hudMirrored", v.hudMirrored)
             .putBoolean("weather", v.weather)
             .putBoolean("londonNews", v.londonNews).putString("reportsServer", v.reportsServer).putBoolean("shareReports", v.shareReports)
             .putString("vehicle", v.vehicle.toJson().toString())

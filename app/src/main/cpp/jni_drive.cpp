@@ -269,7 +269,8 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          double(static_cast<int>(s.incident.kind)), s.incidentInM, s.incident.delayS,
                          double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage),
                          double(s.bendKind), s.bendRight ? 1.0 : 0.0, s.bendInM, double(s.stopsLeft), s.toStopM, s.toStopS,
-                         s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0, s.wrongWay ? 1.0 : 0.0};
+                         s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0, s.wrongWay ? 1.0 : 0.0,
+                         double(s.roadsBefore), s.roadsBeforeSure ? 1.0 : 0.0};
   return withSpots(env, v, s.spots);
 }
 
@@ -392,7 +393,8 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeClearStop(
   holder(navH)->nav.clearStop();
 }
 
-JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends, jboolean cameras, jboolean brief) {
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends, jboolean cameras, jboolean brief, jdouble soundS) {
+  holder(navH)->nav.setTurnSound(soundS);
   holder(navH)->nav.setBrief(brief == JNI_TRUE);
   holder(navH)->nav.setSpeech(leadS, sayBends);
   holder(navH)->nav.setCameraWarnings(cameras);
@@ -402,12 +404,12 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetAutoRer
   holder(navH)->nav.setAutoReroute(on == JNI_TRUE);
 }
 
-// What each line to say from the last update is about: route, step (-1 none) and how far along the route it holds, three numbers each.
+// What each line to say from the last update is about: route, step (-1 none) and how far along the route it holds, which warning, and whether it is the last call for a turn: five numbers each.
 JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeCues(JNIEnv* env, jobject, jlong h) {
   std::vector<double> v;
   for (const std::string& line : holder(h)->last.say) {
     const dm::Navigator::Cue c = holder(h)->nav.cueOf(line);
-    v.insert(v.end(), {static_cast<double>(c.route), static_cast<double>(c.step), c.untilM, static_cast<double>(static_cast<int>(c.kind))});
+    v.insert(v.end(), {static_cast<double>(c.route), static_cast<double>(c.step), c.untilM, static_cast<double>(static_cast<int>(c.kind)), c.last ? 1.0 : 0.0});
   }
   jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
   env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());

@@ -31,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -83,10 +86,13 @@ internal fun GuidancePanel(
             val gantry = !ui.gpsLost && hasGantry(s, step)
             // Only on a tall screen, and kept until the turn is made: a picture that changes on the way in is no help.
             val tall = androidx.compose.ui.platform.LocalConfiguration.current.run { screenHeightDp >= 720 && screenWidthDp < screenHeightDp }
-            val picture = if (tall && !ui.gpsLost && !ui.unsure && s.onRoute && s.toStepM in 0.0..500.0) junctionLook(step) else null
+            // From about 18 seconds away; once up it stays, also when the car slows down.
+            val seen = remember(s.stepIndex) { booleanArrayOf(false) }
+            if (s.toStepM <= (ui.speedMph * 0.447 * 18).coerceIn(150.0, 500.0)) seen[0] = true
+            val picture = if (tall && !ui.gpsLost && !ui.unsure && s.onRoute && seen[0] && s.toStepM in 0.0..500.0) junctionLook(step) else null
             if (gantry || picture != null) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (gantry) Gantry(s, step)
-                if (picture != null) JunctionLookBox(picture, step, motorway = s.roadRefStyle == Navigation.RefStyle.Motorway)
+                if (picture != null) JunctionLookBox(picture, step)
             }
         }
         if (!ui.gpsLost && s.onRoute && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
@@ -273,15 +279,28 @@ internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigati
     val road = step.road.takeUnless { it == step.ref || it == "Junction ${step.junction}" }.orEmpty()
     val junction = if (step.junction.isBlank()) "" else " at J${step.junction}"
     val action = when {
-        cruise -> "Continue on ${s.roadRef}"
+        cruise -> "Continue on ${s.roadRef}" + (if (step.junction.isBlank()) "" else " to J${step.junction}")
         arrive -> when {
             step.text.endsWith("on the left") -> "Arrive, on your left"
             step.text.endsWith("on the right") -> "Arrive, on your right"
             else -> "Arrive"
         }
-        exit -> (if (s.roadRef.isBlank()) "Take exit" else "Leave ${s.roadRef}") + junction
+        exit -> (if (s.roadRef.isBlank()) "Take exit" else "Leave ${s.roadRef}") + junction + (if (type == Navigation.Maneuver.ExitRight) " on the right" else "")
         keep -> (if (type == Navigation.Maneuver.KeepLeft) "Keep left" else "Keep right") + junction
-        ring && step.roundaboutExit > 0 -> "" // the number is in the ring
+        // The number is in the ring. Right round and back is told in words: its way in and its way out are drawn on top of each other.
+        ring && step.roundaboutExit > 0 -> if (kotlin.math.abs(step.ringExitDeg - 180.0) < 20.0) "Go all the way round" else ""
+        type == Navigation.Maneuver.MiniRoundabout -> "Mini-roundabout, " + when {
+            kotlin.math.abs(step.turnDeg) <= 35 -> "ahead"
+            kotlin.math.abs(step.turnDeg) >= 150 -> "back"
+            step.turnDeg < 0 -> "left"
+            else -> "right"
+        }
+        type == Navigation.Maneuver.UTurn -> "Make a U-turn"
+        type == Navigation.Maneuver.Join -> "Join motorway"
+        type == Navigation.Maneuver.SharpLeft -> "Sharp left"
+        type == Navigation.Maneuver.SharpRight -> "Sharp right"
+        s.turnNumber > 0 && !ui.unsure && (type == Navigation.Maneuver.Left || type == Navigation.Maneuver.Right) ->
+            (if (s.turnNumber == 2) "2nd " else "3rd ") + (if (type == Navigation.Maneuver.Left) "left" else "right")
         ring -> when {
             step.text.startsWith("Enter") -> "Enter roundabout"
             step.text.startsWith("Leave") -> "Leave roundabout"
@@ -303,7 +322,7 @@ internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigati
             fork -> JunctionFork(step, look.ink)
             ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, look.ink, stage.icon + 14.dp)
             else -> ManeuverIcon(if (cruise) Navigation.Maneuver.Continue else type, if (cruise) 0.0 else step.turnDeg,
-                look.ink, stage.icon, step.text, step.ringArmsDeg, step.ringExitDeg)
+                look.ink, stage.icon, step.text, step.ringArmsDeg, step.ringExitDeg, before = if (cruise || ui.unsure) 0 else maxOf(0, s.turnNumber - 1))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             OneLine(countdownText(s.stepIndex, s.toStepM, arrive), look.ink, stage.figures.value.toInt(), stage.line.value.toInt(), FontWeight.Bold)
@@ -356,10 +375,11 @@ internal fun forkAngles(step: Navigation.Step): List<Pair<Double, Boolean>> {
     val mine = step.branches.first()
     val at = step.arrowDeg
     val out = mutableListOf(at to true)
+    val least = if (step.branches.size > 2) 38.0 else 54.0 // with only two there is room to set them well apart
     for (side in listOf(-1, 1)) {
         var last = at
         for (arm in step.branches.drop(1).filter { (it - mine) * side > 0 }.sortedBy { (it - mine) * side }) {
-            last = if (side > 0) maxOf(at + (arm - mine), last + 32.0) else minOf(at + (arm - mine), last - 32.0)
+            last = if (side > 0) maxOf(at + (arm - mine), last + least) else minOf(at + (arm - mine), last - least)
             out += last.coerceIn(-100.0, 100.0) to false
         }
     }
@@ -371,19 +391,6 @@ internal fun forkAngles(step: Navigation.Step): List<Pair<Double, Boolean>> {
 internal fun JunctionFork(step: Navigation.Step, color: Color) {
     val arms = forkAngles(step)
     Canvas(Modifier.size(72.dp).semantics { contentDescription = step.text }) {
-        val w = size.width
-        val fork = Offset(w / 2, w * 0.62f)
-        for ((deg, chosen) in arms.asReversed()) {
-            val angle = Math.toRadians(deg)
-            val v = Offset(kotlin.math.sin(angle).toFloat(), -kotlin.math.cos(angle).toFloat())
-            val tip = fork + v * (w * 0.5f)
-            if (!chosen) {
-                drawLine(Color(0xFF6F87A8), fork, fork + v * (w * 0.42f), w * 0.09f, StrokeCap.Round)
-            } else {
-                drawLine(color, Offset(fork.x, w * 0.95f), fork, w * 0.12f, StrokeCap.Round)
-                drawLine(color, fork, fork + v * (w * 0.32f), w * 0.12f, StrokeCap.Round)
-                arrowHead(tip, deg, color, w * 0.3f)
-            }
-        }
+        drawIntoCanvas { c -> TurnArt.fork(c.nativeCanvas, size.width, color.toArgb(), arms.first().first, arms.drop(1).map { it.first }) }
     }
 }
