@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
@@ -41,8 +42,8 @@ internal fun junctionLook(step: Navigation.Step): JunctionLook? {
 }
 
 @Composable
-internal fun JunctionLookBox(look: JunctionLook, step: Navigation.Step, motorway: Boolean) = when (look) {
-    JunctionLook.Lanes -> JunctionPicture(step.lanes!!, right = step.type == Navigation.Maneuver.ExitRight || step.type == Navigation.Maneuver.KeepRight, motorway = motorway)
+internal fun JunctionLookBox(look: JunctionLook, step: Navigation.Step) = when (look) {
+    JunctionLook.Lanes -> JunctionPicture(step.lanes!!, right = step.type == Navigation.Maneuver.ExitRight || step.type == Navigation.Maneuver.KeepRight)
     JunctionLook.Arms -> ArmsPicture(step)
     JunctionLook.Ring -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { RoundaboutIcon(step, DriveLook.of(LocalDmColors.current.map).ink, 150.dp) }
 }
@@ -51,121 +52,146 @@ internal fun JunctionLookBox(look: JunctionLook, step: Navigation.Step, motorway
 @Composable
 private fun ArmsPicture(step: Navigation.Step) {
     val arms = forkAngles(step)
-    Canvas(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(10.dp)).semantics { contentDescription = "Picture of the junction: ${arms.size} roads. ${step.text}" }) {
-        drawRect(Color(0xFFDDE7D3))
-        val wide = 20.dp.toPx()
-        val from = Offset(size.width / 2, size.height)
-        val fork = Offset(size.width / 2, size.height * 0.66f)
-        fun way(deg: Double) = Math.toRadians(deg).let { Offset(kotlin.math.sin(it).toFloat(), -kotlin.math.cos(it).toFloat()) }
-        for (pass in 0..1) { // all the kerbs first, so that none lies over a road
-            val ink = if (pass == 0) Color.White else TARMAC
-            val w = if (pass == 0) wide + 4.dp.toPx() else wide
-            drawLine(ink, from, fork, w, StrokeCap.Round)
-            for ((deg, _) in arms) drawLine(ink, fork, fork + way(deg) * (size.height * 1.4f), w, StrokeCap.Round)
+    Canvas(Modifier.fillMaxWidth().height(124.dp).clip(RoundedCornerShape(10.dp)).semantics { contentDescription = "Picture of the junction: ${arms.size} roads. ${step.text}" }) {
+        drawRect(GRASS)
+        val wide = 24.dp.toPx()
+        val h = size.height
+        // Up the road, round a curve and away: [far] long after the curve.
+        fun way(deg: Double, far: Float): Triple<Path, Offset, Double> {
+            var x = size.width / 2
+            var y = h * 0.74f
+            val p = Path().apply { moveTo(x, h + wide); lineTo(x, y) }
+            val n = 16
+            for (i in 1..n) {
+                val a = Math.toRadians(deg * (i - 0.5) / n)
+                x += (kotlin.math.sin(a) * h * 0.34 / n).toFloat(); y -= (kotlin.math.cos(a) * h * 0.34 / n).toFloat()
+                p.lineTo(x, y)
+            }
+            val a = Math.toRadians(deg)
+            x += (kotlin.math.sin(a) * far).toFloat(); y -= (kotlin.math.cos(a) * far).toFloat()
+            p.lineTo(x, y)
+            return Triple(p, Offset(x, y), deg)
         }
-        val mine = way(arms.first { it.second }.first)
-        val tip = fork + mine * (size.height * 0.40f)
-        val path = Path().apply { moveTo(from.x, from.y); lineTo(fork.x, fork.y); lineTo(tip.x, tip.y) }
-        drawPath(path, Color(0xFF22C55E), style = Stroke(9.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-        val s = 12.dp.toPx()
-        drawPath(Path().apply {
-            moveTo(tip.x + mine.x * s * 1.2f, tip.y + mine.y * s * 1.2f)
-            lineTo(tip.x - mine.y * s, tip.y + mine.x * s)
-            lineTo(tip.x + mine.y * s, tip.y - mine.x * s)
-            close()
-        }, Color(0xFF22C55E))
+        val roads = arms.map { way(it.first, h * 3) }
+        fun pen(w: Float) = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        for (r in roads) drawPath(r.first, Color.White, style = pen(wide + 5.dp.toPx())) // all the edges first, so that none lies over a road
+        for (r in roads) drawPath(r.first, TARMAC, style = pen(wide))
+        val mine = way(arms.first { it.second }.first, h * 0.1f)
+        routeArrow(mine.first, mine.second, mine.third, 9.dp.toPx())
     }
+}
+
+/** The way to take, over a picture of the road: blue with a white edge, as on the map. */
+private fun DrawScope.routeArrow(path: Path, end: Offset, deg: Double, wide: Float) {
+    val a = Math.toRadians(deg)
+    val d = Offset(kotlin.math.sin(a).toFloat(), -kotlin.math.cos(a).toFloat())
+    val n = Offset(-d.y, d.x)
+    val head = Path().apply {
+        (end + d * (wide * 1.9f)).let { moveTo(it.x, it.y) }
+        (end - d * (wide * 0.35f) + n * (wide * 1.35f)).let { lineTo(it.x, it.y) }
+        end.let { lineTo(it.x, it.y) }
+        (end - d * (wide * 0.35f) - n * (wide * 1.35f)).let { lineTo(it.x, it.y) }
+        close()
+    }
+    val edge = wide * 0.55f
+    drawPath(path, Color.White, style = Stroke(wide + edge, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(head, Color.White, style = Stroke(edge + wide * 0.3f, join = StrokeJoin.Round))
+    drawPath(path, ROUTE, style = Stroke(wide, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(head, ROUTE)
+    drawPath(head, ROUTE, style = Stroke(wide * 0.3f, join = StrokeJoin.Round))
 }
 
 /**
- * The road ahead as seen from the car, where a road leaves a fast one: every lane, and the ones to use lit up and going off to the side they
- * go. A drawing from the lanes on the map, not a picture of the place.
+ * The road ahead as seen from the car, where a road leaves a fast one: every lane at its true width, the way out curving off to its side, and
+ * the way to go lying on the road. A drawing from the lanes on the map, not a picture of the place.
+ *
+ * Everything is laid out flat in metres ([Ground]: across from the middle of the road, and ahead of the car) and then seen in perspective.
  */
 @Composable
-internal fun JunctionPicture(lanes: Navigation.Lanes, right: Boolean, motorway: Boolean) {
+internal fun JunctionPicture(lanes: Navigation.Lanes, right: Boolean) {
     val words = "Picture of the junction: use ${lanes.use.count { it }} of ${lanes.use.size} lanes, " + if (right) "going right" else "going left"
-    Canvas(Modifier.fillMaxWidth().height(104.dp).clip(RoundedCornerShape(10.dp)).semantics { contentDescription = words }) {
-        drawRect(Brush.verticalGradient(listOf(Color(0xFF7DB4E6), Color(0xFFD6E9F7)), endY = size.height * HORIZON), size = Size(size.width, size.height * HORIZON))
-        drawRect(Color(0xFF5E8C4A), Offset(0f, size.height * HORIZON), Size(size.width, size.height * (1 - HORIZON)))
+    Canvas(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(10.dp)).semantics { contentDescription = words }) {
+        val sky = size.height * SKY
+        drawRect(Brush.verticalGradient(listOf(Color(0xFF8DBDE8), Color(0xFFDCEBF7)), endY = sky), size = Size(size.width, sky))
+        drawRect(GRASS, Offset(0f, sky), Size(size.width, size.height - sky))
         val n = lanes.use.size
         val first = lanes.use.indexOfFirst { it }
         val last = lanes.use.indexOfLast { it } + 1
-        // The road that leaves is drawn first: ours lies over its beginning.
-        val off = leaving(first / n.toFloat(), last / n.toFloat(), right)
-        drawPath(off, TARMAC)
-        drawPath(off, Color.White, style = Stroke(2.dp.toPx()))
-        drawPath(strip(0f, 1f, 1f, HORIZON), TARMAC)
-        // Lit up to where they leave, then on along the way out.
-        for (i in 0 until n) if (lanes.use[i]) drawPath(strip(i / n.toFloat(), (i + 1) / n.toFloat(), 1f, PART), LIT)
-        drawPath(off, LIT)
-        for (i in 0..n) {
-            val edge = i == 0 || i == n
-            val open = if (right) i == n else i == 0 // no line across the way out
-            if (edge) drawLine(Color.White, at(i / n.toFloat(), 1f), at(i / n.toFloat(), if (open) PART else HORIZON), 3.dp.toPx())
-            else for (k in 0 until 6) { // dashes that get shorter further off
-                val y0 = depth(k / 6f)
-                val y1 = depth((k + 0.5f) / 6f)
-                drawLine(Color.White, at(i / n.toFloat(), y0), at(i / n.toFloat(), y1), (3 - k * 0.4f).dp.toPx())
+        val side = if (right) 1f else -1f
+        val mid = n / 2f
+        // A lane that also goes straight on is still there past the way out.
+        val stay = (0 until n).filter { !lanes.use[it] || "through" in lanes.arrows[it].split(';') }
+        // Where the others do not go straight on either, the road splits: both sides bend.
+        val split = stay.none { lanes.arrows[it].split(';').any { a -> a == "through" || a == "none" || a.isBlank() } }
+        val ground = Ground(size.width, size.height, n)
+        val out = { z: Float -> side * SLOPE * bend(z) }
+        val on = { z: Float -> if (split) -side * SLOPE * 0.55f * bend(z) else 0f }
+        fun edge(i: Int, off: (Float) -> Float, from: Float, to: Float): List<Offset> = (0..40).map { k ->
+            val z = from * Math.pow((to / from).toDouble(), k / 40.0).toFloat()
+            ground.at((i - mid) * LANE + off(z), z)
+        }
+        fun road(a: Int, b: Int, off: (Float) -> Float, ink: Color) {
+            val l = edge(a, off, NEAR, FAR); val r = edge(b, off, NEAR, FAR)
+            drawPath(Path().apply { moveTo(l[0].x, l[0].y); l.drop(1).forEach { lineTo(it.x, it.y) }; r.asReversed().forEach { lineTo(it.x, it.y) }; close() }, ink)
+        }
+        fun rule(i: Int, off: (Float) -> Float, from: Float) { // a solid white line, thinner further off
+            val p = edge(i, off, from, FAR)
+            p.zipWithNext().forEachIndexed { k, (a, b) -> drawLine(Color.White, a, b, (3.2f - 2.2f * k / 40).dp.toPx(), StrokeCap.Round) }
+        }
+        fun dashes(i: Int, off: (Float) -> Float, to: Float) {
+            var z = NEAR
+            while (z < to) {
+                drawLine(Color.White, ground.at((i - mid) * LANE + off(z), z), ground.at((i - mid) * LANE + off(z + 1.6f), z + 1.6f), maxOf(0.8f, 22f / z).dp.toPx())
+                z += 4f
             }
         }
-        // The way to go, as an arrow over the lit lanes.
-        val middle = (first + last) / 2f / n
-        val side = if (right) 1f else -1f
-        val a = at(middle, 0.98f)
-        val b = at(middle, PART + 0.08f)
-        val tip = Offset(size.width * (0.5f + side * 0.33f), size.height * 0.36f)
-        val ink = if (motorway) Color(0xFF1D4ED8) else Color(0xFF00703C)
-        val way = Path().apply { moveTo(a.x, a.y); quadraticTo(b.x, b.y, tip.x, tip.y) }
-        drawPath(way, Color.White, style = Stroke(11.dp.toPx(), cap = StrokeCap.Round))
-        drawPath(way, ink, style = Stroke(7.dp.toPx(), cap = StrokeCap.Round))
-        val d = Offset(tip.x - b.x, tip.y - b.y).let { it / it.getDistance() }
-        val s = 10.dp.toPx()
-        val head = Path().apply {
-            moveTo(tip.x + d.x * s, tip.y + d.y * s)
-            lineTo(tip.x - d.y * s, tip.y + d.x * s)
-            lineTo(tip.x + d.y * s, tip.y - d.x * s)
-            close()
-        }
-        drawPath(head, Color.White, style = Stroke(4.dp.toPx()))
-        drawPath(head, ink)
+        // Where the two are clear of each other: at once, or later where they share lanes to begin with.
+        val shared = stay.count { lanes.use[it] } * LANE + 0.25f
+        val parted = (0..200).map { PARTS + it * 0.2f }.first { kotlin.math.abs(out(it) - on(it)) >= shared || it > 48f }
+        val a = stay.first(); val b = stay.last() + 1
+        road(a, b, on, TARMAC)
+        road(first, last, out, TARMAC)
+        road(first, last, out, LIT)
+        // The outside edges all the way; the two that meet between the roads only from where they part.
+        rule(if (right) a else b, on, NEAR)
+        rule(if (right) last else first, out, NEAR)
+        rule(if (right) b else a, on, parted)
+        rule(if (right) first else last, out, parted)
+        for (i in a + 1 until b) dashes(i, on, if (i in first + 1 until last) PARTS - 1.6f else 60f)
+        for (i in first + 1 until last) dashes(i, out, 60f)
+        val between = if (right) first else last
+        if (between !in a + 1 until b) dashes(between, on, parted - 1f)
+        // The way to go, in the middle of the lanes to use.
+        val x = ((first + last) / 2f - mid) * LANE
+        val route = (0..30).map { k -> (NEAR + (TIP - NEAR) * k / 30f).let { z -> ground.at(x + out(z), z) } }
+        val path = Path().apply { moveTo(route[0].x, route[0].y); route.drop(1).forEach { lineTo(it.x, it.y) } }
+        val (p, q) = route[route.size - 3] to route.last()
+        routeArrow(path, q, Math.toDegrees(kotlin.math.atan2((q.x - p.x).toDouble(), (p.y - q.y).toDouble())), 9.dp.toPx())
     }
 }
 
-private const val HORIZON = 0.24f
-/** How far down the picture the way out begins. */
-private const val PART = 0.56f
+/** Seen from above the road: things twice as far away are half as wide, and half as far below the horizon. */
+private class Ground(private val w: Float, private val h: Float, lanes: Int) {
+    private val scale = w * 0.80f * NEAR / (maxOf(lanes, 3) * LANE)
+    fun at(x: Float, z: Float) = Offset(w / 2 + x * scale / z, h * SKY + h * (1.04f - SKY) * NEAR / z)
+}
+
+/** How far to the side a road that leaves has got: a gentle curve first, then straight. */
+private fun bend(z: Float): Float {
+    val d = (z - PARTS).coerceAtLeast(0f)
+    return if (d < CURVE) d * d / (2 * CURVE) else d - CURVE / 2
+}
+
+private const val LANE = 3.65f
+/** The bottom of the picture, where the roads part, how long the curve is, where the arrow ends and where the road ends: metres ahead. */
+private const val NEAR = 8f
+private const val PARTS = 10f
+private const val CURVE = 9f
+private const val TIP = 24f
+private const val FAR = 400f
+private const val SLOPE = 0.85f
+private const val SKY = 0.17f
 private val TARMAC = Color(0xFF3B424C)
-private val LIT = Color(0x8022C55E)
-
-/** Things as far apart on the road come closer together up the picture. [far]: 0 at the car, 1 at the horizon. */
-private fun depth(far: Float): Float = 1f - (1f - HORIZON) * (1f - (1f - far) * (1f - far))
-
-/** A place on the road ahead: [across] 0 to 1 from its left edge, at the height [y] of the picture (0 top, 1 bottom). */
-private fun DrawScope.at(across: Float, y: Float): Offset {
-    val near = (y - HORIZON) / (1f - HORIZON)
-    val wide = size.width * (0.06f + 0.80f * near)
-    return Offset(size.width / 2 + (across - 0.5f) * wide, size.height * y)
-}
-
-private fun DrawScope.strip(from: Float, to: Float, near: Float, far: Float) = Path().apply {
-    val p = listOf(at(from, near), at(from, far), at(to, far), at(to, near))
-    moveTo(p[0].x, p[0].y)
-    p.drop(1).forEach { lineTo(it.x, it.y) }
-    close()
-}
-
-/** The way out: from the lanes to use, bending off to its side and up towards the horizon. */
-private fun DrawScope.leaving(from: Float, to: Float, right: Boolean): Path {
-    val a = at(from, PART)
-    val b = at(to, PART)
-    val far = size.width * (0.5f + (if (right) 1 else -1) * 0.40f)
-    val half = size.width * 0.035f
-    val y = size.height * (HORIZON + 0.03f)
-    return Path().apply {
-        moveTo(a.x, a.y)
-        quadraticTo(at(from, PART - 0.2f).x, size.height * (PART - 0.18f), far - half, y)
-        lineTo(far + half, y)
-        quadraticTo(at(to, PART - 0.2f).x, size.height * (PART - 0.10f), b.x, b.y)
-        close()
-    }
-}
+private val GRASS = Color(0xFF6E9B5A)
+private val LIT = Color(0x5522D3EE)
+private val ROUTE = Color(0xFF1D5FE0)

@@ -31,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -89,7 +92,7 @@ internal fun GuidancePanel(
             val picture = if (tall && !ui.gpsLost && !ui.unsure && s.onRoute && seen[0] && s.toStepM in 0.0..500.0) junctionLook(step) else null
             if (gantry || picture != null) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (gantry) Gantry(s, step)
-                if (picture != null) JunctionLookBox(picture, step, motorway = s.roadRefStyle == Navigation.RefStyle.Motorway)
+                if (picture != null) JunctionLookBox(picture, step)
             }
         }
         if (!ui.gpsLost && s.onRoute && to < countdownFromM(ui.speedMph * 0.447)) CountdownBar(if (pass != null) -1 - s.passIndex else s.stepIndex, to, countdownFromM(ui.speedMph * 0.447))
@@ -372,10 +375,11 @@ internal fun forkAngles(step: Navigation.Step): List<Pair<Double, Boolean>> {
     val mine = step.branches.first()
     val at = step.arrowDeg
     val out = mutableListOf(at to true)
+    val least = if (step.branches.size > 2) 38.0 else 54.0 // with only two there is room to set them well apart
     for (side in listOf(-1, 1)) {
         var last = at
         for (arm in step.branches.drop(1).filter { (it - mine) * side > 0 }.sortedBy { (it - mine) * side }) {
-            last = if (side > 0) maxOf(at + (arm - mine), last + 42.0) else minOf(at + (arm - mine), last - 42.0)
+            last = if (side > 0) maxOf(at + (arm - mine), last + least) else minOf(at + (arm - mine), last - least)
             out += last.coerceIn(-100.0, 100.0) to false
         }
     }
@@ -387,19 +391,6 @@ internal fun forkAngles(step: Navigation.Step): List<Pair<Double, Boolean>> {
 internal fun JunctionFork(step: Navigation.Step, color: Color) {
     val arms = forkAngles(step)
     Canvas(Modifier.size(72.dp).semantics { contentDescription = step.text }) {
-        val w = size.width
-        val fork = Offset(w / 2, w * 0.62f)
-        for ((deg, chosen) in arms.asReversed()) {
-            val angle = Math.toRadians(deg)
-            val v = Offset(kotlin.math.sin(angle).toFloat(), -kotlin.math.cos(angle).toFloat())
-            val tip = fork + v * (w * 0.5f)
-            if (!chosen) {
-                drawLine(Color(0xFF8FA6CC), fork, fork + v * (w * 0.52f), w * 0.09f, StrokeCap.Round)
-            } else {
-                drawLine(color, Offset(fork.x, w * 0.95f), fork, w * 0.12f, StrokeCap.Round)
-                drawLine(color, fork, fork + v * (w * 0.32f), w * 0.12f, StrokeCap.Round)
-                arrowHead(tip, deg, color, w * 0.26f)
-            }
-        }
+        drawIntoCanvas { c -> TurnArt.fork(c.nativeCanvas, size.width, color.toArgb(), arms.first().first, arms.drop(1).map { it.first }) }
     }
 }

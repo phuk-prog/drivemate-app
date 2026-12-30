@@ -196,7 +196,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
 
     private fun carStep(st: Navigation.Step, approaching: Boolean = false, /** Which turn to its side it is from here, when it is not the first. */ number: Int = 0): Step {
         val type = CarIcons.type(st)
-        val icon = CarIcons.maneuver(st.type, if (st.type == Navigation.Maneuver.Roundabout && st.ringExitDeg >= 0) st.ringExitDeg else st.turnDeg, st.roundaboutExit, st.ringArmsDeg)
+        val icon = CarIcons.maneuver(st.type, if (st.type == Navigation.Maneuver.Roundabout && st.ringExitDeg >= 0) st.ringExitDeg else st.turnDeg, st.roundaboutExit, st.ringArmsDeg, st.text)
         val m = Maneuver.Builder(type).setIcon(icon)
         if (type == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CW_WITH_ANGLE) {
             if (st.roundaboutExit > 0) m.setRoundaboutExitNumber(st.roundaboutExit)
