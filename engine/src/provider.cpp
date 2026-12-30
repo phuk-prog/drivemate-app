@@ -224,13 +224,41 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
     s.lanes = h;
     if (s.lanes.follow.size() != h.arrows.size()) followArrows(s.lanes, s.turnDeg);
   }
+  // Its lanes on the roundabouts themselves, at the ways out: what stays on it and what leaves, as with our own.
+  for (const Step& s : g.steps) {
+    if (s.type != Maneuver::Roundabout || s.leaveAtM - s.atM < 20.0) continue;
+    for (const auto& l : lanes) {
+      if (l.toM <= s.atM + 10.0 || l.toM > s.leaveAtM + 15.0) continue;
+      const bool leaving = std::fabs(l.toM - s.leaveAtM) <= 15.0;
+      double at = s.leaveAtM;
+      if (!leaving) {
+        const auto near = std::min_element(s.roundaboutExitsAtM.begin(), s.roundaboutExitsAtM.end(), [&](double a, double b) { return std::fabs(a - l.toM) < std::fabs(b - l.toM); });
+        if (near == s.roundaboutExitsAtM.end() || std::fabs(*near - l.toM) > 15.0) continue;
+        at = *near;
+      }
+      const auto& use = l.lanes.use;
+      if (use.size() < 2 || l.lanes.arrows.size() != use.size()) continue;
+      // The way out is on the left: those that leave are the left ones, with no exception.
+      const auto split = std::find(use.begin(), use.end(), !leaving);
+      if (split == use.begin() || split == use.end() || std::find(split, use.end(), leaving) != use.end()) continue;
+      if (std::any_of(g.passes.begin(), g.passes.end(), [&](const LanePass& p) { return p.ring > 0 && std::fabs(p.atM - at) < 12.0; })) continue;  // ours is there
+      LanePass r;
+      r.lanes = l.lanes;
+      if (r.lanes.follow.size() != use.size()) followArrows(r.lanes, leaving ? -45.0 : 0.0);
+      r.atM = at;
+      r.point = static_cast<int>(pieceAt(g, at)) + 1;
+      r.ring = leaving ? 2 : 1;
+      r.fromM = std::max(s.atM + 1.0, at - 150.0);
+      g.passes.insert(std::upper_bound(g.passes.begin(), g.passes.end(), r, [](const LanePass& a, const LanePass& b) { return a.atM < b.atM; }), r);
+    }
+  }
   // Its lanes at junctions the route only goes through.
   for (const auto& l : lanes) {
     const LaneHint& h = l.lanes;
     const auto wanted = std::count(h.use.begin(), h.use.end(), true);
     if (h.arrows.size() < 2 || h.use.size() != h.arrows.size() || wanted == 0 || wanted == static_cast<std::ptrdiff_t>(h.use.size()) ||
         std::any_of(h.arrows.begin(), h.arrows.end(), [](const std::string& a) { return a.empty(); }) ||
-        std::any_of(g.steps.begin(), g.steps.end(), [&](const Step& s) { return std::fabs(s.atM - l.toM) < 100.0; }))
+        std::any_of(g.steps.begin(), g.steps.end(), [&](const Step& s) { return std::fabs(s.atM - l.toM) < 100.0 || (s.type == Maneuver::Roundabout && l.toM > s.atM && l.toM < s.leaveAtM + 20.0); }))
       continue;
     LanePass p;
     p.atM = l.toM;
@@ -262,6 +290,7 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
   for (const LanePass& x : g.passes) onRoad(x.lanes, x.atM);
   std::sort(g.decks.begin(), g.decks.end(), [](const LaneDeck& a, const LaneDeck& b) { return a.toM < b.toM; });
   std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.toM < b.toM; });
+  planRings(g);
   return out;
 }
 

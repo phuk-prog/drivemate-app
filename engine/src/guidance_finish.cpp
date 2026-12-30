@@ -315,6 +315,7 @@ void finish(const Ctx& c, Guidance& g, LatLon destination) {
     if (s.leaveAtM > s.atM) g.gapsAtM.push_back(s.leaveAtM);
   }
   std::sort(g.decks.begin(), g.decks.end(), [](const LaneDeck& a, const LaneDeck& b) { return a.toM < b.toM; });
+  planRings(g);
   afterTheLights(route, g);
 }
 

@@ -182,6 +182,55 @@ internal object TurnArt {
         c.restore()
     }
 
+    /**
+     * A roundabout with its lanes, and the one that leads from the way in to the way out. [inLane] of [entry] and [outLane] are counted from the
+     * left, as a driver does: the outer lane is the first. On the way round it moves out as the lanes outside it leave.
+     */
+    fun ringLanes(c: Canvas, size: Float, road: Int, paint: Int, way: Int, out: Double, arms: List<Double>, inLane: Int, outLane: Int, entry: Int, most: Int) {
+        val n = maxOf(most, entry, inLane, outLane).coerceIn(2, 6)
+        val w = minOf(8.0, 27.0 / n)
+        val outer = 37.0
+        val exit = ((out % 360) + 360) % 360
+        val sweep = (if (exit <= 180) 180 + exit else exit - 180).coerceIn(30.0, 345.0)
+        fun x(deg: Double, r: Double) = (50 + r * sin(Math.toRadians(deg))).toFloat()
+        fun y(deg: Double, r: Double) = (50 - r * cos(Math.toRadians(deg))).toFloat()
+        fun radius(lane: Double) = outer - w * (lane - 0.5)
+        c.save(); c.scale(size / 100f, size / 100f)
+        val flat = Paint.Cap.BUTT
+        // The roads and the ring, as wide as their lanes.
+        c.drawLine(50f, 99f, 50f, 78f, line(road, (entry * w + 1).toFloat()).apply { strokeCap = flat })
+        for (a in arms + exit) c.drawLine(x(a, outer - 2), y(a, outer - 2), x(a, 49.5), y(a, 49.5), line(road, (2 * w + 1).toFloat()).apply { strokeCap = flat })
+        c.drawCircle(50f, 50f, (outer - n * w / 2).toFloat(), line(road, (n * w).toFloat()))
+        val dash = line(paint, 0.9f).apply { strokeCap = flat; pathEffect = android.graphics.DashPathEffect(floatArrayOf(3.2f, 3.2f), 0f) }
+        for (k in 1 until entry) { val at = (50 + (k - entry / 2.0) * w).toFloat(); c.drawLine(at, 99f, at, 88f, dash) }
+        // The way: in by its lane, round, and out.
+        val from = 50 + (inLane - 0.5 - entry / 2.0) * w
+        val start = 180 + minOf(26.0, sweep / 3); val stop = 180 + sweep - minOf(16.0, sweep / 4)
+        // The lines between the lanes move out with it, as they are painted: nobody crosses one.
+        val shift = inLane - outLane
+        fun moved(a: Double) = shift * ((a - start) / (stop - start)).coerceIn(0.0, 1.0)
+        for (k in 1 until n + maxOf(0, shift)) {
+            val l = Path(); var on = false; var a = 180.0
+            while (a <= 180 + sweep) {
+                val r = outer - w * (k - moved(a))
+                if (r < outer - 0.8 && r > outer - n * w + 0.8) { if (on) l.lineTo(x(a, r), y(a, r)) else l.moveTo(x(a, r), y(a, r)); on = true } else on = false
+                a += 3
+            }
+            c.drawPath(l, dash)
+        }
+        val p = Path().apply {
+            moveTo(from.toFloat(), 98f); lineTo(from.toFloat(), 90f)
+            val r0 = radius(inLane.toDouble()); quadTo(from.toFloat(), (50 + r0).toFloat(), x(start, r0), y(start, r0))
+            var a = start
+            while (a < stop) { a = minOf(a + 3, stop); val r = radius(inLane + (outLane - inLane) * (a - start) / (stop - start)); lineTo(x(a, r), y(a, r)) }
+            quadTo(x(180 + sweep - 3, outer - w * 0.3), y(180 + sweep - 3, outer - w * 0.3), x(exit, 42.0), y(exit, 42.0))
+        }
+        val wide = (w * 0.62).coerceIn(3.4, 5.0).toFloat()
+        c.drawPath(p, line(way, wide))
+        solid(c, head(Way(x(exit, 42.5).toDouble(), y(exit, 42.5).toDouble(), exit), 0.42f), way, 1.5f)
+        c.restore()
+    }
+
     /** The same pin as on the map; [side] -1 or 1: the place is on that side of the road, 0 not known. */
     private fun arrive(c: Canvas, size: Float, color: Int, side: Int) {
         c.save(); c.scale(size / 100f, size / 100f)
