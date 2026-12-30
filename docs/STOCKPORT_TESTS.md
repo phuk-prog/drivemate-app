@@ -19,3 +19,17 @@ Peter: fix the three faults of the Stockport test, show no lanes where every lan
 and four new faults (six wrong turns, four GPS losses each at a turn, GPS 20 m off at every turn, every place two seconds old). Tighter
 marks: five seconds' notice, lines that run into each other, false warnings of the wrong way.
 `dm_wrong_way_eval`: every one-way road of an area, driven both ways, and properly with the GPS 25 m off.
+
+## Results, on 140 routes not used while fixing (5,740 harder drives)
+| | 1015 | 1016 |
+|---|---|---|
+| Arrived | 5,740 | 5,740 |
+| Mistakes noticed | 1,924 of 1,930 | 1,915 of 1,919 |
+| Turns spoken | 99.66% | 99.67% (mark 99.7%) |
+| New routes for nothing | 141 | 114 (mark 29) |
+| Lines that run into each other | 836 | 378 (mark 462) |
+| False warnings of the wrong way | 231 | 1 (mark 0) |
+| "Arrived" too early | 4 | 1 |
+
+The ordinary test (one fault at a time, 45 Greater Manchester routes, 1,643 drives): every mark met. The harder one still misses the marks
+for needless new routes, turns spoken and false wrong-way warnings. Most needless new routes come with a GPS that is badly wrong for a while.
