@@ -11,6 +11,8 @@
 //   With --trouble, live trouble (crashes with queues, a closed road, and one on
 //   the other carriageway) is put on each route, as an online provider reports it:
 //   each must be said once, in time, without spoiling a turn prompt.
+//   With --dark SECONDS there is no GPS for that long, a third of the way along each: it has to go on by itself, know the way when the
+//   signal is back, and still say every turn it can be sure of.
 // traces: the scorecard's drives (simulated phone GPS on other routers' paths; TRACE_DIR/<route>-<variant>.csv) to
 //   each route's destination (ROUTES.tsv: id, from lat, from lon, to lat, to lon).
 //   They follow another router's path and include wrong turns, so DriveMate
@@ -135,6 +137,9 @@ int main(int argc, char** argv) {
     if (std::string(argv[i]) == "--roadside") roadside = dm::Roadside::read(argv[i + 1]);
   bool trouble = false;
   for (int i = 4; i < argc; ++i) trouble |= std::string(argv[i]) == "--trouble";
+  double dark = 0;
+  for (int i = 4; i + 1 < argc; ++i)
+    if (std::string(argv[i]) == "--dark") dark = std::stod(argv[i + 1]);
   int failed = 0;
   auto require = [&](bool ok, const std::string& what) {
     if (!ok) {
@@ -223,7 +228,8 @@ int main(int argc, char** argv) {
         f.accuracyM = 1.5 * sigma;
         f.speedMps = std::max(0.0, v + n01(rng) * 0.3);
         f.bearingDeg = v > 0.5 ? b + n01(rng) * 3.0 : dm::kNoValue;
-        const dm::NavState s = nav.update(filter.update(f));
+        const double darkFrom = route.elapsedS.back() / 3;
+        const dm::NavState s = nav.update(t > darkFrom && t < darkFrom + dark ? filter.predict(t) : filter.update(f));
         if (s.rerouted) {
           ++rr;
           if (log.is_open())
@@ -364,18 +370,21 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < tight.size() && i < 3; ++i)
       std::printf("  tightest prompt: %s, %.1f s before the junction\n", tight[i].second.c_str(), tight[i].first);
     // Machine-readable, for tools/check/check_metrics.py (higher or lower is better is set there).
-    std::printf("METRIC synthetic.routes %d\n", routes);
-    std::printf("METRIC synthetic.steps %d\n", steps);
-    std::printf("METRIC synthetic.spoken_before_junction_pct %.2f\n", 100.0 * actSaid / std::max(1, steps));
-    std::printf("METRIC synthetic.lead_p5_s %.2f\n", pct(actLead, 0.05));
-    std::printf("METRIC synthetic.lead_median_s %.2f\n", pct(actLead, 0.5));
-    std::printf("METRIC synthetic.early_warning_pct %.2f\n", 100.0 * prepareSaid / std::max(1, prepareDue));
-    std::printf("METRIC synthetic.cameras_warned_pct %.2f\n", 100.0 * camWarned / std::max(1, camTotal));
-    std::printf("METRIC synthetic.limits_announced_pct %.2f\n", 100.0 * limitWarned / std::max(1, limitDrops));
-    std::printf("METRIC synthetic.false_reroutes %d\n", reroutes);
-    std::printf("METRIC synthetic.arrivals %d\n", arrivals);
-    std::printf("METRIC synthetic.close_prompts %d\n", tooClose);
-    std::printf("METRIC synthetic.start_manoeuvre_said_at_start_pct %.2f\n", 100.0 * startSaid / std::max(1, startNear));
+    const char* name = dark > 0 ? "dark" : trouble ? "trouble" : "synthetic";
+    std::printf("METRIC %s.routes %d\n", name, routes);
+    std::printf("METRIC %s.steps %d\n", name, steps);
+    std::printf("METRIC %s.spoken_before_junction_pct %.2f\n", name, 100.0 * actSaid / std::max(1, steps));
+    std::printf("METRIC %s.lead_p5_s %.2f\n", name, pct(actLead, 0.05));
+    std::printf("METRIC %s.lead_median_s %.2f\n", name, pct(actLead, 0.5));
+    std::printf("METRIC %s.early_warning_pct %.2f\n", name, 100.0 * prepareSaid / std::max(1, prepareDue));
+    std::printf("METRIC %s.cameras_warned_pct %.2f\n", name, 100.0 * camWarned / std::max(1, camTotal));
+    std::printf("METRIC %s.limits_announced_pct %.2f\n", name, 100.0 * limitWarned / std::max(1, limitDrops));
+    std::printf("METRIC %s.false_reroutes %d\n", name, reroutes);
+    std::printf("METRIC %s.arrivals %d\n", name, arrivals);
+    std::printf("METRIC %s.close_prompts %d\n", name, tooClose);
+    std::printf("METRIC %s.start_manoeuvre_said_at_start_pct %.2f\n", name, 100.0 * startSaid / std::max(1, startNear));
+    if (trouble) std::printf("METRIC trouble.said_pct %.2f\nMETRIC trouble.twice %d\nMETRIC trouble.late %d\nMETRIC trouble.other_carriageway %d\n", 100.0 * troubleSaid / std::max(1, troubleDue), troubleTwice, troubleLate, troubleWrong);
+    if (dark > 0) return 0;  // held against the figures of the last time: there is no judging it by those of a drive with GPS
     require(actSaid >= 0.99 * steps, "at least 99% of steps spoken before the junction");
     require(pct(actLead, 0.05) >= 2.0, "95% of final prompts at least 2 s before the junction");
     require(prepareSaid >= 0.97 * prepareDue, "early warning on at least 97% of steps with room for one");

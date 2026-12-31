@@ -1,4 +1,39 @@
 {
+  "dark.arrivals": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 205.0
+  },
+  "dark.cameras_warned_pct": {
+    "better": "higher",
+    "tolerance": 0.5,
+    "value": 100.0
+  },
+  "dark.close_prompts": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "dark.early_warning_pct": {
+    "better": "higher",
+    "tolerance": 1,
+    "value": 97.99
+  },
+  "dark.false_reroutes": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "dark.limits_announced_pct": {
+    "better": "higher",
+    "tolerance": 1,
+    "value": 98.53
+  },
+  "dark.spoken_before_junction_pct": {
+    "better": "higher",
+    "tolerance": 0.1,
+    "value": 100.0
+  },
   "exit_lanes.straight_on_cards": {
     "better": "lower",
     "tolerance": 0,
@@ -133,5 +168,65 @@
     "better": "lower",
     "tolerance": 2,
     "value": 41.0
+  },
+  "trouble.arrivals": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 205.0
+  },
+  "trouble.close_prompts": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "trouble.late": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "trouble.other_carriageway": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "trouble.said_pct": {
+    "better": "higher",
+    "tolerance": 1,
+    "value": 100.0
+  },
+  "trouble.spoken_before_junction_pct": {
+    "better": "higher",
+    "tolerance": 0.1,
+    "value": 100.0
+  },
+  "trouble.twice": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "voice.faults": {
+    "better": "lower",
+    "tolerance": 8,
+    "value": 267.0
+  },
+  "voice.lines_a_turn": {
+    "better": "lower",
+    "tolerance": 0.1,
+    "value": 2.71
+  },
+  "voice.longest_words": {
+    "better": "lower",
+    "tolerance": 2,
+    "value": 30.0
+  },
+  "voice.over_20_words_pct": {
+    "better": "lower",
+    "tolerance": 0.2,
+    "value": 0.76
+  },
+  "voice.words_a_line": {
+    "better": "lower",
+    "tolerance": 0.4,
+    "value": 8.68
   }
 }

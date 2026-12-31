@@ -1,6 +1,7 @@
 name: Check
 
-# Every test, with one button: Actions, Check, Run workflow. The same as tools/check/check.sh on a computer. It starts only by hand.
+# Every test, with one button: Actions, Check, Run workflow. The same as tools/check/check.sh on a computer. And by itself early each Sunday, with
+# new drives and new mistakes, so that something is found before a driver finds it. It only reads: nothing is published or changed.
 on:
   workflow_dispatch:
     inputs:
@@ -8,6 +9,20 @@ on:
         description: 'Quick: without the drives on the UK map'
         type: boolean
         default: false
+      roads:
+        description: 'Also against OpenStreetMap itself (2.3 GB to fetch)'
+        type: boolean
+        default: true
+      same:
+        description: 'Must say and show, to the letter, what this branch does (for moved code): main'
+        type: string
+        default: ''
+      faults:
+        description: 'Also test the tests: mistakes put in on purpose (about an hour)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 3 * * 0'
 
 permissions:
   contents: read
@@ -15,23 +30,51 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v4
       - name: What the tests need
-        run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "ndk;30.0.16248370" "cmake;4.1.2" > /dev/null
-          sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev > /dev/null
+        run: tools/check/setup_ci.sh
       - name: Check
-        run: tools/check/check.sh ${{ inputs.quick && 'quick' || '' }}
+        env:
+          ROADS: ${{ (github.event_name == 'schedule' || (inputs.roads && !inputs.quick)) && 'fetch' || '' }}
+          SAME: ${{ inputs.same }}
+        run: |
+          # New drives each week, the same ones all week.
+          export FRESH=$(( $(date +%s) / 604800 ))
+          tools/check/check.sh ${{ inputs.quick && 'quick' || '' }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: check-logs
           path: |
             build/check-logs/*.txt
+            build/check-logs/fresh.tsv
+            build/same/differences.txt
           retention-days: 14
+
+  faults:
+    if: github.event_name == 'schedule' || inputs.faults
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: What the tests need
+        run: tools/check/setup_ci.sh
+      - name: The map, and the app's bridge to the engine
+        run: |
+          python3 tools/routing/fetch_core.py build/core --latest
+          cmake -S engine -B build/check -G Ninja -DCMAKE_BUILD_TYPE=Release -DDM_BUILD_TESTS=ON > /dev/null && cmake --build build/check > /dev/null
+          DM_ENGINE_BUILD="$PWD/build/check" tools/check/build_host_jni.sh "$PWD/build/hostjni"
+      - name: Mistakes picked by hand, each of which has to be noticed
+        run: python3 tools/check/faults.py planted
+      - name: New ones anywhere in what is said and shown
+        if: success() || failure()
+        run: python3 tools/check/faults.py random 22

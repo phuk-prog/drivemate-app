@@ -19,6 +19,7 @@ class FreeDriveController(private val engine: FreeDrive, private val voice: Voic
     val ui: StateFlow<Ui> = _ui.asStateFlow()
     private var last: GpsFilter.Estimate? = null
     private var overSince = -1.0
+    private var chimedT = -1e9
     private val spotVoice = com.drivemate.app.data.SpotVoice()
 
     fun onEstimate(e: GpsFilter.Estimate) {
@@ -29,13 +30,13 @@ class FreeDriveController(private val engine: FreeDrive, private val voice: Voic
         val above = s.limitMph > 0 && mph > voice.speedWarning.allowed(s.limitMph) && e.track == GpsFilter.Track.Tracked
         overSince = if (!above) -1.0 else if (overSince < 0) e.tSeconds else overSince
         val over = above && (was.overLimit || e.tSeconds - overSince >= 2.0)
-        if (over && !was.overLimit) voice.chime()
-        for (line in s.say) voice.say(line, priority = Priority.Urgent)
-        if (s.say.isEmpty() && s.sure) spotVoice.next(s.spots, e.speedMps, voice.quiet)?.let { voice.say(it.say.orEmpty(), priority = com.drivemate.app.data.Danger.of(it).said) }
+        for (line in s.say) voice.say(line, priority = Priority.Urgent, sound = com.drivemate.app.voice.Sound.Danger) // cameras and the wrong way: it says nothing else
+        if (s.say.isEmpty() && s.sure) spotVoice.next(s.spots, e.speedMps, voice.quiet)?.let { com.drivemate.app.data.Danger.of(it).let { w -> voice.say(it.say.orEmpty(), priority = w.said, sound = w.sound) } }
         val l = last
         val moved = if (l != null && !e.coasting && !l.coasting && e.speedMps > 1.5) com.drivemate.app.engine.Engine.distanceM(l.lat, l.lon, e.lat, e.lon) else 0.0
         last = e
         _ui.value = was.copy(state = s, speedMph = mph, overLimit = over, track = e.track, drivenM = was.drivenM + moved)
+        if (over && !was.overLimit && e.tSeconds - chimedT >= DriveController.CHIME_AGAIN_S) { chimedT = e.tSeconds; voice.chime { _ui.value.overLimit } }
     }
 
     fun gpsStatus(on: Boolean, permitted: Boolean) { _ui.value = _ui.value.copy(gpsOff = !on, gpsDenied = !permitted) }

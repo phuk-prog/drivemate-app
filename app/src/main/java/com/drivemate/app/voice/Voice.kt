@@ -7,7 +7,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -34,7 +33,7 @@ enum class Fallback(val label: String) { Automatic("Let Android choose"), PhoneS
 enum class Priority { Urgent, Direction, Notice }
 
 /** A short sound just before the words. */
-enum class Sound { None, /** Two soft notes, going up: this is the turn. */ Turn, /** Two firm notes, the same: look out. */ Danger }
+enum class Sound { None, /** Two soft notes, going up: this is the turn. */ Turn, /** Two firm notes, the same: look out. */ Danger, /** One note by itself, no words: over the limit. */ Fast }
 
 /** What directions do during a phone call. The screen always shows them. */
 enum class InCalls { Silent, Vibrate, Speak }
@@ -76,12 +75,12 @@ class Voice(
     private val audio = app.getSystemService(AudioManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val tts = TextToSpeech(app, this)
-    private val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
     private var ready = false
     private var closed = false
 
     private val queue = ArrayDeque<Line>()
     private var current: Line? = null
+    private var endsMs = 0L              // about when the current line is over
     private var made: File? = null       // the current line as a sound file, for an output Android's voice cannot be sent to
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
@@ -214,7 +213,7 @@ class Voice(
         main.post {
             if (closed) return@post
             useSpeaker()
-            for (s in listOf(Sound.Turn, Sound.Danger)) tones.file(s)?.let { runCatching { tts.addEarcon(s.name, it) } }
+            for (s in Sound.entries) tones.file(s)?.let { runCatching { tts.addEarcon(s.name, it) } }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     main.post { current?.let { if (it.id == utteranceId && made == null) fate?.invoke(it.text, Fate.Started) } }
@@ -246,10 +245,38 @@ class Voice(
     fun say(text: String, always: Boolean = false, priority: Priority = Priority.Notice, holds: () -> Boolean = { true }, sound: Sound = Sound.None, then: (() -> Unit)? = null) = onMain {
         if ((muted && !always) || closed || text.isBlank()) return@onMain
         if (!always) lastSaid = text
-        queue.addLast(Line("dm${count++}", text, SystemClock.elapsedRealtime(), then, priority, holds, if (sounds) sound else Sound.None))
+        val line = Line("dm${count++}", text, SystemClock.elapsedRealtime(), then, priority, holds, if (sounds) sound else Sound.None)
+        queue.addLast(line)
         asked?.invoke(text)
+        if (cannotWait(line)) cutOff()
         next()
     }
+
+    /** One note, for a speed over the limit, for as long as it is still [true][holds]. In the queue like a line: so it is as loud, comes out of the same speaker, and is never over words or a call. */
+    fun chime(holds: () -> Boolean = { true }) = onMain {
+        if (muted || closed) return@onMain
+        queue.addLast(Line("dm${count++}", "", SystemClock.elapsedRealtime(), null, Priority.Notice, holds, Sound.Fast))
+        next()
+    }
+
+    /** A danger, or the last call for a turn, does not wait for the end of what is only good to know. A direction being said is let finish: it is short. */
+    private fun cannotWait(line: Line): Boolean {
+        if (current?.priority != Priority.Notice || !ready || !line.holds()) return false
+        val left = endsMs - SystemClock.elapsedRealtime()
+        return line.priority == Priority.Urgent && left > 1_000 || line.priority == Priority.Direction && line.sound == Sound.Turn && left > 2_000
+    }
+
+    /** Stops the line being said; the sound is kept for the next one. */
+    private fun cutOff() {
+        current?.let { tell(it, Fate.CutOff) }
+        current = null
+        made = null
+        main.removeCallbacks(stuck)
+        tts.stop()
+        stopPlayer()
+    }
+
+    private fun tell(line: Line, what: Fate) { if (line.text.isNotEmpty()) fate?.invoke(line.text, what) }
 
     /** Says the last line again. */
     fun again() { lastSaid?.let(::say) }
@@ -257,7 +284,7 @@ class Voice(
     /** What was to be said no longer holds: silence at once, and the music back. */
     fun cancel() = onMain {
         queue.clear()
-        current?.let { fate?.invoke(it.text, Fate.CutOff) }
+        current?.let { tell(it, Fate.CutOff) }
         current = null
         main.removeCallbacks(stuck)
         if (ready) tts.stop()
@@ -270,7 +297,7 @@ class Voice(
     private fun next() {
         if (!ready || current != null || closed) return
         val now = SystemClock.elapsedRealtime()
-        queue.removeAll { l -> (now - l.atMs > STALE_MS || !l.holds()).also { if (it) fate?.invoke(l.text, Fate.TooLate) } }
+        queue.removeAll { l -> (now - l.atMs > STALE_MS || !l.holds()).also { if (it) tell(l, Fate.TooLate) } }
         val line = queue.minByOrNull { it.priority }?.also { queue.remove(it) } // the first of those that matter most
         if (line == null) {
             main.removeCallbacks(letGo)
@@ -279,31 +306,35 @@ class Voice(
         }
         main.removeCallbacks(letGo)
         if (inCall()) when (inCalls()) {
-            InCalls.Silent -> { fate?.invoke(line.text, Fate.NoSound); return next() }
+            InCalls.Silent -> { tell(line, Fate.NoSound); return next() }
             InCalls.Vibrate -> { buzz(); return next() }
             InCalls.Speak -> {}
         }
         val sound = carSound(_car.value)
         val way = way(sound)
         if (way == null) {
-            fate?.invoke(line.text, Fate.NoSound)
+            tell(line, Fate.NoSound)
             return next()
         }
         val fresh = focus == null
         // Somebody else needs the sound more (a call just starting): the screen has it.
         if (fresh && !take(way.output)) {
-            fate?.invoke(line.text, Fate.NoSound)
+            tell(line, Fate.NoSound)
             return next()
         }
         current = line
         val lead = if (fresh) sound.lead else 0
+        endsMs = SystemClock.elapsedRealtime() + lead + (if (line.sound == Sound.None) 0 else (Tones.SECONDS * 1000).toLong()) + line.text.length * MS_A_LETTER
         main.postDelayed(stuck, lead + 4_000L + line.text.length * 130L)
         if (way.device == null) {
             tts.setAudioAttributes(GUIDANCE)
             if (lead > 0) tts.playSilentUtterance(lead.toLong(), TextToSpeech.QUEUE_ADD, "lead")
             // (When the voice cannot play it the words come all the same.)
-            if (line.sound != Sound.None) tts.playEarcon(line.sound.name, TextToSpeech.QUEUE_ADD, android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }, "sound")
-            if (tts.speak(line.text, TextToSpeech.QUEUE_ADD, android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }, line.id) != TextToSpeech.SUCCESS) finished(line.id)
+            val sounded = line.sound == Sound.None || tts.playEarcon(line.sound.name, TextToSpeech.QUEUE_ADD, android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }, if (line.text.isEmpty()) line.id else "sound") == TextToSpeech.SUCCESS
+            if (line.text.isEmpty()) { if (!sounded) finished(line.id) }
+            else if (tts.speak(line.text, TextToSpeech.QUEUE_ADD, android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }, line.id) != TextToSpeech.SUCCESS) finished(line.id)
+        } else if (line.text.isEmpty()) {
+            play(line, null)
         } else {
             val f = File(app.cacheDir, "voice.wav")
             made = f
@@ -316,6 +347,12 @@ class Voice(
         val line = current?.takeIf { it.id == id } ?: return
         val f = made ?: return finished(id)
         made = null
+        play(line, f)
+    }
+
+    /** With our own player: the line's sound, and then its words, if it has any. */
+    private fun play(line: Line, f: File?) {
+        val id = line.id
         val sound = carSound(_car.value)
         // It went away while the line was being made: what the driver wants then, as for any other line.
         val way = way(sound) ?: return finished(id)
@@ -330,15 +367,15 @@ class Voice(
             if (to != null) p.setPreferredDevice(to)
         }
         // The sound first, then the words, with the same player: so both come out of the same speaker.
-        val first = tones.file(line.sound)
-        var words = first == null
+        val first = tones.file(line.sound) ?: f ?: return finished(id)
+        var words = first === f || f == null
         val ok = runCatching {
-            ready(first ?: f)
+            ready(first)
             p.setOnCompletionListener {
                 if (words) finished(line.id)
                 else {
                     words = true
-                    runCatching { p.reset(); ready(f); p.start() }.onFailure { finished(line.id) }
+                    runCatching { p.reset(); ready(f!!); p.start() }.onFailure { finished(line.id) }
                 }
             }
             p.setOnErrorListener { _, _, _ -> finished(line.id); true }
@@ -346,14 +383,14 @@ class Voice(
         if (!ok) return finished(id)
         // The line itself took a moment to make: the rest of the quiet time is waited out here.
         val waited = SystemClock.elapsedRealtime() - focusAt
-        main.postDelayed({ if (player === p && current === line) runCatching { p.start() }.onSuccess { fate?.invoke(line.text, Fate.Started) }.onFailure { finished(line.id) } }, (sound.lead - waited).coerceAtLeast(0))
+        main.postDelayed({ if (player === p && current === line) runCatching { p.start() }.onSuccess { tell(line, Fate.Started) }.onFailure { finished(line.id) } }, (sound.lead - waited).coerceAtLeast(0))
     }
 
     private fun finished(id: String?) {
         if (id == null || current?.id != id) return
         main.removeCallbacks(stuck)
         val then = current?.then
-        current?.let { fate?.invoke(it.text, Fate.Finished) }
+        current?.let { tell(it, Fate.Finished) }
         current = null
         made = null
         stopPlayer()
@@ -410,21 +447,19 @@ class Voice(
         runCatching { app.getSystemService(VibratorManager::class.java)?.defaultVibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 120, 90, 120), -1)) }
     }
 
-    fun chime() {
-        if (!muted) tone.startTone(ToneGenerator.TONE_PROP_BEEP, 180)
-    }
-
     fun close() {
         cancel()
         closed = true
         audio.unregisterAudioDeviceCallback(devices)
         tts.shutdown()
-        tone.release()
     }
 
     companion object {
         /** A line that has waited this long is about a place already passed. */
         const val STALE_MS = 9_000L
+
+        /** About 165 words a minute, a phone's normal voice. */
+        private const val MS_A_LETTER = 71L
 
         /** Held on to after the last word, so that its end is not cut off. */
         const val TAIL_MS = 200L

@@ -34,14 +34,14 @@ class DashcamService : Service() {
             val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
             val stop = PendingIntent.getService(this, 1, Intent(this, DashcamService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
             val n = Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.mipmap.ic_launcher)
+                .setSmallIcon(com.drivemate.app.Notices.ICON)
                 .setContentTitle("Dashcam is recording")
                 .setContentText(if (sound) "Video and sound, kept on this phone" else "Video without sound, kept on this phone")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .addAction(Notification.Action.Builder(null, "Stop", stop).build())
                 .build()
-            startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or (if (sound) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0))
+            startForeground(com.drivemate.app.Notices.DASHCAM, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or (if (sound) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0))
             cam.held = true
         } catch (e: Exception) {
             // Not allowed now: it films only while the app is on the screen.

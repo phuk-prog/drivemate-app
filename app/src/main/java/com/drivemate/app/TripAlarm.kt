@@ -2,7 +2,6 @@ package com.drivemate.app
 
 import android.app.AlarmManager
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -10,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.drivemate.app.data.PlannedDrive
+import com.drivemate.app.data.TripBook
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -34,14 +34,18 @@ class TripAlarm : BroadcastReceiver() {
             PendingIntent.getBroadcast(context, 0, Intent(context, TripAlarm::class.java).setAction(REMIND).setData(Uri.parse("drivemate:plan/$id")), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
         /** Says what is due and sets the alarm for each of the rest. */
-        fun schedule(app: DriveMateApp) {
-            val now = System.currentTimeMillis()
+        fun schedule(app: DriveMateApp) = schedule(app, app.book)
+
+        internal fun schedule(app: Context, book: TripBook, now: Long = System.currentTimeMillis()) {
             val alarms = app.getSystemService(AlarmManager::class.java)
-            for (p in app.book.all.value.planned) {
+            for (p in book.all.value.planned) {
                 if (p.said || p.leaveMs < now - 30 * 60_000L) continue
                 if (p.remindMs <= now) {
-                    app.book.said(p)
-                    show(app, p)
+                    // Not shown, as notifications are off: it stays due, should they come on before it is time.
+                    if (Notices.ready(app, CHANNEL, "Time to leave", NotificationManager.IMPORTANCE_HIGH)) {
+                        book.said(p)
+                        show(app, p)
+                    }
                 } else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, p.remindMs, pending(app, p.id))
             }
         }
@@ -52,11 +56,10 @@ class TripAlarm : BroadcastReceiver() {
 
         private fun show(context: Context, p: PlannedDrive) {
             val nm = context.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Time to leave", NotificationManager.IMPORTANCE_HIGH))
             val open = PendingIntent.getActivity(context, p.id.hashCode(), Intent(context, MainActivity::class.java).putExtra(PLAN, p.id)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val words = "Leave at ${clock(p.leaveMs)}" + (p.arriveMs?.let { " to be there at ${clock(it)}" } ?: "") + ", by the usual traffic. Tap to see the way now."
-            nm.notify(p.id.hashCode(), Notification.Builder(context, CHANNEL).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Time to leave for ${p.route.to.name}")
+            nm.notify(p.id.hashCode(), Notification.Builder(context, CHANNEL).setSmallIcon(Notices.ICON).setContentTitle("Time to leave for ${p.route.to.name}")
                 .setContentText(words).setStyle(Notification.BigTextStyle().bigText(words)).setContentIntent(open).setAutoCancel(true).build())
         }
     }

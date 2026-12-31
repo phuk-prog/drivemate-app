@@ -231,11 +231,7 @@ class DriveController(
         val until = cue?.untilM?.takeIf { cue.step >= 0 && it >= 0 }
         voice.say(line, priority = if (until != null) Priority.Direction else com.drivemate.app.data.Danger.of(cue?.alert)?.said ?: Priority.Notice,
             holds = { routeNo == mine && (until == null || along <= until) },
-            sound = when {
-                cue?.last == true -> com.drivemate.app.voice.Sound.Turn
-                cue?.alert == Navigation.Cue.Alert.WrongWay || cue?.alert == Navigation.Cue.Alert.Closed || cue?.alert == Navigation.Cue.Alert.Camera -> com.drivemate.app.voice.Sound.Danger
-                else -> com.drivemate.app.voice.Sound.None
-            })
+            sound = if (cue?.last == true) com.drivemate.app.voice.Sound.Turn else com.drivemate.app.data.Danger.of(cue?.alert)?.sound ?: com.drivemate.app.voice.Sound.None)
     }
 
     private val spotVoice = com.drivemate.app.data.SpotVoice()
@@ -243,7 +239,7 @@ class DriveController(
     /** What the map says to look out for: each said once, and not on top of a direction. */
     private fun spots(s: Navigation.State, speedMps: Double) {
         if (!s.onRoute || s.offRoute || s.say.isNotEmpty() || s.stepIndex >= 0 && s.toStepM < (speedMps * 11).coerceIn(100.0, 350.0)) return // (the turn's own call is due then)
-        spotVoice.next(s.spots, speedMps, voice.quiet)?.let { voice.say(it.say.orEmpty(), priority = com.drivemate.app.data.Danger.of(it).said) }
+        spotVoice.next(s.spots, speedMps, voice.quiet)?.let { com.drivemate.app.data.Danger.of(it).let { w -> voice.say(it.say.orEmpty(), priority = w.said, sound = w.sound) } }
     }
 
     private var weatherSaid = setOf<com.drivemate.app.online.Weather.Kind>()
@@ -400,7 +396,8 @@ class DriveController(
     var onDifferences: (List<Navigation.Difference>) -> Unit = {}
     private var differences = 0
     val ui: StateFlow<Ui> = _ui.asStateFlow()
-    private var wasOver = false
+    @Volatile private var wasOver = false
+    private var chimedT = -1e9
     private var offSaid = false
     private var overSince = -1.0
     private var movingSince = 0L
@@ -450,8 +447,9 @@ class DriveController(
         val above = s.speedLimitMph > 0 && mph > voice.speedWarning.allowed(s.speedLimitMph) && e.track == GpsFilter.Track.Tracked
         overSince = if (!above) -1.0 else if (overSince < 0) e.tSeconds else overSince
         val over = above && (wasOver || e.tSeconds - overSince >= OVER_FOR_S || mph > voice.speedWarning.allowed(s.speedLimitMph) + 4)
-        if (over && !wasOver) voice.chime()
+        val chime = over && !wasOver
         wasOver = over
+        if (chime && e.tSeconds - chimedT >= CHIME_AGAIN_S) { chimedT = e.tSeconds; voice.chime { wasOver } }
         last = e
         if (plannedM == 0.0) plannedM = s.remainingM
         val prev = _ui.value
@@ -498,20 +496,22 @@ class DriveController(
         synchronized(later) { later.clear() }
     }
 
-    private companion object {
+    internal companion object {
         /** The one thread of all drives: there is only ever one. */
         val THREAD = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "DriveMate drive").apply { isDaemon = true } }.asCoroutineDispatcher()
 
-        const val MOST_STOPS = 100
+        private const val MOST_STOPS = 100
         val TURNS = setOf(Navigation.Maneuver.Left, Navigation.Maneuver.Right, Navigation.Maneuver.SharpLeft, Navigation.Maneuver.SharpRight)
         /** Over the limit for this long before anything is said of it, unless it is by a lot. */
-        const val OVER_FOR_S = 2.0
+        private const val OVER_FOR_S = 2.0
+        /** About the limit a speed goes over and under again and again: that is one warning, not ten. */
+        internal const val CHIME_AGAIN_S = 20.0
         /** Pictures of 25 dp on the shortest line the screen shows (180 dp). */
-        const val RAIL_GAP = 0.14
+        private const val RAIL_GAP = 0.14
         /** After asking, whatever the answer, it is left alone for a while. */
-        const val ASK_AGAIN_MS = 10 * 60_000L
+        private const val ASK_AGAIN_MS = 10 * 60_000L
 
         /** Live traffic with no news for this long is not used any more. */
-        const val TRAFFIC_OLD_MS = 10 * 60_000L
+        private const val TRAFFIC_OLD_MS = 10 * 60_000L
     }
 }

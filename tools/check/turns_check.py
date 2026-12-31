@@ -448,6 +448,8 @@ def main():
 
     good = run(journeys)
     report(good, opt("--list"))
+    for kind in sorted(good.bad):
+        print(f"METRIC cards.{re.sub('[^a-z]+', '_', kind.lower()).strip('_')} {len(good.bad[kind])}")
     if "--plant" in sys.argv:
         print("\nMistakes put in on purpose:")
         blind = 0

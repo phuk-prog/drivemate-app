@@ -129,7 +129,7 @@ endif()
 if(DM_BUILD_TESTS)
   enable_testing()
   add_executable(dm_engine_tests
-    tests/test_blind_tracker.cpp tests/test_data_delta.cpp tests/test_geo.cpp tests/test_gnss_quality.cpp tests/test_gps.cpp tests/test_guidance.cpp
+    tests/test_blind_tracker.cpp tests/test_calls.cpp tests/test_data_delta.cpp tests/test_geo.cpp tests/test_gnss_quality.cpp tests/test_gps.cpp tests/test_guidance.cpp
     tests/test_heights.cpp tests/test_houses.cpp tests/test_main.cpp tests/test_map.cpp tests/test_other_ways.cpp tests/test_provider.cpp
     tests/test_road_rules.cpp tests/test_roadside.cpp tests/test_route_rail.cpp tests/test_routing.cpp tests/test_search.cpp tests/test_timed_roads.cpp
     tests/test_traffic.cpp tests/test_uk_distance.cpp tests/test_walking.cpp)
@@ -140,7 +140,7 @@ if(DM_BUILD_TESTS)
   foreach(tool
       beside_eval drive_eval eta_eval exit_lanes_eval exit_miss_eval gps_check
       gps_dump guidance_dump guide_eval journey_eval make_journeys motion_eval
-      plan_dump reroute_eval ring_eval roads_near roadside_build route_eval
+      plan_dump record_dump reroute_eval ring_eval roads_near roadside_build route_eval
       rules_eval screen_eval search_batch search_query section_eval simulated_drive
       steady_eval timed_eval trace_eval track_eval view_eval voice_dump
       walk_eval warn_eval)

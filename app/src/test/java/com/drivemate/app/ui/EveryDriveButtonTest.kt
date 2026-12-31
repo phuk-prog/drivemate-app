@@ -75,7 +75,7 @@ class EveryDriveButtonTest(private val name: String) {
         rule.setContent {
             DriveMateTheme(if (look.night) ThemeChoice.Night else ThemeChoice.Day) {
                 Box(Modifier.fillMaxSize()) {
-                    DriveLayout(now, "2 Yew Street", 0L, { ended++ }, voice, { voice = !voice }, if (parking) ({ parked++; Unit }) else null,
+                    DriveLayout(now, "2 Mill Street", 0L, { ended++ }, voice, { voice = !voice }, if (parking) ({ parked++; Unit }) else null,
                         searchStops = { q -> if (q.startsWith("te")) listOf(Search.Result("Tesco Extra", "Stockport", Search.Kind.values()[0], 53.4, -2.1, 900.0)) else emptyList() },
                         onAddStop = { r -> added += r.name; if (added.size == 1) "No road goes there" else null },
                         follow = { followed++ }, showRoute = { shown++ }) { boxes = it }
@@ -122,7 +122,7 @@ class EveryDriveButtonTest(private val name: String) {
             rule.onNode(hasSetTextAction()).performTextInput("zz")
             rule.waitUntil(5000) { rule.onAllNodesWithText("No match").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("Back").performClick(); rule.waitForIdle()
-            rule.onNodeWithText("Trip to 2 Yew Street").assertIsDisplayed()
+            rule.onNodeWithText("Trip to 2 Mill Street").assertIsDisplayed()
             rule.onNodeWithText("Add a stop").performClick(); rule.waitForIdle()
         }
     }
@@ -138,7 +138,7 @@ class EveryDriveButtonTest(private val name: String) {
             rule.onNodeWithText("No road goes there").assertExists()
             rule.onNodeWithText("Tesco Extra, Stockport").performClick(); rule.waitForIdle()
             assertEquals(2, added.size)
-            assertTrue("the sheet goes", rule.onAllNodesWithText("Trip to 2 Yew Street").fetchSemanticsNodes().isEmpty())
+            assertTrue("the sheet goes", rule.onAllNodesWithText("Trip to 2 Mill Street").fetchSemanticsNodes().isEmpty())
         }
     }
 
@@ -146,7 +146,7 @@ class EveryDriveButtonTest(private val name: String) {
         show(ui(state.copy(arrived = true, remainingM = 0.0, remainingS = 0.0), turn).copy(plannedS = 600.0, actualS = 660.0), parking = true)
         score("$name: Arrival: said, where, how long it took") {
             rule.onNodeWithText("You have arrived").assertIsDisplayed()
-            rule.onNodeWithText("2 Yew Street").assertIsDisplayed()
+            rule.onNodeWithText("2 Mill Street").assertIsDisplayed()
             rule.onNodeWithText("Planned 10 min · Took 11 min").assertIsDisplayed()
         }
         score("$name: Arrival: Parking near here") { rule.onNodeWithText("Parking near here").performClick(); assertEquals(1, parked) }

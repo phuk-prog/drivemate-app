@@ -165,6 +165,8 @@ fun SettingsScreen(
     onPart: (SettingsPart?) -> Unit = {},
     /** Forgets the turns learned for saying less; null: none are kept. */
     onForgetTurns: (() -> Unit)? = null,
+    /** Opens Android's page for notifications; null: they are on. */
+    onNotices: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     var part by rememberSaveable { mutableStateOf(start) }
@@ -365,7 +367,7 @@ fun SettingsScreen(
                     }
                     Section("Sound before a turn", untitled = true) {
                         Toggle("Sound before a turn", v.turnSound) { on -> onChange { it.copy(turnSound = on) } }
-                        Text("Two soft notes just before the last call for a turn. Two firm ones before a camera, a closed road or the wrong way.", color = c.textMuted, fontSize = 15.sp)
+                        Text("Two soft notes just before the last call for a turn. Two firm ones before a camera, a closed road, a low bridge, a very sharp bend or the wrong way.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("How loud", Glyph.Sound, Brand.EmeraldDeep) {
                         Choice(listOf(100 to "Full", 70 to "Softer", 40 to "Softest"), v.voiceVolume) { x -> onChange { it.copy(voiceVolume = x) } }
@@ -410,6 +412,10 @@ fun SettingsScreen(
                         Section("Remind me to pay", untitled = true) {
                             Toggle("Remind me to pay", v.payReminders) { on -> onChange { it.copy(payReminders = on) } }
                             Text("After a drive with a route through a crossing or zone that you pay for later, such as Dartford, the Mersey Gateway, the Tyne Tunnels, London or a clean air zone. And again on the last day. DriveMate cannot see whether you have paid.", color = c.textMuted, fontSize = 14.sp)
+                            if (v.payReminders && onNotices != null) {
+                                Text("Notifications are off for DriveMate. Until they are on, you see it only on the screen before your next drive.", color = c.text, fontSize = 15.sp)
+                                TextButton(onClick = onNotices) { Text("Turn notifications on", color = c.route) }
+                            }
                         }
                         Section("During a phone call") {
                             Choice(listOf(InCalls.Silent to "Show only", InCalls.Vibrate to "Show and vibrate", InCalls.Speak to "Speak as usual"), v.inCalls) { x -> onChange { it.copy(inCalls = x) } }

@@ -1,0 +1,14 @@
+# Facts from outside that are written into the app: what, where in the app, the words there that hold it, the source, the day it was last
+# looked up, and after how many days it should be looked up again. tools/check/facts.py says which are due, and which have changed in the app
+# without a new look at the source.
+Dartford: pay by midnight the day after	app/src/main/java/com/drivemate/app/PayLater.kt	"Dartford Crossing" to Way(1, false	https://www.gov.uk/pay-dartford-crossing-charge	2026-12-31	180
+Mersey Gateway: pay by midnight the day after	app/src/main/java/com/drivemate/app/PayLater.kt	"Mersey Gateway and Silver Jubilee Bridge" to Way(1, false	https://www.merseyflow.co.uk	2026-12-31	180
+Tyne Tunnels: pay by midnight the day after	app/src/main/java/com/drivemate/app/PayLater.kt	"Tyne Tunnels" to Way(1, false	https://www.tt2.co.uk	2026-12-31	180
+Blackwall and Silvertown: pay by midnight on the third day	app/src/main/java/com/drivemate/app/PayLater.kt	"Silvertown and Blackwall tunnels" to Way(3, false	https://tfl.gov.uk/modes/driving/pay-to-drive-in-london	2026-12-31	180
+London Congestion Charge: pay by midnight on the third day	app/src/main/java/com/drivemate/app/PayLater.kt	"London Congestion Charge" to Way(3, true	https://tfl.gov.uk/modes/driving/congestion-charge/paying-the-congestion-charge	2026-12-31	180
+ULEZ and LEZ: pay by midnight on the third day	app/src/main/java/com/drivemate/app/PayLater.kt	"London clean air zone (ULEZ, LEZ)" to Way(3, true	https://tfl.gov.uk/modes/driving/low-emission-zone/make-a-payment	2026-12-31	180
+Clean air zones: pay by 23:59 on the sixth day after	app/src/main/java/com/drivemate/app/PayLater.kt	"Birmingham Clean Air Zone" to Way(6, true	https://www.trafficpenaltytribunal.gov.uk	2026-12-31	180
+Oxford zero emission zone: pay by the end of the sixth day after	app/src/main/java/com/drivemate/app/PayLater.kt	"Oxford Zero Emission Zone" to Way(6, true	https://www.oxfordshire.gov.uk/residents/roads-and-transport/oxford-zero-emission-zone-zez/charges-oxfords-zez	2026-12-31	180
+A break of 15 minutes after two hours (Highway Code, rule 91)	app/src/main/java/com/drivemate/app/routing/BreakClock.kt	AFTER_MS = 2 * 3_600_000L	https://www.gov.uk/guidance/the-highway-code/rules-for-drivers-and-motorcyclists-89-to-102	2026-12-29	730
+TomTom's free requests a month	app/src/main/java/com/drivemate/app/online/KeyUse.kt	Incidents("traffic reports", 2_500)	https://docs.tomtom.com/pricing	2026-12-23	90
+What zones and tolls cost	app/src/main/java/com/drivemate/app/ui/SettingsScreen.kt	Prices looked up on 26 December 2026	https://www.gov.uk/clean-air-zones	2026-12-26	120

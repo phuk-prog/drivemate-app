@@ -2,6 +2,7 @@ package com.drivemate.app.data
 
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.voice.Priority
+import com.drivemate.app.voice.Sound
 
 /**
  * Every warning on a drive, the most important first. The phone's screen, the voice and the car's screen all go by this one list: what
@@ -33,6 +34,9 @@ enum class Danger(val said: Priority, val onCar: Boolean) {
     /** Rumble strips, pedestrian crossings. */
     Small(Priority.Notice, false),
     MapsDiffer(Priority.Notice, false);
+
+    /** What can hurt somebody or cost a licence now has two firm notes before its words. */
+    val sound: Sound get() = if (said == Priority.Urgent) Sound.Danger else Sound.None
 
     companion object {
         /** What a line of the engine is about; null: no warning, or one that has no place here. */

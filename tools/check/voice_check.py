@@ -203,6 +203,14 @@ def main():
     for kind, of in OF:
         print(f"  {kind:32} {len(bad[kind]):4} of {n[of]:5} ({100 * len(bad[kind]) / max(1, n[of]):.2f}%)")
     print("  the 'then' turn said again within 8 s:", n["the 'then' turn said again within 8 s"])
+    # How much a driver has to listen to. No line says so by itself, so these are held against the last figures.
+    said = [x["text"] for j in journeys for x in j["says"]]
+    words = sorted(len(t.split()) for t in said)
+    print(f"METRIC voice.lines_a_turn {len(said) / max(1, n['cards']):.2f}")
+    print(f"METRIC voice.words_a_line {sum(words) / max(1, len(words)):.2f}")
+    print(f"METRIC voice.longest_words {words[-1]}")
+    print(f"METRIC voice.over_20_words_pct {100 * sum(w > 20 for w in words) / max(1, len(words)):.2f}")
+    print(f"METRIC voice.faults {sum(len(bad[kind]) for kind, _ in OF)}")
     if "--list" in sys.argv:
         for x in bad[sys.argv[sys.argv.index("--list") + 1]][:60]:
             print("   ", x)

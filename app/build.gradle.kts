@@ -181,6 +181,7 @@ dependencies {
     // by tools/check/build_host_jni.sh and found through DM_HOST_JNI_DIR.
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.car.app.testing)
     testImplementation(libs.androidx.test.core)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)

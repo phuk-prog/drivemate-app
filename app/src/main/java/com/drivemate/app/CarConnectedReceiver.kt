@@ -26,7 +26,7 @@ class CarConnectedReceiver : BroadcastReceiver() {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Your car has connected", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 2, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        nm.notify(2, Notification.Builder(context, CHANNEL).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("$name is connected").setContentText("Tap to open DriveMate")
+        nm.notify(Notices.CAR, Notification.Builder(context, CHANNEL).setSmallIcon(Notices.ICON).setContentTitle("$name is connected").setContentText("Tap to open DriveMate")
             .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(10 * 60_000).build())
     }
 
