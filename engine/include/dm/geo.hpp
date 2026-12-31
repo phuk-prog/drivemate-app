@@ -3,6 +3,8 @@
 // WGS84 coordinates in degrees; distances in metres; bearings in degrees
 // clockwise from true north, in [0, 360).
 
+#include "dm/units.hpp"
+
 namespace dm {
 
 struct LatLon {

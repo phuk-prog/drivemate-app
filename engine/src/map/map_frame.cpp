@@ -139,7 +139,7 @@ bool MapView::Impl::render(const Camera& cam) {
   }
   const auto near = static_cast<float>(sceneStrength() * MapView::nearness(cam.zoom));
   if (near > 0) takeScene();
-  const double paintPerM = cam.worldSize / (40075016.7 * std::cos(cam.lat * kPi / 180)) / roadScale;
+  const double paintPerM = cam.worldSize / (kEquatorM * std::cos(cam.lat * kPi / 180)) / roadScale;
   bool pictures = true;
   for (int b = 0; b < kBucketCount; ++b) {
     if (pictures && isLineBucket(b)) {

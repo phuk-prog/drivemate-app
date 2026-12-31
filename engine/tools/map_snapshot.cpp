@@ -374,7 +374,7 @@ int main(int argc, char** argv) {
         if (turn && turn->atM - drive < 500) {
           const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
           const double end = std::max(turn->atM, turn->leaveAtM);
-          const bool lanes = deckEnd > 0 && cam.zoom > dm::map::MapView::kDeckZoom + 0.25 && deckEnd < turn->atM + 5;  // as map_bridge.cpp
+          const bool lanes = deckEnd > 0 && cam.zoom > dm::map::MapView::kDeckZoom + 0.25 && deckEnd < turn->atM + 5;  // as drive_map_frame.cpp
           arrow = follow.routeSlice(lanes ? std::max(turn->atM - 30 * scale, deckEnd - 3) : turn->atM - 30 * scale, end + 22 * scale);
           view.setTurnArrow(arrow);
           add(dm::map::MarkerKind::NextRoad, end + 70 * scale, turn->road);

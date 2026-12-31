@@ -10,7 +10,6 @@
 namespace dm::map {
 namespace {
 
-constexpr double kRad = 3.14159265358979 / 180.0;
 constexpr double kEvery = 4.0;       // metres between cross-sections: smooth in a bend
 constexpr double kDash = 3.0, kGap = 4.5;
 constexpr double kArrowLong = 9.0;   // as long as they look to a driver, who sees them flat
@@ -101,7 +100,7 @@ DeckMesh buildDeck(const std::vector<LatLon>& line, const LaneHint& lanes, bool 
   const size_t n = lanes.arrows.size();
   if (line.size() < 2 || n < 2 || n > 8 || lanes.use.size() != n) return m;
   m.origin = line.back();
-  const double kx = 111'195.0 * std::cos(m.origin.lat * kRad), ky = -111'195.0;  // y runs south, as on the map
+  const double kx = kMetresPerDegree * std::cos(m.origin.lat * kRad), ky = -kMetresPerDegree;  // y runs south, as on the map
   std::vector<std::array<double, 2>> p;
   for (const LatLon& q : line) {
     const std::array<double, 2> v{(q.lon - m.origin.lon) * kx, (q.lat - m.origin.lat) * ky};

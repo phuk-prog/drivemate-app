@@ -17,7 +17,7 @@ double project(const std::vector<LatLon>& route, const std::vector<double>& cum,
   double best = 1e18, bestAlong = 0;
   size_t bestI = from;
   // Local flat projection is fine over a few hundred metres.
-  const double kx = std::cos(p.lat * 3.14159265358979 / 180) * 111320.0, ky = 110540.0;
+  const double kx = std::cos(p.lat * kRad) * 111320.0, ky = 110540.0;
   for (size_t i = from; i + 1 < route.size(); ++i) {
     const double ax = (route[i].lon - p.lon) * kx, ay = (route[i].lat - p.lat) * ky;
     const double bx = (route[i + 1].lon - p.lon) * kx, by = (route[i + 1].lat - p.lat) * ky;
@@ -128,7 +128,7 @@ std::vector<FlowLine> readFlowTile(std::string bytes, int z, int x, int y) {
         l.oneSide = f.is("traffic_road_coverage", "one_side");
         for (const auto& p : line) {
           const double mx = (x + p.x / ext) / n, my = (y + p.y / ext) / n;
-          l.points.push_back({std::atan(std::sinh(3.14159265358979 * (1 - 2 * my))) * 180 / 3.14159265358979, mx * 360 - 180});
+          l.points.push_back({std::atan(std::sinh(kPi * (1 - 2 * my))) * 180 / kPi, mx * 360 - 180});
         }
         out.push_back(std::move(l));
       }
@@ -283,19 +283,19 @@ std::vector<LiveLine> liveLines(const std::vector<Incident>& incidents) {
 }
 
 std::vector<Box> tripBoxes(const std::vector<LatLon>& route) {
-  constexpr double kSideM = 50000.0, kRoundM = 5000.0, kDegM = 111195.0;
+  constexpr double kSideM = 50000.0, kRoundM = 5000.0, kDegM = kMetresPerDegree;
   constexpr size_t kMost = 8;
   std::vector<Box> out;
   Box b;
   auto finish = [&] {
     if (b.north < b.south) return;
-    const double lat = kRoundM / kDegM, lon = lat / std::cos((b.south + b.north) / 2 * 3.14159265358979 / 180);
+    const double lat = kRoundM / kDegM, lon = lat / std::cos((b.south + b.north) / 2 * kRad);
     out.push_back({b.south - lat, b.west - lon, b.north + lat, b.east + lon});
     b = Box{};
   };
   for (const LatLon& p : route) {
     const Box n{std::min(b.south, p.lat), std::min(b.west, p.lon), std::max(b.north, p.lat), std::max(b.east, p.lon)};
-    const double w = (n.east - n.west) * kDegM * std::cos(p.lat * 3.14159265358979 / 180), h = (n.north - n.south) * kDegM;
+    const double w = (n.east - n.west) * kDegM * std::cos(p.lat * kRad), h = (n.north - n.south) * kDegM;
     if (w > kSideM || h > kSideM) {
       finish();
       if (out.size() >= kMost) return out;

@@ -25,7 +25,7 @@ void MapView::Impl::initHills() {
 }
 
 void MapView::Impl::netFor(const Terrain& t, const Camera& cam) {
-  const double x = cam.cx / cam.worldSize, y = cam.cy / cam.worldSize, metres = 40'075'017.0 * std::cos(cam.lat * kPi / 180);
+  const double x = cam.cx / cam.worldSize, y = cam.cy / cam.worldSize, metres = (kEquatorM + 0.3) * std::cos(cam.lat * kPi / 180);  // (as it has been: the net of a wide view would fall a hair differently)
   const double r = std::clamp(6.0 * cam.cameraDistance / cam.worldSize, 0.5 * kNet * 200.0 / metres, 0.02);
   if (hillOf == &t && r < hillR * 1.01 && r > hillR * 0.55 && std::hypot(x - hillX, y - hillY) < hillR * 0.15) return;
   // A little more than is needed, in steps that are the same for a while.
@@ -222,7 +222,7 @@ void MapView::Impl::drawBuildings(const Camera& cam, Theme th, const std::vector
   if (depthBits < 16) return;
   const double cx = Camera::mercX(cam.lon) * cam.worldSize, cy = Camera::mercY(cam.lat) * cam.worldSize;
   const double carW = cam.matrix[3] * cx + cam.matrix[7] * cy + cam.matrix[15];
-  const double perM = cam.worldSize / (40075016.7 * std::cos(cam.lat * kPi / 180));
+  const double perM = cam.worldSize / (kEquatorM * std::cos(cam.lat * kPi / 180));
   const double size = cam.tilePixels(14);
   glUseProgram(high.id);
   const bool day = isDay(th);
@@ -286,7 +286,7 @@ void MapView::Impl::drawBuildings(const Camera& cam, Theme th, const std::vector
 void MapView::Impl::chooseBuildings(const BuiltTile& t, GlTile& g, int64_t stretch, const std::vector<BridgeLine::Point>& way) {
   g.highFor = stretch;
   const bool bare = stretch % 2 != 0;
-  const double side = 1.0 / (1 << t.z), tileM = 40075016.7 * std::cos(Camera::latOf((t.y + 0.5) * side) * kPi / 180) * side;
+  const double side = 1.0 / (1 << t.z), tileM = kEquatorM * std::cos(Camera::latOf((t.y + 0.5) * side) * kPi / 180) * side;
   std::vector<uint32_t> some;
   std::vector<BridgeLine::Point> line;  // metres from the tile's corner
   for (const auto& p : way) line.push_back({(p.x / side - t.x) * tileM, (p.y / side - t.y) * tileM});
@@ -327,7 +327,7 @@ void MapView::Impl::lookForMark(const Camera& cam) {
     std::lock_guard<std::mutex> l(mutex);
     h = heights;
   }
-  const double mx = Camera::mercX(lon) * (1 << 14), my = Camera::mercY(lat) * (1 << 14), tileM = 40075016.7 * std::cos(lat * kPi / 180) / (1 << 14);
+  const double mx = Camera::mercX(lon) * (1 << 14), my = Camera::mercY(lat) * (1 << 14), tileM = kEquatorM * std::cos(lat * kPi / 180) / (1 << 14);
   const TileKey key{14, static_cast<int>(mx), static_cast<int>(my)};
   for (auto s = srcs.rbegin(); s != srcs.rend(); ++s) {
     std::string bytes;
@@ -354,7 +354,7 @@ void MapView::Impl::drawMark(const Camera& cam, Theme th) {
   const auto it = gl.find(mark.get());
   if (it == gl.end()) return;
   if (it->second.highFor != 0) chooseBuildings(*mark, it->second, 0, {});
-  const double perM = cam.worldSize / (40075016.7 * std::cos(cam.lat * kPi / 180));
+  const double perM = cam.worldSize / (kEquatorM * std::cos(cam.lat * kPi / 180));
   // Dark by day and light by night, on the pale rest: neither the route's colour nor that of any warning.
   const bool day = isDay(th);
   glUseProgram(high.id);
@@ -416,7 +416,7 @@ void MapView::Impl::lookForBridges(const std::vector<const BuiltTile*>& tiles) {
   SceneMesh m;
   if (way.size() >= 2) {
     m.origin = way.front();
-    const double ox = Camera::mercX(m.origin.lon), oy = Camera::mercY(m.origin.lat), perMerc = 40075016.7 * std::cos(m.origin.lat * kPi / 180);
+    const double ox = Camera::mercX(m.origin.lon), oy = Camera::mercY(m.origin.lat), perMerc = kEquatorM * std::cos(m.origin.lat * kPi / 180);
     std::vector<BridgeLine::Point> route;
     double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (const LatLon& p : way) {
@@ -490,7 +490,7 @@ float MapView::Impl::sceneStrength() {
 }
 
 void MapView::Impl::useScene(const Camera& cam, int k) {
-  const double perM = cam.worldSize / (40075016.7 * std::cos(cam.lat * kPi / 180));
+  const double perM = cam.worldSize / (kEquatorM * std::cos(cam.lat * kPi / 180));
   Mat4 m = multiply(cam.matrix, translateMatrix(Camera::mercX(sceneOrigin[k].lon) * cam.worldSize, Camera::mercY(sceneOrigin[k].lat) * cam.worldSize, 0));
   const double cx = Camera::mercX(cam.lon) * cam.worldSize, cy = Camera::mercY(cam.lat) * cam.worldSize;
   glUseProgram(scene.id);

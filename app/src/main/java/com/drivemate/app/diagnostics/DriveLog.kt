@@ -1,5 +1,6 @@
 package com.drivemate.app.diagnostics
 
+import com.drivemate.app.data.METRES_PER_MILE
 import com.drivemate.app.map.Tidying
 import com.drivemate.app.routing.DriveController
 import org.json.JSONObject
@@ -159,7 +160,7 @@ class DriveLog(private val dir: File,
             if (m.isEmpty()) return "Nothing recorded"
             val dark = m.zipWithNext().sumOf { (a, b) -> if (a.noSignal) b.t - a.t else 0.0 }
             val routes = m.sumOf { x -> x.events.count { it.startsWith("New route") } }
-            val far = m.last().alongM.let { if (it.isNaN()) 0.0 else it } / 1609.344
+            val far = m.last().alongM.let { if (it.isNaN()) 0.0 else it } / METRES_PER_MILE
             return "${(m.last().t / 60).toInt()} min" + (if (routes == 0 && far > 0.1) " · %.1f miles".format(far) else "") +
                 " · $routes new route${if (routes == 1) "" else "s"}" + (if (dark >= 1) " · no GPS for ${dark.toInt()} s" else "") + (m.maxOf { it.heat }.let { if (it >= 2) " · phone got hot" else "" })
         }

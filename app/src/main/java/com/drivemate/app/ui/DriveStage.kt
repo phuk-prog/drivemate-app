@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drivemate.app.data.MPS_PER_MPH
 import com.drivemate.app.engine.Navigation
 import kotlinx.coroutines.delay
 
@@ -37,5 +38,5 @@ internal fun rememberStage(on: Boolean, s: Navigation.State?, speedMph: Int): Dr
     val moving = speedMph >= 6
     // Creeping up in a queue must not make the buttons come and go.
     LaunchedEffect(moving) { if (moving) stopped = false else { delay(3000); stopped = true } }
-    return if (on) stageOf(s, speedMph * 0.44704, stopped) else DriveStage.Near
+    return if (on) stageOf(s, speedMph * MPS_PER_MPH, stopped) else DriveStage.Near
 }

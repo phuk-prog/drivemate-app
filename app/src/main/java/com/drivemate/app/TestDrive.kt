@@ -1,6 +1,7 @@
 package com.drivemate.app
 
 import android.os.SystemClock
+import com.drivemate.app.data.MPS_PER_MPH
 import com.drivemate.app.engine.Engine
 import com.drivemate.app.engine.GpsFilter
 import com.drivemate.app.routing.DriveController
@@ -24,7 +25,7 @@ class TestDrive(private val move: suspend (GpsFilter.Estimate) -> Unit) {
                 if (now !== route) { along = if (route.isEmpty()) d.alongM() else 0.0; route = now }
                 if (route.size < 4) return
                 val s = d.ui.value.state
-                val road = (s?.speedLimitMph?.takeIf { it > 0 } ?: 30) * 0.44704
+                val road = (s?.speedLimitMph?.takeIf { it > 0 } ?: 30) * MPS_PER_MPH
                 val turn = s?.toStepM?.takeIf { s.stepIndex > 0 } ?: 1e9
                 val want = if (s?.arrived == true) 0.0 else if (turn < 60) minOf(road, 7.0) else if (turn < 150) minOf(road, 13.0) else road
                 speed += (want - speed).coerceIn(-3.0, 2.0)

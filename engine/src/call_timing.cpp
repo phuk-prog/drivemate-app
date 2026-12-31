@@ -39,7 +39,7 @@ double finalCallM(const Step& s, const std::string& words, double v, bool fast, 
 
 double paceMps(const RoadPiece& road, int mph, double v) {
   const bool lane = mph >= 60 && road.kind == RoadKind::Minor && !road.dual && !road.motorway;
-  return std::max(v, (lane ? 0.5 : 0.7) * mph * 0.44704);
+  return std::max(v, (lane ? 0.5 : 0.7) * mph * kMpsPerMph);
 }
 
 bool signedAhead(const RoadPiece& road) { return road.motorway || road.dual; }

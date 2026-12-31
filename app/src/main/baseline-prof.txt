@@ -1,6 +1,11 @@
 # Made ready when the app is installed, so that the first start and the first drive do not wait for it: our own screens, the drive and the map.
 HSPLcom/drivemate/app/DriveMateApp;->**(**)**
 HSPLcom/drivemate/app/MainActivity;->**(**)**
+HSPLcom/drivemate/app/MainState;->**(**)**
+HSPLcom/drivemate/app/MainStateKt;->**(**)**
+HSPLcom/drivemate/app/MainWatchKt;->**(**)**
+HSPLcom/drivemate/app/MainScreensKt;->**(**)**
+HSPLcom/drivemate/app/MainPlacesKt;->**(**)**
 HSPLcom/drivemate/app/ui/**;->**(**)**
 HSPLcom/drivemate/app/map/**;->**(**)**
 HSPLcom/drivemate/app/engine/**;->**(**)**

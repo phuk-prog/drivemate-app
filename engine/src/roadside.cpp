@@ -40,7 +40,7 @@ bool isBlank(const std::string& s) { return s.find_first_not_of(" \r") == std::s
 }  // namespace
 
 double distanceToPieceM(LatLon p, LatLon a, LatLon b, double* f) {
-  const double ky = 111195.0, kx = ky * std::cos(p.lat * 3.14159265358979323846 / 180.0);
+  const double ky = kMetresPerDegree, kx = ky * std::cos(p.lat * kRad);
   const double ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky;
   const double dx = (b.lon - a.lon) * kx, dy = (b.lat - a.lat) * ky;
   const double l2 = dx * dx + dy * dy;

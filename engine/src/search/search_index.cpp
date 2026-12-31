@@ -761,7 +761,7 @@ std::vector<Result> SearchIndex::nearby(const std::vector<std::string>& kinds, L
                                         size_t limit) const {
   std::vector<Result> out;
   // A box first (cheap), then the true distance.
-  const double dLat = radiusM / 111000.0 * 1e6, dLon = radiusM / (111000.0 * std::cos(near.lat * 3.14159265358979 / 180)) * 1e6;
+  const double dLat = radiusM / 111000.0 * 1e6, dLon = radiusM / (111000.0 * std::cos(near.lat * kRad)) * 1e6;
   const double lat6 = near.lat * 1e6, lon6 = near.lon * 1e6;
   for (uint32_t i = 0; i < entries_; ++i) {
     const uint8_t* p = entryBase_ + size_t(i) * kEntry;

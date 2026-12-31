@@ -16,7 +16,7 @@ class ArrivalLog(private val file: File) {
     /** [live]: live traffic was known at the start. [oneRoute]: no stop added and no new route on the way. */
     data class Drive(val atMs: Long, val saidS: Double, val tookS: Double, val metres: Double, val live: Boolean, val oneRoute: Boolean) {
         val off: Double get() = (saidS - tookS) / tookS
-        val kind: Kind get() = (metres / 1609.344 / (saidS / 3600)).let { if (it < 24) Kind.Town else if (it < 45) Kind.Mixed else Kind.Fast }
+        val kind: Kind get() = (metres / METRES_PER_MILE / (saidS / 3600)).let { if (it < 24) Kind.Town else if (it < 45) Kind.Mixed else Kind.Fast }
     }
 
     enum class Kind(val words: String) { Town("In town"), Mixed("Town and country"), Fast("Mostly fast roads") }

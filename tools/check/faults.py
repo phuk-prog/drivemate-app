@@ -54,15 +54,18 @@ PLANTED = [
     ("app: the sun on the wrong side", K + "data/SunGlare.kt", "way - s.azimuthDeg", "way + 180 - s.azimuthDeg", "FactsAndFilesTest"),
     ("app: old fuel prices", K + "online/FuelPrices.kt", "OLD_MS = 48 *", "OLD_MS = 4800 *", "FactsAndFilesTest"),
 
+    ("app: Back leads nowhere", K + "MainScreens.kt", "screen = Screen.Preview else goHome() }", "screen = Screen.Preview }", "EveryScreenTest"),
+    ("app: Home's time is never worked out", K + "MainWatch.kt", "times + (p to t)", "times", "EveryScreenTest"),
+
     ("engine: second left is counted wrong", E + "turn_count.cpp", "ahead == 1 ? \"second \" : \"third \"", "ahead == 2 ? \"second \" : \"third \"", "engine"),
     ("engine: the call for a turn too late", E + "call_timing.cpp", "v * 7.0 * more", "v * 2.0 * more", "engine"),
     ("engine: the lane round a roundabout is one off", E + "ring_plan.cpp", "tracks.front().in + 1,", "tracks.front().in + 2,", "engine"),
     ("engine: wrong way is never seen", E + "wrong_way.cpp", "gone >= 50.0) on_ = true", "gone >= 50000.0) on_ = true", "engine"),
-    ("engine: a closed road is only trouble", E + "navigator.cpp", "i.kind == IncidentKind::Closed ? Alert::Closed", "i.kind == IncidentKind::None ? Alert::Closed", "engine"),
-    ("engine: exits from here are one off", E + "navigator.cpp", "\"Take the \" + ordinal(left) + \" exit from here\"", "\"Take the \" + ordinal(left + 1) + \" exit from here\"", "ring_eval ring."),
-    ("engine: a missed exit is noticed late", E + "navigator.cpp", "const bool fork = parted_ >= 2;", "const bool fork = parted_ >= 60;", "exit_miss_eval exit_miss."),
-    ("engine: no word of a camera", E + "navigator.cpp", "if (!cfg_.warnCameras) return;", "return;", "drive_eval synthetic."),
-    ("engine: no word of a lower limit", E + "navigator.cpp", "s.speedLimitMph < 40 ||", "s.speedLimitMph < 400 ||", "drive_eval synthetic."),
+    ("engine: a closed road is only trouble", E + "navigator_say.cpp", "i.kind == IncidentKind::Closed ? Alert::Closed", "i.kind == IncidentKind::None ? Alert::Closed", "engine"),
+    ("engine: exits from here are one off", E + "navigator_say.cpp", "\"Take the \" + ordinal(left) + \" exit from here\"", "\"Take the \" + ordinal(left + 1) + \" exit from here\"", "ring_eval ring."),
+    ("engine: a missed exit is noticed late", E + "navigator_follow.cpp", "const bool fork = now.fork = parted_ >= 2;", "const bool fork = now.fork = parted_ >= 60;", "exit_miss_eval exit_miss."),
+    ("engine: no word of a camera", E + "navigator_say.cpp", "if (!cfg_.warnCameras) return;", "return;", "drive_eval synthetic."),
+    ("engine: no word of a lower limit", E + "navigator_say.cpp", "s.speedLimitMph < 40 ||", "s.speedLimitMph < 400 ||", "drive_eval synthetic."),
     ("engine: online lanes light the wrong side", E + "provider.cpp", "  if (lit) return h;", "  return h;", "exit_lanes_eval exit_lanes."),
 ]
 
@@ -177,7 +180,7 @@ def planted(only):
     return missed
 
 
-FILES = ["guidance.cpp", "guidance_finish.cpp", "guidance_sections.cpp", "navigator.cpp", "call_timing.cpp", "turn_count.cpp", "lane_signs.cpp", "lanes.cpp", "ring_plan.cpp", "wrong_way.cpp", "provider.cpp"]
+FILES = ["guidance_junctions.cpp", "guidance_roundabouts.cpp", "guidance_road.cpp", "guidance_finish.cpp", "guidance_sections.cpp", "navigator.cpp", "navigator_follow.cpp", "navigator_say.cpp", "call_timing.cpp", "turn_count.cpp", "lane_signs.cpp", "lanes.cpp", "ring_plan.cpp", "wrong_way.cpp", "provider.cpp"]
 SWAPS = [(" < ", " >= "), (" > ", " <= "), (" <= ", " > "), (" >= ", " < "), (" && ", " || "), (" || ", " && "), (" == ", " != "), (" + ", " - "), (" - ", " + ")]
 
 

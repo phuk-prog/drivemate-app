@@ -8,7 +8,6 @@ namespace dm::map {
 namespace {
 
 using P = BridgeLine::Point;
-constexpr double kPi = 3.14159265358979323846;
 
 struct Colour {
   uint8_t r, g, b, a = 255;
@@ -98,7 +97,7 @@ void beacon(SceneMesh& m, P foot, P ahead, double s) {
   box(m, foot, ahead, 0.2 * s, side, 0.2 * s, 2.4 * s, 2.8 * s, kAmber);
 }
 
-double metresAcross(double lat) { return 111'195.0 * std::cos(lat * kPi / 180); }
+double metresAcross(double lat) { return kMetresPerDegree * std::cos(lat * kPi / 180); }
 
 double nearestM(P p, P a, P b) {
   const P d = b - a;
@@ -140,7 +139,7 @@ SceneScale sceneScale(double metrePx, double density, double routePx) {
 SceneMesh buildScene(const std::vector<SceneItem>& items, LatLon origin, SceneScale scale) {
   SceneMesh m;
   m.origin = origin;
-  const double kx = metresAcross(origin.lat), ky = 111'195.0;
+  const double kx = metresAcross(origin.lat), ky = kMetresPerDegree;
   for (const SceneItem& it : items) {
     const P at{(it.at.lon - origin.lon) * kx, (origin.lat - it.at.lat) * ky};
     const double a = it.bearingDeg * kPi / 180;

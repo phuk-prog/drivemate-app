@@ -1,3 +1,4 @@
+#include "dm/units.hpp"
 #include "dm/map/labels.hpp"
 
 #include <algorithm>
@@ -7,7 +8,7 @@
 namespace dm::map {
 namespace {
 
-constexpr float kPi = 3.14159265f;
+constexpr float kHalfTurn = static_cast<float>(dm::kPi);
 
 }  // namespace
 
@@ -52,8 +53,8 @@ const std::vector<ScreenLabel>& LabelPlacer::place(const Camera& cam, const std:
         double sx2, sy2;
         if (!cam.project(wx + std::cos(l.angle) * step, wy + std::sin(l.angle) * step, &sx2, &sy2)) continue;
         angle = static_cast<float>(std::atan2(sy2 - sy, sx2 - sx));
-        if (angle > kPi / 2) angle -= kPi;
-        if (angle < -kPi / 2) angle += kPi;
+        if (angle > kHalfTurn / 2) angle -= kHalfTurn;
+        if (angle < -kHalfTurn / 2) angle += kHalfTurn;
       }
       const float dp = l.kind == TileLabel::Kind::Place  ? opt.placeSize
                        : l.kind == TileLabel::Kind::Road ? opt.roadSize

@@ -1,5 +1,6 @@
 package com.drivemate.app.routing
 
+import com.drivemate.app.data.MPH_PER_MPS
 import com.drivemate.app.data.SavedPlace
 import com.drivemate.app.engine.GpsFilter
 import com.drivemate.app.engine.Navigation
@@ -441,7 +442,7 @@ class DriveController(
             val all = navigation.differences()
             toMain { onDifferences(all) }
         }
-        val mph = (e.speedMps * 2.236936).toInt()
+        val mph = (e.speedMps * MPH_PER_MPS).toInt()
         // Over the limit: speed shown red, one soft chime when it starts. From when on is the driver's choice.
         // Only a speed that can be relied on, and that has lasted: one fix over the line is as likely the GPS as the car.
         val above = s.speedLimitMph > 0 && mph > voice.speedWarning.allowed(s.speedLimitMph) && e.track == GpsFilter.Track.Tracked

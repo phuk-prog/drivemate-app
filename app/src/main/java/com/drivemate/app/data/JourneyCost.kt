@@ -7,7 +7,7 @@ object JourneyCost {
     private const val LITRES_A_GALLON = 4.54609
 
     /** Pounds of fuel; null while the driver has not said what the vehicle does, or no price is known. */
-    fun fuel(metres: Double, mpg: Int, pence: Double?): Double? = if (mpg <= 0 || pence == null) null else metres / 1609.344 / mpg * LITRES_A_GALLON * pence / 100
+    fun fuel(metres: Double, mpg: Int, pence: Double?): Double? = if (mpg <= 0 || pence == null) null else metres / METRES_PER_MILE / mpg * LITRES_A_GALLON * pence / 100
 
     /** "About £8 in fuel, £11.50 with the charges". Charges with no one price are named on their own and left out here. */
     fun words(o: Planner.Option, mpg: Int, pence: Double?): String? {

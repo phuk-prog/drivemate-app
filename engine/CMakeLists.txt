@@ -32,6 +32,9 @@ add_library(dm_engine STATIC
   src/data_delta.cpp
   src/gzip_same.cpp
   src/guidance.cpp
+  src/guidance_junctions.cpp
+  src/guidance_road.cpp
+  src/guidance_roundabouts.cpp
   src/guidance_finish.cpp
   src/guidance_sections.cpp
   src/lane_signs.cpp
@@ -40,6 +43,8 @@ add_library(dm_engine STATIC
   src/roadside.cpp
   src/trip_time.cpp
   src/navigator.cpp
+  src/navigator_follow.cpp
+  src/navigator_say.cpp
   src/free_drive.cpp
   src/terrain.cpp
   src/charging.cpp
@@ -92,7 +97,8 @@ if(DM_BUILD_MAP_GL)
   find_library(DM_EGL_LIB NAMES EGL)
   if(ANDROID OR (DM_GLES3_INCLUDE AND DM_GLES_LIB AND DM_EGL_LIB))
     add_library(dm_map_gl STATIC
-      src/map/map_view.cpp src/map/map_tiles.cpp src/map/map_scene_gl.cpp src/map/map_route_gl.cpp src/map/map_frame.cpp)
+      src/map/map_view.cpp src/map/map_tiles.cpp src/map/map_scene_gl.cpp src/map/map_route_gl.cpp src/map/map_frame.cpp
+      src/map/drive_map.cpp src/map/drive_map_frame.cpp)
     target_link_libraries(dm_map_gl PUBLIC dm_engine)
     set_target_properties(dm_map_gl PROPERTIES POSITION_INDEPENDENT_CODE ON)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")

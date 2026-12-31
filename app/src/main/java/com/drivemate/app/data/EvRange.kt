@@ -28,10 +28,10 @@ data class EvRange(
     val set: Boolean get() = fullMiles > 0
 
     /** Metres that can be driven before the reserve is touched, with [CARE] taken off. */
-    fun usableM(): Double = fullMiles * 1609.344 * ((chargePct - reservePct).coerceAtLeast(0) / 100.0) * (1 - CARE)
+    fun usableM(): Double = fullMiles * METRES_PER_MILE * ((chargePct - reservePct).coerceAtLeast(0) / 100.0) * (1 - CARE)
 
     /** What the battery may hold after [metres], in percent; below 0: it would not get there. */
-    fun leftPct(metres: Double): Int = if (!set) 0 else Math.floor(chargePct - 100 * metres / (fullMiles * 1609.344 * (1 - CARE))).toInt()
+    fun leftPct(metres: Double): Int = if (!set) 0 else Math.floor(chargePct - 100 * metres / (fullMiles * METRES_PER_MILE * (1 - CARE))).toInt()
 
     /** The charge is a guess by now. */
     fun old(nowMs: Long): Boolean = nowMs - chargeAtMs > 3 * 3_600_000L

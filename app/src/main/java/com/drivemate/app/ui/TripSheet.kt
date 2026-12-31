@@ -29,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import com.drivemate.app.data.SOME_DISTANCES
 import com.drivemate.app.engine.Search
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -137,7 +138,7 @@ internal fun TripSheet(
                 ReportPage(report, moving && !passenger)
             } else if (blocking && onBlock != null) {
                 Text("How much of the road ahead is blocked?", color = c.text, fontSize = 16.sp)
-                listOf("550 yards" to 503.0, "Half a mile" to 805.0, "1 mile" to 1609.0).forEach { (name, metres) ->
+                SOME_DISTANCES.forEach { (name, metres) ->
                     Button(
                         enabled = !working,
                         onClick = {

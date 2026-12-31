@@ -36,7 +36,7 @@ void MapView::Impl::drawLine(const Camera& cam, GLuint vao, GLsizei count, doubl
   glUniform1f(route.half, static_cast<float>(0.5 * fillPx * unitsPerPx));
   // Stripes about twice as long as the line is wide, whatever the zoom.
   if (stripes) {
-    glUniform1f(route.dash, static_cast<float>(std::max(2.0, (stripes == 1 ? 2.6 : 1.5) * fillPx * 40075016.7 * std::cos(cam.lat * kPi / 180) / cam.worldSize)));
+    glUniform1f(route.dash, static_cast<float>(std::max(2.0, (stripes == 1 ? 2.6 : 1.5) * fillPx * kEquatorM * std::cos(cam.lat * kPi / 180) / cam.worldSize)));
     glUniform1f(route.gap, stripes == 1 ? 0.55f : 0.80f);
   }
   glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, nullptr);
@@ -67,7 +67,7 @@ void MapView::Impl::drawDeck(const Camera& cam, Theme th) {
   std::lock_guard<std::mutex> l(stateMutex);
   const float alpha = static_cast<float>(std::clamp((cam.zoom - kDeckZoom) / 0.5, 0.0, 1.0)) * (1.0f - immersive);
   if (deck.verts.empty() || alpha <= 0) return;
-  const double perM = cam.worldSize / (40075016.7 * std::cos(deck.origin.lat * kPi / 180));
+  const double perM = cam.worldSize / (kEquatorM * std::cos(deck.origin.lat * kPi / 180));
   Mat4 m = multiply(cam.matrix, translateMatrix(Camera::mercX(deck.origin.lon) * cam.worldSize, Camera::mercY(deck.origin.lat) * cam.worldSize, 0));
   m = multiply(m, scaleMatrix(perM, perM, 1));
   glUseProgram(line.id);
@@ -102,7 +102,7 @@ void MapView::Impl::drawRoute(const Camera& cam, Theme th) {
     prog = progress;
   }
   // Close up in the immersive view it is as bold as on the map, with a white edge. Where lanes are to be told apart it is as wide as the one to be in.
-  const double near = sceneStrength() * MapView::nearness(cam.zoom), perM = cam.worldSize / (40075016.7 * std::cos(cam.lat * kPi / 180));
+  const double near = sceneStrength() * MapView::nearness(cam.zoom), perM = cam.worldSize / (kEquatorM * std::cos(cam.lat * kPi / 180));
   const double bold = std::max(kNearRouteDp * density, 2.7 * perM), slim = std::max(10.0 * density, 2.9 * perM), lanes = laneStrength(cam);
   const double fillPx = routePx(cam.zoom, density) * (1 - near) + (bold + (std::min(slim, bold) - bold) * lanes) * near;
   routeEdgePx = 4.0;
@@ -144,7 +144,7 @@ void MapView::Impl::drawGlow(const Camera& cam, const RouteLook& look, double ox
   glStencilFunc(GL_NOTEQUAL, 255, 0xFF);  // (tiles use up to 254)
   glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
   // From the edge of the car's halo on: it would show there as a square.
-  prog += kHaloDp * density * 40075016.7 * std::cos(cam.lat * kPi / 180) / cam.worldSize;
+  prog += kHaloDp * density * kEquatorM * std::cos(cam.lat * kPi / 180) / cam.worldSize;
   Rgba c = look.glow;
   for (const double w : {1.9, 2.7}) {
     drawLine(cam, routeVao, routeCount, ox, oy, prog, fillPx * w, none, c, none, none, false, true);
@@ -157,7 +157,7 @@ void MapView::Impl::drawGlow(const Camera& cam, const RouteLook& look, double ox
 void MapView::Impl::drawChevrons(const Camera& cam, const RouteLook& look, double ox, double oy, double prog, double fillPx) {
   if (look.chevron.a <= 0 || cam.zoom < 14.5) return;
   // A power of two times 6 metres apart, so that zooming out takes every other one away and moves none. Those fade before they go.
-  const double mPerPx = 40075016.7 * std::cos(cam.lat * kPi / 180) / cam.worldSize;
+  const double mPerPx = kEquatorM * std::cos(cam.lat * kPi / 180) / cam.worldSize;
   const double want = std::max(3.4 * fillPx * mPerPx, 3.01), step = 6.0 * std::exp2(std::ceil(std::log2(want / 6.0)));
   const float fade = static_cast<float>(std::clamp((step - want) / (0.25 * step), 0.0, 1.0));
   {

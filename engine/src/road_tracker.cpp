@@ -7,8 +7,6 @@
 namespace dm {
 
 namespace {
-constexpr double kRad = 3.14159265358979 / 180.0;
-constexpr double kPerDeg = 111'195.0;
 constexpr size_t kMost = 12;
 constexpr double kDrop = 18.0;        // so much worse than the best: forgotten
 constexpr double kLeaves = 3.0;       // drivers mostly do as the route says
@@ -109,7 +107,7 @@ RoadTracker::Verdict RoadTracker::update(const GpsEstimate& raw, double alongM) 
     const double more = (1.0 - keep * keep) * side * side + kWander * raw.accuracyM * raw.accuracyM * dt;
     g.ee = g.ee * keep * keep + more, g.nn = g.nn * keep * keep + more, g.en *= keep * keep;
     const double ue = std::cos(g.at.bearingDeg * kRad), un = -std::sin(g.at.bearingDeg * kRad);  // to the right of the road
-    const double de = (raw.pos.lon - g.at.foot.lon) * kPerDeg * std::cos(raw.pos.lat * kRad), dn = (raw.pos.lat - g.at.foot.lat) * kPerDeg;
+    const double de = (raw.pos.lon - g.at.foot.lon) * kMetresPerDegree * std::cos(raw.pos.lat * kRad), dn = (raw.pos.lat - g.at.foot.lat) * kMetresPerDegree;
     const double pe = g.ee * ue + g.en * un, pn = g.en * ue + g.nn * un, var = ue * pe + un * pn + noise;
     // Off its end, all of the distance counts: the road does not go on there.
     const double miss = ue * de + un * dn - (ue * g.e + un * g.n), past = std::max(0.0, std::fabs(-un * de + ue * dn) - 8.0);

@@ -60,6 +60,9 @@ internal class RealApp {
         check(!crash.exists()) { "The app crashed: " + crash.readText().take(1_500) }
     }
 
+    /** Lets other threads work (a route, a search) for so long of a real clock, and the app take in what they have found. Its own clock stands still. */
+    fun others(ms: Long) { val end = System.currentTimeMillis() + ms; do { main.idle(); Thread.sleep(10) } while (System.currentTimeMillis() < end); main.idle() }
+
     /** Runs the app until it is so; false: it never was. */
     fun until(seconds: Int = 20, what: () -> Boolean): Boolean {
         val end = System.currentTimeMillis() + seconds * 1000

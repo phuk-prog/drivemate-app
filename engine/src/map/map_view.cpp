@@ -197,7 +197,7 @@ std::vector<std::pair<double, double>> wayBack(const std::vector<LatLon>& pts, c
   std::unordered_map<int64_t, std::vector<Mark>> squares;
   const double cos = std::cos(pts[0].lat * kPi / 180);
   const auto key = [&](LatLon p, int dy, int dx) {
-    return (static_cast<int64_t>(std::floor(p.lat * 111195.0 / 60.0)) + dy) * 4000037 + static_cast<int64_t>(std::floor(p.lon * 111195.0 * cos / 60.0)) + dx;
+    return (static_cast<int64_t>(std::floor(p.lat * kMetresPerDegree / 60.0)) + dy) * 4000037 + static_cast<int64_t>(std::floor(p.lon * kMetresPerDegree * cos / 60.0)) + dx;
   };
   double next = 0;
   for (size_t i = 1; i < pts.size(); ++i) {
