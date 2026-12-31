@@ -88,7 +88,7 @@ internal class SettingsEntry(val label: String, val part: SettingsPart, val adva
 
 internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
     fun add(part: SettingsPart, advanced: Boolean, vararg e: Pair<String, String>) = e.forEach { (l, w) -> add(SettingsEntry(l, part, advanced, w)) }
-    add(SettingsPart.Display, false, "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
+    add(SettingsPart.Display, false, "Hide pop-ups while driving" to "do not disturb notifications calls messages whatsapp cover banner quiet focus", "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
         "How much on the screen" to "simple standard everything calm buttons clutter driving layout", "Bigger and simpler at a turn" to "larger arrow near junction buttons hide", "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay immersive lights bridges", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
     add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough difficult hard junctions right turns easy", "Home and Work" to "places address recent saved favourites favorites")
@@ -146,6 +146,9 @@ fun SettingsScreen(
     car: String? = null,
     musicAllowed: Boolean = true,
     onAllowMusic: () -> Unit = {},
+    /** Android lets DriveMate turn Do Not Disturb on; and where to allow it. */
+    quietAllowed: Boolean = true,
+    onAllowQuiet: () -> Unit = {},
     onTrySound: () -> Unit = {},
     /** The voices on this phone: Android's name and words for it. */
     speakers: List<Pair<String, String>> = emptyList(),
@@ -228,6 +231,14 @@ fun SettingsScreen(
                     Section("Speed on the screen", Glyph.Screen, Brand.Cobalt) {
                         Toggle("Show my speed", v.showSpeed) { on -> onChange { it.copy(showSpeed = on) } }
                         Toggle("Show the speed limit", v.showLimit) { on -> onChange { it.copy(showLimit = on) } }
+                    }
+                    Section("Hide pop-ups while driving", untitled = true) {
+                        Toggle("Hide pop-ups while driving", v.quietDrive) { on -> onChange { it.copy(quietDrive = on) }; if (on && !quietAllowed) onAllowQuiet() }
+                        Text("Calls and messages come up over the turn card. This turns on your phone's Do Not Disturb until you arrive. Who can still ring you is set in Android.", color = c.textMuted, fontSize = 15.sp)
+                        if (v.quietDrive && !quietAllowed) {
+                            Text("Android asks you to allow \"Do Not Disturb access\" for this.", color = c.textMuted, fontSize = 15.sp)
+                            TextButton(onClick = onAllowQuiet) { Text("Allow it", color = c.route) }
+                        }
                     }
                     Section("Bigger and simpler at a turn", untitled = true) {
                         Toggle("Bigger and simpler at a turn", v.nearTurn) { on -> onChange { it.copy(nearTurn = on) } }

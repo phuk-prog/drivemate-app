@@ -131,6 +131,8 @@ class Settings(context: Context) {
         val inCalls: InCalls = InCalls.Silent,
         /** The strip with the music's name and buttons on the driving screen. */
         val musicStrip: Boolean = false,
+        /** Do Not Disturb for as long as a drive lasts: nothing comes up over the turn card. */
+        val quietDrive: Boolean = false,
         /** Night on true black; and Day with more contrast when the sun is on the screen. */
         val blackNight: Boolean = false,
         val sunTheme: Boolean = true,
@@ -233,7 +235,7 @@ class Settings(context: Context) {
             sectionFrom = place("sectionFrom"), sectionTo = place("sectionTo"),
             home = place("home"), work = place("work"), recents = recents,
             driveRatios = prefs.getString("driveRatios", "")!!.split(',').mapNotNull { it.toDoubleOrNull() },
-            cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false),
+            cars = cars(), pausePodcasts = prefs.getBoolean("pausePodcasts", true), musicStrip = prefs.getBoolean("musicStrip", false), quietDrive = prefs.getBoolean("quietDrive", false),
             blackNight = prefs.getBoolean("blackNight", false), sunTheme = prefs.getBoolean("sunTheme", true), sayBends = prefs.getBoolean("sayBends", true), turnSound = prefs.getBoolean("turnSound", true), cameraWarnings = prefs.getBoolean("cameraWarnings", true), hudMirrored = prefs.getBoolean("hudMirrored", false),
             weather = prefs.getBoolean("weather", false),
             londonNews = prefs.getBoolean("londonNews", false), reportsServer = prefs.getString("reportsServer", "").orEmpty(), shareReports = prefs.getBoolean("shareReports", false),
@@ -342,7 +344,7 @@ class Settings(context: Context) {
             .putString("driveRatios", v.driveRatios.joinToString(","))
             .putString("recents", JSONArray(v.recents.map { it.toJson() }).toString())
             .putString("cars", JSONObject().also { o -> v.cars.forEach { (k, s) -> o.put(k, JSONObject().put("output", s.output.name).put("right", s.phoneOnRight).put("fallback", s.fallback.name).also { j -> s.leadMs?.let { j.put("lead", it) } }) } }.toString())
-            .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip)
+            .putBoolean("pausePodcasts", v.pausePodcasts).putString("inCalls", v.inCalls.name).putBoolean("musicStrip", v.musicStrip).putBoolean("quietDrive", v.quietDrive)
             .putBoolean("blackNight", v.blackNight).putBoolean("sunTheme", v.sunTheme).putBoolean("sayBends", v.sayBends).putBoolean("turnSound", v.turnSound).putBoolean("cameraWarnings", v.cameraWarnings).putBoolean("hudMirrored", v.hudMirrored)
             .putBoolean("weather", v.weather)
             .putBoolean("londonNews", v.londonNews).putString("reportsServer", v.reportsServer).putBoolean("shareReports", v.shareReports)

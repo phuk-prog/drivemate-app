@@ -36,6 +36,9 @@ class ExitsAndSignsTest {
         rule.waitForIdle(); shot("b21-$name.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
     private var back = 0
+    /** The figure on the card counts to where the lane opens, as the signs do; from there on it is time to be in it. */
+    @Test fun exit_lane_ahead() { show(ui(st.copy(toStepM = 483.0, readyBeforeM = 300.0), exit, 60), "exit-lane-ahead"); rule.onNodeWithText("0.1 mi").assertExists() }
+    @Test fun exit_lane_open() { show(ui(st.copy(toStepM = 250.0, readyBeforeM = 300.0), exit, 60), "exit-lane-open"); rule.onNodeWithText("Now").assertExists() }
     private fun ui(s: Navigation.State, step: Navigation.Step, mph: Int) = DriveController.Ui(state = s, steps = listOf(dep, step, ring), speedMph = mph, headingDeg = 90.0)
     private val roscoe = Navigation.Step(Maneuver.Roundabout, 5, "Stockport Road", "A560", Navigation.RefStyle.Other, "", "At the roundabout, take the 5th exit", emptyList(), emptyList(), 179.0, 3100.0, ringArmsDeg = listOf(180.0, 213.0, 296.0, 29.0, 68.0), ringExitDeg = 68.0)
     private val town = st.copy(toStepM = 73.0, thenIndex = -1, speedLimitMph = 20, roadRef = "", roadRefStyle = Navigation.RefStyle.Other)

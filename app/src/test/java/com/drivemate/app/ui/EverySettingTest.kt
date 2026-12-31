@@ -122,6 +122,7 @@ class EverySettingTest(private val name: String) {
             press(label); assertEquals(set(was, !on), v)
             press(label); assertEquals(was, v)
         }
+        both("Hide pop-ups while driving") { x, on -> x.copy(quietDrive = on) }
         both("True black at night") { x, on -> x.copy(blackNight = on) }
         both("Stronger colours in bright sun") { x, on -> x.copy(sunTheme = on) }
         both("Less movement of the map") { x, on -> x.copy(calmMap = on) }

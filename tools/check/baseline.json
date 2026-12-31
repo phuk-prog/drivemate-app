@@ -64,6 +64,31 @@
     "tolerance": 1,
     "value": 15.0
   },
+  "exits.driven": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 1000.0
+  },
+  "exits.last_word_after_lane": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "exits.last_word_under_4s": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 10.0
+  },
+  "exits.never_called": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "exits.wrong_lane": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
   "ring.needless_new_route": {
     "better": "lower",
     "tolerance": 0,

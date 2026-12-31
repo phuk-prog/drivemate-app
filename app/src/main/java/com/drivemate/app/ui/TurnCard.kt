@@ -91,8 +91,8 @@ internal fun GuidancePanel(
             val tall = androidx.compose.ui.platform.LocalConfiguration.current.run { screenHeightDp >= 720 && screenWidthDp < screenHeightDp }
             // From about 18 seconds away; once up it stays, also when the car slows down.
             val seen = remember(s.stepIndex) { booleanArrayOf(false) }
-            if (s.toStepM <= (ui.speedMph * 0.447 * 18).coerceIn(150.0, 500.0)) seen[0] = true
-            val picture = if (tall && !ui.gpsLost && !ui.unsure && s.onRoute && seen[0] && s.toStepM in 0.0..500.0) junctionLook(step) else null
+            if (s.toReadyM <= (ui.speedMph * 0.447 * 18).coerceIn(150.0, 500.0)) seen[0] = true
+            val picture = if (tall && !ui.gpsLost && !ui.unsure && s.onRoute && seen[0] && s.toStepM >= 0.0 && s.toReadyM <= 500.0) junctionLook(step) else null
             RingLanes(ui, s, step)
             if (gantry || picture != null) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (gantry) Gantry(s, step)

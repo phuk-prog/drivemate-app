@@ -51,6 +51,7 @@ class DriveMateApp : Application() {
     lateinit var blocks: com.drivemate.app.routing.RoadBlocks
         private set
     lateinit var music: com.drivemate.app.voice.Music
+    lateinit var quietDrive: QuietDrive
         private set
     lateinit var dashcam: com.drivemate.app.dashcam.Dashcam
         private set
@@ -108,6 +109,7 @@ class DriveMateApp : Application() {
             onLearned = { r -> if (!test.on) settings.update { it.copy(driveRatios = (it.driveRatios + r).takeLast(20)) } }, onArrived = { d -> if (!test.on) scope.launch(Dispatchers.IO) { arrivals.add(d) } })
         voice = Voice(this, carSound = { settings.values.value.sound(it) }, pauseSpeech = { settings.values.value.pausePodcasts }, inCalls = { settings.values.value.inCalls }, projecting = { carScreen.value })
         music = com.drivemate.app.voice.Music(this)
+        quietDrive = QuietDrive(this)
         dashcam = com.drivemate.app.dashcam.Dashcam(this, scope,
             choice = { settings.values.value.let { com.drivemate.app.dashcam.Dashcam.Choice(it.dashcam, it.dashcamGb, it.dashcamSound) } },
             driving = { routing.drive.value.let { it != null && it.ui.value.state?.arrived != true } }, onScreen = { onScreen.value })
@@ -250,6 +252,7 @@ class DriveMateApp : Application() {
         scope.launch {
             routing.drive.collect { d ->
                 gps.feelMotion(d != null)
+                quietDrive.begin(d != null && settings.values.value.quietDrive)
                 dashcam.drive(d != null)
                 gps.watchSignals(d != null)
                 if (d != null && settings.values.value.recordDrives) driveLog.start() else driveLog.stop()

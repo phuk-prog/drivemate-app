@@ -14,3 +14,5 @@ roscoes-roundabout	2026-12-31	53.3990	-2.2250	53.3900	-2.2850	+	At the roundabou
 roscoes-roundabout	2026-12-30	53.3990	-2.2250	53.3900	-2.2850	+	says.*Take the next exit	long roundabout: nothing was said between the way in and the way out
 bristol-suspension-bridge	2026-12-31	51.4700	-2.6120	51.454979	-2.619632	+	says.*Turn right, then bear right, then keep left onto Sion Hill	three moves within 14 m, and the third was never said (found by a new drive, not on the road)
 ballyboley-larne-road	2026-12-31	54.799219	-5.765091	54.806847	-6.209352	+	says.*Turn right, then turn left, then turn left to stay on Church Road	the same
+nairn-road-island	2026-12-31	57.609592	-3.624688	57.595494	-3.628512	-	Turn left to stay on the B9011	a turn at the tip of an island, where the only other way is back (first seen behind a roundabout, on the road)
+parkgate-road-island	2026-12-31	53.18902	-2.888241	53.28069	-2.963602	-	Turn left to stay on the A540	the same

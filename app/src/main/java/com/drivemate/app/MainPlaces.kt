@@ -241,6 +241,8 @@ internal fun MainState.AllSettings() {
         testHere = { k -> Here(k).test() },
         testHighways = { k -> com.drivemate.app.online.NationalHighways(k).test() },
         car = app.voice.car.collectAsState().value, musicAllowed = app.music.allowed(),
+        quietAllowed = app.quietDrive.allowed(),
+        onAllowQuiet = { runCatching { activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) } },
         onAllowMusic = { runCatching { activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } },
         speakers = remember(settingsPart) { app.voice.speakers() },
         onTrySound = { app.voice.say("In ${Engine.spokenDistance(183.0)}, turn left onto the High Street", always = true) },

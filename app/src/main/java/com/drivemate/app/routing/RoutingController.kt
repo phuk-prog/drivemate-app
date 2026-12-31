@@ -249,6 +249,7 @@ class RoutingController(
     /** What the driver has blocked, as closed roads. Set by the app. */
     var blocked: () -> List<com.drivemate.app.online.OnlineIncident> = { emptyList() }
 
+    @Synchronized
     internal fun goRound(list: List<com.drivemate.app.online.OnlineIncident>) {
         runCatching { com.drivemate.app.online.TrafficLayer.setLive(openRouting().first, list + blocked()) }
     }
@@ -406,6 +407,7 @@ class RoutingController(
 
     @Synchronized
     private fun openRouting(): Pair<RoutingCore, WayDetails> {
+        if (closed) throw IOException("closed")
         val c = routingCore ?: try {
             core.opening()
             RoutingCore.open(core.coreFile.path)
@@ -582,7 +584,12 @@ class RoutingController(
         const val MOST_EXTRA_S = 25 * 60.0
     }
 
+    /** From now on nothing that is still at work for it may open the roads again, or change the list of live ones, which the whole app shares. */
+    private var closed = false
+
+    @Synchronized
     fun close() {
+        closed = true
         endDrive()
         closePreview()
         search.close()

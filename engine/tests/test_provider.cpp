@@ -101,6 +101,27 @@ TEST(provider_lanes_come_first_and_only_real_differences_count) {
   CHECK_EQ(f.g.steps[1].lanes.arrows.size(), static_cast<size_t>(3));
 }
 
+// The map and the live lanes do not agree about a way off: never a lane that does not lead there, and the lanes that both know first.
+TEST(a_way_off_is_from_the_outside_whoever_says_it) {
+  const auto with = [](std::vector<std::string> arrows, std::vector<bool> use) {
+    Drive d;
+    d.g.steps[1].type = dm::Maneuver::ExitLeft;
+    d.g.steps[1].lanes = {{"slight_left", "through", "through"}, {true, false, false}, {"slight_left", "", ""}};
+    dm::useProvider(d.route, d.g, {}, {{1900, 1995, {std::move(arrows), std::move(use)}}});
+    return d.g.steps[1].lanes;
+  };
+  // Only the 2nd lane, which the 1st one is not: not about this way off. Ours stay.
+  CHECK(with({"through", "slight_left", "through"}, {false, true, false}).arrows.front() == "slight_left");
+  // Two lanes there, one here: both are drawn, and the one that is sure is the one to be in.
+  const auto two = with({"slight_left", "slight_left;through", "through"}, {true, true, false});
+  CHECK(two.use == std::vector<bool>({true, true, false}));
+  CHECK(two.best == std::vector<bool>({true, false, false}));
+  // The same number: nothing to choose.
+  CHECK(with({"left", "through", "through"}, {true, false, false}).best.empty());
+  // A bus lane outside it is nobody's.
+  CHECK(with({"bus", "slight_left", "through"}, {false, true, false}).use == std::vector<bool>({false, true, false}));
+}
+
 TEST(the_drivers_answer_beats_both_maps_and_is_not_asked_again) {
   Drive first;
   const auto out = dm::useProvider(first.route, first.g, {{1000, 1700, 40}}, {{1900, 1995, {{"through", "right"}, {false, true}}}});
