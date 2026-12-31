@@ -1,3 +1,4 @@
+#include "dm/units.hpp"
 #include "dm/map/camera.hpp"
 
 #include <algorithm>
@@ -6,8 +7,6 @@
 namespace dm::map {
 namespace {
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kRad = kPi / 180.0;
 
 Mat4 identity() { return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}; }
 

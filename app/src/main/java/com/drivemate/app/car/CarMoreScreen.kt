@@ -10,6 +10,7 @@ import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.lifecycle.lifecycleScope
 import com.drivemate.app.DriveMateApp
+import com.drivemate.app.data.SOME_DISTANCES
 import com.drivemate.app.data.VehicleKind
 import kotlinx.coroutines.launch
 
@@ -31,7 +32,7 @@ class CarMoreScreen(car: CarContext, private val page: Page = Page.All) : Screen
                 row(if (electric) "Charge on the way" else "Fuel on the way", more = true) { screenManager.push(CarFuelScreen(carContext)) }
                 row("Why this way?") { tell(app.routing.drive.value?.why.orEmpty().ifEmpty { "It is the quickest way that was found." }); screenManager.pop() }
             }
-            Page.Blocked -> for ((name, metres) in listOf("550 yards" to 503.0, "Half a mile" to 805.0, "1 mile" to 1609.0)) row(name) {
+            Page.Blocked -> for ((name, metres) in SOME_DISTANCES) row(name) {
                 CarToast.makeText(carContext, "Looking for a way round…", CarToast.LENGTH_LONG).show()
                 app.scope.launch { app.blockAhead(metres) } // says what came of it
                 screenManager.popToRoot()

@@ -32,7 +32,6 @@
 namespace dm::map {
 namespace parts {
 
-constexpr double kPi = 3.14159265358979323846;
 constexpr double kBuildingZoom = 15.7, kBuildingReachM = 900.0;
 // Slow, stopped, closed. A closed road is striped white as well, so that nobody has to tell two reds apart.
 // Last, where a provider's map says something else than ours: under the others.

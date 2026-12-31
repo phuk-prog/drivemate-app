@@ -7,7 +7,6 @@
 namespace dm {
 namespace {
 
-constexpr double kMile = 1609.344;
 
 // Speed on the clear road, mph: what drivers do, not the limit. Cars average 31
 // in free flow where the limit is 30, 51 on single carriageways with the 60
@@ -112,7 +111,7 @@ std::vector<double> driveTiming(const Route& r, const Guidance& g, const TripCon
   for (double at : g.humpsAtM) pause[pointNear(at)] += kHumpS;
   for (size_t i = 1; i < elapsed.size(); ++i) {
     const RoadPiece& p = g.pieces[i - 1];
-    const double miles = (g.pointAtM[i] - g.pointAtM[i - 1]) / kMile;
+    const double miles = (g.pointAtM[i] - g.pointAtM[i - 1]) / kMetresPerMile;
     const double busyness = busyAt(elapsed[i - 1]);
     const double router = r.elapsedS[i] - r.elapsedS[i - 1];
     // The router knows slow tracks and ferries; anything it has slower stays.

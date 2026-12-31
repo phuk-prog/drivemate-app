@@ -74,7 +74,7 @@ double SectionAverage::sample(bool inside, double along, double time, bool fix, 
   previousM = along;
   previousT = time;
   if (time - startT < 3 || along - startM < 15) return 0;
-  return (along - startM) / (time - startT) / 0.44704;
+  return (along - startM) / (time - startT) / kMpsPerMph;
 }
 
 int lowerLimitAhead(const Guidance& g, size_t piece, double alongM, double& distanceM, double reachM) {

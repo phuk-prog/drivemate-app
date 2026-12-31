@@ -211,7 +211,7 @@ void DriveMap::standOnTheRoad(const Shot& f) {
   if (propsNew_ || stretch != propsAt_) {
     propsNew_ = false;
     propsAt_ = stretch;
-    const double metrePx = 512.0 * std::exp2(zoom) / (40075016.7 * std::cos(pose.pos.lat * 3.14159265358979 / 180)), near = MapView::nearness(zoom);
+    const double metrePx = 512.0 * std::exp2(zoom) / (kEquatorM * std::cos(pose.pos.lat * kRad)), near = MapView::nearness(zoom);
     for (const Prop& p : props_) {
       if (p.alongM < pose.alongM - 40 || p.alongM > pose.alongM + 500) continue;
       double bearing = 0;

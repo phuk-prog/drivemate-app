@@ -9,7 +9,7 @@ namespace dm {
 
 WrongWay::Look WrongWay::look(const RoutingCore& core, LatLon p, double headingDeg) {
   Look l;
-  const double pad = 0.0005, wide = pad / std::max(0.2, std::cos(p.lat * 3.14159265358979 / 180.0));
+  const double pad = 0.0005, wide = pad / std::max(0.2, std::cos(p.lat * kRad));
   for (const int32_t piece : core.piecesIn(p.lat - pad, p.lon - wide, p.lat + pad, p.lon + wide)) {
     RoutingCore::SegmentInfo s;
     if (!core.segment(piece, &s)) continue;

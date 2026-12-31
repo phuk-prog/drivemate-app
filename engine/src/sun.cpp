@@ -1,11 +1,11 @@
 #include "dm/sun.hpp"
 
+#include "dm/units.hpp"
+
 #include <cmath>
 
 namespace dm {
 namespace {
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kRad = kPi / 180.0;
 constexpr int64_t kDayMs = 86'400'000;
 }  // namespace
 

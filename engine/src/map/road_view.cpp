@@ -8,7 +8,6 @@
 namespace dm::map {
 namespace {
 
-constexpr double kRad = 3.14159265358979 / 180.0;
 constexpr double kLane = 3.4;                    // metres
 constexpr double kBehind = 90.0, kAhead = 650.0;  // how much of it is made
 constexpr double kEvery = 4.0;
@@ -133,7 +132,7 @@ LatLon RoadView::place(double along, double* bearing) const {
   // Where the line on the map is not the middle of the road: to the middle, slowly where that changes.
   if (shifted_)
     if (const double off = steady(along, &RoadView::rawShift, 40.0); std::fabs(off) > 0.05)
-      out.lat -= std::sin(way * kRad) * off / 111'195.0, out.lon += std::cos(way * kRad) * off / (111'195.0 * std::cos(out.lat * kRad));
+      out.lat -= std::sin(way * kRad) * off / kMetresPerDegree, out.lon += std::cos(way * kRad) * off / (kMetresPerDegree * std::cos(out.lat * kRad));
   return out;
 }
 
@@ -154,11 +153,11 @@ void RoadView::inLane(std::vector<LatLon>* points, std::vector<double>* cum) con
     *cum = cum_;
     return;
   }
-  const double all = cum_.back(), kx = 111'195.0 * std::cos(points_[0].lat * kRad), ky = 111'195.0;
+  const double all = cum_.back(), kx = kMetresPerDegree * std::cos(points_[0].lat * kRad), ky = kMetresPerDegree;
   const auto lane = [&](double along) {
     double b;
     const LatLon p = place(along, &b);
-    const double off = steady(along, &RoadView::laneAt, 45.0), x = 111'195.0 * std::cos(p.lat * kRad);
+    const double off = steady(along, &RoadView::laneAt, 45.0), x = kMetresPerDegree * std::cos(p.lat * kRad);
     return LatLon{p.lat - std::sin(b * kRad) * off / ky, p.lon + std::cos(b * kRad) * off / x};
   };
   const int n = std::max(1, static_cast<int>(std::ceil(all / 5.0)));
@@ -190,7 +189,7 @@ void RoadView::add(SceneMesh& m, double along, Theme theme) const {
   if (!known()) return;
   const double from = std::max(0.0, along - kBehind), to = std::min(cum_.back(), along + kAhead);
   if (to - from < 5) return;
-  const double kx = 111'195.0 * std::cos(m.origin.lat * kRad), ky = 111'195.0;
+  const double kx = kMetresPerDegree * std::cos(m.origin.lat * kRad), ky = kMetresPerDegree;
   // Across the road at `s`: its middle and the way to its right.
   struct Cut {
     double s;

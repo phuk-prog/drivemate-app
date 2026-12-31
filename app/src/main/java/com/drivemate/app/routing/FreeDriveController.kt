@@ -1,5 +1,6 @@
 package com.drivemate.app.routing
 
+import com.drivemate.app.data.MPH_PER_MPS
 import com.drivemate.app.engine.FreeDrive
 import com.drivemate.app.engine.GpsFilter
 import com.drivemate.app.voice.Priority
@@ -26,7 +27,7 @@ class FreeDriveController(private val engine: FreeDrive, private val voice: Voic
         if (e.tSeconds == last?.tSeconds) return // the same place once more: it was the satellites' count that changed
         val s = engine.update(e, voice.leadS, voice.cameras)
         val was = _ui.value
-        val mph = (e.speedMps * 2.236936).toInt()
+        val mph = (e.speedMps * MPH_PER_MPS).toInt()
         val above = s.limitMph > 0 && mph > voice.speedWarning.allowed(s.limitMph) && e.track == GpsFilter.Track.Tracked
         overSince = if (!above) -1.0 else if (overSince < 0) e.tSeconds else overSince
         val over = above && (was.overLimit || e.tSeconds - overSince >= 2.0)

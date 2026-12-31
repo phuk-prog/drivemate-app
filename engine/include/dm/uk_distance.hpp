@@ -7,6 +7,7 @@
 // mile (150 yds), rounded to tens. A driver can choose kilometres in Settings.
 // Speeds stay in miles an hour, as on every sign in the UK.
 
+#include "dm/units.hpp"
 #include <string>
 
 namespace dm {
@@ -35,8 +36,5 @@ std::string ukSpokenDistance(double metres);
 // The same in kilometres and metres: {"150","m"}, {"1.4","km"}; "150 metres", "1.5 kilometres", "12 kilometres".
 DisplayDistance metricDisplayDistance(double metres);
 std::string metricSpokenDistance(double metres);
-
-inline constexpr double kMetresPerYard = 0.9144;
-inline constexpr double kMetresPerMile = 1609.344;
 
 }  // namespace dm

@@ -2,6 +2,7 @@ package com.drivemate.app.engine
 
 import android.content.res.AssetManager
 import com.drivemate.app.data.EvRange
+import com.drivemate.app.data.METRES_PER_MILE
 import com.drivemate.app.data.SavedPlace
 import java.io.File
 import java.io.IOException
@@ -29,7 +30,7 @@ object Charging {
     fun plan(core: RoutingCore, fromLat: Double, fromLon: Double, toLat: Double, toLon: Double, headingDeg: Double, avoid: Int, ev: EvRange): Plan {
         val plug = when (ev.plug) { EvRange.Plug.Any -> -1; EvRange.Plug.Ccs -> 0; EvRange.Plug.Chademo -> 1; EvRange.Plug.Type2 -> 2 }
         val lines = nativePlan(core.nativeHandle, doubleArrayOf(fromLat, fromLon, toLat, toLon, headingDeg), avoid,
-            doubleArrayOf(ev.fullMiles * 1609.344, ev.chargePct / 100.0, ev.reservePct / 100.0, plug.toDouble(), ev.batteryKwh.toDouble(), ev.mostKw.toDouble())).map { it.split('\t') }
+            doubleArrayOf(ev.fullMiles * METRES_PER_MILE, ev.chargePct / 100.0, ev.reservePct / 100.0, plug.toDouble(), ev.batteryKwh.toDouble(), ev.mostKw.toDouble())).map { it.split('\t') }
         fun pct(s: String) = Math.round(s.toDouble() * 100).toInt()
         val head = lines.first()
         return Plan(State.entries[head[0].toDouble().toInt()], pct(head[1]), head[2].toDouble(), head[3].toDouble(), lines.drop(1).map { f ->

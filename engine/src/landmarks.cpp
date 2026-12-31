@@ -18,7 +18,7 @@ struct Beside {
 };
 Beside beside(const Route& r, const Guidance& g, double fromM, double toM, LatLon p) {
   Beside best;
-  const double kx = 111195.0 * std::cos(p.lat * 3.14159265358979323846 / 180), ky = 111195.0;
+  const double kx = kMetresPerDegree * std::cos(p.lat * kRad), ky = kMetresPerDegree;
   auto i = static_cast<size_t>(std::lower_bound(g.pointAtM.begin(), g.pointAtM.end(), fromM) - g.pointAtM.begin());
   for (i = i > 0 ? i - 1 : 0; i + 1 < r.points.size() && i + 1 < g.pointAtM.size() && g.pointAtM[i] <= toM; ++i) {
     const double ax = (r.points[i].lon - p.lon) * kx, ay = (r.points[i].lat - p.lat) * ky, dx = (r.points[i + 1].lon - r.points[i].lon) * kx, dy = (r.points[i + 1].lat - r.points[i].lat) * ky;

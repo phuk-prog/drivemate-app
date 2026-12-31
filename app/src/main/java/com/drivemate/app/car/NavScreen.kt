@@ -27,6 +27,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.drivemate.app.DriveMateApp
+import com.drivemate.app.data.MPH_PER_MPS
 import com.drivemate.app.engine.Navigation
 import com.drivemate.app.routing.DriveController
 import com.drivemate.app.ui.title
@@ -69,7 +70,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
                 lifecycleScope.launch {
                     app.gps.state.collect { st ->
                         if (app.routing.drive.value == null) {
-                            map.speedMph = st.estimate?.let { (it.speedMps * 2.236936).toInt() } ?: -1
+                            map.speedMph = st.estimate?.let { (it.speedMps * MPH_PER_MPS).toInt() } ?: -1
                             val f = app.free.value?.ui?.value
                             map.limitMph = f?.state?.limitMph ?: 0
                             map.overLimit = f?.overLimit == true

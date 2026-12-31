@@ -357,7 +357,7 @@ bool Navigator::routeUsesWayNear(int64_t way, double alongM) const {
 
 NavState Navigator::update(const GpsEstimate& raw) {
   NavState s = step(raw);
-  for (const std::string& line : s.say) talkingUntilT_ = std::max(talkingUntilT_, raw.t) + 0.5 + static_cast<double>(line.size()) / 14.0;
+  for (const std::string& line : s.say) talkingUntilT_ = std::max(talkingUntilT_, raw.t) + 0.5 + static_cast<double>(line.size()) / kLettersPerS;
   return s;
 }
 

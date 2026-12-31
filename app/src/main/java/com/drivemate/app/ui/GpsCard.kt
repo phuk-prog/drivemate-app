@@ -17,12 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.drivemate.app.data.MPH_PER_MPS
 import com.drivemate.app.location.GpsSource
 import com.drivemate.app.location.SignalSource
 import com.drivemate.app.ui.theme.LocalDmColors
 import kotlin.math.roundToInt
 
-private const val MPH_PER_MPS = 2.236936
 
 private fun compass(deg: Double): String {
     val names = listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")

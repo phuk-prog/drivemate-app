@@ -209,7 +209,7 @@ void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
   }
   if (std::fabs(changeAt - limitWarnedAtM_) < 1.0) return;
   // Not on top of a long line that is still being spoken.
-  const double talking = lastSpokenT_ == lastPromptT_ ? 2.5 + static_cast<double>(lastSpoken_.size()) / 14.0 : 0.0;  // and a breath after it
+  const double talking = lastSpokenT_ == lastPromptT_ ? 2.5 + static_cast<double>(lastSpoken_.size()) / kLettersPerS : 0.0;  // and a breath after it
   if (est.t - lastPromptT_ < std::max(cfg_.minPromptGapS, talking)) return;
   limitWarnedAtM_ = changeAt;
   lastAlertKind_ = Alert::LowerLimit;
@@ -421,7 +421,7 @@ bool Navigator::atTheCorner(Call& c) {
   if (!cfg_.brief && !known && alone && (said & kAct) && !(said & kNow) && k == lastSpokenStep_ && shortTurn(st.type) && !est.coasting && !fast && s.speedLimitMph <= 40 &&
       est.speedMps > 2.0 && d >= 12.0 && d <= cfg_.remindM + v * 0.7 && !wayOffBefore(st)) {
     // (Too soon after the last words: in a moment, while there is still room.)
-    if (est.t - lastPromptT_ >= std::max(4.0, 1.0 + static_cast<double>(lastSpoken_.size()) / 14.0)) {
+    if (est.t - lastPromptT_ >= std::max(4.0, 1.0 + static_cast<double>(lastSpoken_.size()) / kLettersPerS)) {
       said |= kNow;
       lastSpokenAct_ = false;  // a reminder has no sound before it
       s.say.push_back(shortTurn(st.type));
@@ -515,7 +515,7 @@ bool Navigator::lastCall(Call& c) {
   std::string& call = c.call;
   double& act = c.act;
   const double lateS = cfg_.speechLeadS + cfg_.soundS;  // a car that plays the voice late, and the sound before it
-  const double callV = c.callV = std::max({v, 7.0, 0.55 * s.speedLimitMph * 0.44704});
+  const double callV = c.callV = std::max({v, 7.0, 0.55 * s.speedLimitMph * kMpsPerMph});
   call = spoken(k, true, v);
   // (With the lanes, when they have not been said: more words take longer.)
   const bool lanesToo = !lanes.empty() && !(said & kLanes) && call == spoken(k, false, v);
@@ -621,7 +621,7 @@ void Navigator::early(Call& c) {
       return;
     }
     // Joined too near the next one for the half-mile call: there is still one before the call at the turn itself.
-    const double callS = 1.8 + static_cast<double>(spoken(k, false, v).size() + 12) / 14.0;
+    const double callS = 1.8 + static_cast<double>(spoken(k, false, v).size() + 12) / kLettersPerS;
     if (!(said & (kPrepare | kHalf)) && d <= 500.0 && d >= act * 1.3 && d - act >= (v + 3.0) * callS && gapOk)
       speak(c, kPrepare, "In " + spokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
     return;
@@ -632,7 +632,7 @@ void Navigator::early(Call& c) {
   const double pace = paceMps(s.road, s.speedLimitMph, v);
   if (act <= 0.0) act = finalCallM(st, call, callV, fast, lateS, cfg_.more);  // (it waits for another road to be passed)
   const std::string plain = spoken(k, false, v);
-  const auto takesS = [&](bool withThem) { return 1.8 + static_cast<double>(plain.size() + 12 + (withThem ? 24 : 0)) / 14.0; };
+  const auto takesS = [&](bool withThem) { return 1.8 + static_cast<double>(plain.size() + 12 + (withThem ? 24 : 0)) / kLettersPerS; };
   const double prepare = std::clamp(std::max(earlyCallM(pace, fast, cfg_.more), act + (pace + 3.0) * takesS(!lanes.empty()) + pace * 3.0), 150.0, 900.0 * std::max(1.0, cfg_.more)) + v * cfg_.speechLeadS;
   if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && gapOk) {
     // No time for the lanes as well: they come with the turn itself, and are on the screen.

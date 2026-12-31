@@ -133,7 +133,7 @@ std::shared_ptr<BuiltTile> MapView::Impl::resolve(const TileKey& key, const std:
         h = heights;
         guess = guessHeights;
       }
-      const double across = guess ? 40075016.7 * std::cos(Camera::latOf((dk.y + 0.5) / (1 << 14)) * kPi / 180) / (1 << 14) : 0.0;
+      const double across = guess ? kEquatorM * std::cos(Camera::latOf((dk.y + 0.5) / (1 << 14)) * kPi / 180) / (1 << 14) : 0.0;
       if (h || guess) t->high = raise(decoded, h ? h->tile(dk.x, dk.y) : std::vector<Heights::Known>{}, across);
       if (guess) t->bridges = bridgesIn(decoded), t->middles = middlesIn(decoded), addTrees(t->high, decoded, across);
     }

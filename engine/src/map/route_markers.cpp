@@ -25,7 +25,7 @@ int priority(MarkerKind k) {
 
 double rangeM(MarkerKind k) {
   switch (k) {
-    case MarkerKind::Camera: return 1609.344;
+    case MarkerKind::Camera: return kMetresPerMile;
     case MarkerKind::Signal: return 804.672;
     case MarkerKind::Hump: return 500.0;
     case MarkerKind::Limit: return 804.672;

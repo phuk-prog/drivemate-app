@@ -20,14 +20,13 @@ T get(const uint8_t* p) {
   return v;
 }
 
-constexpr double kDeg = 111'195.0;
 
 struct Flat {
   LatLon o;
   double kx;
-  explicit Flat(LatLon at) : o(at), kx(kDeg * std::cos(at.lat * 3.14159265358979323846 / 180)) {}
-  std::pair<double, double> to(LatLon p) const { return {(p.lon - o.lon) * kx, (p.lat - o.lat) * kDeg}; }
-  LatLon back(double x, double y) const { return {o.lat + y / kDeg, o.lon + x / kx}; }
+  explicit Flat(LatLon at) : o(at), kx(kMetresPerDegree * std::cos(at.lat * kRad)) {}
+  std::pair<double, double> to(LatLon p) const { return {(p.lon - o.lon) * kx, (p.lat - o.lat) * kMetresPerDegree}; }
+  LatLon back(double x, double y) const { return {o.lat + y / kMetresPerDegree, o.lon + x / kx}; }
 };
 
 // Along `line` from its start; past the end: the end.
@@ -164,7 +163,7 @@ std::vector<ParkGate> CarParks::gates(const RoutingCore& core, const CarPark& pa
   if (park.corners.size() < 3) return out;
   double s = 90, w = 180, n = -90, e = -180;
   for (const LatLon& c : park.corners) s = std::min(s, c.lat), n = std::max(n, c.lat), w = std::min(w, c.lon), e = std::max(e, c.lon);
-  const double pad = 30 / kDeg;
+  const double pad = 30 / kMetresPerDegree;
   const std::vector<CarPark> round = in(s - pad, w - 2 * pad, n + pad, e + 2 * pad);
   const auto same = [&](const CarPark& c) { return c.corners.size() == park.corners.size() && c.corners[0].lat == park.corners[0].lat && c.corners[0].lon == park.corners[0].lon; };
   // Another part of the same car park, or a neighbour's that is only reached from here.
@@ -263,7 +262,7 @@ std::vector<ParkGate> CarParks::gates(const RoutingCore& core, const CarPark& pa
 std::vector<CarParks::Choice> CarParks::forPlace(const RoutingCore& core, LatLon place, LatLon from, double maxM) const {
   constexpr double kBesideM = 90.0, kLeastM2 = 350.0;
   std::vector<Choice> out;
-  const double lat = maxM / kDeg, lon = lat / std::max(0.2, std::cos(place.lat * 3.14159265358979323846 / 180));
+  const double lat = maxM / kMetresPerDegree, lon = lat / std::max(0.2, std::cos(place.lat * kRad));
   for (CarPark& c : in(place.lat - lat, place.lon - lon, place.lat + lat, place.lon + lon)) {
     if (c.entrance || c.who == CarPark::Private || c.kind == CarPark::Street || (c.corners.size() >= 3 && c.kind == CarPark::Ground && c.groundM2 < kLeastM2)) continue;
     Choice x;

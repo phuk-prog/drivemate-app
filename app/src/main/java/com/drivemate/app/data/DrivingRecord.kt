@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 class DrivingRecord(private val file: File) {
     /** [overS]: over the limit by the driver's own warning; [hard]: how often the brakes were used hard. */
     data class Drive(val atMs: Long, val metres: Double, val movingS: Double, val overS: Double, val hard: Int) {
-        val mph: Double get() = if (movingS > 0) metres / 1609.344 / (movingS / 3600) else 0.0
+        val mph: Double get() = if (movingS > 0) metres / METRES_PER_MILE / (movingS / 3600) else 0.0
     }
 
     @Synchronized
@@ -64,7 +64,7 @@ class DrivingRecord(private val file: File) {
         fun lines(all: List<Drive>, nowMs: Long = System.currentTimeMillis()): List<String> {
             val l = all.filter { nowMs - it.atMs < 30 * 86_400_000L }
             if (l.isEmpty()) return emptyList()
-            val miles = l.sumOf { it.metres } / 1609.344
+            val miles = l.sumOf { it.metres } / METRES_PER_MILE
             val s = l.sumOf { it.movingS }
             val over = 100 * l.sumOf { it.overS } / maxOf(s, 1.0)
             val hard = l.sumOf { it.hard }

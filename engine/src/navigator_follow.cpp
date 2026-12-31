@@ -78,7 +78,7 @@ void Navigator::steering(Now& now) {
     }
     if (std::fabs(d) < 100.0) {
       const double keep = std::exp(-dt / 25.0), doubt = est.speedMps * dt * 0.045;  // a receiver's direction is good to 2 or 3 degrees
-      steeredM_ = steeredM_ * keep + est.speedMps * dt * std::sin(d * 3.14159265358979 / 180.0);
+      steeredM_ = steeredM_ * keep + est.speedMps * dt * std::sin(d * kRad);
       steeredVar_ = steeredVar_ * keep * keep + doubt * doubt;
     }
   }
@@ -86,15 +86,15 @@ void Navigator::steering(Now& now) {
     const double dt = std::clamp(est.t - steeredT_, 0.0, 3.0);
     const double way = line_->bearingAt(m.alongM);
     // To the right of the route, and how much of that no steering explains.
-    const double right = m.offsetM * std::sin((bearingDeg(m.snapped, est.pos) - way) * 3.14159265358979 / 180.0);
+    const double right = m.offsetM * std::sin((bearingDeg(m.snapped, est.pos) - way) * kRad);
     const double strange = right - steeredM_;
     const double keep = std::exp(-dt / 120.0);
     biasE_ *= keep;
     biasN_ *= keep;
     if (strange * right > 0.0) {
       const double step = std::clamp(0.2 * dt * std::copysign(std::min(std::fabs(strange), std::fabs(right)), right), -3.0 * dt, 3.0 * dt);
-      biasE_ += step * std::cos(way * 3.14159265358979 / 180.0);
-      biasN_ -= step * std::sin(way * 3.14159265358979 / 180.0);
+      biasE_ += step * std::cos(way * kRad);
+      biasN_ -= step * std::sin(way * kRad);
     }
     const double size = std::hypot(biasE_, biasN_);
     if (size > cfg_.biasMaxM) biasE_ *= cfg_.biasMaxM / size, biasN_ *= cfg_.biasMaxM / size;
@@ -192,7 +192,7 @@ void Navigator::besideTheRoute(Now& now) {
   const bool slid = std::hypot(biasE_, biasN_) >= 12.0;
   // Nor is it one where the receiver gives no direction of its own: what is worked out from its places turns whenever they wander.
   // To the side that it is on: to the right is more than 0.
-  const double aside = m.offsetM * std::sin((bearingDeg(m.snapped, est.pos) - line_->bearingAt(m.alongM)) * 3.14159265358979 / 180.0);
+  const double aside = m.offsetM * std::sin((bearingDeg(m.snapped, est.pos) - line_->bearingAt(m.alongM)) * kRad);
   const bool plainly = !slid && !std::isnan(raw.courseDeg) && std::fabs(steeredM_) >= 0.35 * m.offsetM && steeredM_ * aside > 0.0 &&
                        std::fabs(steeredM_) >= 2.0 * std::sqrt(steeredVar_);  // more than the wobble of the direction adds up to at this speed
   const bool steered = plainly || beside_ >= (std::isnan(raw.courseDeg) ? 20 : 45);
@@ -250,7 +250,7 @@ void Navigator::whichRoad(Now& now) {
   if (which.odds > (raw.speedMps >= 15.0 ? 3.0 : 6.0) && which.apartM >= 8.0 && which.apartM < 200.0 && m.onRoute && !m.coasting && joined_ &&
       !std::isnan(raw.courseDeg) && raw.speedMps >= 8.0 && raw.accuracyM <= 10.0 && est.t - firstT_ >= 30.0) {
     const double way = line_->bearingAt(m.alongM);
-    const double to = std::sin((bearingDeg(m.snapped, which.place) - way) * 3.14159265358979 / 180.0) < 0.0 ? -1.0 : 1.0;
+    const double to = std::sin((bearingDeg(m.snapped, which.place) - way) * kRad) < 0.0 ? -1.0 : 1.0;
     parted = steeredM_ * to >= std::max(0.45 * std::min(which.apartM, 60.0), 1.7 * std::sqrt(steeredVar_));
   }
   parted_ = parted ? parted_ + 1 : 0;

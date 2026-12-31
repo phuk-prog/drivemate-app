@@ -30,7 +30,7 @@ double byMph(const double (&t)[N][2], double mph) {
 
 // What sort of road it is, as a speed: mostly the car's own, partly the limit, so that a queue on a motorway is not a side street.
 double roadMph(double v, int limitMph) {
-  const double mph = v * 2.236936;
+  const double mph = v * kMphPerMps;
   return limitMph > 0 ? 0.6 * mph + 0.4 * limitMph : mph;
 }
 
@@ -193,7 +193,7 @@ FollowPose FollowCamera::frame(double t) {
   double near = 0;  // 0 on the open road, 1 at the turn
   if (in_.onRoute && in_.nextTurnAtM >= 0 && pose_.toTurnM >= -15 - pose_.turnLengthM && pose_.toTurnM < reach)
     near = std::clamp((reach - pose_.toTurnM) / (reach - 60), 0.0, 1.0);
-  const double mph = in_.speedMps * 2.236936;
+  const double mph = in_.speedMps * kMphPerMps;
   // The last 150 m: close enough to pick out the building.
   const double toEnd = in_.onRoute && in_.arriveAtM >= 0 ? in_.arriveAtM - pose_.alongM : 1e9;
   const bool arriving = toEnd < 150.0;
