@@ -212,7 +212,70 @@ class Navigator {
   int reroutes() const { return reroutes_; }
 
  private:
-  NavState step(const GpsEstimate& est);
+  NavState step(const GpsEstimate& raw);
+  // One look at the drive, as it goes through the parts of step().
+  struct Now {
+    const GpsEstimate& raw;  // as the receiver gave it
+    GpsEstimate est;         // less what it is known to be out by
+    NavState s;
+    RouteMatch m;
+    RoadTracker::Verdict which;  // the roads around weighed against each other
+    bool leaving = false;        // further and further from the route
+    bool fork = false;           // on the other road of two that part here
+    bool newStep = false;        // the step before it has just been done
+    double stoppedFor = 0.0, standingFor = 0.0;  // seconds: by speed, and by place
+  };
+  // In this order. The first eleven are in navigator_follow.cpp.
+  void wrongWay(Now& now);
+  void waitForSignal(Now& now);
+  void steering(Now& now);
+  void onAnotherRoad(Now& now);
+  void howFarOff(Now& now);
+  void turnedOff(Now& now);
+  void besideTheRoute(Now& now);
+  void whichRoad(Now& now);
+  void joinedIt(Now& now);
+  void newRoute(Now& now);
+  void stillTheWay(Now& now);
+  void passDifferences(Now& now);
+  void roadHere(Now& now);
+  void whatIsAhead(Now& now);
+  void nextStep(Now& now);
+  void whichLanes(Now& now);
+  bool atStop(Now& now);
+  bool atEnd(Now& now);
+  void talk(Now& now);
+  // The next step, as it goes through the parts of prompts() (navigator_say.cpp). Those that give a bool: true, and there is no more to say.
+  struct Call {
+    const GpsEstimate& est;
+    NavState& s;
+    const Step& st;
+    const int k;           // its number
+    const double d;        // metres to it
+    const double v;        // speed, at least 5 m/s
+    const double unsureM;  // how far out its place along the route may be
+    bool known = false;    // a turn made time and again
+    bool fast = false;
+    bool gapOk = false;    // quiet for long enough
+    bool unsure = false;   // no GPS for a while
+    std::string lanes = {};  // the words for them, where they are to be said
+    std::string call = {};   // the last call
+    double act = 0.0, callV = 0.0;  // where that is due, and the speed it is timed for
+  };
+  bool goingOnFor(const GpsEstimate& est, NavState& s);
+  void setOff(const GpsEstimate& est, NavState& s);
+  bool turnAtTheStart(const GpsEstimate& est, NavState& s);
+  bool sameRoadAgain(Call& c);
+  bool nextExitIsOurs(Call& c);
+  bool afterAWait(Call& c);
+  bool exitNotHeard(Call& c);
+  bool atTheCorner(Call& c);
+  void arriving(Call& c);
+  bool lastCall(Call& c);
+  void early(Call& c);
+  void speak(Call& c, int level, std::string text);
+  int exitsBehind(const Call& c, double by) const;
+  bool wayOffBefore(const Step& st) const;
   // Until about when the last line is being said. What is no hurry waits for it.
   double talkingUntilT_ = -1e9;
   bool quiet(double t) const { return t >= talkingUntilT_ && t - lastPromptT_ >= cfg_.minPromptGapS; }

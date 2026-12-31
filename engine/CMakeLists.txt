@@ -40,6 +40,8 @@ add_library(dm_engine STATIC
   src/roadside.cpp
   src/trip_time.cpp
   src/navigator.cpp
+  src/navigator_follow.cpp
+  src/navigator_say.cpp
   src/free_drive.cpp
   src/terrain.cpp
   src/charging.cpp
