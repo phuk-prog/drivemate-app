@@ -1,7 +1,7 @@
 // gps_dump CORE WAYS TRACE_DIR ROUTES.tsv OUT.tsv
 //
 // Where DriveMate puts the car at each fix of the recorded drives, live: it never sees a later fix. For
-// tools/guidance/gps_race.py, which holds it against other engines. OUT.tsv: drive, t, lat, lon, true lat, true lon, fix (0/1).
+// holding it against other engines. OUT.tsv: drive, t, lat, lon, true lat, true lon, fix (0/1).
 
 #include <cmath>
 #include <cstdio>
