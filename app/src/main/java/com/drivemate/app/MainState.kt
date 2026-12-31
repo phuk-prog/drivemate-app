@@ -23,7 +23,7 @@ internal enum class Screen { Home, Search, SetHome, SetWork, AddStop, Preview, S
 internal data class NearbyAt(val kind: NearbyKind, val lat: Double, val lon: Double, val title: String)
 
 /**
- * What the app's own window remembers while it is open, and what its buttons do with that. What is shown is in MainScreens.kt, MainHome.kt,
+ * What the app's own window remembers while it is open, and what its buttons do with that. What is shown is in MainScreens.kt, MainPlaces.kt,
  * MainPreview.kt and MainDrive.kt; what goes on by itself in MainWatch.kt; what Android is asked for in Asks.
  */
 internal class MainState(val activity: MainActivity) {

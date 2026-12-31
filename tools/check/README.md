@@ -7,6 +7,7 @@
 | Engine tests, each against an answer worked out by hand; 15 recorded drives with a phone's faults | no |
 | App tests: every card, button and setting drawn and pressed, with the real engine | no |
 | The whole app (`whole/`): from the GPS chip to the speaker, the notification and the car's screen; signal lost, location off, a wrong turn, a drive cut off and carried on; every spoken command | no |
+| Every screen (`whole/EveryScreenTest`): the real window, pressed from one screen to the next and back, 78 times | no |
 | Every sound and every notification: which, when, how loud, in which order, in a phone call, with notifications off | no |
 | Facts from outside (`facts.tsv`): as they were looked up, and which are due again | no (`check.sh quick` stops here) |
 | 205 drives across the UK; the same with crashes and closed roads; the same with no GPS for 40 seconds | yes |
@@ -17,11 +18,15 @@
 | Every card on 60 hard drives, and every move on 265, against OpenStreetMap itself (`ROADS=uk.osm.pbf` or `fetch`) | yes |
 | To the letter as in another version (`SAME=main`) | yes |
 
-## Before moving code about: same.sh
-`tools/check/same.sh main` drives 265 journeys with main and with the code as it is now, and compares every card, lane, word, sound and second. Moved code must give THE SAME. For any other change it shows exactly what a driver will notice.
+## Before moving code about
+Moved code must give THE SAME in all three. For any other change they show exactly what a driver will notice.
+
+- **What is said and shown:** `tools/check/same.sh main` drives 265 journeys with main and with the code as it is now, and compares every card, lane, word, sound and second. About 3 minutes.
+- **The map's pictures:** `tools/check/same_map.sh main` plays the app's own map bridge of both versions the same eight drives and compares every label and every pixel of 992 pictures: town, motorway, country and London, all four colours, the close view, a finger on the map, a warm phone. Fetches 200 MB of maps the first time (`MAPS`: where they are kept). About 4 minutes. `PICTURES=1` keeps some to look at. Not part of `check.sh`: it needs Mesa's software graphics (`libegl1-mesa-dev`, `libgles-dev`).
+- **The app's screens:** `EveryScreenTest` writes down each screen, with every word and button and where it is, into the file named in `DM_SCREENS`. Run it with the code before and after (`DM_SCREENS=/tmp/after.txt DM_HOST_JNI_DIR=$PWD/build/hostjni ./gradlew :app:testDebugUnitTest --tests '*EveryScreenTest' --rerun --no-build-cache -x fetchMapBase`) and compare the two with `diff`. Times of the day and minutes are left out.
 
 ## The tests are tested: faults.py
-- `faults.py planted`: 35 mistakes picked by hand, at least one for each kind of check, each with the check that has to notice it. One that gets by is an error. A new check gets a mistake of its own here.
+- `faults.py planted`: 37 mistakes picked by hand, at least one for each kind of check, each with the check that has to notice it. One that gets by is an error. A new check gets a mistake of its own here.
 - `faults.py random 20`: small mistakes anywhere in what is said and shown. Says which nobody noticed: each is an idea for a test.
 - 23 more are put into the results themselves: 9 in what is said, 11 in the cards, 3 in what is lawful.
 

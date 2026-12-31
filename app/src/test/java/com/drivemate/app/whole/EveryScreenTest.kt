@@ -105,6 +105,7 @@ class EveryScreenTest {
         here = d.place!!.let { it.lat to it.lon }
         see("on the way"); press("More"); press("Add a stop)"); back()
         app.endDrive(); see("ended by voice, say"); press("Trips"); back()
+        assertTrue("how long to Home", nodes().any { words(it).contains(Regex("Home \\d+ min")) })
         press("Drive to Home"); press("GO"); press("End drive"); press("End drive")
         assertNull(app.routing.drive.value)
         press("Just drive"); press("End"); assertNull(app.free.value)

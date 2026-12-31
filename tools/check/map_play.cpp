@@ -260,6 +260,7 @@ int main(int argc, char** argv) {
       if (half == 40) CALL(SetZoom)(env, nullptr, h, 16.5);
       if (half == 44) CALL(SetZoom)(env, nullptr, h, std::nan(""));
       if (half == 50) CALL(SetImmersive)(env, nullptr, h, scene.immersive, JNI_FALSE, JNI_TRUE);  // the phone is warm
+      if (half == 54) CALL(SetImmersive)(env, nullptr, h, scene.immersive, scene.immersive, JNI_FALSE);
       if (half == 60) CALL(SetImmersive)(env, nullptr, h, !scene.immersive, !scene.immersive, JNI_FALSE);
       if (half == 70) CALL(SetTheme)(env, nullptr, h, (scene.theme + 1) % 4);
       if (half == 76) CALL(SetStreetNames)(env, nullptr, h, JNI_FALSE);
@@ -267,6 +268,9 @@ int main(int argc, char** argv) {
       if (half == 84) CALL(SetView)(env, nullptr, h, 1), CALL(SetCarIcon)(env, nullptr, h, 1), CALL(SetCalm)(env, nullptr, h, JNI_TRUE);
       if (half == 92) CALL(SetRoute)(env, nullptr, h, nullptr);
       draw("driving");
+      // What fades in or out does so within half a second: that is looked at more closely.
+      if (half == 34 || half == 50 || half == 54 || half == 60 || half == 80)
+        for (int k = 0; k < 4; ++k) t += 0.1, draw("fading");
       if (half % 10 == 0) {
         const jfloatArray s = CALL(ScreenAt)(env, nullptr, h, points({scene.to, scene.from}));
         if (s) std::fprintf(out, "    on the screen %.2f %.2f %.2f %.2f\n", reinterpret_cast<float*>(thing(s)->bytes.data())[0], reinterpret_cast<float*>(thing(s)->bytes.data())[1], reinterpret_cast<float*>(thing(s)->bytes.data())[2], reinterpret_cast<float*>(thing(s)->bytes.data())[3]);

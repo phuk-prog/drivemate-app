@@ -25,7 +25,7 @@ void MapView::Impl::initHills() {
 }
 
 void MapView::Impl::netFor(const Terrain& t, const Camera& cam) {
-  const double x = cam.cx / cam.worldSize, y = cam.cy / cam.worldSize, metres = kEquatorM * std::cos(cam.lat * kPi / 180);
+  const double x = cam.cx / cam.worldSize, y = cam.cy / cam.worldSize, metres = (kEquatorM + 0.3) * std::cos(cam.lat * kPi / 180);  // (as it has been: the net of a wide view would fall a hair differently)
   const double r = std::clamp(6.0 * cam.cameraDistance / cam.worldSize, 0.5 * kNet * 200.0 / metres, 0.02);
   if (hillOf == &t && r < hillR * 1.01 && r > hillR * 0.55 && std::hypot(x - hillX, y - hillY) < hillR * 0.15) return;
   // A little more than is needed, in steps that are the same for a while.
