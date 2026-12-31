@@ -1,0 +1,77 @@
+{
+  "cards.exit_number": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 1.0
+  },
+  "cards.exit_to_nowhere": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 5.0
+  },
+  "cards.lanes_not_from_paint_near": {
+    "better": "lower",
+    "tolerance": 1,
+    "value": 13.0
+  },
+  "cards.lanes_not_shown": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 4.0
+  },
+  "cards.left_and_right": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "cards.lit_lane": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 1.0
+  },
+  "cards.mini_roundabout": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "cards.missed_turn": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 1.0
+  },
+  "cards.no_exit_number": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "cards.nothing_to_do": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 1.0
+  },
+  "cards.one_junction_twice": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 6.0
+  },
+  "cards.road_name": {
+    "better": "lower",
+    "tolerance": 1,
+    "value": 4.0
+  },
+  "cards.slip_road": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "legal.found": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "legal.turn_rules_met": {
+    "better": "higher",
+    "tolerance": 120,
+    "value": 807.0
+  }
+}

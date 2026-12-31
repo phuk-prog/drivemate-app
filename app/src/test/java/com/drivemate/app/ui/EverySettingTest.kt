@@ -55,6 +55,8 @@ class EverySettingTest(private val name: String) {
         sectionFrom = home, sectionTo = home, tomtomKey = "test-only-1234", hereKey = "test-only-5678", driveRatios = List(9) { 1.1 })
     private var v by mutableStateOf(full)
     private var back = 0
+    private var asked = 0
+    private var notices: (() -> Unit)? by mutableStateOf(null)
     private val app get() = RuntimeEnvironment.getApplication()
 
     @Before fun files() {
@@ -78,7 +80,7 @@ class EverySettingTest(private val name: String) {
             DriveMateTheme(if (look.night) ThemeChoice.Night else ThemeChoice.Day) {
                 Box(Modifier.fillMaxSize()) {
                     SettingsScreen(v, onChange = { v = it(v) }, offlineCard = {}, mapsCard = {}, gpsCard = {}, testTomTom = { "TomTom works" }, testHere = { throw java.io.IOException("The key was not accepted") },
-                        keyUse = "12 of 2,500", compareLanes = { say -> say("1 of 117"); "Both right 110 of 117" }, start = part, startAdvanced = part != null, onBack = { back++ })
+                        keyUse = "12 of 2,500", onNotices = notices, compareLanes = { say -> say("1 of 117"); "Both right 110 of 117" }, start = part, startAdvanced = part != null, onBack = { back++ })
                 }
             }
         }
@@ -91,6 +93,16 @@ class EverySettingTest(private val name: String) {
         n.assertIsDisplayed()
         n.performClick()
         rule.waitForIdle()
+    }
+
+    @Test fun with_notifications_off_it_says_so_beside_what_needs_them() {
+        show()
+        open(SettingsPart.Voice, rare = true)
+        assertEquals(0, rule.onAllNodesWithText("Turn notifications on").fetchSemanticsNodes().size)
+        notices = { asked++ }; rule.waitForIdle()
+        press("Turn notifications on"); assertEquals(1, asked)
+        v = v.copy(payReminders = false); rule.waitForIdle()
+        assertEquals("nothing needs them then", 0, rule.onAllNodesWithText("Turn notifications on").fetchSemanticsNodes().size)
     }
 
     @Test fun each_one_changes_what_it_says_and_nothing_else() {

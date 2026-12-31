@@ -86,7 +86,7 @@ class DriveLayoutTest {
         rule.setContent {
             DriveMateTheme(if (night) ThemeChoice.Night else ThemeChoice.Day, black = black, sunny = sunny) {
                 Box(Modifier.size(w.dp, h.dp)) {
-                    DriveLayout(ui, "2 Yew Street", 0L, { ended++ }, true, { muted++ }, null, { emptyList() }, { null },
+                    DriveLayout(ui, "2 Mill Street", 0L, { ended++ }, true, { muted++ }, null, { emptyList() }, { null },
                         follow = { followed++ }, showRoute = {}, onFaster = { answers += it }) { mapPicture(shot, night)?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) } }
                 }
             }
@@ -372,7 +372,7 @@ class DriveLayoutTest {
         show(DriveController.Ui(state = state.copy(toStepM = 73.0), steps = listOf(depart,
             step(Maneuver.Arrive, 0.0, "", text = "You have arrived. Your destination is on the left"))), shot = "arrive")
         rule.onNodeWithText("Arrive, on your left").assertIsDisplayed()
-        rule.onNodeWithText("2 Yew Street").assertIsDisplayed()
+        rule.onNodeWithText("2 Mill Street").assertIsDisplayed()
     }
 
     @Test fun end_asks_first() {
@@ -404,7 +404,7 @@ class DriveLayoutTest {
                 .setInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars(), androidx.core.graphics.Insets.of(0, 105, 0, 0))
                 .setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(), androidx.core.graphics.Insets.of(0, 0, 0, 126)).build())) {
                 DriveMateTheme(ThemeChoice.Day) { Box(Modifier.size(w.dp, h.dp)) {
-                    DriveLayout(approach, "2 Yew Street", 0L, { ended++ }, true, { muted++ }, null, { emptyList() }, { null }, follow = {}, showRoute = {}, phoneOnRight = right) {
+                    DriveLayout(approach, "2 Mill Street", 0L, { ended++ }, true, { muted++ }, null, { emptyList() }, { null }, follow = {}, showRoute = {}, phoneOnRight = right) {
                         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Magenta))
                     }
                 } }
@@ -450,12 +450,12 @@ class DriveLayoutTest {
     @Test fun the_trip_opens_from_the_middle_of_the_bar_and_by_a_pull_up() {
         show(approach)
         rule.onNodeWithText("Traffic unavailable").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("Trip to 2 Yew Street").assertIsDisplayed()
+        rule.onNodeWithText("Trip to 2 Mill Street").assertIsDisplayed()
     }
     @Test fun the_trip_opens_by_a_pull_up() {
         show(approach)
         rule.onNodeWithText("Traffic unavailable").performTouchInput { swipeUp(centerY, centerY - 300f) }; rule.waitForIdle()
-        rule.onNodeWithText("Trip to 2 Yew Street").assertIsDisplayed()
+        rule.onNodeWithText("Trip to 2 Mill Street").assertIsDisplayed()
     }
     @Test fun everything_to_press_is_big_enough_for_a_moving_car() {
         show(approach)

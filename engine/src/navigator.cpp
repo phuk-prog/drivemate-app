@@ -394,6 +394,16 @@ bool Navigator::routeUsesWayNear(int64_t way, double alongM) const {
   return false;
 }
 
+namespace {
+std::string asSaid(std::string text) {
+  for (size_t at; (at = text.find(" & ")) != std::string::npos;) text.replace(at, 3, " and ");
+  return text;
+}
+
+// "Turn right onto Gloucester Row, the B3129": "Turn right".
+std::string withoutRoad(const std::string& text) { return text.substr(0, std::min(text.find(" onto "), text.find(" to stay on "))); }
+}  // namespace
+
 std::string Navigator::spoken(int k, bool withChain, double speed) const {
   const Step& s = guidance_.steps[k];
   std::string own = s.text;
@@ -429,6 +439,15 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
       std::string next = lowerFirst(withoutNumber(withCount(n, n.text, end, 15.0)));
       if (n.type == Maneuver::Roundabout && s.type == Maneuver::Roundabout && next.rfind("at the roundabout", 0) == 0) next = "at the next roundabout" + next.substr(17);
       text += ", then " + next;
+      // Three within a few car's lengths: there is no moment for another call. All of them at once then, and only the last with its road, as
+      // that is the one to end up on: "Turn right, then bear right, then keep left onto Sion Hill".
+      if (k + 2 < static_cast<int>(guidance_.steps.size()) && gap <= 40.0) {
+        const Step& third = guidance_.steps[k + 2];
+        if (third.type != Maneuver::Arrive && third.type != Maneuver::Continue && third.type != Maneuver::Join && third.text != n.text && third.atM - std::max(n.atM, n.leaveAtM) <= 40.0) {
+          const std::string all = withoutRoad(text.substr(0, text.size() - next.size() - 7)) + ", then " + withoutRoad(next) + ", then " + lowerFirst(withoutNumber(third.text));
+          return asSaid(all);
+        }
+      }
       // A short turn immediately followed by another on the same side can
       // fall between fixes. Include both while keeping the instruction short.
       if (k + 2 < static_cast<int>(guidance_.steps.size()) &&
@@ -442,8 +461,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
       text += ", then your destination is ahead";
     }
   }
-  for (size_t at; (at = text.find(" & ")) != std::string::npos;) text.replace(at, 3, " and ");  // as it is said
-  return text;
+  return asSaid(std::move(text));
 }
 
 NavState Navigator::update(const GpsEstimate& raw) {

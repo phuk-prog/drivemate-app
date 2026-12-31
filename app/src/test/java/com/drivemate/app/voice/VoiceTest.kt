@@ -39,7 +39,7 @@ class VoiceTest {
         voice.say("Turn left"); voice.say("Turn right")
         ready()
         idle(5_000)
-        assertEquals(listOf("Turn left", "Turn right"), tts.spokenTextList.filter { it.isNotBlank() && it != "Ready" })
+        assertEquals(listOf("Turn left", "Turn right"), HeardTts.heard)
         assertNotNull("the music comes back", audio.lastAbandonedAudioFocusRequest)
     }
 
@@ -48,7 +48,7 @@ class VoiceTest {
         voice.cancel()
         ready()
         idle(3_000)
-        assertEquals(emptyList<String>(), tts.spokenTextList.filter { it.isNotBlank() && it != "Ready" })
+        assertEquals(emptyList<String>(), HeardTts.heard)
         assertTrue(!held())
     }
 
@@ -56,25 +56,25 @@ class VoiceTest {
         voice.say("Turn left")
         idle(Voice.STALE_MS + 1_000)
         ready()
-        assertEquals(emptyList<String>(), tts.spokenTextList.filter { it.isNotBlank() && it != "Ready" })
+        assertEquals(emptyList<String>(), HeardTts.heard)
     }
 
     @Test fun during_a_call_the_screen_has_it_unless_wanted() {
         ready()
         context.getSystemService(AudioManager::class.java).mode = AudioManager.MODE_IN_CALL
         voice.say("Turn left"); idle(2_000)
-        assertEquals(emptyList<String>(), tts.spokenTextList.filter { it.isNotBlank() && it != "Ready" })
+        assertEquals(emptyList<String>(), HeardTts.heard)
         assertNull("the call keeps its sound", audio.lastAudioFocusRequest)
         calls = InCalls.Speak
         voice.say("Turn right"); idle(5_000)
-        assertEquals("Turn right", tts.lastSpokenText)
+        assertEquals("Turn right", HeardTts.heard.last())
     }
 
     @Test fun refused_the_sound_it_stays_quiet_and_lets_go() {
         ready()
         audio.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         voice.say("Turn left"); idle(2_000)
-        assertEquals(emptyList<String>(), tts.spokenTextList.filter { it.isNotBlank() && it != "Ready" })
+        assertEquals(emptyList<String>(), HeardTts.heard)
     }
 
     @Test fun each_car_has_its_own_wait() {

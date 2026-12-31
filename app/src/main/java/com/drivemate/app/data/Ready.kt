@@ -14,6 +14,7 @@ object Ready {
         /** The phone's own battery, 0 to 100, or -1; and whether it is being charged. */ phonePct: Int, plugged: Boolean,
         /** What an electric car's range says, when it is too short. */ range: String? = null,
         weather: List<String> = emptyList(), breaks: Boolean = true, dataReady: Boolean = true,
+        /** Charges from an earlier drive that no notification could tell of. */ owed: List<String> = emptyList(),
     ): List<Item> = buildList {
         if (o.closed) add(Item("Part of this way is closed now, and no other was found", 0))
         for (l in o.limits.filter { !it.endsThere }.take(2)) add(Item("${l.text} on this way", 0))
@@ -22,6 +23,7 @@ object Ready {
         range?.let { add(Item(it, 1)) }
         val hours = seconds / 3600
         if (phonePct in 0..100 && !plugged && phonePct < (15 + hours * 25).coerceAtMost(60.0)) add(Item("The phone is at $phonePct%. Plug it in for this drive", 1))
+        for (x in owed.take(3)) add(Item(x, 1))
         val pay = o.charges.filter { !it.banned }
         if (pay.isNotEmpty()) add(Item("To pay: " + pay.joinToString(", ") { it.text }, 1))
         for (w in weather.take(2)) add(Item(w, 1))

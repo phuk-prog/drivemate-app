@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""legal.py ROADS.osm.pbf DUMP.jsonl NODES.tsv [--list N]: may a car lawfully do everything DriveMate says?
+"""legal.py ROADS.osm.pbf DUMP.jsonl NODES.tsv [--list N] [--plant]: may a car lawfully do everything DriveMate says?
 
 Goes along each route against the rules in OpenStreetMap itself, not in DriveMate's own files or engine:
 one-way roads, roads closed to cars, barriers, banned and compulsory turns, turning round, bus lanes and lanes that do
@@ -8,7 +8,8 @@ not seen here. Rules with hours ("no left turn 7-10am") are counted apart, since
 
   osmium tags-filter UK.osm.pbf w/highway w/route=ferry r/type=restriction n/barrier -o ROADS.osm.pbf
   dm_guidance_dump CORE WAYS JOURNEYS ROADSIDE DUMP.jsonl;  dm_route_eval CORE route JOURNEYS NODES.tsv
-Use the map the routing data was built from, or changes since then look like mistakes.
+Use the map the routing data was built from, or changes since then look like mistakes. What is found is counted for check_metrics.py.
+--plant drives every road the other way, and shows every limit 10 mph too high, and proves that this is noticed.
 """
 import collections
 import json
@@ -22,6 +23,8 @@ SHUT = {"no", "agricultural", "forestry", "delivery", "emergency", "psv", "bus",
 ENDS_ONLY = {"private", "customers", "permit", "destination", "residents"}
 NOT_ROADS = {"footway", "cycleway", "path", "bridleway", "steps", "pedestrian", "busway", "bus_guideway", "construction", "proposed", "corridor", "platform", "track"}
 SOLID = {"bollard", "block", "cycle_barrier", "jersey_barrier", "bus_trap", "sump_buster", "log", "debris", "chain", "wall", "fence", "planter", "motorcycle_barrier", "turnstile", "kissing_gate", "stile"}
+# Looked at by hand: a slip in the map, not in the route.
+KNOWN = {3603654156: "the wooden gate of a footpath, put on the edge of the A414 at Danbury (31 December 2026)"}
 LEFT, RIGHT = {"left", "slight_left", "sharp_left"}, {"right", "slight_right", "sharp_right"}
 #  depart continue slight_left slight_right left right sharp_left sharp_right uturn keep_left keep_right roundabout mini exit_left exit_right join arrive
 STEP_LEFT, STEP_RIGHT = {4, 6}, {5, 7}
@@ -51,58 +54,7 @@ def mph(value):
     return int(m[1]) if m else None
 
 
-def main():
-    pbf, dump, nodes_file = sys.argv[1:4]
-    most = int(sys.argv[sys.argv.index("--list") + 1]) if "--list" in sys.argv else 5
-    nodes = {}
-    for line in open(nodes_file):
-        f = line.rstrip("\n").split("\t")
-        if f[1] == "1":
-            nodes[f[0]] = list(map(int, f[6].split(",")))
-    used, points = set(), set()
-    for n in nodes.values():
-        points.update(n)
-    journeys = []
-    for line in open(dump):
-        j = json.loads(line)
-        used.update(j["ways"])
-        journeys.append((j["id"], j["points"], j["at"], j["ways"], j["roads"], j["steps"], j["passes"]))
-
-    node_vias, way_vias = collections.defaultdict(list), collections.defaultdict(list)
-    for r in osmium.FileProcessor(pbf, osmium.osm.RELATION):
-        t = dict(r.tags)
-        if t.get("type") != "restriction":
-            continue
-        rule = t.get("restriction:motorcar") or t.get("restriction:motor_vehicle") or t.get("restriction")
-        if rule and not rule.startswith(("no_", "only_")):
-            rule = None  # "give_way" bans nothing
-        timed = next((t[k] for k in ("restriction:motorcar:conditional", "restriction:motor_vehicle:conditional", "restriction:conditional") if k in t), None)
-        if not rule and timed:
-            rule = timed.split("@")[0].strip()
-        elif t.get("day_on") or t.get("hour_on"):
-            timed = "hours"
-        else:
-            timed = None
-        if not rule or {"motorcar", "motor_vehicle", "vehicle"} & set(re.split(r"[;, ]+", t.get("except", ""))):
-            continue
-        by = collections.defaultdict(list)
-        for m in r.members:
-            by[m.role].append((m.type, m.ref))
-        for _, a in by["from"]:
-            if a not in used:
-                continue
-            for _, b in by["to"]:
-                if len(by["via"]) == 1 and by["via"][0][0] == "n":
-                    node_vias[by["via"][0][1], a].append((rule, b, bool(timed), r.id))
-                elif by["via"] and all(k == "w" for k, _ in by["via"]):
-                    way_vias[a].append((rule, [v for _, v in by["via"]], b, bool(timed), r.id))
-    ways, barriers = {}, {}
-    for o in osmium.FileProcessor(pbf, osmium.osm.NODE).with_filter(osmium.filter.KeyFilter("barrier")):
-        if o.id in points:
-            barriers[o.id] = dict(o.tags)
-    for o in osmium.FileProcessor(pbf, osmium.osm.WAY).with_filter(osmium.filter.IdFilter(used)):
-        ways[o.id] = (dict(o.tags), [n.ref for n in o.nodes])
-
+def judge(journeys, nodes, ways, barriers, node_vias, way_vias):
     found, checked = collections.defaultdict(list), collections.Counter()
 
     def note(kind, jid, p, what):
@@ -159,7 +111,7 @@ def main():
         for i in range(1, last + 1):
             n = N[i]
             checked["junction points"] += 1
-            if n in barriers:
+            if n in barriers and n not in KNOWN:
                 t = barriers[n]
                 ac = access(t)
                 if (t["barrier"] in SOLID and ac not in ("yes", "designated", "permissive", "destination")) or ac in SHUT:
@@ -216,7 +168,62 @@ def main():
                 end = roads[i + 1][0] if i + 1 < len(roads) else len(W)
                 if r[4] > real and at[end] - at[k] > 27:  # nearer than 30 yards to the sign is at the sign
                     note("speed limit shown too high", jid, P[k], f"way {W[k]} shows {r[4]}, map {real}, for {at[end] - at[k]:.0f} m")
+    return found, checked
 
+
+def main():
+    pbf, dump, nodes_file = sys.argv[1:4]
+    most = int(sys.argv[sys.argv.index("--list") + 1]) if "--list" in sys.argv else 5
+    nodes = {}
+    for line in open(nodes_file):
+        f = line.rstrip("\n").split("\t")
+        if f[1] == "1":
+            nodes[f[0]] = list(map(int, f[6].split(",")))
+    used, points = set(), set()
+    for n in nodes.values():
+        points.update(n)
+    journeys = []
+    for line in open(dump):
+        j = json.loads(line)
+        used.update(j["ways"])
+        journeys.append((j["id"], j["points"], j["at"], j["ways"], j["roads"], j["steps"], j["passes"]))
+
+    node_vias, way_vias = collections.defaultdict(list), collections.defaultdict(list)
+    for r in osmium.FileProcessor(pbf, osmium.osm.RELATION):
+        t = dict(r.tags)
+        if t.get("type") != "restriction":
+            continue
+        rule = t.get("restriction:motorcar") or t.get("restriction:motor_vehicle") or t.get("restriction")
+        if rule and not rule.startswith(("no_", "only_")):
+            rule = None  # "give_way" bans nothing
+        timed = next((t[k] for k in ("restriction:motorcar:conditional", "restriction:motor_vehicle:conditional", "restriction:conditional") if k in t), None)
+        if not rule and timed:
+            rule = timed.split("@")[0].strip()
+        elif t.get("day_on") or t.get("hour_on"):
+            timed = "hours"
+        else:
+            timed = None
+        if not rule or {"motorcar", "motor_vehicle", "vehicle"} & set(re.split(r"[;, ]+", t.get("except", ""))):
+            continue
+        by = collections.defaultdict(list)
+        for m in r.members:
+            by[m.role].append((m.type, m.ref))
+        for _, a in by["from"]:
+            if a not in used:
+                continue
+            for _, b in by["to"]:
+                if len(by["via"]) == 1 and by["via"][0][0] == "n":
+                    node_vias[by["via"][0][1], a].append((rule, b, bool(timed), r.id))
+                elif by["via"] and all(k == "w" for k, _ in by["via"]):
+                    way_vias[a].append((rule, [v for _, v in by["via"]], b, bool(timed), r.id))
+    ways, barriers = {}, {}
+    for o in osmium.FileProcessor(pbf, osmium.osm.NODE).with_filter(osmium.filter.KeyFilter("barrier")):
+        if o.id in points:
+            barriers[o.id] = dict(o.tags)
+    for o in osmium.FileProcessor(pbf, osmium.osm.WAY).with_filter(osmium.filter.IdFilter(used)):
+        ways[o.id] = (dict(o.tags), [n.ref for n in o.nodes])
+
+    found, checked = judge(journeys, nodes, ways, barriers, node_vias, way_vias)
     print(f"{len(journeys)} journeys, {sum(j[2][-1] for j in journeys) / 1609.344:,.0f} miles")
     print("Checked: " + ", ".join(f"{v:,} {k}" for k, v in checked.items()))
     for kind, x in sorted(found.items(), key=lambda y: -len(y[1])):
@@ -228,6 +235,18 @@ def main():
             if place not in seen and len(seen) < most:
                 seen.add(place)
                 print("  " + e)
+    if "--plant" in sys.argv:
+        back = [(j, P[::-1], [at[-1] - a for a in at[::-1]], W[::-1], [], [], []) for j, P, at, W, _, _, _ in journeys]
+        fast = [(j, P, at, W, [[*r[:4], r[4] and r[4] + 10, *r[5:]] for r in roads], [], []) for j, P, at, W, roads, _, _ in journeys]
+        turned = judge(back, {k: v[::-1] for k, v in nodes.items()}, ways, barriers, node_vias, way_vias)[0]
+        shown = judge(fast, nodes, ways, barriers, node_vias, way_vias)[0]
+        print("\nMistakes put in on purpose:")
+        for what, kind, got in (("every road the other way", "wrong way along a one-way road", turned), ("every road the other way", "banned turn", turned), ("every limit 10 mph up", "speed limit shown too high", shown)):
+            more = len(got[kind]) - len(found[kind])
+            print(f"  {what:26} {more:5} more found by '{kind}'" + ("" if more > 0 else "   BLIND"))
+            if more <= 0:
+                sys.exit("FAIL")
+    print(f"METRIC legal.found {sum(map(len, found.values()))}\nMETRIC legal.turn_rules_met {checked['turn rules met']}")
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@ class BigCardTest {
         Navigation.Step(t, exit, ref, ref, rs, tow, text, arrows, use, deg, 1000.0, junction = j, branches = br, laneFollow = follow, laneBest = use, ringArmsDeg = arms, ringExitDeg = ring)
     private fun state(to: Double) = Navigation.State(active = true, stepIndex = 1, toStepM = to, thenIndex = -1, roundaboutExitsPassed = 0, speedLimitMph = 70,
         remainingM = 6600.0, remainingS = 620.0, offRoute = false, rerouted = false, arrived = false, roadName = "", roadRef = "M60", roadRefStyle = R.Motorway, say = emptyList(), snappedLat = 53.4, snappedLon = -2.2, alongM = 0.0, onRoute = true, laneRangeM = 1000.0)
+    /** Every card whole, with its words; and a picture of them all to look at. */
     @Test fun sheet() {
         val T = true; val F = false
         val cards = listOf(
@@ -56,6 +57,7 @@ class BigCardTest {
             }
         } }
         rule.waitForIdle()
+        rule.cutTexts().let { org.junit.Assert.assertTrue(it.joinToString("; "), it.isEmpty()) }
         shot("big.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

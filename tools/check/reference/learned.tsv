@@ -1,0 +1,16 @@
+# What real drives have taught. One line for each fault that was found on the road: it has to stay mended (tools/check/learned.py).
+# place	found	from lat	from lon	to lat	to lon	+ has to be there, - must not be	what (a regular expression, over the lines of record_dump)	why
+# Begin and end on a public road some way before and after the place: this file is public, and nobody's home or work belongs in it.
+# Put the line in BEFORE the fault is mended, and see it fail: only then does it guard anything.
+sharston-roundabout	2026-12-30	53.3990	-2.2250	53.3900	-2.2850	+	At the roundabout, take the 2nd exit onto Altrincham Road.*lanes\[left through\*\*\S* through\*\*	the lane for turning left was lit for going on (M56 junction 2)
+sharston-roundabout	2026-12-30	53.3990	-2.2250	53.3900	-2.2850	+	says.*At the roundabout, take the 2nd exit onto Altrincham Road.*Use the right two lanes	the same, said
+m60-m56-split	2026-12-30	53.3990	-2.2250	53.3900	-2.2850	+	Keep left towards the M56, Chester.*lanes\[slight_left\*\*\S* slight_left;through\*\*\S* through through\]	no lanes were shown; the signs over the road have the left two for the M56
+m56-j2-exit	2026-12-30	53.3990	-2.2250	53.3900	-2.2850	+	Take the exit towards the A560.*lanes\[slight_left;through\*\*\S* through\]	no lanes were shown
+m60-j1-exit	2026-12-31	53.3990	-2.2250	53.4085	-2.1700	+	Take the exit towards the A5145.*lanes\[slight_left\*\*\S* none none	the 2nd lane of four was lit, just before the exit from the left one
+m60-j1-exit	2026-12-31	53.3990	-2.2250	53.4085	-2.1700	-	pass at 3[012]\d\d 	a card for going straight on came up just before the exit
+pyramid-roundabout	2026-12-31	53.3990	-2.2250	53.4085	-2.1700	+	At the roundabout, take the 4th exit onto Hollywood Way.*lanes\[none none right\*\*	no lanes were shown; "A560 Edgeley" is painted in the right one
+pyramid-roundabout	2026-12-30	53.3990	-2.2250	53.4085	-2.1700	+	At the roundabout, take the 4th exit onto Hollywood Way.*( arm \d+){4}	a picture with fewer ways out than are counted
+roscoes-roundabout	2026-12-31	53.3990	-2.2250	53.3900	-2.2850	+	At the roundabout, take the 6th exit onto Roscoe's Spur.*( arm \d+){6}	the picture left out the first way out, close beside the way in
+roscoes-roundabout	2026-12-30	53.3990	-2.2250	53.3900	-2.2850	+	says.*Take the next exit	long roundabout: nothing was said between the way in and the way out
+bristol-suspension-bridge	2026-12-31	51.4700	-2.6120	51.454979	-2.619632	+	says.*Turn right, then bear right, then keep left onto Sion Hill	three moves within 14 m, and the third was never said (found by a new drive, not on the road)
+ballyboley-larne-road	2026-12-31	54.799219	-5.765091	54.806847	-6.209352	+	says.*Turn right, then turn left, then turn left to stay on Church Road	the same

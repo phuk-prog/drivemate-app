@@ -79,6 +79,8 @@ class MainActivity : ComponentActivity() {
         app.onScreen.value = true
         app.sunlight.onScreen(true)
         app.resumeTrip()
+        // Notifications may have been turned on since: what could not be shown then is due now.
+        app.scope.launch(Dispatchers.IO) { PayLater.due(app); TripAlarm.schedule(app) }
         // Back from Android's settings, where the driver may have allowed the music.
         if (settings.values.value.musicStrip && routing.drive.value != null) app.music.start()
     }
@@ -848,7 +850,8 @@ class MainActivity : ComponentActivity() {
                                 remember(p, v.breakReminder) {
                                     com.drivemate.app.data.Ready.items(o, secs, java.time.LocalDate.now(), routing.core.mapDate, app.battery(),
                                         getSystemService(android.os.BatteryManager::class.java)?.isCharging == true,
-                                        weather = p.weather.orEmpty().map { it.text }, breaks = v.breakReminder && p.stops.isEmpty(), dataReady = p.rulesReady)
+                                        weather = p.weather.orEmpty().map { it.text }, breaks = v.breakReminder && p.stops.isEmpty(), dataReady = p.rulesReady,
+                                        owed = PayLater.untold(app, v.payReminders))
                                 }
                             }.orEmpty(),
                             costOf = app::costWords, fuelOf = app::fuelPounds,
@@ -911,6 +914,9 @@ class MainActivity : ComponentActivity() {
                         onReplay = { rare = true; settingsPart = com.drivemate.app.ui.SettingsPart.System; screen = Screen.Replay }, startAdvanced = rare, start = settingsPart, onPart = { settingsPart = it; if (it == null) rare = false },
                         moving = (gpsState.estimate?.speedMps ?: 0.0) > 3.0,
                         onForgetTurns = if (!v.knownRoads) null else ({ app.scope.launch(Dispatchers.IO) { app.knownTurns.forget() }; android.widget.Toast.makeText(app, "Forgotten", android.widget.Toast.LENGTH_SHORT).show() }),
+                        onNotices = if (remember(settingsPart) { PayLater.seen(app) }) null else ({
+                            startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+                        }),
                         canPlay = app.voice::available, playsAt = app.voice::actual,
                         onAskWhenConnected = { name, on ->
                             if (on && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) { askingFor = name; askNear.launch(Manifest.permission.BLUETOOTH_CONNECT) }

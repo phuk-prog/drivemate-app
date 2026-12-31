@@ -2,7 +2,6 @@ package com.drivemate.app
 
 import android.app.AlarmManager
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -110,14 +109,21 @@ class PayLater : BroadcastReceiver() {
 
         /** Says what is new since the last drive and what has its last day today, and sets the alarm for the next. Not on a drive. */
         @Synchronized
-        fun due(app: DriveMateApp, nowMs: Long = System.currentTimeMillis()) {
-            if (!app.settings.values.value.payReminders) return
+        fun due(app: DriveMateApp) = due(app, app.settings.values.value.payReminders, app.routing.drive.value != null)
+
+        /** Whether a reminder would be seen. */
+        fun seen(context: Context) = Notices.ready(context, CHANNEL, "Remember to pay", NotificationManager.IMPORTANCE_HIGH)
+
+        @Synchronized
+        internal fun due(app: Context, wanted: Boolean, driving: Boolean, nowMs: Long = System.currentTimeMillis()) {
+            if (!wanted) return
             val now = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
             val today = now.toLocalDate()
-            val driving = app.routing.drive.value != null
+            // Nobody would see it: it stays to be told, for when notifications are on again.
+            val hidden = !seen(app)
             val left = all(app).filter { it.lastDay >= today }.map { o ->
                 val last = o.lastDay == today && now.toLocalTime() >= REMIND_AT
-                if (driving || (o.told && (!last || o.lastSaid))) return@map o
+                if (hidden || driving || (o.told && (!last || o.lastSaid))) return@map o
                 show(app, o, today)
                 o.copy(told = true, lastSaid = o.lastSaid || last)
             }
@@ -128,16 +134,21 @@ class PayLater : BroadcastReceiver() {
                 PendingIntent.getBroadcast(app, 0, Intent(app, PayLater::class.java).setAction(LAST_DAY), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         }
 
+        private fun by(o: Owed, today: LocalDate) = when (o.lastDay) { today -> "today, before midnight"; today.plusDays(1) -> "tomorrow, before midnight"; else -> o.lastDay.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)) + ", before midnight" }
+
+        /** What no notification has told of, as they are off: said on the screen before the next drive instead. */
+        fun untold(context: Context, wanted: Boolean, today: LocalDate = LocalDate.now()): List<String> =
+            if (!wanted || seen(context)) emptyList() else all(context).filter { it.lastDay >= today }.map { "Still to pay from ${if (it.day == today) "today" else it.day.format(DateTimeFormatter.ofPattern("EEEE", Locale.UK))}: ${it.name}, by ${by(it, today)}" }
+
         private fun show(context: Context, o: Owed, today: LocalDate) {
             val nm = context.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Remember to pay", NotificationManager.IMPORTANCE_HIGH))
-            val by = when (o.lastDay) { today -> "today, before midnight"; today.plusDays(1) -> "tomorrow, before midnight"; else -> o.lastDay.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK)) + ", before midnight" }
+            val by = by(o, today)
             val words = (if (o.count > 1) "You went through ${o.count} times on " else "You went through on ") + o.day.format(DateTimeFormatter.ofPattern("EEEE", Locale.UK)) + "." +
                 (if (o.price.isEmpty()) "" else " About ${o.price}${if (o.way.zone) " for the day" else " each time"}.") + " Pay by $by. Nothing to do if you have an account or need not pay."
             fun action(name: String) = Intent(context, PayLater::class.java).setAction(name).setData(Uri.parse("drivemate:pay/${o.id}"))
             val pay = PendingIntent.getActivity(context, o.id.hashCode(), Intent(Intent.ACTION_VIEW, Uri.parse(o.way.pay)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val done = PendingIntent.getBroadcast(context, 0, action(PAID), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            nm.notify(o.id.hashCode(), Notification.Builder(context, CHANNEL).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Remember to pay: ${o.name}")
+            nm.notify(o.id.hashCode(), Notification.Builder(context, CHANNEL).setSmallIcon(Notices.ICON).setContentTitle("Remember to pay: ${o.name}")
                 .setContentText("Pay by $by").setStyle(Notification.BigTextStyle().bigText(words)).setContentIntent(pay).setAutoCancel(true)
                 .addAction(Notification.Action.Builder(null, "Pay", pay).build()).addAction(Notification.Action.Builder(null, "Paid", done).build()).build())
         }

@@ -36,6 +36,7 @@ class CardsTest {
     private fun state(to: Double, ref: String = "", rs: R = R.None) = Navigation.State(active = true, stepIndex = 1, toStepM = to, thenIndex = -1, roundaboutExitsPassed = 0, speedLimitMph = 30,
         remainingM = 6600.0, remainingS = 620.0, offRoute = false, rerouted = false, arrived = false, roadName = "Station Road", roadRef = ref, roadRefStyle = rs, say = emptyList(), snappedLat = 53.4, snappedLon = -2.2, alongM = 0.0, onRoute = true, laneRangeM = 1000.0)
     private data class C(val n: String, val s: Navigation.Step, val at: Navigation.State, val v: Int = 30)
+    /** Every card whole, with its words; and a picture of them all to look at. */
     @Test fun sheet() {
         val mw = state(700.0, "M60", R.Motorway)
         val cards = listOf(
@@ -68,12 +69,13 @@ class CardsTest {
                 for (row in cards.chunked(3)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (c in row) Column(Modifier.width(360.dp)) {
                         Text(c.n, fontSize = 13.sp, color = Color.Black)
-                        GuidancePanel(DriveController.Ui(state = c.at, steps = listOf(st(M.Depart, ""), c.s), speedMph = c.v), c.at, c.s, null, "2 Yew Street", DriveStage.Near, Modifier, RoundedCornerShape(14.dp), PaddingValues(0.dp))
+                        GuidancePanel(DriveController.Ui(state = c.at, steps = listOf(st(M.Depart, ""), c.s), speedMph = c.v), c.at, c.s, null, "2 Mill Street", DriveStage.Near, Modifier, RoundedCornerShape(14.dp), PaddingValues(0.dp))
                     }
                 }
             }
         } }
         rule.waitForIdle()
+        rule.cutTexts().let { org.junit.Assert.assertTrue(it.joinToString("; "), it.isEmpty()) }
         shot("cards.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

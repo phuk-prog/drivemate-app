@@ -17,8 +17,8 @@ import com.drivemate.app.ui.turnDistanceText
  * edge of the car's screen while another app is on it. And the one that says a drive has stopped by itself.
  */
 object DriveNotice {
-    const val ID = 1
-    private const val STOPPED = 3
+    const val ID = Notices.DRIVE
+    private const val STOPPED = Notices.STOPPED
     private const val CHANNEL = "driving"
     private const val STOPPED_CHANNEL = "drive-stopped"
 
@@ -50,7 +50,7 @@ object DriveNotice {
     fun build(context: Context, w: Words): Notification {
         manager(context).createNotificationChannel(NotificationChannel(CHANNEL, "Driving", NotificationManager.IMPORTANCE_LOW))
         val b = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(Notices.ICON)
             .setContentTitle(w.title).setContentText(w.text)
             .setContentIntent(open(context, 0))
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
@@ -70,7 +70,7 @@ object DriveNotice {
     /** The drive was cut off, and nobody has told the driver: with a sound. */
     fun stopped(context: Context, destination: String) {
         manager(context).createNotificationChannel(NotificationChannel(STOPPED_CHANNEL, "A drive has stopped by itself", NotificationManager.IMPORTANCE_HIGH))
-        manager(context).notify(STOPPED, NotificationCompat.Builder(context, STOPPED_CHANNEL).setSmallIcon(R.mipmap.ic_launcher)
+        manager(context).notify(STOPPED, NotificationCompat.Builder(context, STOPPED_CHANNEL).setSmallIcon(Notices.ICON)
             .setContentTitle("DriveMate stopped. Tap to carry on").setContentText("Your drive to $destination is still here")
             .setContentIntent(open(context, STOPPED)).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_ERROR).setTimeoutAfter(30 * 60_000L)
             .extend(CarAppExtender.Builder().setImportance(NotificationManager.IMPORTANCE_HIGH).build()).build())
