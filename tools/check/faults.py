@@ -31,12 +31,12 @@ PLANTED = [
     ("app: no note when too fast", K + "routing/DriveController.kt", "if (chime && e.tSeconds", "if (false && chime && e.tSeconds", "RealAppTest"),
     ("app: a note every second when too fast", K + "routing/DriveController.kt", "CHIME_AGAIN_S = 20.0", "CHIME_AGAIN_S = -1.0", "RealAppTest"),
     ("app: no sound before a turn", K + "routing/DriveController.kt", "if (cue?.last == true) com.drivemate.app.voice.Sound.Turn", "if (cue?.last == null) com.drivemate.app.voice.Sound.Turn", "RealAppTest"),
-    ("app: a danger sounds like nothing", K + "data/Danger.kt", "if (said == Priority.Urgent) Sound.Danger", "if (said == Priority.Notice) Sound.Danger", "SoundTest"),
+    ("app: a danger sounds like nothing", K + "data/Danger.kt", "if (said <= Priority.Urgent) Sound.Danger", "if (said == Priority.Notice) Sound.Danger", "SoundTest"),
     ("app: the turn's sound is silent", K + "voice/Tones.kt", "listOf(587.0, 880.0)", "listOf(0.0, 0.0)", "SoundTest"),
     ("app: a sound is left out", K + "voice/Voice.kt", "line.sound == Sound.None || tts.playEarcon(", "line.sound != Sound.None || tts.playEarcon(", "SoundTest"),
     ("app: the least important first", K + "voice/Voice.kt", "queue.minByOrNull { it.priority }", "queue.maxByOrNull { it.priority }", "SoundTest"),
     ("app: a danger waits for a long notice", K + "voice/Voice.kt", "if (cannotWait(line)) cutOff()", "", "SoundTest"),
-    ("app: a direction is cut off", K + "voice/Voice.kt", "current?.priority != Priority.Notice ||", "", "SoundTest"),
+    ("app: a direction is cut off", K + "voice/Voice.kt", "if (now.priority != Priority.Notice) return false", "", "SoundTest"),
     ("app: it speaks into a phone call", K + "voice/Voice.kt", "if (inCall()) when", "if (false) when", "SoundTest,VoiceTest"),
     ("app: the music never comes back", K + "voice/Voice.kt", "audio.abandonAudioFocusRequest(r)", "", "SoundTest,VoiceTest"),
     ("app: the volume chosen is not used", K + "voice/Voice.kt", "TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }, line.id)", "TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }, line.id)", "SoundTest"),
@@ -74,7 +74,7 @@ PLANTED = [
     ("engine: lines as long as they come", E + "spoken_line.cpp", "  if (wordsIn(line) <= kWordsInALine) return line;", "  if (!line.empty()) return line;", "engine"),
     ("engine: a second turn with the same words is left out", E + "navigator_say.cpp", "if (!bare || text != bare) return;", "return;", "drive_eval synthetic."),
     ("engine: the pace of the voice is not reckoned with", E + "call_timing.cpp", "static_cast<double>(words.size()) / rate;", "static_cast<double>(words.size()) / (rate * 0 + kLettersPerS);", "engine"),
-    ("engine: the call for an exit without its lane", E + "navigator_say.cpp", "callV, fast, lateS, cfg_.more) + c.leadM;", "callV, fast, lateS, cfg_.more);", "exits_eval exits."),
+    ("engine: the call for an exit without its lane", E + "navigator_say.cpp", "callV, fast, lateS, cfg_.more, cfg_.lettersPerS) + c.leadM;", "callV, fast, lateS, cfg_.more, cfg_.lettersPerS);", "exits_eval exits."),
     ("engine: an exit from any lane", E + "guidance_lanes.cpp", "  if (first == n || s.lanes.use[lane(first)]) return;", "  return;", "engine"),
     ("engine: a town cut at a compass word", E + "guidance_ctx.hpp", "(to == part.size() || part[to] == ' ')", "(to == part.size() || part[to] != '\\0')", "engine"),
     ("engine: online lanes light the wrong side", E + "provider.cpp", "  LaneHint x = byArrows(h, s);", "  LaneHint x = byArrows(h, s);\n  if (!x.use.empty()) return h;", "exit_lanes_eval exit_lanes."),
@@ -98,6 +98,8 @@ def tree():
         if os.path.isfile(os.path.join(ROOT, f)):
             os.makedirs(os.path.dirname(os.path.join(TREE, f)), exist_ok=True)
             shutil.copy2(os.path.join(ROOT, f), os.path.join(TREE, f))
+            if f.startswith("engine/"):
+                os.utime(os.path.join(TREE, f))  # built anew: what was built last time may still have a mistake in it
 
 
 def side():
