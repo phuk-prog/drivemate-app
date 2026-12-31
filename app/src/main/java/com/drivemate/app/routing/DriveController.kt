@@ -80,8 +80,6 @@ class DriveController(
         /** Where the driver was going (for parking near it on arrival). */
         val toLat: Double = 0.0,
         val toLon: Double = 0.0,
-        /** What a missed turn costs, in seconds, and for which step of [steps]; null: not known (yet). */
-        val missS: Double? = null, val missStep: Int = -1, /** The driver wants to see it. */ val missShown: Boolean = false,
         /** Something to know for a little while, in words, and until when. */
         val notice: String? = null, val noticeUntil: Long = 0,
     ) {
@@ -139,7 +137,6 @@ class DriveController(
     /** A new route is on: to the map, and a word if it goes through a limit that this vehicle is over (there was no other way). */
     private fun newRoute() {
         routeNo++
-        missAsked = -1
         if (known.isNotEmpty()) navigation.setKnownTurns(known)
         differs = emptyList()
         val points = navigation.routePoints()
@@ -162,23 +159,6 @@ class DriveController(
     @Volatile private var known: Set<Double> = emptySet()
     @Volatile var onTurn: (Double) -> Unit = {}
     fun knows(turns: Set<Double>) = synchronized(lock) { known = turns; if (!closed) navigation.setKnownTurns(turns) }
-
-    /** Works out what missing a turn costs. Set by the app; off: it is not shown. */
-    @Volatile var tellMissed = true
-    private var missAsked = -1
-
-    /** For the next turn, once it is not far off: on a thread of its own, as it takes as long as finding a route. */
-    private fun askMissed(s: Navigation.State, speedMps: Double) {
-        if (!tellMissed || !s.onRoute || s.offRoute || s.arrived || s.stepIndex < 1 || s.stepIndex == missAsked || s.toStepM > maxOf(speedMps, 10.0) * 90) return
-        missAsked = s.stepIndex
-        val work = navigation.missing(s.stepIndex) ?: return
-        val mine = routeNo
-        val step = s.stepIndex
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch {
-            val costs = runCatching { work() }.getOrNull() ?: return@launch
-            if (!closed && routeNo == mine) _ui.update { it.copy(missS = costs, missStep = step) }
-        }
-    }
 
     private var lookRound: ((List<String>, Double, Double, Double, Int) -> List<com.drivemate.app.engine.Search.Result>)? = null
 
@@ -459,7 +439,6 @@ class DriveController(
         spots(s, e.speedMps)
         charged(s, e.speedMps)
         if (s.turnMade > 0) s.turnMade.let { t -> toMain { onTurn(t) } }
-        askMissed(s, e.speedMps)
         if (s.differences > differences) {
             differences = s.differences
             val all = navigation.differences()
@@ -499,7 +478,6 @@ class DriveController(
             newRouteUntil = if (s.rerouted) nowMs + 4000 else prev.newRouteUntil,
             gpsLost = e.coasting, track = e.track,
             trafficDelayS = s.liveDelayS, rail = rail,
-            missS = prev.missS.takeIf { prev.missStep == s.stepIndex && !s.rerouted }, missStep = if (s.rerouted) -1 else prev.missStep, missShown = tellMissed,
             faster = prev.faster?.takeIf { nowMs < it.untilMs && !s.rerouted && !s.arrived },
             toLat = toLat, toLon = toLon, gpsOff = prev.gpsOff, gpsDenied = prev.gpsDenied, stops = prev.stops.takeLast(s.stopsLeft), limitText = limitText, notice = prev.notice?.takeIf { nowMs < prev.noticeUntil }, noticeUntil = prev.noticeUntil, weather = prev.weather.filter { it.alongM > s.alongM || s.rerouted },
         ) }

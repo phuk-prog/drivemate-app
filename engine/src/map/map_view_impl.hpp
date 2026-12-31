@@ -58,6 +58,8 @@ inline GLuint compile(GLenum type, const char* src) {
   return s;
 }
 
+constexpr int kBacks = 8;  // u_back in the route's shader
+
 struct Program {
   GLuint id = 0;
   GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1, farW = -1, carW = -1, dash = -1, gap = -1, back = -1, tree = -1, glass = -1;

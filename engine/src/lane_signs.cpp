@@ -159,7 +159,10 @@ LaneHint usualLane(const Ctx& c, const Step& s) {
   if (s.point < 1) return {};
   const size_t i = static_cast<size_t>(s.point);
   const Tags& in = *c.piece[i - 1];
-  const int n = laneCount(in);
+  int n = laneCount(in);
+  // The last metres of a slip road are often without a number on the map: then as many as just before them, where nothing joins or leaves.
+  if (n == 0 && isOneway(in) && highway(in).ends_with("_link"))
+    for (size_t k = i - 1; k-- > 0 && n == 0 && c.d[i] - c.d[k + 1] < 150.0 && c.choicesAt(k + 1) <= 1 && highway(*c.piece[k]) == highway(in);) n = laneCount(*c.piece[k]);
   if (n < 2 || n > 6 || !isOneway(in) || isRoundabout(in) || !c.lanesUpTo(i).empty()) return {};
   const std::vector<bool> bus = c.busLanes(i - 1, n);
   if (std::find(bus.begin(), bus.end(), true) != bus.end()) return {};

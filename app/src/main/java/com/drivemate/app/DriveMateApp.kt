@@ -179,7 +179,6 @@ class DriveMateApp : Application() {
                 voice.muted = !it.voice
                 voice.brief = it.brief
                 voice.more = it.reaction.more
-                routing.drive.value?.tellMissed = it.missCost
                 voice.alertsOnly = it.alertsOnly
                 voice.volume = it.voiceVolume / 100f
                 voice.speedWarning = it.speedWarning
@@ -281,7 +280,6 @@ class DriveMateApp : Application() {
                 stopFreeDrive()
                 if (!test.on) cars.drivenAway()
                 d.onCharge = { charge -> if (!test.on) scope.launch(Dispatchers.IO) { PayLater.drove(this@DriveMateApp, charge) } }
-                d.tellMissed = settings.values.value.missCost
                 if (!test.on && settings.values.value.knownRoads) {
                     d.knows(withContext(Dispatchers.IO) { knownTurns.known() })
                     d.onTurn = { t -> knownTurns.made(t, java.time.LocalDate.now().toEpochDay()) }

@@ -430,22 +430,6 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetKnownTu
   holder(navH)->nav.setKnownTurns(std::move(all));
 }
 
-// What it takes to work out the cost of missing a step's turn; 0 where that is no question. To be given to nativeMissCost, once.
-JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Navigation_nativeMissAsk(JNIEnv*, jobject, jlong navH, jint step) {
-  const auto a = holder(navH)->nav.missAsk(step);
-  return a ? reinterpret_cast<jlong>(new dm::MissAsk(*a)) : 0;
-}
-
-// Seconds, or -1 when it cannot be told. Uses the roads only, not the drive: on any thread.
-JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Navigation_nativeMissCost(JNIEnv*, jclass, jlong core, jlong ask) {
-  const std::unique_ptr<dm::MissAsk> a(reinterpret_cast<dm::MissAsk*>(ask));
-  try {
-    return dm::missCostS(*reinterpret_cast<dm::RoutingCore*>(core), *a).value_or(-1.0);
-  } catch (const std::exception&) {
-    return -1.0;
-  }
-}
-
 JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_FreeDrive_nativeCreate(JNIEnv*, jobject, jlong core, jlong ways) {
   return reinterpret_cast<jlong>(new FreeHolder(*reinterpret_cast<dm::RoutingCore*>(core), *reinterpret_cast<dm::WayTagsFile*>(ways)));
 }

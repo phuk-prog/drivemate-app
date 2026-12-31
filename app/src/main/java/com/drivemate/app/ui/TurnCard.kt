@@ -298,7 +298,8 @@ internal fun Gantry(s: Navigation.State, step: Navigation.Step) {
             }
             RoadChip(step.ref, step.refStyle, 18)
             val places = besideNumber(step.towards, step.ref)
-            if (places.isNotEmpty()) Text(places, color = Color.White, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (places.isNotEmpty()) Text(places, color = Color.White, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -358,7 +359,8 @@ internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigati
             s.toStepM <= minOf(500.0, s.laneRangeM) && keep && separateArms(step)
         when {
             fork -> JunctionFork(step, look.ink)
-            ring && step.roundaboutExit > 0 -> RoundaboutIcon(step, look.ink, stage.icon + 14.dp)
+            ring && step.roundaboutExit > 0 -> // With so many ways out that a small ring is hard to read, a bigger one: one picture, never a second under it.
+            RoundaboutIcon(step, look.ink, stage.icon + if (step.ringArmsDeg.size >= 5 && s.toStepM <= 500) 40.dp else 14.dp)
             else -> ManeuverIcon(if (cruise) Navigation.Maneuver.Continue else type, if (cruise) 0.0 else step.turnDeg,
                 look.ink, stage.icon, step.text, step.ringArmsDeg, step.ringExitDeg, before = if (cruise || ui.unsure) 0 else maxOf(0, s.turnNumber - 1))
         }
@@ -380,7 +382,7 @@ internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigati
                         fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
-            (quietWords(ui, s) ?: missWords(ui, s, step, stage))?.let { Text(it, color = look.quiet, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+            quietWords(ui, s)?.let { Text(it, color = look.quiet, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
         }
     }
 }
@@ -393,14 +395,6 @@ internal fun quietWords(ui: DriveController.Ui, s: Navigation.State): String? {
 
 /** Five minutes: under that the distance says enough. */
 private const val QUIET_S = 300.0
-
-/** What it costs to go past the turn: a hard one is easier to take when missing it is no matter. Not far off, and not at the turn itself. */
-internal fun missWords(ui: DriveController.Ui, s: Navigation.State, step: Navigation.Step, stage: DriveStage): String? {
-    if (ui.unsure || !s.onRoute || s.offRoute || stage != DriveStage.Near || s.toStepM > maxOf(500.0, ui.speedMph * 0.447 * 45)) return null
-    if (step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0) return if (ui.missShown) "Miss it: go round again" else null
-    val costs = ui.missS?.takeIf { ui.missStep == s.stepIndex } ?: return null
-    return if (costs < 40) "Miss it: no time lost" else "Miss it: +${maxOf(1, (costs / 60).roundToInt())} min"
-}
 
 /** Overview: the next two decisions after this one. */
 @Composable

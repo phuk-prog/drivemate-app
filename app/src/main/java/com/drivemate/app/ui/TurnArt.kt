@@ -135,6 +135,22 @@ internal object TurnArt {
         draw(c, w, h, ways.map { (deg, ink) -> Strand(if (abs(deg) > 170) Way(0.0, 0.0).ahead(40.0).round(180.0, 14.0).ahead(8.0) else arm(deg, if (ways.size > 1) 26.0 else stem(deg), on(deg, false)), ink, true) }, gap = false)
 
     /**
+     * The ways out that are passed, as clock bearings with the way in at 180: every one that is counted, so that the picture and the number
+     * agree. One close to the way in, to ours or to another is drawn a little further round, [apart] degrees if there is room for it.
+     * [arms] is in the order they are met, ours the last.
+     */
+    internal fun passedArms(arms: List<Double>, exit: Double, apart: Double): List<Double> {
+        if (arms.size < 2) return emptyList()
+        fun round(a: Double) = ((a - 180) % 360 + 360) % 360
+        val whole = round(exit).let { if (it < 20) 360.0 else it }
+        val at = arms.dropLast(1).map { a -> round(a).let { if (it > whole) 0.0 else it } }.toDoubleArray()
+        val gap = minOf(apart, whole / (at.size + 1))
+        for (i in at.indices) at[i] = maxOf(at[i], if (i == 0) gap else at[i - 1] + gap)
+        for (i in at.indices.reversed()) at[i] = minOf(at[i], if (i == at.size - 1) whole - gap else at[i + 1] - gap)
+        return at.map { (it + 180) % 360 }
+    }
+
+    /**
      * A roundabout, gone round clockwise from the bottom. [out]: the way out as a clock bearing (straight on 0, right 90, back 180).
      * [arms]: the other roads, faint, to be counted. [ring]: its radius.
      */
@@ -171,7 +187,7 @@ internal object TurnArt {
         c.scale(size / 104f, size / 104f); c.translate(2f, 0f)
         val layer = c.saveLayer(null, null)
         if (!round) c.drawCircle(50f, 50f, ring.toFloat(), line(dim, 9f))
-        for (a in arms) if (abs(((a - exit + 540) % 360) - 180) >= 12 && abs(((a - 180 + 540) % 360) - 180) >= 12)
+        for (a in passedArms(arms, exit, if (round) 34.0 else 27.0))
             c.drawLine(x(a, ring + 4.5), y(a, ring + 4.5), x(a, 48.0), y(a, 48.0), line(dim, 9f).apply { strokeCap = Paint.Cap.BUTT })
         val rub = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
         c.drawPath(route, line(-1, 11f + 4f).apply { strokeCap = Paint.Cap.BUTT; xfermode = rub })
@@ -199,7 +215,7 @@ internal object TurnArt {
         val flat = Paint.Cap.BUTT
         // The roads and the ring, as wide as their lanes.
         c.drawLine(50f, 99f, 50f, 78f, line(road, (entry * w + 1).toFloat()).apply { strokeCap = flat })
-        for (a in arms + exit) c.drawLine(x(a, outer - 2), y(a, outer - 2), x(a, 49.5), y(a, 49.5), line(road, (2 * w + 1).toFloat()).apply { strokeCap = flat })
+        for (a in passedArms(arms, exit, 24.0) + exit) c.drawLine(x(a, outer - 2), y(a, outer - 2), x(a, 49.5), y(a, 49.5), line(road, (2 * w + 1).toFloat()).apply { strokeCap = flat })
         c.drawCircle(50f, 50f, (outer - n * w / 2).toFloat(), line(road, (n * w).toFloat()))
         val dash = line(paint, 0.9f).apply { strokeCap = flat; pathEffect = android.graphics.DashPathEffect(floatArrayOf(3.2f, 3.2f), 0f) }
         for (k in 1 until entry) { val at = (50 + (k - entry / 2.0) * w).toFloat(); c.drawLine(at, 99f, at, 88f, dash) }

@@ -1,4 +1,4 @@
-# edition 2
+# edition 3
 # One more with every change: phones use the newer of the app's file and the map's.
 # Lanes read from street photos where OpenStreetMap has no arrows. Only roads whose lane count in OpenStreetMap agrees with the photo.
 # Photos (c) KartaView contributors, CC BY-SA 4.0; roads (c) OpenStreetMap contributors, ODbL 1.0. Remove a line once OpenStreetMap has it.
@@ -29,3 +29,6 @@ O	30631490	slight_left|slight_left;through|through|through
 O	30631502	slight_left|slight_left;through|through|through
 # M56 westbound to junction 2: "A560" over the left lane, "M56" over the right one; two lanes, as on the map. KartaView photo 1763458985, 12 Jul 2023: an older one.
 O	482908022	slight_left;through|through
+# M60 junction 1 slip road (from the west) to the Pyramid Roundabout, Stockport: three lanes; "A560 Edgeley" painted in the right one, "Centre" in the middle one; what is in the left one cannot be read. KartaView photos 1784798745 and 1784798777, 12 Aug 2023.
+O	1560547285	none|none|right
+O	1130704485	none|none|right

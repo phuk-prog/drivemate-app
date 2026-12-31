@@ -53,6 +53,50 @@ std::string plainLanes(const std::vector<std::string>& lanes) {
   return join(out);
 }
 
+// Whether a road leaves the route from `fromM` to just before `toM`, or could be taken for leaving it there.
+bool junctionBetween(const Route& route, const Guidance& g, double fromM, double toM) {
+  const auto in = [&](const auto& ways) {
+    return std::any_of(ways.begin(), ways.end(), [&](const auto& at) {
+      const double m = at.first >= 0 && static_cast<size_t>(at.first) < g.pointAtM.size() ? g.pointAtM[static_cast<size_t>(at.first)] : -1.0;
+      return !at.second.empty() && m > fromM && m < toM;
+    });
+  };
+  return in(route.exits) || in(route.barred);
+}
+
+bool fork(const Step& s) {
+  return s.type == Maneuver::ExitLeft || s.type == Maneuver::ExitRight || s.type == Maneuver::KeepLeft || s.type == Maneuver::KeepRight;
+}
+
+// The provider's lanes for a step, with the ones to use by its arrows. It follows a road of its own near ours: where that road stays on and
+// ours leaves, or parts from it a little sooner or later, the lanes it says to follow are the wrong ones, and its arrows are still what is
+// painted. Empty when they cannot be for this step.
+LaneHint fitted(const LaneHint& h, const Step& s) {
+  const bool exit = s.type == Maneuver::ExitLeft || s.type == Maneuver::ExitRight, turn = s.type == Maneuver::Left || s.type == Maneuver::Right || s.type == Maneuver::SharpLeft || s.type == Maneuver::SharpRight;
+  if (!exit && !turn && !(fork(s) && s.branches.size() < 3)) return h;
+  const int dir = laneDir(s);
+  const char* side = dir < 0 ? "left" : "right";
+  const auto there = [&](const std::string& a) { return a.find(side) != std::string::npos; };
+  bool lit = false, unlit = false;
+  for (size_t k = 0; k < h.use.size(); ++k) {
+    const std::string& way = h.use[k] && k < h.follow.size() && !h.follow[k].empty() ? h.follow[k] : h.arrows[k];
+    if (h.use[k]) lit |= there(way);
+    unlit |= there(h.arrows[k]);
+  }
+  if (lit) return h;
+  if (unlit) return lanesFor(join(h.arrows), dir);
+  // No arrow says anything of it. A way out is always on its own side of the road.
+  return exit && !(dir < 0 ? h.use.front() : h.use.back()) ? LaneHint{} : h;
+}
+
+// Another's lanes in the place of ours, from where its stretch begins; before that the road has the lanes that it had.
+void restage(std::vector<LaneStage>& stages, const LaneHint& h, double fromM) {
+  if (stages.empty()) return;
+  const double first = stages.front().fromM;
+  std::erase_if(stages, [&](const LaneStage& x) { return x.fromM >= fromM - 1.0 || x.lanes.arrows.size() > h.arrows.size(); });
+  stages.push_back({stages.empty() ? first : fromM, h});
+}
+
 size_t pieceAt(const Guidance& g, double m) {
   const auto it = std::upper_bound(g.pointAtM.begin(), g.pointAtM.end(), m);
   const auto i = static_cast<std::ptrdiff_t>(it - g.pointAtM.begin()) - 1;
@@ -200,13 +244,21 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
   }
 
   // Lanes: the provider's last stretch before each step.
+  const auto belongs = [&](const LaneStretch& l, const Step& s) {
+    return fork(s) && l.toM < s.atM && s.atM - l.toM < 600.0 && !junctionBetween(route, g, l.toM - 60.0, s.atM - 5.0);
+  };
   for (Step& s : g.steps) {
     if (s.type == Maneuver::Depart || s.type == Maneuver::Arrive || s.lanesAnswered) continue;
     const LaneStretch* best = nullptr;
     for (const auto& l : lanes)
       if (l.toM > s.atM - 60.0 && l.toM < s.atM + 25.0 && (!best || std::fabs(l.toM - s.atM) < std::fabs(best->toM - s.atM))) best = &l;
+    // On a fast road it often ends its lanes where the paint parts, well before the roads do on our map. With no other road between, they are for this.
+    if (!best && fork(s))
+      for (const auto& l : lanes)
+        if (belongs(l, s) && (!best || l.toM > best->toM)) best = &l;
     if (!best) continue;
-    const LaneHint& h = best->lanes;
+    const LaneHint h = fitted(best->lanes, s);
+    if (h.use.empty()) continue;
     const auto wanted = std::count(h.use.begin(), h.use.end(), true);
     // As with our own: an unmarked lane, or no lane to choose, shows nothing.
     if (h.arrows.size() < 2 || h.use.size() != h.arrows.size() || wanted == 0 || wanted == static_cast<std::ptrdiff_t>(h.use.size()) ||
@@ -223,6 +275,7 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
     }
     s.lanes = h;
     if (s.lanes.follow.size() != h.arrows.size()) followArrows(s.lanes, s.turnDeg);
+    restage(s.stages, s.lanes, best->fromM);
   }
   // Its lanes on the roundabouts themselves, at the ways out: what stays on it and what leaves, as with our own.
   for (const Step& s : g.steps) {
@@ -258,7 +311,7 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
     const auto wanted = std::count(h.use.begin(), h.use.end(), true);
     if (h.arrows.size() < 2 || h.use.size() != h.arrows.size() || wanted == 0 || wanted == static_cast<std::ptrdiff_t>(h.use.size()) ||
         std::any_of(h.arrows.begin(), h.arrows.end(), [](const std::string& a) { return a.empty(); }) ||
-        std::any_of(g.steps.begin(), g.steps.end(), [&](const Step& s) { return std::fabs(s.atM - l.toM) < 100.0 || (s.type == Maneuver::Roundabout && l.toM > s.atM && l.toM < s.leaveAtM + 20.0); }))
+        std::any_of(g.steps.begin(), g.steps.end(), [&](const Step& s) { return std::fabs(s.atM - l.toM) < 100.0 || belongs(l, s) || (s.type == Maneuver::Roundabout && l.toM > s.atM && l.toM < s.leaveAtM + 20.0); }))
       continue;
     LanePass p;
     p.atM = l.toM;
@@ -267,6 +320,7 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
     if (known != g.passes.end()) p = *known;
     p.lanes = h;
     if (p.lanes.follow.size() != h.arrows.size()) followArrows(p.lanes, 0.0);
+    restage(p.stages, p.lanes, l.fromM);
     if (known != g.passes.end()) *known = p;
     else g.passes.insert(std::upper_bound(g.passes.begin(), g.passes.end(), p, [](const LanePass& a, const LanePass& b) { return a.atM < b.atM; }), p);
   }

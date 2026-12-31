@@ -92,47 +92,6 @@ int64_t Navigator::turnKey(int k) const {
   return static_cast<int64_t>(h & ((1ULL << 52) - 1)) | 1;  // (fits in a double, and is never 0)
 }
 
-std::optional<MissAsk> Navigator::missAsk(int k) const {
-  if (!active_ || arrived_ || !line_ || k < 1 || k >= static_cast<int>(guidance_.steps.size())) return std::nullopt;
-  const Step& st = guidance_.steps[static_cast<size_t>(k)];
-  switch (st.type) {
-    case Maneuver::Left: case Maneuver::Right: case Maneuver::SlightLeft: case Maneuver::SlightRight: case Maneuver::SharpLeft: case Maneuver::SharpRight:
-    case Maneuver::KeepLeft: case Maneuver::KeepRight: case Maneuver::ExitLeft: case Maneuver::ExitRight: break;
-    default: return std::nullopt;
-  }
-  const Step& last = guidance_.steps[static_cast<size_t>(k) - 1];
-  const double before = std::max({0.0, st.atM - 25.0, (st.atM + std::max(last.atM, last.leaveAtM)) / 2});
-  const size_t p = static_cast<size_t>(st.point);
-  if (p + 1 >= route_.points.size() || route_.elapsedS.size() != route_.points.size() || st.atM - before < 4.0) return std::nullopt;
-  MissAsk a;
-  a.from = line_->pointAt(before);
-  a.headingDeg = line_->bearingAt(before);
-  // Where the road parts gently the first metres of the one are nearly the other's: those are left out.
-  const bool gentle = st.type == Maneuver::KeepLeft || st.type == Maneuver::KeepRight || st.type == Maneuver::ExitLeft || st.type == Maneuver::ExitRight;
-  const double skip = st.atM + (gentle ? 50.0 : 0.0);
-  for (size_t i = p; i < route_.points.size() && (a.taken.size() < 2 || guidance_.pointAtM[i] < skip + 80.0); ++i)
-    if (guidance_.pointAtM[i] >= skip) a.taken.push_back(route_.points[i]);
-  if (a.taken.size() < 2) return std::nullopt;
-  a.takenNode = route_.nodeIds.size() > p + 1 ? route_.nodeIds[p + 1] : 0;
-  // As far as the next stop, or to the end.
-  a.to = to_;
-  double endM = line_->lengthM();
-  for (size_t i = 0; i < stopAtM_.size() && i < stops_.size(); ++i)
-    if (stopAtM_[i] > st.atM + 1.0) {
-      a.to = stops_[i];
-      endM = stopAtM_[i];
-      break;
-    }
-  size_t end = route_.points.size() - 1;
-  while (end > p && guidance_.pointAtM[end] > endM + 1.0) --end;
-  a.restS = route_.elapsedS[end] - route_.elapsedS[p] + (st.atM - before) / 12.0;
-  a.options = options_;
-  a.options.wanted = 1;
-  a.options.goal = RouteGoal::Quickest;
-  a.live = live_;
-  return a;
-}
-
 bool Navigator::replan(LatLon from, double headingDeg) {
   if (!active_ || arrived_) return false;
   return plan(from, headingDeg, nullptr, 400'000);
