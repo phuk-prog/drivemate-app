@@ -9,6 +9,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(DM_BUILD_TOOLS "Build the tools that make the app's data" ${PROJECT_IS_TOP_LEVEL})
+option(DM_BUILD_TESTS "Build the tests, and the tools that judge drives (tools/check)" OFF)
 
 add_library(dm_engine STATIC
   src/geo.cpp
@@ -103,6 +104,11 @@ if(DM_BUILD_MAP_GL)
     else()
       target_include_directories(dm_map_gl PUBLIC ${DM_GLES3_INCLUDE})
       target_link_libraries(dm_map_gl PUBLIC ${DM_GLES_LIB} Threads::Threads)
+      if(DM_BUILD_TESTS)
+        # Draws the map without a screen (Mesa's software GL) to a PNG.
+        add_executable(dm_map_snapshot tools/map_snapshot.cpp)
+        target_link_libraries(dm_map_snapshot PRIVATE dm_map_gl ${DM_EGL_LIB})
+      endif()
     endif()
   else()
     message(STATUS "OpenGL ES 3 / EGL not found: skipping the map renderer")
@@ -118,4 +124,29 @@ if(DM_BUILD_TOOLS)
   target_link_libraries(dm_search_build PRIVATE dm_engine)
   add_executable(dm_search_eval tools/search_eval.cpp)
   target_link_libraries(dm_search_eval PRIVATE dm_engine)
+endif()
+
+if(DM_BUILD_TESTS)
+  enable_testing()
+  add_executable(dm_engine_tests
+    tests/test_blind_tracker.cpp tests/test_data_delta.cpp tests/test_geo.cpp tests/test_gnss_quality.cpp tests/test_gps.cpp tests/test_guidance.cpp
+    tests/test_heights.cpp tests/test_houses.cpp tests/test_main.cpp tests/test_map.cpp tests/test_other_ways.cpp tests/test_provider.cpp
+    tests/test_road_rules.cpp tests/test_roadside.cpp tests/test_route_rail.cpp tests/test_routing.cpp tests/test_search.cpp tests/test_timed_roads.cpp
+    tests/test_traffic.cpp tests/test_uk_distance.cpp tests/test_walking.cpp)
+  target_link_libraries(dm_engine_tests PRIVATE dm_engine)
+  add_test(NAME dm_engine_tests COMMAND dm_engine_tests)
+
+  # Each says at its top what it does. They need the UK road data (tools/check/check.sh fetches it), all but trace_eval.
+  foreach(tool
+      beside_eval drive_eval eta_eval exit_lanes_eval exit_miss_eval gps_check
+      gps_dump guidance_dump guide_eval journey_eval make_journeys motion_eval
+      plan_dump reroute_eval ring_eval roads_near roadside_build route_eval
+      rules_eval screen_eval search_batch search_query section_eval simulated_drive
+      steady_eval timed_eval trace_eval track_eval view_eval voice_dump
+      walk_eval warn_eval)
+    add_executable(dm_${tool} tools/${tool}.cpp)
+    target_link_libraries(dm_${tool} PRIVATE dm_engine)
+  endforeach()
+  # The 15 recorded drives through the GPS filter and the route matcher: fails if a target is missed.
+  add_test(NAME dm_trace_eval COMMAND dm_trace_eval ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/traces)
 endif()
