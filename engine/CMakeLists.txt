@@ -32,6 +32,9 @@ add_library(dm_engine STATIC
   src/data_delta.cpp
   src/gzip_same.cpp
   src/guidance.cpp
+  src/guidance_junctions.cpp
+  src/guidance_road.cpp
+  src/guidance_roundabouts.cpp
   src/guidance_finish.cpp
   src/guidance_sections.cpp
   src/lane_signs.cpp

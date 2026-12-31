@@ -610,6 +610,8 @@ LaneHint usualLane(const Ctx& c, const Step& s);
 void signTowards(const Ctx& c, Step& s);
 
 // The steps are found: those that are one to a driver are joined, their lanes chosen, and what is seen on the way added.
+// The road itself along the route (guidance_road.cpp).
+void roadFacts(const Ctx& c, const TagSource& tags, const Roadside* roadside, Guidance& g);
 void finish(const Ctx& c, Guidance& g, LatLon destination);
 
 }  // namespace dm::guide
