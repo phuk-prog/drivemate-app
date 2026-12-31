@@ -21,7 +21,8 @@ double turnMps(const Step& s);
 double lastWordM(const Step& s, double v, bool fast);
 
 // How far before the turn the final call begins. `lateS`: the car plays sound this much late, and any sound before the words.
-double finalCallM(const Step& s, const std::string& words, double v, bool fast, double lateS);
+// `more`: the driver's own time to react, 1 as usual, above it sooner, below it later (but never too late to brake gently).
+double finalCallM(const Step& s, const std::string& words, double v, bool fast, double lateS, double more = 1.0);
 
 // The pace to reckon with: the car's, but not less than the road will soon allow. A narrow country lane has a 60 sign and is driven at 30.
 double paceMps(const RoadPiece& road, int speedLimitMph, double v);
@@ -30,13 +31,13 @@ double paceMps(const RoadPiece& road, int speedLimitMph, double v);
 bool signedAhead(const RoadPiece& road);
 
 // How far off the early call is made on every other road.
-double earlyCallM(double paceMps, bool fast);
+double earlyCallM(double paceMps, bool fast, double more = 1.0);
 
 // The lanes are shown from this far off: about 35 seconds.
-double laneRangeM(const RoadPiece& road, int speedLimitMph, double v);
+double laneRangeM(const RoadPiece& road, int speedLimitMph, double v, double more = 1.0);
 
 // How far ahead a lower limit is told: time to hear it, then slowing down gently by about 20 mph.
-double lowerLimitReachM(double v, double lateS);
+double lowerLimitReachM(double v, double lateS, double more = 1.0);
 
 // Other roads to the same side that the car passes before a turn.
 struct Before {

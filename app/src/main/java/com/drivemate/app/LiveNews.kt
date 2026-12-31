@@ -60,7 +60,7 @@ internal class LiveNews(private val app: DriveMateApp) {
                         val at = System.currentTimeMillis()
                         if (app.settings.values.value.rerouting == com.drivemate.app.data.Rerouting.Auto) {
                             d.taken(at)
-                            if (d.off { replanNow() }) d.notice(if (f.closed) "The road is closed ahead. Going round it." else "Going a faster way. It saves about ${((f.savesS ?: 0.0) / 60).toInt()} minutes.", at)
+                            if (d.off { replanNow(com.drivemate.app.data.Why.faster(f.savesS, f.closed)) }) d.notice(if (f.closed) "The road is closed ahead. Going round it." else "Going a faster way. It saves about ${((f.savesS ?: 0.0) / 60).toInt()} minutes.", at)
                         } else d.offer(f.copy(untilMs = at + 30_000), at)
                     }
                 }

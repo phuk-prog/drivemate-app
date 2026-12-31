@@ -34,6 +34,7 @@ class RoadView {
     int lanes = 0, ours = 0;  // in all, and those that go our way; 0: not known
     bool oneWay = false, ring = false;
     double half = 3;
+    int cls = 1;
     const LaneDeck* deck = nullptr;
   };
   Here at(double alongM) const;

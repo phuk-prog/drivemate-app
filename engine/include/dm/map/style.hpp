@@ -25,6 +25,8 @@ enum Bucket : uint8_t {
   kWater,        // sea, lakes, wide rivers (fill)
   kRiver,        // rivers and canals (line)
   kStreetArea,   // pedestrian squares (fill)
+  kParking,      // car parks (fill)
+  kParkingEdge,  // and their outline (line)
   kTunnel,       // roads in tunnels (line): faint, and everything above ground is drawn over them
   kBuilding,     // buildings (fill)
   kBuildingEdge, // building outlines (line), so blocks read as separate buildings
@@ -39,7 +41,7 @@ enum Bucket : uint8_t {
   kNone = 255,
 };
 
-constexpr bool isLineBucket(int b) { return b == kRiver || b == kTunnel || b == kBuildingEdge || b >= kRail; }
+constexpr bool isLineBucket(int b) { return b == kRiver || b == kTunnel || b == kParkingEdge || b == kBuildingEdge || b >= kRail; }
 constexpr int kFirstCasing = kCaseService, kFirstRoad = kService, kRoadClasses = 7,
               kFirstBridgeCasing = kBridgeCaseService, kFirstBridge = kBridgeService;
 
@@ -79,6 +81,7 @@ struct NearLook {
   Rgba use;  // over the lanes to use
 };
 NearLook nearLook(Theme t);
+Rgba nearRoad(Theme t, int cls);  // close up: the colour of a road of this class (0 service to 6 motorway)
 constexpr double kKerbM = 0.45;
 double roadMetres(int cls);  // a usual width, edge to edge, service road to motorway
 // The look of a road on the way there: `near` 0 (as on the map) to 1. `pxPerM`: units of Paint::widthPx in a metre.

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace dm::map {
 namespace {
@@ -264,6 +265,16 @@ void addBridges(SceneMesh& m, const std::vector<BridgeLine>& bridges, const std:
     quad(m, m.bridges, {l.back(), 0}, {r.back(), 0}, {r.back(), kBottom}, {l.back(), kBottom}, kUnder);
   }
   for (const BridgeLine* b : on) {
+    // Its shadow on what is below, on either side: up here is the car's own road.
+    for (const double side : {1.0, -1.0}) {
+      const auto in = edge(b->points, side * (b->halfM + 0.4)), out = edge(b->points, side * (b->halfM + 6.0));
+      for (size_t i = 0; i + 1 < in.size(); ++i) {
+        const auto n = static_cast<uint32_t>(m.verts.size());
+        for (const auto& [p, a] : {std::pair{in[i], 120}, {in[i + 1], 120}, {out[i + 1], 0}, {out[i], 0}})
+          m.verts.push_back({static_cast<float>(p.x), static_cast<float>(p.y), 0, 8, 14, 26, static_cast<uint8_t>(a)});
+        m.paint.insert(m.paint.end(), {n, n + 1, n + 2, n, n + 2, n + 3});
+      }
+    }
     wall(m.bridges, edge(b->points, b->halfM + 0.4), 0, 1.1, kParapet);
     wall(m.bridges, edge(b->points, -b->halfM - 0.4), 0, 1.1, kParapet);
   }

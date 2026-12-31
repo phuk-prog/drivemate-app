@@ -66,6 +66,7 @@ RoadView::Here RoadView::at(double along) const {
   h.oneWay = it->oneWay;
   h.ring = it->ring;
   h.lanes = it->lanes;
+  h.cls = it->cls;
   h.half = roadMetres(it->cls) / 2 * (it->link ? kLinkWidth : 1.0f);
   // They end a few metres before the junction, which the road is still as wide for.
   const auto d = std::upper_bound(decks_.begin(), decks_.end(), along, [](double m, const LaneDeck& x) { return m < x.toM + 6; });
@@ -214,7 +215,8 @@ void RoadView::add(SceneMesh& m, double along, Theme theme) const {
     uint32_t a = 0, b = 0;
     for (size_t i = 0; i < cuts.size(); ++i) {
       const double h = cuts[i].half + (kerb ? kKerbM : 0.0);
-      const uint32_t c = put(cuts[i], -h, kerb ? look.kerb : look.road, 1), d = put(cuts[i], h, kerb ? look.kerb : look.road, 1);
+      const Rgba k = kerb ? look.kerb : nearRoad(theme, at(cuts[i].s).cls);
+      const uint32_t c = put(cuts[i], -h, k, 1), d = put(cuts[i], h, k, 1);
       if (i > 0) idx.insert(idx.end(), {a, b, c, b, d, c});
       a = c, b = d;
     }

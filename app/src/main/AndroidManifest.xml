@@ -114,6 +114,16 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".LeaveWidget"
+            android:exported="false"
+            android:label="DriveMate: when to leave">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_leave" />
+        </receiver>
+
         <service
             android:name=".NavigationService"
             android:exported="false"

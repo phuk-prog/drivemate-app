@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -165,6 +166,8 @@ fun PreviewScreen(
     /** For an electric car that has to charge on the way. */
     charging: ChargeWays? = null,
     keeping: TripKeeping? = null,
+    /** What to see to before setting off ([com.drivemate.app.data.Ready]). */
+    ready: List<com.drivemate.app.data.Ready.Item> = emptyList(),
     /** About what a way costs, in words; null: not known. */
     costOf: (Planner.Option) -> String? = { null },
     /** The fuel of a way in pounds, to set one against another; null: not known. */
@@ -224,11 +227,15 @@ fun PreviewScreen(
                         if (!full) plan.options.getOrNull(preview.selected)?.firstAction?.takeIf { it.isNotBlank() }?.let {
                             Text("At the start · $it", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        for (w in preview.weather.orEmpty().take(3)) Text(w.text, color = c.caution, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        preview.ends.takeIf { it.startM >= 25 && keeping?.start == null }?.let {
+                            Text("The road begins ${turnDistanceText(it.startM)} ${windOf(it.startDeg)} of you. The dots on the map point straight to it.", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        // One card with what needs doing, the weightiest first; none when there is nothing to do.
+                        val see = ready + listOfNotNull(reach?.takeIf { it.short }?.let { com.drivemate.app.data.Ready.Item(it.text, 1) })
+                        if (see.isNotEmpty()) ReadyCard(see.sortedBy { it.weight })
                         if (keeping?.start != null) Text("Starts at ${keeping.start}, not where you are.", color = c.caution, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         else if (fromWhere.isNotEmpty()) Text(fromWhere, color = c.textMuted, fontSize = 14.sp)
-                        reach?.let { Text(it.text, color = if (it.short) c.caution else c.textMuted, fontSize = 15.sp, fontWeight = if (it.short) FontWeight.SemiBold else FontWeight.Normal) }
-                        if (!preview.rulesReady) Text("The limits for your vehicle cannot be looked up now, so this way does not allow for them. Go by the signs.", color = c.alarm, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        reach?.takeIf { !it.short }?.let { Text(it.text, color = c.textMuted, fontSize = 15.sp) }
                         if (goal != null && goal.now != com.drivemate.app.data.RouteGoal.Quickest && plan.options.none { it.goal == goal.now })
                             Text(when (goal.now) {
                                 com.drivemate.app.data.RouteGoal.Shortest -> "No shorter way that is worth it was found. This is the quickest."
@@ -401,9 +408,24 @@ private fun RouteCard(o: Planner.Option, all: List<Planner.Option>, traffic: Map
         cost?.let { Text(it, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         onTheRoute(o.cameras, o.humps, o.lights, o.hard)?.let { Text(it, color = c.textMuted, fontSize = 15.sp) }
         val over = o.limits.filter { !it.endsThere }
-        for (l in over.take(2)) Text(l.text + " on this way", color = c.alarm, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         if (over.isEmpty()) o.limits.firstOrNull()?.let { Text(it.text, color = c.textMuted, fontSize = 14.sp) }
-        for (x in o.charges) Text(x.text, color = if (x.banned) c.alarm else c.caution, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** "Before you go": what to see to, each with a mark for how much it matters. */
+@Composable
+internal fun ReadyCard(items: List<com.drivemate.app.data.Ready.Item>) {
+    val c = LocalDmColors.current
+    Column(
+        Modifier.fillMaxWidth().background(c.surface, RoundedCornerShape(14.dp)).border(1.5.dp, if (items.first().weight == 0) c.alarm else c.surfaceLine, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Before you go", color = c.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        for (x in items.take(5)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // A shape as well as a colour.
+            Text(if (x.weight == 0) "!" else if (x.weight == 1) "\u25CF" else "\u25CB", color = if (x.weight == 0) c.alarm else if (x.weight == 1) c.caution else c.textMuted, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.widthIn(min = 14.dp))
+            Text(x.text, color = c.text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = if (x.weight < 2) FontWeight.SemiBold else FontWeight.Normal)
+        }
     }
 }
 
@@ -487,6 +509,9 @@ private fun TextLine(g: Glyph, text: String, onClick: () -> Unit) {
     }
 }
 
+/** "north", "south-west". */
+internal fun windOf(deg: Double) = listOf("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")[Math.floorMod(Math.round(deg / 45).toInt(), 8)]
+
 /** Which door to go to, where the map knows more than the middle of the place. */
 @Composable
 private fun WaysIn(preview: RoutingController.Preview, onPick: (Int) -> Unit) {
@@ -497,7 +522,7 @@ private fun WaysIn(preview: RoutingController.Preview, onPick: (Int) -> Unit) {
     fun name(i: Int): String {
         val w = preview.waysIn[i]
         val same = preview.waysIn.indices.filter { preview.waysIn[it].kind == w.kind }
-        return w.kind.label + if (same.size > 1) " ${same.indexOf(i) + 1}" else ""
+        return w.kind.label + (if (same.size > 1) " ${same.indexOf(i) + 1}" else "") + if (w.note.isBlank()) "" else ", ${w.note}"
     }
     TextLine(Glyph.Pin, "To: ${name(preview.wayIn).replaceFirstChar { it.lowercase() }}" + if (open) "" else ". Change") { open = !open }
     if (open) {

@@ -19,10 +19,12 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "dm/gps_filter.hpp"
 #include "dm/guidance.hpp"
+#include "dm/miss_cost.hpp"
 #include "dm/road_tracker.hpp"
 #include "dm/route_matcher.hpp"
 #include "dm/provider.hpp"
@@ -84,6 +86,8 @@ struct NavState {
   bool arrived = false;
   bool wrongWay = false;       // along a one-way road against its traffic, as far as can be told
   const char* why = "";        // with a new route: what showed that the car had left the old one (for the log and the tests)
+  double quietS = 0.0;         // until there is something to do: a turn, or lanes to mind
+  int64_t turnMade = 0;        // on the update that left a turn behind: which (Navigator::turnKey)
   bool turnRound = false;      // the route goes the other way: no way on (a dead end), or going on costs minutes
   std::vector<std::string> say;  // speak these now, in order
 };
@@ -107,6 +111,7 @@ struct NavigatorConfig {
   double turnRoundSavesS = 180.0;  // after a wrong turn, turning round must save this much to be suggested
   double speechLeadS = 0.0;     // the car plays the voice this much late: everything is said this much sooner
   double soundS = 0.0;          // the sound before the last call for a turn: the words start this much later
+  double more = 1.0;            // the driver's time to react: above 1 everything comes sooner, below it later (call_timing.hpp)
   bool sayBends = true;         // hairpins and the like, aloud; they are on the screen anyway
   // Only what has to be heard: the call to prepare and the call at the turn, cameras, closed roads and queues. Not the first call a
   // mile off when another comes, "Continue for nine miles", the reminder at the corner, lower limits or bends: those are on the screen.
@@ -141,6 +146,13 @@ class Navigator {
   void setSpeech(double leadS, bool sayBends) { cfg_.speechLeadS = leadS; cfg_.sayBends = sayBends; }
   void setTurnSound(double seconds) { cfg_.soundS = seconds; }
   void setBrief(bool on) { cfg_.brief = on; }
+  void setMore(double more) { cfg_.more = more; }
+  // Turns the driver has made so often that the call at the turn is enough for them; see NavState::turnMade.
+  void setKnownTurns(std::unordered_set<int64_t> keys) { known_ = std::move(keys); }
+  // A turn by the roads it goes from and to, the same on every route; 0 for what is no turn. Fits in a double.
+  int64_t turnKey(int step) const;
+  // What it takes to work out the cost of missing a step's turn, away from this navigator (miss_cost.hpp). Nothing where that is no question.
+  std::optional<MissAsk> missAsk(int step) const;
   // What a line of the last update's `say` is about, so that it can be dropped when it no longer holds: a direction is for one step of
   // one route, and is worth nothing once the car is past `untilM` along it. A warning (camera, bend, limit, trouble) is step -2; anything
   // else is a notice (step -1). `kind` says which warning it is, so that nobody has to tell it from its words.
@@ -240,6 +252,7 @@ class Navigator {
   std::shared_ptr<const LiveRoads> live_;
   std::optional<RouteDelays> delays_;
   NavigatorConfig cfg_;
+  std::unordered_set<int64_t> known_;
   LatLon to_;
   Vehicle vehicle_;
   std::vector<LatLon> stops_;  // still to be made, the next one first

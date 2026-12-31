@@ -13,6 +13,7 @@ int priority(MarkerKind k) {
     case MarkerKind::NextRoad: return 2;
     case MarkerKind::Limit: return 3;
     case MarkerKind::Signal: return 4;
+    case MarkerKind::WayIn: return 2;
     case MarkerKind::Fuel:
     case MarkerKind::Services: return 6;
     case MarkerKind::Charging: return 7;
@@ -41,6 +42,7 @@ float sizeDp(MarkerKind k) {
     case MarkerKind::Signal: return 28.0f;
     case MarkerKind::Differs: return 28.0f;
     case MarkerKind::Limit: return 30.0f;
+    case MarkerKind::WayIn: return 34.0f;
     case MarkerKind::Fuel:
     case MarkerKind::Parking:
     case MarkerKind::Charging:

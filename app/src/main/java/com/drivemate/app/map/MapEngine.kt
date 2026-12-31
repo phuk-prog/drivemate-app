@@ -81,6 +81,12 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** The file with the heights of buildings; null or missing: they are flat. */
     fun setHeights(file: File?) = nativeSetHeights(handle, file?.path.orEmpty())
 
+    /** The file with car parks; null or missing: none are drawn. */
+    fun setCarParks(file: File?) = nativeSetCarParks(handle, file?.path.orEmpty())
+
+    /** Ways into the car park at the end of the route, the lines of dots before and after it, and where the pin stands. */
+    fun setEnds(e: Ends) = nativeSetEnds(handle, e.gates, e.leads, e.lat, e.lon)
+
     /** What the camera is doing, in the engine's order (dm::map::CameraMode). */
     enum class CameraMode { Idle, Preview, Overview, Cruise, Junction, Manual, Arrival }
 
@@ -93,10 +99,11 @@ class MapEngine(private val context: Context) : AutoCloseable {
     /** Tilted or flat, with the way ahead or north at the top. */
     fun setView(v: com.drivemate.app.data.MapView) = nativeSetView(handle, v.ordinal)
 
-    /** Whether buildings may stand up at all now. The engine takes them away near turns and painted lanes by itself. */
-    fun setBuildings(on: Boolean) {
-        nativeSetBuildings(handle, on && wantsBuildings)
-        nativeSetImmersive(handle, wantsImmersive && wantsBuildings, on && wantsImmersive)
+    /** What stands up on the map of a phone so warm ([Heat.level]): trees and windows go first, then buildings, and the view itself last. The engine
+     *  makes them faint near turns and painted lanes by itself. */
+    fun setWarmth(level: Int) {
+        nativeSetBuildings(handle, level <= 1 && wantsBuildings)
+        nativeSetImmersive(handle, wantsImmersive && wantsBuildings, level <= 2 && wantsImmersive, level >= 1)
     }
 
     /** Lights, crossings and bridges stand on the road, and every building has a height. */
@@ -324,7 +331,9 @@ class MapEngine(private val context: Context) : AutoCloseable {
         @JvmStatic private external fun nativeFollow(h: Long)
         @JvmStatic private external fun nativeSetBrowse(h: Long, browse: Boolean, zoom: Double)
         @JvmStatic private external fun nativeSetTraffic(h: Long, from: DoubleArray, to: DoubleArray, levels: IntArray)
-        @JvmStatic private external fun nativeSetImmersive(h: Long, guess: Boolean, now: Boolean)
+        @JvmStatic private external fun nativeSetImmersive(h: Long, guess: Boolean, now: Boolean, bare: Boolean)
+        @JvmStatic private external fun nativeSetCarParks(h: Long, path: String)
+        @JvmStatic private external fun nativeSetEnds(h: Long, gates: DoubleArray, leads: DoubleArray, lat: Double, lon: Double)
         @JvmStatic private external fun nativeSetPictures(h: Long, on: Boolean)
         @JvmStatic private external fun nativeWantedPictures(h: Long): IntArray
         @JvmStatic private external fun nativeAddPicture(h: Long, z: Int, x: Int, y: Int, width: Int, height: Int, rgba: ByteArray)

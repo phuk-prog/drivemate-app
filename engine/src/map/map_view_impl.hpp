@@ -37,7 +37,9 @@ constexpr double kBuildingZoom = 15.7, kBuildingReachM = 900.0;
 // Slow, stopped, closed. A closed road is striped white as well, so that nobody has to tell two reds apart.
 // Last, where a provider's map says something else than ours: under the others.
 constexpr int kLevels = 4;
-constexpr int kClosed = 2, kDiffers = 3;
+constexpr int kStopped = 1, kClosed = 2, kDiffers = 3;
+constexpr double kNearRouteDp = 14.0;  // the route's line close up in the immersive view, without its edge
+constexpr double kBesideM = 65.0;       // buildings further than this from the route are not raised: they say nothing about the way
 constexpr int kHalo = 48;  // corners of the car's halo
 constexpr double kCarDp = 21, kHaloDp = 1.75 * kCarDp;  // half its length, and the halo's radius
 constexpr double kRouteUnits = 16777216.0;  // route coordinates: Mercator x 2^24, from the route's origin
@@ -58,7 +60,7 @@ inline GLuint compile(GLenum type, const char* src) {
 
 struct Program {
   GLuint id = 0;
-  GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1, farW = -1, dash = -1, tree = -1, glass = -1;
+  GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1, farW = -1, carW = -1, dash = -1, gap = -1, tree = -1, glass = -1;
   void build(const char* vs, const char* fs) {
     const GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
     id = glCreateProgram();
@@ -76,7 +78,9 @@ struct Program {
     passed = glGetUniformLocation(id, "u_passed");
     progress = glGetUniformLocation(id, "u_progress");
     farW = glGetUniformLocation(id, "u_farW");
+    carW = glGetUniformLocation(id, "u_carW");
     dash = glGetUniformLocation(id, "u_dash");
+    gap = glGetUniformLocation(id, "u_gap");
     tree = glGetUniformLocation(id, "u_tree");
     glass = glGetUniformLocation(id, "u_glass");
   }
@@ -118,6 +122,8 @@ struct BuiltTile {
   TileGeometry geo;
   HighMesh high;  // buildings with their height; let go of once the GPU has it
   uint32_t highCount = 0;
+  std::vector<uint32_t> highIdx;  // its triangles, and whose they are: only some go to the GPU at a time
+  std::vector<HighMesh::Part> highParts;
   std::vector<BridgeLine> bridges;  // roads and railways on bridges, places in the tile (0..1)
   std::vector<std::vector<BridgeLine::Point>> middles;  // two-way roads with a line down their middle, the same
   int z = 0, x = 0, y = 0;  // the data tile drawn
@@ -127,6 +133,8 @@ struct GlTile {
   GLuint vao[3] = {0, 0, 0}, vbo[3] = {0, 0, 0}, ibo[3] = {0, 0, 0};
   size_t bytes = 0;
   std::shared_ptr<BuiltTile> keep;
+  uint32_t highShown = 0;  // of the buildings' triangles, those beside the route...
+  int64_t highFor = -1;    // ...and for which stretch of which route
 };
 
 struct Entry {
@@ -220,6 +228,7 @@ struct MapView::Impl {
   std::mutex cacheMutex;        // the data-tile cache below, and GL eviction
   std::unordered_map<SourceKey, std::weak_ptr<BuiltTile>, SourceKeyHash> dataCache;
   std::shared_ptr<const Heights> heights;  // of buildings, if there are any
+  std::shared_ptr<const CarParks> parks;
   bool guessHeights = false;               // and a usual one for the others
   std::shared_ptr<const Terrain> terrain;  // of the ground, if there is any
   std::vector<std::thread> workers;  // a few, so tiles build in parallel
@@ -267,6 +276,9 @@ struct MapView::Impl {
   GLuint altVao = 0, altVbo = 0, altIbo = 0;
   GLsizei altCount = 0;
   bool altDirty = false;
+  GLuint leadVao = 0, leadVbo = 0, leadIbo = 0;
+  GLsizei leadCount = 0;
+  bool leadDirty = false;
   GLuint arrowVao = 0, arrowVbo = 0, arrowIbo = 0;
   GLsizei arrowCount = 0;
   bool arrowDirty = false;
@@ -291,6 +303,8 @@ struct MapView::Impl {
   uint64_t frame = 0, seenVersion = 0;
   std::shared_ptr<BuiltTile> target;  // the building driven to
   bool targetLooked = false;
+  std::shared_ptr<BuiltTile> mark;  // the landmark that the next turn is told by
+  bool markLooked = false;
   LabelPlacer placer;
   const std::vector<ScreenLabel>* labels = nullptr;  // the placer's
   LabelOptions labelOptions;
@@ -313,6 +327,10 @@ struct MapView::Impl {
   double density = 2.625;
   double targetLat = std::nan(""), targetLon = std::nan("");
   bool targetNew = false;
+  double markLat = std::nan(""), markLon = std::nan("");
+  bool markNew = false;
+  bool plainHigh = false;  // no trees and no windows: a phone that is getting warm
+  int64_t routeGen = 0;    // a new number for each route
   std::vector<RouteVertex> routeVerts;
   std::vector<uint32_t> routeIdx;
   double routeOx = 0, routeOy = 0;
@@ -323,6 +341,9 @@ struct MapView::Impl {
   std::vector<uint32_t> chevIdx;
   std::vector<RouteVertex> altVerts;  // other routes (route preview), drawn grey underneath
   std::vector<uint32_t> altIdx;
+  std::vector<RouteVertex> leadVerts;  // dots from the car to the road, and from the road to the place
+  std::vector<uint32_t> leadIdx;
+  double leadOx = 0, leadOy = 0;
   double altOx = 0, altOy = 0;
   std::vector<RouteVertex> arrowVerts;  // the next turn's arrow
   std::vector<uint32_t> arrowIdx;
@@ -433,6 +454,13 @@ struct MapView::Impl {
   // Buildings with a known height, close to and see-through, before the route, so that they never cover it.
   void drawBuildings(const Camera& cam, Theme th, const std::vector<const BuiltTile*>& tiles);
 
+  // Which of a tile's buildings: those beside the next stretch of the route, or all of them without one.
+  void chooseBuildings(const BuiltTile& t, GlTile& g, int64_t stretch, const std::vector<BridgeLine::Point>& way);
+
+  // The landmark of the next turn, solid among the others.
+  void lookForMark(const Camera& cam);
+  void drawMark(const Camera& cam, Theme th);
+
   void uploadScene(int k, const SceneMesh& m);
 
   // The bridges on and over the next stretch of the route: looked for again every sixty metres, or when more of the map has come.
@@ -456,13 +484,15 @@ struct MapView::Impl {
   bool render(const Camera& cam);
 
   void drawLine(const Camera& cam, GLuint vao, GLsizei count, double ox, double oy, double prog, double fillPx,
-                Rgba casing, Rgba fillC, Rgba passedCasing, Rgba passedFill, bool dashed = false, bool bare = false);
+                Rgba casing, Rgba fillC, Rgba passedCasing, Rgba passedFill, int stripes = 0, bool bare = false);  // stripes: 1 a closed road's, 2 standing traffic's
 
   // The colours of trouble on the roads round about: narrower than the route, which stays on top.
   void drawRoadTraffic(const Camera& cam, Theme th);
 
   // The road before the junction lane by lane, over the route's line: a lane is as wide as it is, but never too narrow to see its arrow.
   void drawDeck(const Camera& cam, Theme th);
+
+  double laneStrength(const Camera& cam);
 
   void drawRoute(const Camera& cam, Theme th);
 

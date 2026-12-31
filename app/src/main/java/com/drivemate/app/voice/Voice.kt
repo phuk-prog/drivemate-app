@@ -103,6 +103,8 @@ class Voice(
     @Volatile var cameras = true
     /** Only what has to be heard. */
     @Volatile var brief = false
+    /** The driver's time to react, of the usual. */
+    @Volatile var more = 1.0
     /** Of a drive's lines only the warnings. */
     @Volatile var alertsOnly = false
     /** From when on a speed is too fast. */

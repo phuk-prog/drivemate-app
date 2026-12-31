@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -88,12 +89,12 @@ internal class SettingsEntry(val label: String, val part: SettingsPart, val adva
 internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
     fun add(part: SettingsPart, advanced: Boolean, vararg e: Pair<String, String>) = e.forEach { (l, w) -> add(SettingsEntry(l, part, advanced, w)) }
     add(SettingsPart.Display, false, "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
-        "How much on the screen" to "simple standard everything calm buttons clutter driving layout", "Bigger and simpler at a turn" to "larger arrow near junction buttons hide", "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay immersive lights bridges", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
+        "How much on the screen" to "simple standard everything calm buttons clutter driving layout", "Bigger and simpler at a turn" to "larger arrow near junction buttons hide", "What a missed turn costs" to "miss it minutes", "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay immersive lights bridges", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
     add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough difficult hard junctions right turns easy", "Home and Work" to "places address recent saved favourites favorites")
     add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "New routes" to "reroute rerouting wrong turn automatic manual ask", "Faster ways" to "traffic offer save minutes", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
         "Free traffic news: London" to "tfl crash closure", "Reports shared with other drivers" to "community crowd police hazard server share report", "Saved addresses" to "house number pin", "Average speed" to "section camera", "Arrival times" to "eta learn pace")
-    add(SettingsPart.Voice, false, "Spoken directions" to "voice mute all brief speech guidance quiet talk alerts only warnings", "Whose voice" to "speaker accent voice pack choice male female", "Warnings to leave out" to "alerts traffic jam queue crash roadworks speed bump lower limit level crossing railway red light camera school pedestrian zebra chicane narrow rumble ford cattle grid steep hill bridge animals height width weight tomtom differ", "How loud" to "volume louder softer quieter voice", "Too fast" to "speeding warning threshold over limit chime", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
+    add(SettingsPart.Voice, false, "Time to react" to "earlier sooner later early calls timing slow", "Say less on roads I know" to "familiar known quiet learn usual roads", "Spoken directions" to "voice mute all brief speech guidance quiet talk alerts only warnings", "Whose voice" to "speaker accent voice pack choice male female", "Warnings to leave out" to "alerts traffic jam queue crash roadworks speed bump lower limit level crossing railway red light camera school pedestrian zebra chicane narrow rumble ford cattle grid steep hill bridge animals height width weight tomtom differ", "How loud" to "volume louder softer quieter voice", "Too fast" to "speeding warning threshold over limit chime", "Speed camera warnings" to "alert enforcement", "Where directions come out" to "output speaker bluetooth sound")
     add(SettingsPart.Voice, true, "Say very sharp bends" to "hairpin corner curve", "Weather on the way" to "ice snow wind rain fog forecast", "Remind me to take a break" to "rest tired sleepy pause two hours", "During a phone call" to "call vibrate silent")
     add(SettingsPart.Car, false, "Navigation voice output" to "speaker bluetooth android auto handset hands-free sound audio car directions test hear", "Music" to "podcast pause spotify buttons quieter duck")
     add(SettingsPart.Car, true, "Wait before speaking" to "delay cut off first word lead", "When it is not connected" to "fallback disconnect", "Where you park" to "parking car find remember bluetooth", "Ask when this car connects" to "start open automatically bluetooth", "Dashcam" to "video camera record film")
@@ -162,13 +163,15 @@ fun SettingsScreen(
     /** The car is moving. */
     moving: Boolean = false,
     onPart: (SettingsPart?) -> Unit = {},
+    /** Forgets the turns learned for saying less; null: none are kept. */
+    onForgetTurns: (() -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     var part by rememberSaveable { mutableStateOf(start) }
     var advanced by rememberSaveable { mutableStateOf(startAdvanced) }
     var typed by rememberSaveable { mutableStateOf("") }
     var sought by remember { mutableStateOf<String?>(null) }
-    var passenger by rememberSaveable { mutableStateOf(false) }
+    val passenger by com.drivemate.app.data.Passenger.on.collectAsState()
     fun open(p: SettingsPart?, rare: Boolean = false, label: String? = null) { part = p; advanced = rare; sought = label; onPart(p) }
     val places = SettingsPart.entries.associateWith { rememberScrollState() }
     val first = rememberScrollState()
@@ -177,7 +180,7 @@ fun SettingsScreen(
         val c = LocalDmColors.current
         Section("For when you are parked") {
             Text("Settings take a look and a think. Stop somewhere safe first.", color = c.text, fontSize = 16.sp)
-            TextButton(onClick = { passenger = true }) { Text("I am a passenger", color = c.route, fontSize = 16.sp) }
+            TextButton(onClick = { com.drivemate.app.data.Passenger.set(true) }) { Text("I am a passenger", color = c.route, fontSize = 16.sp) }
         }
     }
     val p = part
@@ -227,6 +230,10 @@ fun SettingsScreen(
                     Section("Bigger and simpler at a turn", untitled = true) {
                         Toggle("Bigger and simpler at a turn", v.nearTurn) { on -> onChange { it.copy(nearTurn = on) } }
                         Text("The turn gets larger as you reach it, and what is not about it goes. Far from a turn its card is small, for more map.", color = c.textMuted, fontSize = 15.sp)
+                    }
+                    Section("What a missed turn costs", untitled = true) {
+                        Toggle("What a missed turn costs", v.missCost) { on -> onChange { it.copy(missCost = on) } }
+                        Text("\"Miss it: +2 min\" under the turn, as you come near it. Worked out on this phone, without the traffic.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("Phone is on my right", untitled = true) {
                         Toggle("Phone is on my right", v.sound(car).phoneOnRight) { on -> onChange { it.copy(cars = it.cars + (car.orEmpty() to it.sound(car).copy(phoneOnRight = on))) } }
@@ -350,6 +357,15 @@ fun SettingsScreen(
                             3 -> "No directions. Cameras, lower limits, sharp bends, queues and closed roads are said, and messages about the trip."
                             else -> "Nothing is said and nothing chimes, warnings too. All of it stays on the screen."
                         }, color = c.textMuted, fontSize = 15.sp)
+                    }
+                    Section("Time to react", Glyph.Clock, Brand.EmeraldDeep) {
+                        Choice(com.drivemate.app.data.Reaction.entries.map { it to it.label }, v.reaction) { x -> onChange { it.copy(reaction = x) } }
+                        Text("Moves every call, sound, lane and warning together. They still go by your speed and the road. Less never leaves too little time to brake gently.", color = c.textMuted, fontSize = 15.sp)
+                    }
+                    Section("Say less on roads I know", untitled = true) {
+                        Toggle("Say less on roads I know", v.knownRoads) { on -> onChange { it.copy(knownRoads = on) } }
+                        Text("A turn you have made on ${com.drivemate.app.data.KnownTurns.ENOUGH} different days gets one call, at the turn. Warnings are always said. The turns are kept on this phone only, as numbers without places or times.", color = c.textMuted, fontSize = 15.sp)
+                        if (onForgetTurns != null) TextButton(onClick = onForgetTurns) { Text("Forget the turns I know", color = c.route) }
                     }
                     Section("Sound before a turn", untitled = true) {
                         Toggle("Sound before a turn", v.turnSound) { on -> onChange { it.copy(turnSound = on) } }
@@ -666,7 +682,7 @@ internal fun LayerToggles(v: Settings.Values, onChange: ((Settings.Values) -> Se
     if (l.places) Text("On Home, before you set off. Tap one to see the way there.", color = LocalDmColors.current.textMuted, fontSize = 14.sp)
     Toggle("Speed cameras", l.cameras) { on -> onChange { it.copy(layers = it.layers.copy(cameras = on)) } }
     Toggle("Immersive 3D", l.immersive) { on -> onChange { it.copy(layers = it.layers.copy(immersive = on)) } }
-    if (l.immersive) Text("A close, low view of the road with its lanes. The lanes to use light up before a junction. Traffic lights, crossings, speed cameras and bridges stand on the road while you follow a route. Buildings have windows and roofs, and there are trees where the map has a wood. Heights and roofs that the map does not know are a guess. It takes more battery, and stops by itself when the phone gets warm. The lamps of a light do not show which is on.", color = LocalDmColors.current.textMuted, fontSize = 15.sp)
+    if (l.immersive) Text("The road as it lies ahead. On an open road you look from higher up and see about the next minute of it, further the faster you go. Before a junction the view comes down to it, and the lanes to use light up. Main roads keep their colours. Only the buildings beside your route stand up, and one that a turn is told by, such as a church, stands out. Roads that cross over yours are see-through. Heights and roofs that the map does not know are a guess. It takes more battery: a warm phone leaves out trees and windows first, then buildings. The lamps of a light do not show which is on.", color = LocalDmColors.current.textMuted, fontSize = 15.sp)
     Toggle("Buildings in 3D", l.buildings) { on -> onChange { it.copy(layers = it.layers.copy(buildings = on)) } }
     Toggle("Hills", l.hills) { on -> onChange { it.copy(layers = it.layers.copy(hills = on)) } }
     if (v.tomtomKey.isNotBlank()) Toggle("Where TomTom's map differs", l.differs) { on -> onChange { it.copy(layers = it.layers.copy(differs = on)) } }

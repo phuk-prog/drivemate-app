@@ -29,6 +29,11 @@ struct MapHolder {
   dm::map::LabelOptions labelOptions;
   std::atomic<bool> streetNames{true};
   std::vector<dm::map::RouteMarker> places;  // round about, not on the route; under followMutex
+  std::shared_ptr<const dm::CarParks> parks;
+  std::vector<dm::map::RouteMarker> ends;    // ways into car parks at the end of the route, under followMutex
+  std::vector<dm::map::RouteMarker> parking;  // drawing thread only: the car parks round about, and what they were looked up for
+  int64_t parkingFor = -1;
+  dm::LatLon place{std::nan(""), 0};         // where the pin stands: the place itself, not where the road to it ends; NaN: there. Under followMutex
   dm::map::MarkerOptions markerOptions;
   dm::map::MarkerWork marks;
   std::vector<dm::map::RouteMarker> shownMarkers;
@@ -41,6 +46,7 @@ struct MapHolder {
     bool oneWay;
   };
   std::vector<Prop> props;                    // what stands on the road; under followMutex
+  std::vector<std::pair<double, double>> landmarks;  // how far along, and how far to the right; under followMutex
   bool propsNew = false;                      // under followMutex
   int64_t propsAt = -1;                       // GL thread only: the stretch they are drawn for
   dm::map::RoadView road;                     // the road under the route; under followMutex
@@ -162,6 +168,41 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetHeights(JNI
   env->ReleaseStringUTFChars(path, p);
 }
 
+// Car parks (uk-parks.dmpark): drawn with their outline, and a P on those that are not private.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetCarParks(JNIEnv* env, jclass, jlong h, jstring path) {
+  const char* p = env->GetStringUTFChars(path, nullptr);
+  const auto parks = dm::CarParks::open(p);
+  env->ReleaseStringUTFChars(path, p);
+  MapHolder* m = holder(h);
+  {
+    std::lock_guard<std::mutex> l(m->followMutex);
+    m->parks = parks;
+    m->parkingFor = -1;
+  }
+  m->view.setCarParks(parks);
+}
+
+// What lies before and after the route. gates: lat, lon of the ways into the car parks at its end. leads: lines of dots, lat, lon, ..., a NaN
+// (twice) between one and the next. lat, lon: the place itself, for its pin; NaN: the pin stands at the end of the route.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetEnds(JNIEnv* env, jclass, jlong h, jdoubleArray gates, jdoubleArray leads, jdouble lat, jdouble lon) {
+  const auto read = [&](jdoubleArray a) {
+    std::vector<double> v(static_cast<size_t>(env->GetArrayLength(a)));
+    env->GetDoubleArrayRegion(a, 0, static_cast<jsize>(v.size()), v.data());
+    return v;
+  };
+  const std::vector<double> g = read(gates), d = read(leads);
+  std::vector<std::vector<dm::LatLon>> lines(1);
+  for (size_t i = 0; i + 1 < d.size(); i += 2)
+    if (std::isnan(d[i])) lines.emplace_back();
+    else lines.back().push_back({d[i], d[i + 1]});
+  MapHolder* m = holder(h);
+  m->view.setLeads(lines);
+  std::lock_guard<std::mutex> l(m->followMutex);
+  m->place = {lat, lon};
+  m->ends.clear();
+  for (size_t i = 0; i + 1 < g.size(); i += 2) m->ends.push_back({dm::map::MarkerKind::WayIn, 0, {g[i], g[i + 1]}, {}});
+}
+
 JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetTerrain(JNIEnv* env, jclass, jlong h, jstring path) {
   const char* p = env->GetStringUTFChars(path, nullptr);
   holder(h)->view.setTerrain(p);
@@ -184,9 +225,11 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeAddPicture(JNI
 }
 
 // guess: buildings without a known height get a usual one; the tiles are built again when it changes. now: lights, crossings and bridges are drawn.
-JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetImmersive(JNIEnv*, jclass, jlong h, jboolean guess, jboolean now) {
+// bare: no trees and no windows.
+JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetImmersive(JNIEnv*, jclass, jlong h, jboolean guess, jboolean now, jboolean bare) {
   MapHolder* m = holder(h);
   m->view.setGuessHeights(guess == JNI_TRUE);
+  m->view.setPlainBuildings(bare == JNI_TRUE);
   m->immersive = now == JNI_TRUE;
   if (m->wantsLane.exchange(guess == JNI_TRUE) != (guess == JNI_TRUE)) {
     std::lock_guard<std::mutex> l(m->followMutex);
@@ -255,10 +298,15 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_map_MapEngine_nativeSetMarkers(JNI
   std::lock_guard<std::mutex> l(m->followMutex);
   m->markers.clear();
   m->props.clear();
+  m->landmarks.clear();
   m->propsNew = true;
   for (size_t i = 0; i < k.size(); ++i) {
     if (k[i] >= 1000 && k[i] < 4000) {
       m->props.push_back({static_cast<dm::map::SceneItem::Kind>(k[i] / 1000 - 1), a[i], k[i] % 500 / 10.0, k[i] % 1000 >= 500});
+      continue;
+    }
+    if (k[i] >= 5000 && k[i] <= 6000) {
+      m->landmarks.push_back({a[i], (k[i] - 5500) / 10.0});
       continue;
     }
     const auto at = m->follow.routeSlice(a[i] - 0.5, a[i] + 0.5);
@@ -569,6 +617,19 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
         }
       }
     }
+    // The building that the next turn is told by: it stands out from when it may be said until the car has passed it.
+    dm::LatLon mark{std::nan(""), std::nan("")};
+    {
+      std::lock_guard<std::mutex> l(m->followMutex);
+      for (const auto& [at, right] : m->landmarks) {
+        if (pose.alongM < at - 500 || pose.alongM > at + 8) continue;
+        double way = 0;
+        const dm::LatLon on = m->road.place(at, &way);
+        mark = dm::destination(on, way + (right > 0 ? 90 : -90), std::fabs(right));
+        break;
+      }
+    }
+    m->view.setLandmark(mark.lat, mark.lon);
     // Buildings with their height, along a plain stretch only: gone well before a turn or painted lanes, and until they are behind.
     plain = deckEnd < 0 && pose.toTurnM > 350;
     faint = true;
@@ -715,10 +776,27 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
     for (const auto& k : m->markers) {
       // The light itself stands there: no picture of one as well.
       if (k.kind == dm::map::MarkerKind::Signal && m->standing > 0.5f && k.alongM - pose.alongM < 200) continue;
-      if (!overview || k.kind == dm::map::MarkerKind::Destination) show(k.kind, k.alongM, k.pos, k.text);
+      if (!overview || k.kind == dm::map::MarkerKind::Destination) show(k.kind, k.alongM, k.kind == dm::map::MarkerKind::Destination && !std::isnan(m->place.lat) ? m->place : k.pos, k.text);
     }
     if (!overview && !m->driving && cam.zoom > 12.5)
       for (const auto& k : m->places) show(k.kind, k.alongM, k.pos, k.text);
+    if (cam.zoom > 14.5)
+      for (const auto& k : m->ends) show(k.kind, k.alongM, k.pos, k.text);
+    // A P on each car park that is open to all or for customers, close up. Not at speed: nobody parks there.
+    if (m->parks && cam.zoom > 16.2 && !(m->driving && m->raised > 0.9f && cam.zoom < 17.6)) {
+      const auto cell = static_cast<int64_t>(std::floor(cam.lat * 400)) * 1'000'000 + static_cast<int64_t>(std::floor(cam.lon * 250));
+      if (cell != m->parkingFor) {
+        m->parkingFor = cell;
+        m->parking.clear();
+        for (const dm::CarPark& c : m->parks->in(cam.lat - 0.004, cam.lon - 0.0065, cam.lat + 0.004, cam.lon + 0.0065)) {
+          if (c.entrance || c.who == dm::CarPark::Private || c.kind == dm::CarPark::Street || (c.corners.size() >= 3 && c.groundM2 < 350)) continue;
+          dm::LatLon at{0, 0};
+          for (const dm::LatLon& p : c.corners) at.lat += p.lat / static_cast<double>(c.corners.size()), at.lon += p.lon / static_cast<double>(c.corners.size());
+          m->parking.push_back({dm::map::MarkerKind::Parking, 0, at, {}});
+        }
+      }
+      for (const auto& k : m->parking) show(k.kind, k.alongM, k.pos, k.text);
+    }
     if (!overview && !m->nextRoad.empty() && pose.toTurnM > 0 && pose.toTurnM < 500) {
       const double scale = std::exp2(std::clamp(17.0 - cam.zoom, 0.0, 2.0));
       const double at = pose.alongM + pose.toTurnM + pose.turnLengthM + 70 * scale;

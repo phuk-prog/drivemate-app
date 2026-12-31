@@ -49,11 +49,11 @@ object Heat {
     fun fps(pace: MapEngine.Pace, touched: Boolean, level: Int = this.level, saving: Boolean = this.saving): Int {
         if (touched) return if (level >= 3) 30 else 60
         val full = when (pace) {
-            // 60 whenever the car moves. A warm phone, or one saving its battery, gets fewer below.
+            // 60 whenever the car moves. A warm phone loses trees and windows first (MapEngine.setWarmth); a hot one, or one saving its battery, gets fewer.
             MapEngine.Pace.Busy, MapEngine.Pace.Driving, MapEngine.Pace.Straight -> 60
             MapEngine.Pace.Still -> 10
         }
-        val most = when { level >= 3 -> 15; level == 2 -> 30; level == 1 -> 45; saving -> 30; else -> 60 }
+        val most = when { level >= 3 -> 15; level == 2 -> 30; saving -> 30; else -> 60 }
         return minOf(full, most)
     }
 }

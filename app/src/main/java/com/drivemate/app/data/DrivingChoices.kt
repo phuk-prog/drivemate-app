@@ -24,6 +24,9 @@ enum class MapView(val label: String) {
     val next: MapView get() = entries[(ordinal + 1) % entries.size]
 }
 
+/** How much time the driver wants for a turn: every call, sound and picture before it comes sooner or later together. */
+enum class Reaction(val label: String, /** Of the usual time. */ val more: Double) { More("More", 1.35), Usual("As usual", 1.0), Less("Less", 0.8) }
+
 /** When DriveMate changes the route. */
 enum class Rerouting(val label: String) {
     Auto("By itself, faster ways too"), Ask("By itself, but ask before a faster way"), Manual("Only when I ask");

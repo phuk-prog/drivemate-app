@@ -3,6 +3,38 @@
 
 namespace dm::map {
 
+namespace {
+
+// The car parks of a tile, as a layer of it. One that lies across two tiles is in both: each draws only inside its own square.
+void addCarParks(Tile& tile, const CarParks& parks, const TileKey& k) {
+  constexpr double kExtent = 4096;
+  const double n = 1 << k.z;
+  Layer layer;
+  layer.name = "car_parks";
+  layer.extent = 4096;
+  for (const CarPark& c : parks.in(Camera::latOf((k.y + 1) / n), k.x / n * 360 - 180, Camera::latOf(k.y / n), (k.x + 1) / n * 360 - 180)) {
+    if (c.entrance || c.corners.size() < 3 || c.kind == CarPark::Under) continue;
+    Ring r;
+    for (const LatLon& p : c.corners)
+      r.push_back({static_cast<int32_t>(std::lround((Camera::mercX(p.lon) * n - k.x) * kExtent)), static_cast<int32_t>(std::lround((Camera::mercY(p.lat) * n - k.y) * kExtent))});
+    int64_t twice = 0;
+    for (size_t i = 0, j = r.size() - 1; i < r.size(); j = i++) twice += static_cast<int64_t>(r[j].x) * r[i].y - static_cast<int64_t>(r[i].x) * r[j].y;
+    if (twice == 0) continue;
+    if (twice < 0) std::reverse(r.begin(), r.end());
+    Feature f;
+    f.type = Feature::Geom::Polygon;
+    f.polygons.push_back({std::move(r)});
+    layer.features.push_back(std::move(f));
+  }
+  if (layer.features.empty()) return;
+  tile.layers.push_back(std::move(layer));
+  // They ask their layer for their properties; and those before may have moved.
+  for (Layer& l : tile.layers)
+    for (Feature& f : l.features) f.layer = &l;
+}
+
+}  // namespace
+
 MapView::Impl::Names MapView::Impl::names() const {
   Names n;
   for (const auto& [p, g] : gl) {
@@ -15,8 +47,8 @@ MapView::Impl::Names MapView::Impl::names() const {
   n.buffers.insert(n.buffers.end(), sceneVbo, sceneVbo + 2);
   n.buffers.insert(n.buffers.end(), sceneIbo, sceneIbo + 2);
   for (const auto& [k, p] : loaded) n.textures.push_back(p.texture);
-  n.vaos.insert(n.vaos.end(), {quadVao, carVao, haloVao, chevVao, routeVao, altVao, arrowVao, deckVao, hillVao});
-  n.buffers.insert(n.buffers.end(), {quadVbo, carVbo, haloVbo, chevVbo, chevIbo, routeVbo, routeIbo, altVbo, altIbo, arrowVbo, arrowIbo, deckVbo, deckIbo, hillVbo, hillIbo});
+  n.vaos.insert(n.vaos.end(), {quadVao, carVao, haloVao, chevVao, routeVao, altVao, leadVao, arrowVao, deckVao, hillVao});
+  n.buffers.insert(n.buffers.end(), {quadVbo, carVbo, haloVbo, chevVbo, chevIbo, routeVbo, routeIbo, altVbo, altIbo, leadVbo, leadIbo, arrowVbo, arrowIbo, deckVbo, deckIbo, hillVbo, hillIbo});
   for (int k = 0; k < kLevels; ++k) {
     n.vaos.insert(n.vaos.end(), {trafficVao[k], roadsVao[k]});
     n.buffers.insert(n.buffers.end(), {trafficVbo[k], trafficIbo[k], roadsVbo[k], roadsIbo[k]});
@@ -83,7 +115,15 @@ std::shared_ptr<BuiltTile> MapView::Impl::resolve(const TileKey& key, const std:
     std::string bytes;
     if (!c.s->file->tile(dk, &bytes)) continue;
     auto t = std::make_shared<BuiltTile>();
-    const Tile decoded = decodeTile(std::move(bytes));
+    Tile decoded = decodeTile(std::move(bytes));
+    if (dk.z == 14) {
+      std::shared_ptr<const CarParks> p;
+      {
+        std::lock_guard<std::mutex> l(mutex);
+        p = parks;
+      }
+      if (p) addCarParks(decoded, *p, dk);
+    }
     t->geo = buildTile(decoded, dk.z);
     if (dk.z == 14) {
       std::shared_ptr<const Heights> h;
@@ -169,6 +209,9 @@ void MapView::Impl::initGl() {
   glGenBuffers(1, &routeVbo);
   glGenBuffers(1, &routeIbo);
   glGenVertexArrays(1, &altVao);
+  glGenVertexArrays(1, &leadVao);
+  glGenBuffers(1, &leadVbo);
+  glGenBuffers(1, &leadIbo);
   glGenBuffers(1, &altVbo);
   glGenBuffers(1, &altIbo);
   glGenVertexArrays(kLevels, trafficVao);
@@ -225,12 +268,14 @@ void MapView::Impl::upload(const std::shared_ptr<BuiltTile>& t) {
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(HighVertex), reinterpret_cast<void*>(4 * sizeof(float)));
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g.ibo[2]);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(t->high.idx.size() * 4), t->high.idx.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(t->high.idx.size() * 4), nullptr, GL_DYNAMIC_DRAW);  // filled by chooseBuildings
+    t->highIdx = std::move(t->high.idx);
+    t->highParts = std::move(t->high.parts);
   }
   glBindVertexArray(0);
   // The GPU has the triangles now; keep only the labels in memory. (A data
   // tile in use always has its GL buffers: they are freed together.)
-  g.bytes = geo.bytes() + t->high.verts.size() * sizeof(HighVertex) + t->high.idx.size() * 4;
+  g.bytes = geo.bytes() + t->high.verts.size() * sizeof(HighVertex) + static_cast<size_t>(t->highCount) * 4;
   t->high = HighMesh{};
   TileGeometry& mut = t->geo;
   std::vector<Vec2>().swap(mut.fill);
@@ -245,6 +290,7 @@ void MapView::Impl::uploadRoutes() {
   std::lock_guard<std::mutex> l(stateMutex);
   if (routeDirty) routeCount = uploadLine(routeVao, routeVbo, routeIbo, routeVerts, routeIdx);
   if (altDirty) altCount = uploadLine(altVao, altVbo, altIbo, altVerts, altIdx);
+  if (leadDirty) leadCount = uploadLine(leadVao, leadVbo, leadIbo, leadVerts, leadIdx);
   if (arrowDirty) arrowCount = uploadLine(arrowVao, arrowVbo, arrowIbo, arrowVerts, arrowIdx);
   if (trafficDirty)
     for (int k = 0; k < kLevels; ++k) trafficCount[k] = uploadLine(trafficVao[k], trafficVbo[k], trafficIbo[k], trafficVerts[k], trafficIdx[k]);
@@ -264,7 +310,7 @@ void MapView::Impl::uploadRoutes() {
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(all.size() * 4), all.data(), GL_STATIC_DRAW);
     glBindVertexArray(0);
   }
-  routeDirty = altDirty = arrowDirty = deckDirty = trafficDirty = roadsDirty = false;
+  routeDirty = altDirty = leadDirty = arrowDirty = deckDirty = trafficDirty = roadsDirty = false;
 }
 
 void MapView::Impl::freeUnused() {

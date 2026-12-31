@@ -148,7 +148,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
             if (drive.ui.value.faster != null) strip.addAction(Action.Builder().setTitle("Faster way").setOnClickListener { app.scope.launch { drive.off { takeFaster() } } }.build())
             val on = app.settings.values.value.voice
             strip.addAction(Action.Builder().setTitle(if (on) "Mute" else "Sound on").setOnClickListener { app.settings.update { it.copy(voice = !on) } }.build())
-            strip.addAction(fuel())
+            strip.addAction(Action.Builder().setTitle("More").setOnClickListener { screenManager.push(CarMoreScreen(carContext)) }.build())
             strip.addAction(Action.Builder().setTitle("End").setOnClickListener { app.endDrive() }.build())
         }
         val b = NavigationTemplate.Builder()

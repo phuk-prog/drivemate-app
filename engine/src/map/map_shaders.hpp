@@ -68,11 +68,12 @@ uniform vec4 u_color;
 uniform vec4 u_passed;
 uniform float u_progress;
 uniform highp float u_dash;  // metres from one white stripe to the next, 0: none
+uniform highp float u_gap;   // where in that the stripe begins, 0 to 1
 in highp float v_dist;
 out vec4 o_color;
 void main() {
   o_color = v_dist < u_progress ? u_passed : u_color;
-  if (u_dash > 0.0 && v_dist >= u_progress && fract(v_dist / u_dash) > 0.55) o_color = vec4(1.0, 1.0, 1.0, u_color.a);
+  if (u_dash > 0.0 && v_dist >= u_progress && fract(v_dist / u_dash) > u_gap) o_color = vec4(1.0, 1.0, 1.0, u_color.a);
 }
 )";
 
@@ -83,6 +84,7 @@ layout(location = 1) in vec2 a_up;  // metres above the ground, light
 layout(location = 2) in vec2 a_part;  // wall, roof or tree, and metres along the wall
 uniform mat4 u_matrix;
 uniform highp float u_farW;
+uniform highp float u_carW;  // the depth at the car: nothing stands behind it
 out mediump float v_light;
 out mediump float v_near;
 out highp vec3 v_part;  // which part, along the wall, up it
@@ -90,7 +92,7 @@ void main() {
   gl_Position = u_matrix * vec4(a_pos, a_up.x, 1.0);
   v_light = a_up.y;
   v_part = vec3(a_part, a_up.x);
-  v_near = 1.0 - smoothstep(0.55 * u_farW, u_farW, gl_Position.w);
+  v_near = (1.0 - smoothstep(0.55 * u_farW, u_farW, gl_Position.w)) * smoothstep(0.84 * u_carW, 0.97 * u_carW, gl_Position.w);
 }
 )";
 

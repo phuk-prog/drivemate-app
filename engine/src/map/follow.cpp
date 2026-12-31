@@ -51,6 +51,10 @@ CameraMode cameraMode(bool byHand, bool wholeRoute, bool browsing, bool driving,
   return pose.nearTurn >= 0.5 ? CameraMode::Junction : CameraMode::Cruise;
 }
 
+// The immersive view's: high enough that the picture holds the road of the next minute and more (some 70 seconds of it, at a tilt of 60 degrees),
+// whatever the speed; in town the next few hundred metres.
+double closeZoom(double mph) { return std::clamp(18.2 - std::log2(std::max(mph, 1.0) / 30.0), 16.85, 18.3); }
+
 double zoomForSpeed(double v, int limitMph) {
   static constexpr double kTable[][2] = {{0, 18.1}, {15, 18.0}, {25, 17.4}, {35, 16.8}, {45, 16.1}, {55, 15.5}, {65, 14.8}, {72, 14.5}};
   return byMph(kTable, roadMph(v, limitMph));
@@ -200,7 +204,7 @@ FollowPose FollowCamera::frame(double t) {
 
   // The open road's zoom: in at once, out only when it is wanted for a while.
   const bool close = close_ && byRoad && !browse_ && !calm_ && view_ == FollowView::Tilted;
-  const double road = close ? std::clamp(18.4 - (roadMph(in_.speedMps, in_.limitMph) - 20.0) * 0.022, 17.4, 18.4) : zoomForSpeed(in_.speedMps, in_.limitMph);
+  const double road = close ? closeZoom(roadMph(in_.speedMps, in_.limitMph)) : zoomForSpeed(in_.speedMps, in_.limitMph);
   if (cruiseZoom_ < 0 || road >= cruiseZoom_ - 0.05 || near > 0) {
     cruiseZoom_ = road;
     outT_ = -1;
@@ -222,7 +226,7 @@ FollowPose FollowCamera::frame(double t) {
 
   // Tilt: low and far ahead on the open road; at a turn just enough to see it and the car; higher over a roundabout, so that all
   // of the ring shows; low at a motorway split, where the lanes part a long way ahead.
-  const double open = std::isnan(cfg_.pitchDeg) ? (close ? 58.0 : pitchForSpeed(in_.speedMps, in_.limitMph)) : cfg_.pitchDeg;
+  const double open = std::isnan(cfg_.pitchDeg) ? (close ? 60.0 : pitchForSpeed(in_.speedMps, in_.limitMph)) : cfg_.pitchDeg;
   const bool ring = pose_.turnLengthM > 30.0 && !in_.closeUp;
   const double turnPitch = !std::isnan(cfg_.junctionPitchDeg) ? cfg_.junctionPitchDeg : in_.closeUp ? std::max(open, 50.0) : ring ? (close ? 38.0 : 27.0) : close ? 48.0 : 34.0;
   // Lanes in space: seen from low down, until the car is nearly at their end; then the turn is what matters.

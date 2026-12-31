@@ -50,6 +50,9 @@ class VoiceControl(private val app: DriveMateApp, private val scope: CoroutineSc
             Command.Unmute -> { app.settings.update { it.copy(voice = true) }; say("Directions on") }
             Command.Pothole -> say(app.markHere("Pothole").substringBefore("."))
             Command.Mark -> say(app.markHere("Marked on a drive").substringBefore("."))
+            is Command.Report -> say("${c.kind}. " + app.markHere(c.kind).substringBefore("."))
+            is Command.LimitIs -> ask("Shall I put the limit here at ${c.mph}?") { say(app.correctLimit(c.mph)) }
+            Command.Why -> say(app.routing.drive.value?.why?.ifEmpty { null } ?: "It is the quickest way that was found.")
             Command.HowLong -> say(howLong())
             is Command.AvoidAhead -> scope.launch { app.blockAhead(c.metres) } // says what came of it
             Command.EndDrive -> ask("Shall I end the drive?") { asks.emit(Ask.End) }

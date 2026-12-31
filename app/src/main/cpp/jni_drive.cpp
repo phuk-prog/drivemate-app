@@ -270,7 +270,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage),
                          double(s.bendKind), s.bendRight ? 1.0 : 0.0, s.bendInM, double(s.stopsLeft), s.toStopM, s.toStopS,
                          s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0, s.wrongWay ? 1.0 : 0.0,
-                         double(s.roadsBefore), s.roadsBeforeSure ? 1.0 : 0.0};
+                         double(s.roadsBefore), s.roadsBeforeSure ? 1.0 : 0.0, s.quietS, static_cast<double>(s.turnMade)};
   return withSpots(env, v, s.spots);
 }
 
@@ -284,6 +284,9 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeRo
   for (double at : g.humpsAtM) add(dm::map::MarkerKind::Hump, at);
   // For the immersive view, in one number with what it is: thousands, 1 to 3; five hundreds, one way; and half the road's width in decimetres.
   for (const dm::RoadProp& p : g.props) v.insert(v.end(), {1000.0 * (1 + p.kind) + (p.oneWay ? 500 : 0) + std::round(p.halfM * 10), p.atM});
+  // The buildings that turns are told by ("after the church"): 5500 and how many decimetres to the right of the route they are.
+  for (const dm::Step& s : g.steps)
+    if (!s.landmark.empty() && !std::isnan(s.landmarkOffM)) v.insert(v.end(), {5500.0 + std::round(std::clamp(s.landmarkOffM, -49.0, 49.0) * 10), s.landmarkAtM});
   // Where the limit changes: 4000 and the new one. Not a change that is over at once, nor one in the first metres.
   int limit = g.pieces.empty() ? 0 : g.pieces[0].speedLimitMph;
   for (size_t i = 1; i < g.pieces.size() && i < g.pointAtM.size(); ++i) {
@@ -393,7 +396,8 @@ JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeClearStop(
   holder(navH)->nav.clearStop();
 }
 
-JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends, jboolean cameras, jboolean brief, jdouble soundS) {
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetSpeech(JNIEnv*, jobject, jlong navH, jdouble leadS, jboolean sayBends, jboolean cameras, jboolean brief, jdouble soundS, jdouble more) {
+  holder(navH)->nav.setMore(more);
   holder(navH)->nav.setTurnSound(soundS);
   holder(navH)->nav.setBrief(brief == JNI_TRUE);
   holder(navH)->nav.setSpeech(leadS, sayBends);
@@ -414,6 +418,31 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeCu
   jdoubleArray out = env->NewDoubleArray(static_cast<jsize>(v.size()));
   env->SetDoubleArrayRegion(out, 0, static_cast<jsize>(v.size()), v.data());
   return out;
+}
+
+// Turns the driver knows (dm::Navigator::turnKey, as doubles).
+JNIEXPORT void JNICALL Java_com_drivemate_app_engine_Navigation_nativeSetKnownTurns(JNIEnv* env, jobject, jlong navH, jdoubleArray keys) {
+  std::vector<double> v(static_cast<size_t>(env->GetArrayLength(keys)));
+  env->GetDoubleArrayRegion(keys, 0, static_cast<jsize>(v.size()), v.data());
+  std::unordered_set<int64_t> all;
+  for (const double k : v) all.insert(static_cast<int64_t>(k));
+  holder(navH)->nav.setKnownTurns(std::move(all));
+}
+
+// What it takes to work out the cost of missing a step's turn; 0 where that is no question. To be given to nativeMissCost, once.
+JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_Navigation_nativeMissAsk(JNIEnv*, jobject, jlong navH, jint step) {
+  const auto a = holder(navH)->nav.missAsk(step);
+  return a ? reinterpret_cast<jlong>(new dm::MissAsk(*a)) : 0;
+}
+
+// Seconds, or -1 when it cannot be told. Uses the roads only, not the drive: on any thread.
+JNIEXPORT jdouble JNICALL Java_com_drivemate_app_engine_Navigation_nativeMissCost(JNIEnv*, jclass, jlong core, jlong ask) {
+  const std::unique_ptr<dm::MissAsk> a(reinterpret_cast<dm::MissAsk*>(ask));
+  try {
+    return dm::missCostS(*reinterpret_cast<dm::RoutingCore*>(core), *a).value_or(-1.0);
+  } catch (const std::exception&) {
+    return -1.0;
+  }
 }
 
 JNIEXPORT jlong JNICALL Java_com_drivemate_app_engine_FreeDrive_nativeCreate(JNIEnv*, jobject, jlong core, jlong ways) {

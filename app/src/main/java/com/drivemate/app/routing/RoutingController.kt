@@ -43,8 +43,9 @@ class RoutingController(
     private fun conditions() = com.drivemate.app.engine.TripConditions.now(pace())
 
     /** Where exactly to go at a place that is large, and what that is. */
-    data class WayIn(val kind: Kind, val lat: Double, val lon: Double) {
-        enum class Kind(val label: String) { Main("Main entrance"), Cars("Car park entrance"), Public("Another door"), LastTime("Where you stopped last time"), Middle("Middle of the place") }
+    data class WayIn(val kind: Kind, val lat: Double, val lon: Double, /** Of a car park: its name, whether it is to be paid (0 not known, 1 free, 2 paid) and how far it is from there to the place. */ val note: String = "",
+        /** On the edge of the car park, where the map shows it; NaN: none. */ val gateLat: Double = Double.NaN, val gateLon: Double = Double.NaN) {
+        enum class Kind(val label: String) { Main("Main entrance"), Cars("Car park entrance"), Near("Car park near by"), Public("Another door"), LastTime("Where you stopped last time"), Middle("Middle of the place") }
     }
 
     /** The route preview: up to three routes to [to], one [selected]. */
@@ -71,21 +72,48 @@ class RoutingController(
     ) {
         /** Where the routes really go. */
         val aim: SavedPlace get() = waysIn.getOrNull(wayIn)?.let { to.copy(lat = it.lat, lon = it.lon) } ?: to
+
+        /** What the map shows before the first road and after the last, for the route that is picked. */
+        val ends: com.drivemate.app.map.Ends by lazy {
+            val o = plan?.options?.getOrNull(selected)
+            // The ways into the car park that is driven to; of the others only once one of them is picked.
+            val gates = waysIn.filter { it.gateLat.isFinite() && it.kind == (waysIn.getOrNull(wayIn)?.kind ?: WayIn.Kind.Cars) }.flatMap { listOf(it.gateLat, it.gateLon) }.toDoubleArray()
+            if (o == null) com.drivemate.app.map.Ends.NONE else com.drivemate.app.map.Ends.of(o.points, from, doubleArrayOf(to.lat, to.lon), gates)
+        }
     }
 
     /** Where the driver left the car the last time there; null: not known. Set by the app. */
     var lastStop: (SavedPlace) -> com.drivemate.app.data.StoppedAt? = { null }
 
-    /** Main door first, else a way in for cars, else the middle. The driver's own last time is offered and not taken: it may have been a street round the corner. */
-    private fun waysIn(to: SavedPlace): List<WayIn> {
+    /**
+     * The way into its own car park first, else the main door, else the middle. The driver's own last time is offered and not taken: it may have
+     * been a street round the corner. So are public car parks a short walk away. A house beside a shop has no car park of its own, so for
+     * what looks like an address it is only offered.
+     */
+    private fun waysIn(to: SavedPlace, fromLat: Double, fromLon: Double): List<WayIn> {
+        val parks = runCatching { com.drivemate.app.engine.CarParks.near(openRouting().first, to.lat, to.lon, fromLat, fromLon) }.getOrDefault(emptyList())
+        val house = looksLikeHome(to.name)
+        fun ways(own: Boolean) = parks.filter { (it.own && !house) == own }.take(if (own) 1 else 2).flatMap { p ->
+            val words = listOf(p.name, when (p.fee) { 1 -> "free"; 2 -> "you pay there"; else -> "" }, if (own || p.offM < 60) "" else "${maxOf(1, Math.round(p.offM * 1.3 / 80))} min walk").filter { it.isNotBlank() }.joinToString(" · ")
+            p.gates.take(if (own) 3 else 1).map { WayIn(if (own) WayIn.Kind.Cars else WayIn.Kind.Near, it.toLat, it.toLon, words + if (it.sure) "" else (if (words.isBlank()) "" else " · ") + "the nearest road to it", it.lat, it.lon) }
+        }
+        val own = ways(true)
+        val near = ways(false)
         val doors = runCatching { com.drivemate.app.engine.Doors.of(to.name, to.lat, to.lon) }.getOrDefault(emptyList()).map { d ->
             WayIn(when (d.kind) { com.drivemate.app.engine.Doors.Kind.Main -> WayIn.Kind.Main; com.drivemate.app.engine.Doors.Kind.Cars -> WayIn.Kind.Cars; else -> WayIn.Kind.Public }, d.lat, d.lon)
         }
         val last = lastStop(to)?.let { WayIn(WayIn.Kind.LastTime, it.lat, it.lon) }
-        if (doors.isEmpty() && last == null) return emptyList()
+        if (doors.isEmpty() && last == null && own.isEmpty() && near.isEmpty()) return emptyList()
         // Any other door is no better than the middle to go to by itself.
         val (good, other) = doors.partition { it.kind != WayIn.Kind.Public }
-        return good + WayIn(WayIn.Kind.Middle, to.lat, to.lon) + listOfNotNull(last) + other
+        // The map's own entrance to a car park is the same as one found by its roads.
+        val main = good.filter { g -> own.isEmpty() || g.kind != WayIn.Kind.Cars }
+        return own + main + WayIn(WayIn.Kind.Middle, to.lat, to.lon) + near + listOfNotNull(last) + other
+    }
+
+    /** A house, a street, a postcode or one of the driver's own places, as against a shop or a station. */
+    internal fun looksLikeHome(name: String): Boolean = name.trim().let { n ->
+        n.isEmpty() || n.first().isDigit() || HOME.matches(n)
     }
 
     /** Crashes, closures and queues on the trip's roads. */
@@ -403,7 +431,7 @@ class RoutingController(
         _preview.value = asked
         val via = stops.places()
         planJob = scope.launch {
-            val ways = withContext(Dispatchers.Default) { waysIn(to) }
+            val ways = withContext(Dispatchers.Default) { waysIn(to, fromLat, fromLon) }
             val pick = (wayIn ?: 0).coerceIn(0, maxOf(0, ways.size - 1))
             val aim = ways.getOrNull(pick) ?: WayIn(WayIn.Kind.Middle, to.lat, to.lon)
             val result = withContext(Dispatchers.Default) {
@@ -499,8 +527,16 @@ class RoutingController(
             _drive.value = DriveController(nav, voice, p.to.name, onRoute, p.aim.lat, p.aim.lon,
                 plan.options[p.selected].secondsWith(live?.delayS), live, pace(),
                 // A drive with a stop in it says nothing about how good the time was.
-                if (p.stops.isEmpty()) onLearned else { _ -> }, if (p.stops.isEmpty()) onArrived else { _ -> }, avoid, p.stops, p.to).also { if (wantsLandmarks()) it.landmarks(::nearby) }
+                if (p.stops.isEmpty()) onLearned else { _ -> }, if (p.stops.isEmpty()) onArrived else { _ -> }, avoid, p.stops, p.to).also {
+                val all = plan.options
+                it.why = com.drivemate.app.data.Why.picked(all[p.selected], all, all.associate { o -> o.index to if (all.all { x -> x.index in p.traffic }) o.secondsWith(p.traffic[o.index]?.delayS) else o.seconds },
+                    listOfNotNull("motorways".takeIf { avoid and 1 != 0 }, "tolls".takeIf { avoid and 2 != 0 }, "ferries".takeIf { avoid and 4 != 0 }))
+                if (wantsLandmarks()) it.landmarks(::nearby)
+            }
+            val ends = p.ends
             closePreview()
+            // The car stands off the road: said once, before the first turn.
+            if (ends.startM >= 40) voice.say("The road begins ${com.drivemate.app.ui.turnDistanceText(ends.startM)} to the ${com.drivemate.app.ui.windOf(ends.startDeg)}")
             null
         } catch (e: IOException) {
             e.message ?: "Could not start"
@@ -541,6 +577,7 @@ class RoutingController(
     }
 
     private companion object {
+        val HOME = Regex("(?i)(home|work|your car|dropped pin|.*\\b(road|street|lane|avenue|close|drive|crescent|terrace|gardens|grove|court|mews|rise|cottage|farm|flat .*)|[a-z]{1,2}[0-9][0-9a-z]? ?[0-9][a-z]{2})")
         /** A stop that costs more than this is not on the way. */
         const val MOST_EXTRA_S = 25 * 60.0
     }
