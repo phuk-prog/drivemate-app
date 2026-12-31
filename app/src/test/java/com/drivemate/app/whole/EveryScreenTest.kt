@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -20,6 +21,7 @@ import com.drivemate.app.data.VehicleKind
 import com.drivemate.app.search.SearchData
 import java.io.File
 import java.time.Duration
+import kotlin.coroutines.ContinuationInterceptor
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -82,8 +84,18 @@ class EveryScreenTest {
     private fun sent(i: Intent, what: String) { activity.newIntent(i); see(what) }
     private lateinit var activity: ActivityController<MainActivity>
 
+    /**
+     * Compose has one queue for the main thread of the whole process. A test before this one may have ended with that queue waiting for a picture
+     * that will never come, and then nothing on the screen would change any more: so it is told that it waits for nothing.
+     */
+    private fun wake() {
+        val queue = AndroidUiDispatcher.Main[ContinuationInterceptor]!!
+        for (f in listOf("scheduledFrameDispatch", "scheduledTrampolineDispatch")) queue.javaClass.getDeclaredField(f).apply { isAccessible = true }.setBoolean(queue, false)
+    }
+
     /** One afternoon with the app: what is pressed must be there to press, and be there again after "back". */
     @Test fun every_screen_and_back_again() {
+        wake()
         // The map asks for the next picture as soon as one is drawn: one every tenth of a second of the app's own clock, or it would never rest.
         ShadowChoreographer.setPaused(true); ShadowChoreographer.setFrameDelay(Duration.ofMillis(100))
         val dir = File(app.filesDir, "search/${SearchData.RELEASE}").apply { mkdirs() }
