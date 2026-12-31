@@ -5,6 +5,15 @@ namespace dm {
 
 using namespace nav;
 
+// "Go straight on onto Mill Lane", said to somebody on Mill Lane: straight on is enough.
+std::string Navigator::straightOnTheSame(const Step& s, std::string words) const {
+  const size_t at = words.find(" go straight on onto ");
+  if (at == std::string::npos) return words;
+  const RoadPiece &from = guidance_.pieces[static_cast<size_t>(pieceAt(s.atM - 5.0))], &to = guidance_.pieces[static_cast<size_t>(pieceAt(std::max(s.atM, s.leaveAtM) + 15.0))];
+  if (from.name.empty() ? !from.ref.empty() && from.ref == to.ref : from.name == to.name) words.erase(at + 15);
+  return words;
+}
+
 std::string Navigator::spoken(int k, bool withChain, double speed) const {
   const Step& s = guidance_.steps[k];
   std::string own = s.text;
@@ -19,6 +28,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
         if (own.rfind(move, 0) == 0) own.insert(std::string(move).size(), " again");
     }
   }
+  own = straightOnTheSame(s, std::move(own));
   // Only what is still to come when the words are out: once it is behind, the driver would wait for the next one.
   // "Go past this exit, then take the next one" has been said of the exit before it: once is enough.
   const bool pastSaid = s.type == Maneuver::ExitLeft && !s.openings.empty() && std::fabs(s.openings.back().atM - wentPastAtM_) < 1.0;
@@ -37,7 +47,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
       if (n.type == Maneuver::MiniRoundabout) text += ", then the same at the next mini-roundabout";
     } else if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
       // Two in a row: "then at the next roundabout".
-      std::string next = lowerFirst(withoutNumber(withCount(n, n.text, end, 15.0)));
+      std::string next = lowerFirst(withoutNumber(withCount(n, straightOnTheSame(n, n.text), end, 15.0)));
       if (n.type == Maneuver::Roundabout && s.type == Maneuver::Roundabout && next.rfind("at the roundabout", 0) == 0) next = "at the next roundabout" + next.substr(17);
       text += ", then " + next;
       // Three within a few car's lengths: there is no moment for another call. All of them at once then, and only the last with its road, as
@@ -46,7 +56,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
         const Step& third = guidance_.steps[k + 2];
         if (third.type != Maneuver::Arrive && third.type != Maneuver::Continue && third.type != Maneuver::Join && third.text != n.text && third.atM - std::max(n.atM, n.leaveAtM) <= 40.0) {
           const std::string all = withoutRoad(text.substr(0, text.size() - next.size() - 7)) + ", then " + withoutRoad(next) + ", then " + lowerFirst(withoutNumber(third.text));
-          return asSaid(all);
+          return shortLine(asSaid(all));
         }
       }
       // A short turn immediately followed by another on the same side can
@@ -62,7 +72,7 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
       text += ", then your destination is ahead";
     }
   }
-  return asSaid(std::move(text));
+  return shortLine(asSaid(std::move(text)));
 }
 
 // An exit just before the one to take: people leave at the first they see once they have been told of an exit.
@@ -192,7 +202,7 @@ void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
   if (s.lowerLimitMph <= 0 || s.speedLimitMph < 40 || s.lowerLimitInM < 10.0) return;
   // A junction close before the change gets its own prompt first.
   // (Where the change comes first, and there is time to say both, it does not wait: it would be too late to slow gently.)
-  const double v = std::max(est.speedMps, 5.0), callM = s.stepIndex >= 0 ? finalCallM(guidance_.steps[s.stepIndex], guidance_.steps[s.stepIndex].text, v, fastRoad(s.road) || v > 22.0, cfg_.speechLeadS + cfg_.soundS, cfg_.more) + leadM(guidance_.steps[s.stepIndex], v) : 0.0;
+  const double v = std::max(est.speedMps, 5.0), callM = s.stepIndex >= 0 ? finalCallM(guidance_.steps[s.stepIndex], guidance_.steps[s.stepIndex].text, v, fastRoad(s.road) || v > 22.0, cfg_.speechLeadS + cfg_.soundS, cfg_.more, cfg_.lettersPerS) + leadM(guidance_.steps[s.stepIndex], v) : 0.0;
   if (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive && s.toStepM < s.lowerLimitInM + 50.0 &&
       (s.toStepM < s.lowerLimitInM || s.toStepM - callM < v * 4.0))
     return;
@@ -209,11 +219,11 @@ void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
   }
   if (std::fabs(changeAt - limitWarnedAtM_) < 1.0) return;
   // Not on top of a long line that is still being spoken.
-  const double talking = lastSpokenT_ == lastPromptT_ ? 2.5 + static_cast<double>(lastSpoken_.size()) / kLettersPerS : 0.0;  // and a breath after it
+  const double talking = lastSpokenT_ == lastPromptT_ ? 2.5 + static_cast<double>(lastSpoken_.size()) / cfg_.lettersPerS : 0.0;  // and a breath after it
   if (est.t - lastPromptT_ < std::max(cfg_.minPromptGapS, talking)) return;
   limitWarnedAtM_ = changeAt;
   lastAlertKind_ = Alert::LowerLimit;
-  s.say.push_back(lastAlert_ = "Speed limit " + std::to_string(lower) + " miles per hour ahead");
+  s.say.push_back(lastAlert_ = "Speed limit " + std::to_string(lower) + " ahead");
   lastPromptT_ = est.t;
 }
 
@@ -322,8 +332,8 @@ bool Navigator::nextExitIsOurs(Call& c) {
     std::string now = "Take the next exit";
     if (move)
       if (const std::string lanes = laneAdvice(st.ring.leaveLanes); !lanes.empty()) now = lanes + " to take the next exit";
-    if (left < pace * (cfg_.speechLeadS + sayingS(now) + 1.0) && move) now = "Take the next exit";
-    if (st.leaveAtM - st.atM >= 90.0 && !cfg_.brief && est.t >= talkingUntilT_ + 1.0 && left >= pace * (cfg_.speechLeadS + sayingS(now) + 1.0)) {
+    if (left < pace * (cfg_.speechLeadS + sayingS(now, cfg_.lettersPerS) + 1.0) && move) now = "Take the next exit";
+    if (st.leaveAtM - st.atM >= 90.0 && !cfg_.brief && est.t >= talkingUntilT_ + 1.0 && left >= pace * (cfg_.speechLeadS + sayingS(now, cfg_.lettersPerS) + 1.0)) {
       said_[k] |= kNow | kAct | kPrepare | kHalf | kFar;
       lastSpoken_ = now, lastSpokenAct_ = false, lastSpokenStep_ = k;
       lastSpokenT_ = lastPromptT_ = est.t;
@@ -420,8 +430,8 @@ bool Navigator::atTheCorner(Call& c) {
   const bool alone = static_cast<size_t>(k) + 1 >= steps.size() || steps[k + 1].type == Maneuver::Arrive || steps[k + 1].atM - st.atM > 80.0;
   if (!cfg_.brief && !known && alone && (said & kAct) && !(said & kNow) && k == lastSpokenStep_ && shortTurn(st.type) && !est.coasting && !fast && s.speedLimitMph <= 40 &&
       est.speedMps > 2.0 && d >= 12.0 && d <= cfg_.remindM + v * 0.7 && !wayOffBefore(st)) {
-    // (Too soon after the last words: in a moment, while there is still room.)
-    if (est.t - lastPromptT_ >= std::max(4.0, 1.0 + static_cast<double>(lastSpoken_.size()) / kLettersPerS)) {
+    // (Not while the full call is still in the driver's ear: in a moment, while there is still room.)
+    if (est.t - lastPromptT_ >= 4.0 && est.t >= talkingUntilT_ + 2.5) {
       said |= kNow;
       lastSpokenAct_ = false;  // a reminder has no sound before it
       s.say.push_back(shortTurn(st.type));
@@ -444,6 +454,7 @@ void Navigator::speak(Call& c, int level, std::string text) {
   // No GPS for a while: where the car is, is a guess. Say what comes next, not that it is here.
   if (unsure) text = "No GPS signal. Next, " + lowerFirst(spoken(k, true, std::max(est.speedMps, 5.0)));
   if (unsure) level = kAct;
+  text = shortLine(text);
   const int before = said;
   said |= level;
   // Saying an earlier level would now be stale: count them as said.
@@ -454,7 +465,12 @@ void Navigator::speak(Call& c, int level, std::string text) {
       steps[k].atM - std::max(steps[k - 1].atM, steps[k - 1].leaveAtM) <= 30.0) {
     // The same instruction just said, or said as the "then" part of the last prompt
     // ("Turn right, then take the sharp left" and then "Take the sharp left" a second later).
-    if (text == lastSpoken_) return;
+    if (text == lastSpoken_) {
+      // (Without a road the words are the same for another turn: that is a second one.)
+      const char* bare = shortTurn(steps[k].type);
+      if (!bare || text != bare) return;
+      text += " again";
+    }
     const size_t then = lastSpoken_.rfind(", then ");
     if (then != std::string::npos) {
       const std::string tail = lastSpoken_.substr(then + 7), now = withoutNumber(text);
@@ -519,13 +535,13 @@ bool Navigator::lastCall(Call& c) {
   call = spoken(k, true, v);
   // (With the lanes, when they have not been said: more words take longer.)
   const bool lanesToo = !lanes.empty() && !(said & kLanes) && call == spoken(k, false, v);
-  act = finalCallM(st, lanesToo ? withLanes(call, lanes) : call, callV, fast, lateS, cfg_.more) + c.leadM;
-  const double sayS = std::min(9.0, 3.0 + static_cast<double>(call.size()) / kLettersPerS);
+  act = finalCallM(st, lanesToo ? withLanes(call, lanes) : call, callV, fast, lateS, cfg_.more, cfg_.lettersPerS) + c.leadM;
+  const double sayS = std::min(9.0, 3.0 + static_cast<double>(call.size()) / cfg_.lettersPerS);
   // Another road to the same side comes first: "turn left" now would mean that one. (Lights or a landmark at the turn tell it apart.)
   if (const Before b = roadsBefore(st, nowM_); b.count > 0 && !unsure && st.countable && st.type != Maneuver::ExitLeft && call.rfind("At the ", 0) != 0 && call.rfind("After ", 0) != 0) {
     const std::string side = st.type == Maneuver::Left || st.type == Maneuver::SharpLeft || st.type == Maneuver::SlightLeft ? "left" : "right";
     const std::string past = b.count == 2 ? "Go past the next two " + side + "s, then " : "Go past the next " + side + ", then ";
-    const PastCall what = pastCall(b, d, finalCallM(st, past + call, callV, fast, lateS, cfg_.more), v, lateS, (said & (kFar | kHalf | kPrepare)) != 0);
+    const PastCall what = pastCall(b, d, finalCallM(st, past + call, callV, fast, lateS, cfg_.more, cfg_.lettersPerS), v, lateS, (said & (kFar | kHalf | kPrepare)) != 0);
     switch (what) {
       case PastCall::Plain: break;
       case PastCall::Wait: act = 0.0, waitedStep_ = k; break;
@@ -542,7 +558,7 @@ bool Navigator::lastCall(Call& c) {
       case PastCall::NotThis: call = "Not this " + side + ", the next one", act = d; break;
       case PastCall::Distance: call = "In " + spokenDistance(std::max(10.0, d - v * lateS)) + ", " + lowerFirst(call), act = d; break;
     }
-  } else if (waitedStep_ == k && b.count == 0 && shortTurn(st.type) && d < v * (lateS + sayingS(call) + 3.0)) {
+  } else if (waitedStep_ == k && b.count == 0 && shortTurn(st.type) && d < v * (lateS + sayingS(call, cfg_.lettersPerS) + 3.0)) {
     // The other road is just behind the car, and there is no time for the name: that was in the early call.
     const size_t then = call.find(", then ");
     const std::string after = then == std::string::npos ? "" : call.substr(then);  // a turn straight after this one has no other call
@@ -564,7 +580,7 @@ bool Navigator::lastCall(Call& c) {
     }
     std::string action = call;
     // Too near to say all of it before the turn (straight after a roundabout, or a long line before it): the turn alone, which is out in time.
-    if (!unsure && shortTurn(st.type) && d / v < lateS + sayingS(call) + 1.5 && roadsBefore(st, nowM_).count == 0 && !wayOffBefore(st)) {
+    if (!unsure && shortTurn(st.type) && d / v < lateS + sayingS(call, cfg_.lettersPerS) + 1.5 && roadsBefore(st, nowM_).count == 0 && !wayOffBefore(st)) {
       const size_t then = call.find(", then ");
       call = shortTurn(st.type) + (then == std::string::npos || d / v < lateS + 3.0 ? std::string() : call.substr(then));
       action = call;
@@ -573,10 +589,10 @@ bool Navigator::lastCall(Call& c) {
     // further than for one alone, as this line takes some seconds to say.
     double lowerInM = 0.0;
     const int lower = s.speedLimitMph >= 40 ? lowerLimitAhead(guidance_, static_cast<size_t>(pieceAt(s.match.alongM)), s.match.alongM, lowerInM, 200.0 + v * 5.0) : 0;
-    // Only with time to say it all before the turn. Without, the turn alone: the limit is on the screen, and is said by itself when it can be.
-    const bool time = 3.0 + static_cast<double>(action.size() + 40) / kLettersPerS <= (d - c.leadM) / std::max(1.0, v);
+    // Only with time to say it all before the turn, and in one short line. Without, the turn alone: the limit is on the screen, and is said by itself when it can be.
+    const bool time = (c.leadM > 0.0 ? 4.5 : 3.0) + static_cast<double>(action.size() + 24) / cfg_.lettersPerS <= (d - c.leadM) / std::max(1.0, v) && wordsIn(action) + 4 <= kWordsInALine;
     if (time && !cfg_.brief && lower > 0 && lowerInM >= 10.0 && std::fabs(s.match.alongM + lowerInM - limitWarnedAtM_) >= 1.0) {
-      action += ". Speed limit " + std::to_string(lower) + " miles per hour ahead";
+      action += ". Speed limit " + std::to_string(lower) + " ahead";
       limitWarnedAtM_ = s.match.alongM + lowerInM;
     }
     if (!lanes.empty() && !(said & kLanes) && d >= v * 5.0 && action == spoken(k, false, v))
@@ -622,7 +638,7 @@ void Navigator::early(Call& c) {
       return;
     }
     // Joined too near the next one for the half-mile call: there is still one before the call at the turn itself.
-    const double callS = 1.8 + static_cast<double>(spoken(k, false, v).size() + 12) / kLettersPerS;
+    const double callS = 1.8 + static_cast<double>(spoken(k, false, v).size() + 12) / cfg_.lettersPerS;
     if (!(said & (kPrepare | kHalf)) && d <= 500.0 && d >= act * 1.3 && d - act >= (v + 3.0) * callS && gapOk)
       speak(c, kPrepare, "In " + spokenDistance(d) + ", " + lowerFirst(spoken(k, false, v)));
     return;
@@ -631,9 +647,9 @@ void Navigator::early(Call& c) {
   // Only with time to say it all before the call at the turn itself is due: so a long line starts sooner.
   // A car held up at a crossing is soon as fast as the road again, and by then it would be too late: so by the road's pace.
   const double pace = paceMps(s.road, s.speedLimitMph, v);
-  if (act <= 0.0) act = finalCallM(st, call, callV, fast, lateS, cfg_.more) + c.leadM - c.shownM;  // (it waits for another road to be passed)
+  if (act <= 0.0) act = finalCallM(st, call, callV, fast, lateS, cfg_.more, cfg_.lettersPerS) + c.leadM - c.shownM;  // (it waits for another road to be passed)
   const std::string plain = spoken(k, false, v);
-  const auto takesS = [&](bool withThem) { return 1.8 + static_cast<double>(plain.size() + 12 + (withThem ? 24 : 0)) / kLettersPerS; };
+  const auto takesS = [&](bool withThem) { return 1.8 + static_cast<double>(plain.size() + 12 + (withThem ? 24 : 0)) / cfg_.lettersPerS; };
   const double prepare = std::clamp(std::max(earlyCallM(pace, fast, cfg_.more), act + (pace + 3.0) * takesS(!lanes.empty()) + pace * 3.0), 150.0, 900.0 * std::max(1.0, cfg_.more)) + v * cfg_.speechLeadS;
   if (!(said & kPrepare) && d <= prepare && d >= act * 1.6 && gapOk) {
     // No time for the lanes as well: they come with the turn itself, and are on the screen.

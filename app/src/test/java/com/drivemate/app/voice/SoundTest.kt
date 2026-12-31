@@ -71,7 +71,7 @@ class SoundTest {
         val firm = setOf(Danger.WrongWay, Danger.Closed, Danger.Size, Danger.Bend, Danger.Camera)
         for (d in Danger.entries) {
             assertEquals(d.name, if (d in firm) Sound.Danger else Sound.None, d.sound)
-            assertEquals(d.name, if (d in firm) Priority.Urgent else Priority.Notice, d.said)
+            assertEquals(d.name, if (d == Danger.WrongWay) Priority.AtOnce else if (d in firm) Priority.Urgent else Priority.Notice, d.said)
         }
     }
 

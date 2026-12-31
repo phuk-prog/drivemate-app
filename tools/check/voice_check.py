@@ -87,8 +87,8 @@ def check(journeys):
                         note("reminder muddled", x, f"'{x['text']}' for {s['text']}")
                     elif not 8 <= x["to"] <= 45:
                         note("reminder place", x, f"{x['to'] / 0.9144:.0f} yards before {s['text']}")
-            if not fast and s["type"] in (4, 5) and 0 < s["mph"] <= 40 and room > 12 and steps[k + 1]["at"] - s["at"] > 80 and s["at"] - max((m for m in j["junctions"] if m < s["at"] - 3), default=0) > 40 and called and called["to"] - called["v"] * (called["till"] - called["t"] + 0.7) > 27:
-                # (Only where the full call was over with 30 yards to go: else it is itself said at the corner.)
+            if not fast and s["type"] in (4, 5) and 0 < s["mph"] <= 40 and room > 12 and steps[k + 1]["at"] - s["at"] > 80 and s["at"] - max((m for m in j["junctions"] if m < s["at"] - 3), default=0) > 40 and called and called["to"] - called["v"] * (called["till"] - called["t"] + 3.5) > 27:
+                # (Only where the full call was over some three seconds before that: else it is still in the driver's ear.)
                 n["reminder due"] += 1
                 if not any(SHORT.match(x["text"]) and x is not called for x, _ in heard[k]):
                     note("reminder missing", s, s["text"])
@@ -210,6 +210,14 @@ def main():
     print(f"METRIC voice.words_a_line {sum(words) / max(1, len(words)):.2f}")
     print(f"METRIC voice.longest_words {words[-1]}")
     print(f"METRIC voice.over_20_words_pct {100 * sum(w > 20 for w in words) / max(1, len(words)):.2f}")
+    # The table of the audit of 31 December 2026: how much a driver has to listen to.
+    every = [START + len(x["text"]) / RATE for j in journeys for x in j["says"]]
+    minutes = [sum(START + len(y["text"]) / RATE for y in j["says"] if x["t"] <= y["t"] < x["t"] + 60) for j in journeys for x in j["says"]]
+    driven = sum(max(s["reach"] for s in j["steps"]) for j in journeys)
+    print(f"METRIC voice.talking_pct {100 * sum(every) / max(1.0, driven):.2f}")
+    print(f"METRIC voice.over_12_words_pct {100 * sum(w > 12 for w in words) / max(1, len(words)):.2f}")
+    print(f"METRIC voice.over_7_seconds {sum(s > 7 for s in every)}")
+    print(f"METRIC voice.busiest_minute_s {max(minutes, default=0):.1f}")
     print(f"METRIC voice.faults {sum(len(bad[kind]) for kind, _ in OF)}")
     if "--list" in sys.argv:
         for x in bad[sys.argv[sys.argv.index("--list") + 1]][:60]:

@@ -31,7 +31,7 @@ class FreeDriveController(private val engine: FreeDrive, private val voice: Voic
         val above = s.limitMph > 0 && mph > voice.speedWarning.allowed(s.limitMph) && e.track == GpsFilter.Track.Tracked
         overSince = if (!above) -1.0 else if (overSince < 0) e.tSeconds else overSince
         val over = above && (was.overLimit || e.tSeconds - overSince >= 2.0)
-        for (line in s.say) voice.say(line, priority = Priority.Urgent, sound = com.drivemate.app.voice.Sound.Danger) // cameras and the wrong way: it says nothing else
+        for (line in s.say) voice.say(line, priority = if (s.wrongWay) Priority.AtOnce else Priority.Urgent, sound = com.drivemate.app.voice.Sound.Danger) // cameras and the wrong way: it says nothing else
         if (s.say.isEmpty() && s.sure) spotVoice.next(s.spots, e.speedMps, voice.quiet)?.let { com.drivemate.app.data.Danger.of(it).let { w -> voice.say(it.say.orEmpty(), priority = w.said, sound = w.sound) } }
         val l = last
         val moved = if (l != null && !e.coasting && !l.coasting && e.speedMps > 1.5) com.drivemate.app.engine.Engine.distanceM(l.lat, l.lon, e.lat, e.lon) else 0.0

@@ -45,7 +45,7 @@ add_library(dm_engine STATIC
   src/trip_time.cpp
   src/navigator.cpp
   src/navigator_follow.cpp
-  src/navigator_say.cpp
+  src/navigator_say.cpp src/spoken_line.cpp
   src/free_drive.cpp
   src/terrain.cpp
   src/charging.cpp

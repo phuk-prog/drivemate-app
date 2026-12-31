@@ -12,7 +12,7 @@ namespace dm {
 constexpr double kLettersPerS = 14.0;  // a phone's normal voice, about 165 words a minute
 
 // Seconds from the start of a line to the end of its last word.
-double sayingS(const std::string& words);
+double sayingS(const std::string& words, double lettersPerS = kLettersPerS);
 
 // The speed to be down to at a turn, or -1 where nobody has to slow down for it (keeping to a side, a slip road, joining).
 double turnMps(const Step& s);
@@ -22,7 +22,7 @@ double lastWordM(const Step& s, double v, bool fast);
 
 // How far before the turn the final call begins. `lateS`: the car plays sound this much late, and any sound before the words.
 // `more`: the driver's own time to react, 1 as usual, above it sooner, below it later (but never too late to brake gently).
-double finalCallM(const Step& s, const std::string& words, double v, bool fast, double lateS, double more = 1.0);
+double finalCallM(const Step& s, const std::string& words, double v, bool fast, double lateS, double more = 1.0, double lettersPerS = kLettersPerS);
 
 // A way off a fast road: the driver has to be in the lane for it well before the roads part. How much sooner than at atM everything is said:
 // from where that lane opens on the map; where the map does not say, the hatching before the parting is reckoned with.

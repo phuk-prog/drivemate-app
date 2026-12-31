@@ -228,9 +228,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private var speech: List<Any>? = null
 
     /** How many seconds late the car plays the voice, and whether very sharp bends are said and speed cameras are warned of. */
-    fun setSpeech(leadS: Double, sayBends: Boolean, cameras: Boolean = true, /** Only what has to be heard. */ brief: Boolean = false, /** How long the sound before the last call for a turn is, in seconds. */ soundS: Double = 0.0, /** The driver's time to react: above 1 everything comes sooner. */ more: Double = 1.0) {
-        val now = listOf(leadS, sayBends, cameras, brief, soundS, more)
-        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras, brief, soundS, more) }
+    fun setSpeech(leadS: Double, sayBends: Boolean, cameras: Boolean = true, /** Only what has to be heard. */ brief: Boolean = false, /** How long the sound before the last call for a turn is, in seconds. */ soundS: Double = 0.0, /** The driver's time to react: above 1 everything comes sooner. */ more: Double = 1.0, /** How fast the voice speaks. */ lettersPerS: Double = 14.0) {
+        val now = listOf(leadS, sayBends, cameras, brief, soundS, more, lettersPerS)
+        if (now != speech) { speech = now; nativeSetSpeech(handle, leadS, sayBends, cameras, brief, soundS, more, lettersPerS) }
     }
 
     /** Turns made so often that the call at the turn is enough ([State.turnMade]). */
@@ -509,7 +509,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeStartWith(handle: Long, plan: Long, index: Int, avoid: Int)
     private external fun nativeAddStop(handle: Long, stopLat: Double, stopLon: Double, fromLat: Double, fromLon: Double, heading: Double): String?
     private external fun nativeClearStop(handle: Long)
-    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean, brief: Boolean, soundS: Double, more: Double)
+    private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean, brief: Boolean, soundS: Double, more: Double, lettersPerS: Double)
     private external fun nativeSetKnownTurns(handle: Long, keys: DoubleArray)
     private external fun nativeSetAutoReroute(handle: Long, on: Boolean)
     private external fun nativeCues(handle: Long): DoubleArray
