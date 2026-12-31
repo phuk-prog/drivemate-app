@@ -428,6 +428,10 @@ TEST(a_line_is_a_dozen_words) {
   // North and south are two ways; the towns on a sign are one.
   is("In half a mile, use the left lane to take the exit towards the M1, the South", "In half a mile, use the left lane to take the exit towards the M1 South");
   is("In half a mile, use the left lane to take the exit towards the M61, Preston, not the one before it", "In half a mile, use the left lane to take the exit towards the M61, not the one before it");
+  // A way off a fast road keeps its road, and the word about the one before it.
+  is("In 1 mile, take the exit onto the A6, not the one before it", "In 1 mile, take the exit onto the A6, not the one before it");
+  is("Take the exit towards the A303, Basingstoke, not the one before it, then at the roundabout, take the 1st exit onto the A303",
+     "Take the exit towards the A303, not the one before it, then at the roundabout, take the 1st exit");
   CHECK_EQ(dm::wordsIn("  Turn left "), 2);
 }
 

@@ -82,7 +82,8 @@ std::string shortLine(const std::string& line) {
   if (moves.size() > 1 && road == std::string::npos && !fits(kStillClear + 3)) last.erase(std::min(last.find(" towards "), last.size()));
   if (road == std::string::npos || fits(kWordsInALine)) return all();
   // The early call is about what to do and which lane; its road comes with the last one, and is on the card.
-  if (!before.empty()) last.erase(road);
+  // But a way off a fast road is found by its sign, and there can be another just before it: that keeps its road.
+  if (!before.empty() && last.find("take the exit") == std::string::npos) last.erase(road);
   // Two moves and still long: the second one has a call of its own to come.
   if (moves.size() > 1 && !startsWith(moves.front(), "Go past") && !fits(kStillClear)) last.erase(std::min(roadAt(last), last.size()));
   return all();

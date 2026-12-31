@@ -590,7 +590,7 @@ bool Navigator::lastCall(Call& c) {
     double lowerInM = 0.0;
     const int lower = s.speedLimitMph >= 40 ? lowerLimitAhead(guidance_, static_cast<size_t>(pieceAt(s.match.alongM)), s.match.alongM, lowerInM, 200.0 + v * 5.0) : 0;
     // Only with time to say it all before the turn, and in one short line. Without, the turn alone: the limit is on the screen, and is said by itself when it can be.
-    const bool time = 3.0 + static_cast<double>(action.size() + 24) / cfg_.lettersPerS <= (d - c.leadM) / std::max(1.0, v) && wordsIn(action) + 4 <= kWordsInALine;
+    const bool time = (c.leadM > 0.0 ? 4.5 : 3.0) + static_cast<double>(action.size() + 24) / cfg_.lettersPerS <= (d - c.leadM) / std::max(1.0, v) && wordsIn(action) + 4 <= kWordsInALine;
     if (time && !cfg_.brief && lower > 0 && lowerInM >= 10.0 && std::fabs(s.match.alongM + lowerInM - limitWarnedAtM_) >= 1.0) {
       action += ". Speed limit " + std::to_string(lower) + " ahead";
       limitWarnedAtM_ = s.match.alongM + lowerInM;
