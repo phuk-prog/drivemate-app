@@ -3,6 +3,7 @@
 #include <map>
 
 #include "check.hpp"
+#include "dm/call_timing.hpp"
 #include "dm/guidance.hpp"
 #include "dm/roadside.hpp"
 #include "dm/trip_time.hpp"
@@ -988,6 +989,87 @@ TEST(guidance_an_arrow_for_the_next_exit_is_not_for_this_one) {
   t.way(3, {{"highway", "motorway_link"}, {"lanes", "1"}});
   t.way(2, {{"highway", "motorway"}, {"ref", "M25"}, {"lanes", "3"}});
   CHECK(here().use == std::vector<bool>({true, true, false, false}));
+}
+
+// Whatever the paint before it says of other ways off, a slip road is left for by the outermost lane.
+TEST(guidance_an_exit_is_always_from_the_outside) {
+  FakeTags t;
+  t.way(2, {{"highway", "motorway"}, {"ref", "M25"}, {"lanes", "3"}});
+  t.way(3, {{"highway", "motorway_link"}, {"lanes", "1"}});
+  auto r = route({at(180, 2000), kC, at(345, 500)}, {1, 3});
+  r.exits[1] = {{2, 0.0}};
+  r.choices[1] = 2;
+  const auto lanes = [&](const std::string& paint, const std::string& n) {
+    t.way(1, {{"highway", "motorway"}, {"ref", "M25"}, {"lanes", n}, {"turn:lanes", paint}});
+    return find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::ExitLeft)->lanes.use;
+  };
+  CHECK(lanes("left|left|slight_left|through|through", "5") == std::vector<bool>({true, false, false, false, false}));
+  CHECK(lanes("none|slight_left|through|through", "4") == std::vector<bool>({true, false, false, false}));
+  // Painted for something else: no lanes, rather than wrong ones.
+  const auto odd = lanes("through|slight_left|through|through", "4");
+  CHECK(odd.empty() || odd[0]);
+}
+
+// The lane for an exit is there long before the roads part, and that is what the driver has to be told in time for.
+TEST(guidance_where_the_lane_for_an_exit_opens) {
+  FakeTags t;
+  t.way(1, {{"highway", "motorway"}, {"ref", "M25"}, {"lanes", "3"}});
+  t.way(4, {{"highway", "motorway"}, {"ref", "M25"}, {"lanes", "4"}});
+  t.way(3, {{"highway", "motorway_link"}, {"lanes", "1"}});
+  const auto opens = [&](double before) {
+    auto r = route({at(180, 3000), at(180, before), kC, at(345, 500)}, {1, 4, 3});
+    r.exits[2] = {{1, 0.0}};
+    r.choices[2] = 2;
+    const auto g = dm::buildGuidance(r, t, r.points.back());
+    const dm::Step s = *find(g, dm::Maneuver::ExitLeft);
+    return std::pair(s.atM - dm::readyAtM(s), dm::leadM(s, 30.0));
+  };
+  CHECK_NEAR(opens(200).first, 200.0, 1.0);
+  CHECK_NEAR(opens(200).second, 200.0, 1.0);
+  // Too short to be a lane of its own, or so long that it is one of the road's: only the hatching is reckoned with.
+  CHECK_NEAR(opens(30).first, 0.0, 1.0);
+  CHECK_NEAR(opens(900).first, 0.0, 1.0);
+  CHECK_NEAR(opens(900).second, 150.0, 1.0);
+  // Turns in town have no lead.
+  dm::Step left;
+  left.type = dm::Maneuver::Left, left.atM = 500;
+  CHECK_EQ(dm::leadM(left, 13.0), 0.0);
+  CHECK_EQ(dm::readyAtM(left), 500.0);
+}
+
+TEST(guidance_a_town_is_not_cut_at_a_compass_word) {
+  FakeTags t;
+  t.way(1, {{"highway", "motorway"}, {"ref", "M1"}});
+  auto r = route({at(180, 2000), kC, at(345, 500)}, {1, 3});
+  r.exits[1] = {{1, 0.0}};
+  r.choices[1] = 2;
+  const auto said = [&](const std::string& sign) {
+    t.way(3, {{"highway", "motorway_link"}, {"destination", sign}});
+    return find(dm::buildGuidance(r, t, r.points.back()), dm::Maneuver::ExitLeft)->text;
+  };
+  CHECK_EQ(said("A45 Northampton"), std::string("Take the exit towards the A45, Northampton"));
+  CHECK_EQ(said("A335 Eastleigh"), std::string("Take the exit towards the A335, Eastleigh"));
+  CHECK_EQ(said("M60 South"), std::string("Take the exit towards the M60 South"));
+}
+
+// Behind a roundabout the two sides of a road come together at the tip of an island. The way back is no choice, and nothing is said.
+TEST(guidance_nothing_is_said_at_the_tip_of_an_island) {
+  FakeTags t;
+  t.way(1, {{"highway", "residential"}, {"name", "Mill Road"}, {"oneway", "yes"}});
+  t.way(2, {{"highway", "residential"}, {"name", "Mill Road"}});
+  t.way(3, {{"highway", "residential"}, {"name", "Mill Road"}, {"oneway", "yes"}});
+  t.way(4, {{"highway", "residential"}, {"name", "Side Street"}, {"oneway", "yes"}});
+  auto r = route({at(180, 60), kC, at(310, 300)}, {1, 2});
+  r.choices[1] = 2;
+  const auto steps = [&](int64_t way, double bearing) {
+    r.exits[1] = {{way, bearing}};
+    return dm::buildGuidance(r, t, r.points.back()).steps.size();
+  };
+  CHECK_EQ(steps(3, 165.0), static_cast<size_t>(2));  // off, and there
+  CHECK_EQ(steps(3, 40.0), static_cast<size_t>(3));   // the other side goes on ahead: that is a choice
+  CHECK_EQ(steps(4, 165.0), static_cast<size_t>(3));  // another road is one too
+  r.barred[1] = {{4, 20.0}};
+  CHECK_EQ(steps(3, 165.0), static_cast<size_t>(3));  // and one that may not be driven into looks like one
 }
 
 // A lane count put right by hand: from where it holds, and only while the map still has the old one.

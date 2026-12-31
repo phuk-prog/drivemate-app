@@ -53,9 +53,29 @@ class NoticeTest {
         roadName = "", roadRef = "", roadRefStyle = Navigation.RefStyle.None, say = emptyList(), snappedLat = 53.4, snappedLon = -2.2, alongM = 2_500.0, onRoute = true, laneRangeM = 1000.0)
     private fun words(s: Navigation.State?) = DriveNotice.words(DriveController.Ui(state = s, steps = listOf(step)), "Mum")
 
+    /** Nothing over the turn card while driving, when the driver wants that; and the phone as it was afterwards, whatever happens. */
+    @Test fun do_not_disturb_lasts_as_long_as_the_drive() {
+        val all = NotificationManager.INTERRUPTION_FILTER_ALL; val some = NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        val quiet = com.drivemate.app.QuietDrive(c)
+        nm.setInterruptionFilter(all)
+        shadowOf(nm).setNotificationPolicyAccessGranted(false)
+        quiet.begin(true); assertEquals("not allowed", all, nm.currentInterruptionFilter)
+        shadowOf(nm).setNotificationPolicyAccessGranted(true)
+        quiet.begin(false); assertEquals("not wanted", all, nm.currentInterruptionFilter)
+        quiet.begin(true); assertEquals(some, nm.currentInterruptionFilter)
+        com.drivemate.app.QuietDrive(c).end(); assertEquals("the app was stopped in the middle of the drive", all, nm.currentInterruptionFilter)
+        nm.setInterruptionFilter(some)
+        quiet.begin(true); quiet.end(); assertEquals("on already: the driver's own", some, nm.currentInterruptionFilter)
+        nm.setInterruptionFilter(all); quiet.begin(true)
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE); quiet.end()
+        assertEquals("changed by hand on the way", NotificationManager.INTERRUPTION_FILTER_NONE, nm.currentInterruptionFilter)
+        nm.setInterruptionFilter(all)
+    }
+
     @Test fun the_drive_says_what_is_next() {
         words(state).let { assertEquals("0.1 mi · Turn left onto Mill Lane", it.title); assertEquals("0.1 mi", it.short); assertEquals(25, it.done); assertTrue(it.text, it.text.matches(Regex("Arrive \\d\\d:\\d\\d · Mum"))) }
         assertEquals("100 yds · Turn left onto Mill Lane", words(state.copy(toStepM = 95.0)).title)
+        assertEquals("an exit: to where its lane opens", "100 yds · Turn left onto Mill Lane", words(state.copy(toStepM = 295.0, readyBeforeM = 200.0)).title)
         assertEquals("Finding your position", words(null).text)
         assertEquals("Finding a new route", words(state.copy(offRoute = true)).title)
         assertEquals("Turn round where it is safe", words(state.copy(turnRound = true)).title)

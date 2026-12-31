@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         app.scope.launch(Dispatchers.IO) { PayLater.due(app); TripAlarm.schedule(app) }
         // Back from Android's settings, where the driver may have allowed the music.
         if (settings.values.value.musicStrip && routing.drive.value != null) app.music.start()
+        if (routing.drive.value != null) app.quietDrive.begin(settings.values.value.quietDrive)
     }
 
     /** The arrival time as a line of words, to whom the driver picks. No place is in it. */

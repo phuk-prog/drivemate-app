@@ -71,7 +71,7 @@ bool fork(const Step& s) {
 // The provider's lanes for a step, with the ones to use by its arrows. It follows a road of its own near ours: where that road stays on and
 // ours leaves, or parts from it a little sooner or later, the lanes it says to follow are the wrong ones, and its arrows are still what is
 // painted. Empty when they cannot be for this step.
-LaneHint fitted(const LaneHint& h, const Step& s) {
+LaneHint byArrows(const LaneHint& h, const Step& s) {
   const bool exit = s.type == Maneuver::ExitLeft || s.type == Maneuver::ExitRight, turn = s.type == Maneuver::Left || s.type == Maneuver::Right || s.type == Maneuver::SharpLeft || s.type == Maneuver::SharpRight;
   if (!exit && !turn && !(fork(s) && s.branches.size() < 3)) return h;
   const int dir = laneDir(s);
@@ -87,6 +87,27 @@ LaneHint fitted(const LaneHint& h, const Step& s) {
   if (unlit) return lanesFor(join(h.arrows), dir);
   // No arrow says anything of it. A way out is always on its own side of the road.
   return exit && !(dir < 0 ? h.use.front() : h.use.back()) ? LaneHint{} : h;
+}
+
+// How many lanes are lit from the outside of the road inwards, on the side of a way off. (Nobody else drives in a bus lane.)
+int litFromOutside(const LaneHint& h, bool left) {
+  const int n = static_cast<int>(h.use.size());
+  int lit = 0;
+  for (int k = 0; k < n; ++k) {
+    const size_t at = static_cast<size_t>(left ? k : n - 1 - k);
+    if (at < h.arrows.size() && h.arrows[at] == "bus" && lit == 0) continue;
+    if (!h.use[at]) break;
+    ++lit;
+  }
+  return lit;
+}
+
+// Whoever says it: a way off is left for from the outermost lane. Lanes that leave it dark are not about this one, and ours stay.
+LaneHint fitted(const LaneHint& h, const Step& s) {
+  LaneHint x = byArrows(h, s);
+  const bool left = s.type == Maneuver::ExitLeft;
+  if ((left || s.type == Maneuver::ExitRight) && !x.use.empty() && litFromOutside(x, left) == 0) return {};
+  return x;
 }
 
 // Another's lanes in the place of ours, from where its stretch begins; before that the road has the lanes that it had.
@@ -273,7 +294,17 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
       d.rank = mapped.empty() ? 3 : 1;
       out.push_back(std::move(d));
     }
+    // Both know the lanes of a way off, and one of them has more of them leading there: the ones that both have are the ones to be in.
+    const bool left = s.type == Maneuver::ExitLeft;
+    int sure = 0;
+    if ((left || s.type == Maneuver::ExitRight) && !mapped.empty()) sure = std::min(litFromOutside(s.lanes, left), litFromOutside(h, left));
     s.lanes = h;
+    if (sure > 0 && sure < litFromOutside(h, left)) {
+      const size_t n = s.lanes.use.size();
+      s.lanes.best.assign(n, false);
+      for (size_t k = 0, more = static_cast<size_t>(sure); k < n && more > 0; ++k)
+        if (const size_t at = left ? k : n - 1 - k; s.lanes.use[at]) s.lanes.best[at] = true, --more;
+    }
     if (s.lanes.follow.size() != h.arrows.size()) followArrows(s.lanes, s.turnDeg);
     restage(s.stages, s.lanes, best->fromM);
   }

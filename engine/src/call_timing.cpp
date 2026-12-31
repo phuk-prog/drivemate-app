@@ -37,6 +37,11 @@ double finalCallM(const Step& s, const std::string& words, double v, bool fast, 
   return std::clamp(std::max(v * 7.0 * more, last + v * sayingS(words)), 40.0, 480.0 * std::max(1.0, more)) + v * (lateS + kFixS);
 }
 
+double leadM(const Step& s, double v) {
+  if (s.laneAtM < 0.0) return 0.0;
+  return s.laneAtM < s.atM ? s.atM - s.laneAtM : std::min(v * 5.0, 150.0);
+}
+
 double paceMps(const RoadPiece& road, int mph, double v) {
   const bool lane = mph >= 60 && road.kind == RoadKind::Minor && !road.dual && !road.motorway;
   return std::max(v, (lane ? 0.5 : 0.7) * mph * kMpsPerMph);

@@ -37,7 +37,7 @@ object DriveNotice {
             s.offRoute -> Words("Finding a new route", there, done = done)
             s.turnRound -> Words("Turn round where it is safe", there, done = done)
             step == null -> Words("Driving to $destination", there, done = done)
-            else -> turnDistanceText(s.toStepM).let { Words("$it · ${step.text}", there, it, done) }
+            else -> turnDistanceText(s.toReadyM).let { Words("$it · ${step.text}", there, it, done) }
         }
     }
 

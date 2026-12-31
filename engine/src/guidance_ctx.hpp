@@ -140,7 +140,10 @@ inline std::string signSaid(const std::string& towards) {
       size_t end = part.find(' ');
       if (end != std::string::npos)
         for (const char* point : {" North", " South", " East", " West"})
-          if (part.compare(end, std::string(point).size(), point) == 0) end += std::string(point).size();
+          if (const size_t to = end + std::string(point).size(); part.compare(end, to - end, point) == 0 && (to == part.size() || part[to] == ' ')) {  // (not "A45 Northampton")
+            end = to;
+            break;
+          }
       roads.push_back("the " + part.substr(0, end));
       if (end != std::string::npos && end < part.size()) places.push_back(trim(part.substr(end)));
     } else if (!part.empty()) {
@@ -606,6 +609,8 @@ inline std::string exitDetails(const Ctx& c, Step& s, size_t i, const Tags& in, 
 LaneHint lanesBySigns(const Ctx& c, const Step& s);
 LaneHint lanesByLinks(const Ctx& c, const Step& s);
 LaneHint usualLane(const Ctx& c, const Step& s);
+// Everything about lanes, once the steps are known: guidance_lanes.cpp, and nowhere else.
+void chooseLanes(const Ctx& c, Guidance& g);
 // What the road sign at the junction says, where the road itself has no destination on the map.
 void signTowards(const Ctx& c, Step& s);
 

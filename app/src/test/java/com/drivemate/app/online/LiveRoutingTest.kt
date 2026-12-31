@@ -117,6 +117,18 @@ class LiveRoutingTest {
         return d to e
     }
 
+    /** What was still at work for a preview that is gone must not wipe what is known now: the list of live roads is one for the whole app. */
+    @Test fun a_closed_controller_leaves_the_live_roads_alone() = roads { c, w ->
+        val app = installed()
+        val gone = RoutingController(app, CoroutineScope(Dispatchers.Unconfined), Online({ "" }, { "" }))
+        gone.goRound(emptyList())
+        gone.close()
+        val usual = plan(c, w).use { it.options.first() }
+        TrafficLayer.setLive(c, listOf(OnlineIncident(middle(usual.points), 8, 0.0)))
+        gone.goRound(emptyList())
+        plan(c, w).use { assertTrue(TrafficLayer.newRoadM(usual.points, it.options.first().points) > 50) }
+    }
+
     @Test fun a_queue_is_on_the_line_of_the_drive_only_with_live_traffic() {
         val app = installed()
         val r = RoutingController(app, CoroutineScope(Dispatchers.Unconfined), Online({ "" }, { "" }))

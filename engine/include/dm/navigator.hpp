@@ -41,6 +41,7 @@ struct NavState {
   RouteMatch match;
   int stepIndex = -1;          // the next step (into Guidance::steps), -1 when none
   double toStepM = 0.0;        // distance to it along the route
+  double toReadyM = 0.0;       // to where the driver has to be ready for it, as on the signs: where the lane for a way off opens (readyAtM)
   int thenIndex = -1;          // the step after it: only when the next step is near and this one follows soon after
   double thenGapM = 0.0;       // from the next step to the one after it
   double laneRangeM = 0.0;     // lanes are shown from this far away
@@ -254,6 +255,8 @@ class Navigator {
     const double d;        // metres to it
     const double v;        // speed, at least 5 m/s
     const double unsureM;  // how far out its place along the route may be
+    const double shownM;   // it is counted to so far before it: the lane for a way off opens there (readyAtM)
+    const double leadM;    // and is said so much sooner for it
     bool known = false;    // a turn made time and again
     bool fast = false;
     bool gapOk = false;    // quiet for long enough

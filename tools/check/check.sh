@@ -55,10 +55,11 @@ if [ "${1:-}" != quick ]; then
   check "What is said, on 167 drives" lines lines && check "The same, and 9 planted faults caught" voice python3 "$HERE/voice_check.py" "$OUT/voice.jsonl" --plant
   check "Roundabouts with bad GPS, stops and misses" ring "$B/dm_ring_eval" "${M[@]}" "$SIDE" "$REF/roundabouts.txt" 8 0
   check "Motorway exits missed and taken" missed "$B/dm_exit_miss_eval" "${M[@]}" "$SIDE" "$REF/journeys.tsv" 200
+  check "1,000 exits: the lane in time, never a wrong one" exits "$B/dm_exits_eval" "${M[@]}" "$SIDE" 1000
   check "Lanes from online, right and wrong" online "$B/dm_exit_lanes_eval" "${M[@]}"
   check "Every fault of a real drive still mended" learned python3 "$HERE/learned.py" "$B/dm_record_dump" "$CORE" "$SIDE" "$OUT"
   [ -z "${FRESH:-}" ] || check "New drives, number $FRESH" fresh fresh
-  check "Nothing worse than the last figures" figures judge baseline.json synthetic.txt trouble.txt dark.txt traces.txt voice.txt ring.txt missed.txt online.txt
+  check "Nothing worse than the last figures" figures judge baseline.json synthetic.txt trouble.txt dark.txt traces.txt voice.txt ring.txt missed.txt exits.txt online.txt
   if [ -n "${ROADS:-}" ] && check "The roads of OpenStreetMap" roads roads; then
     check "Every card against them, 11 planted faults" cards python3 "$HERE/turns_check.py" "$OUT/roads.osm.pbf" "$OUT/cards.jsonl" "$OUT/routes.tsv" --plant
     check "Every move lawful, 3 planted faults" legal python3 "$HERE/legal.py" "$OUT/roads.osm.pbf" "$OUT/all-cards.jsonl" "$OUT/all-routes.tsv" --plant

@@ -80,7 +80,7 @@ internal fun GuidancePanel(
         // A2: the lanes for this turn; before that, those for a junction to go straight through on the way to it. Only where the map knows them.
         val pass = if (ui.unsure || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
         val painted = pass?.lanesAt(s.laneStage) ?: if (s.showLanes(ui.unsure)) step.lanesAt(s.laneStage) else null
-        val to = if (pass != null) s.toPassM else s.toStepM
+        val to = if (pass != null) s.toPassM else s.toReadyM
         if (pass != null) {
             PassRow(pass, s, step)
             if (pass.ring > 0) RingLanes(ui, s, step)
@@ -91,8 +91,8 @@ internal fun GuidancePanel(
             val tall = androidx.compose.ui.platform.LocalConfiguration.current.run { screenHeightDp >= 720 && screenWidthDp < screenHeightDp }
             // From about 18 seconds away; once up it stays, also when the car slows down.
             val seen = remember(s.stepIndex) { booleanArrayOf(false) }
-            if (s.toStepM <= (ui.speedMph * 0.447 * 18).coerceIn(150.0, 500.0)) seen[0] = true
-            val picture = if (tall && !ui.gpsLost && !ui.unsure && s.onRoute && seen[0] && s.toStepM in 0.0..500.0) junctionLook(step) else null
+            if (s.toReadyM <= (ui.speedMph * 0.447 * 18).coerceIn(150.0, 500.0)) seen[0] = true
+            val picture = if (tall && !ui.gpsLost && !ui.unsure && s.onRoute && seen[0] && s.toStepM >= 0.0 && s.toReadyM <= 500.0) junctionLook(step) else null
             RingLanes(ui, s, step)
             if (gantry || picture != null) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (gantry) Gantry(s, step)
@@ -365,7 +365,7 @@ internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigati
                 look.ink, stage.icon, step.text, step.ringArmsDeg, step.ringExitDeg, before = if (cruise || ui.unsure) 0 else maxOf(0, s.turnNumber - 1))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            OneLine(if (ui.speedMph < 2 && s.alongM < 15 && s.toStepM <= NOW_M && !arrive) "When you set off" else countdownText(s.stepIndex, s.toStepM, arrive), look.ink, stage.figures.value.toInt(), stage.line.value.toInt(), FontWeight.Bold)
+            OneLine(if (ui.speedMph < 2 && s.alongM < 15 && s.toStepM <= NOW_M && !arrive) "When you set off" else countdownText(s.stepIndex, s.toReadyM, arrive), look.ink, stage.figures.value.toInt(), stage.line.value.toInt(), FontWeight.Bold)
             if (action.isNotBlank()) Text(action, color = look.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!cruise && (ui.gpsLost || !hasGantry(s, step))) {
                 val label = when {

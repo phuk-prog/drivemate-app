@@ -55,6 +55,9 @@ PLANTED = [
     ("app: old fuel prices", K + "online/FuelPrices.kt", "OLD_MS = 48 *", "OLD_MS = 4800 *", "FactsAndFilesTest"),
 
     ("app: Back leads nowhere", K + "MainScreens.kt", "screen = Screen.Preview else goHome() }", "screen = Screen.Preview }", "EveryScreenTest"),
+    ("app: the card counts past the exit's lane", K + "ui/TurnCard.kt", "countdownText(s.stepIndex, s.toReadyM, arrive)", "countdownText(s.stepIndex, s.toStepM, arrive)", "ExitsAndSignsTest"),
+    ("app: Do Not Disturb stays on", K + "QuietDrive.kt", "INTERRUPTION_FILTER_PRIORITY) phone.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)", "INTERRUPTION_FILTER_NONE) phone.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)", "NoticeTest"),
+    ("app: a closed preview wipes the live roads", K + "routing/RoutingController.kt", "        closed = true\n", "", "LiveRoutingTest"),
     ("app: Home's time is never worked out", K + "MainWatch.kt", "times + (p to t)", "times", "EveryScreenTest"),
 
     ("engine: second left is counted wrong", E + "turn_count.cpp", "ahead == 1 ? \"second \" : \"third \"", "ahead == 2 ? \"second \" : \"third \"", "engine"),
@@ -66,7 +69,10 @@ PLANTED = [
     ("engine: a missed exit is noticed late", E + "navigator_follow.cpp", "const bool fork = now.fork = parted_ >= 2;", "const bool fork = now.fork = parted_ >= 60;", "exit_miss_eval exit_miss."),
     ("engine: no word of a camera", E + "navigator_say.cpp", "if (!cfg_.warnCameras) return;", "return;", "drive_eval synthetic."),
     ("engine: no word of a lower limit", E + "navigator_say.cpp", "s.speedLimitMph < 40 ||", "s.speedLimitMph < 400 ||", "drive_eval synthetic."),
-    ("engine: online lanes light the wrong side", E + "provider.cpp", "  if (lit) return h;", "  return h;", "exit_lanes_eval exit_lanes."),
+    ("engine: the call for an exit without its lane", E + "navigator_say.cpp", "callV, fast, lateS, cfg_.more) + c.leadM;", "callV, fast, lateS, cfg_.more);", "exits_eval exits."),
+    ("engine: an exit from any lane", E + "guidance_lanes.cpp", "  if (first == n || s.lanes.use[lane(first)]) return;", "  return;", "engine"),
+    ("engine: a town cut at a compass word", E + "guidance_ctx.hpp", "(to == part.size() || part[to] == ' ')", "(to == part.size() || part[to] != '\\0')", "engine"),
+    ("engine: online lanes light the wrong side", E + "provider.cpp", "  LaneHint x = byArrows(h, s);", "  LaneHint x = byArrows(h, s);\n  if (!x.use.empty()) return h;", "exit_lanes_eval exit_lanes."),
 ]
 
 
@@ -114,7 +120,8 @@ def tests():
 def figures(tool, start):
     """The figures of one drive tool that are worse than they should be."""
     cmd = {"ring_eval": [*M, side(), REF + "roundabouts.txt", "8", "0"], "exit_miss_eval": [*M, side(), REF + "journeys.tsv", "200"],
-           "drive_eval": [*M, "synthetic", REF + "journeys.tsv", "--roadside", side()], "exit_lanes_eval": M}[tool]
+           "drive_eval": [*M, "synthetic", REF + "journeys.tsv", "--roadside", side()], "exit_lanes_eval": M,
+           "exits_eval": [*M, side(), "1000"]}[tool]
     r = sh([f"{B}/dm_{tool}", *cmd], W, 900)
     if r is None:
         return ["did not end"]
@@ -180,7 +187,7 @@ def planted(only):
     return missed
 
 
-FILES = ["guidance_junctions.cpp", "guidance_roundabouts.cpp", "guidance_road.cpp", "guidance_finish.cpp", "guidance_sections.cpp", "navigator.cpp", "navigator_follow.cpp", "navigator_say.cpp", "call_timing.cpp", "turn_count.cpp", "lane_signs.cpp", "lanes.cpp", "ring_plan.cpp", "wrong_way.cpp", "provider.cpp"]
+FILES = ["guidance_junctions.cpp", "guidance_roundabouts.cpp", "guidance_road.cpp", "guidance_finish.cpp", "guidance_lanes.cpp", "guidance_sections.cpp", "navigator.cpp", "navigator_follow.cpp", "navigator_say.cpp", "call_timing.cpp", "turn_count.cpp", "lane_signs.cpp", "lanes.cpp", "ring_plan.cpp", "wrong_way.cpp", "provider.cpp"]
 SWAPS = [(" < ", " >= "), (" > ", " <= "), (" <= ", " > "), (" >= ", " < "), (" && ", " || "), (" || ", " && "), (" == ", " != "), (" + ", " - "), (" - ", " + ")]
 
 

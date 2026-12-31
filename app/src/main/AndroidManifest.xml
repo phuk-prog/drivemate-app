@@ -26,6 +26,8 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- Which car has just connected, for the notification that asks to open DriveMate: only after the driver turns it on for that car. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Do Not Disturb for as long as a drive lasts, so that nothing covers the turn card: only after the driver turns it on. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- Tells one person of a trip by text message: only after the driver asks for it on that trip and picks who. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

@@ -173,7 +173,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
                         // Some lanes leave the road before the next turn: which stay on it, with the turn after.
                         info.setCurrentStep(carStep(passStep(pass, s), true), distance(s.toPassM)).setNextStep(carStep(step))
                     } else {
-                        info.setCurrentStep(carStep(here(step, s), s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null, s.turnNumber), distance(s.toStepM))
+                        info.setCurrentStep(carStep(here(step, s), s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null, s.turnNumber), distance(s.toReadyM))
                         ui.steps.getOrNull(s.thenIndex)?.let { info.setNextStep(carStep(it)) }
                     }
                     b.setNavigationInfo(info.build())
@@ -215,7 +215,7 @@ class NavScreen(car: CarContext, private val map: CarMap) : Screen(car) {
         val s = ui.state ?: return null
         val step = ui.steps.getOrNull(s.stepIndex) ?: return null
         val t = Trip.Builder()
-            .addStep(carStep(here(step, s), s.passIndex < 0 && s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null, s.turnNumber), estimate(s.toStepM, 0.0))
+            .addStep(carStep(here(step, s), s.passIndex < 0 && s.showLanes(ui.unsure) && step.lanesAt(s.laneStage) != null, s.turnNumber), estimate(s.toReadyM, 0.0))
             .addDestination(
                 Destination.Builder().setName(ui.let { app.routing.drive.value?.destinationName ?: "" }).build(),
                 estimate(s.remainingM, s.remainingS + (ui.trafficDelayS ?: 0.0)),

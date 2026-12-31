@@ -82,6 +82,9 @@ struct Step {
   int roundaboutExit = 0;   // 1-based; 0 when not a roundabout or not trusted
   std::vector<double> roundaboutExitsAtM;  // where each exit is passed, for the exit counter
   double leaveAtM = 0.0;    // where a roundabout or slip road is left
+  // A way off a fast road: where its lane opens, which is what the signs and the countdown markers beside the road count to. The roads
+  // themselves part later, at atM. The same as atM where the map does not know, or where a lane that was there all along leaves.
+  double laneAtM = -1.0;    // -1: not a way off a fast road
   std::string road;         // the road taken: name, or number if it has none
   std::string ref;          // its number, e.g. "A38"
   RefStyle refStyle = RefStyle::None;
@@ -281,6 +284,9 @@ LaneHint lanesFor(const std::string& turnLanes, int dir);
 
 // Which arrow of each lane to use is followed, when only the lanes are known: the one nearest the turn.
 void followArrows(LaneHint& lanes, double turnDeg);
+
+// Where the driver has to be ready for a step: where the lane for it opens, else the step itself.
+inline double readyAtM(const Step& s) { return s.laneAtM >= 0.0 ? s.laneAtM : s.atM; }
 
 // An instruction with its lanes: "Use the left lane to turn left onto Mill Road".
 std::string withLanes(const std::string& instruction, const std::string& advice);

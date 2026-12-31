@@ -73,7 +73,7 @@ fun HudScreen(ui: DriveController.Ui, mirrored: Boolean, onMirror: (Boolean) -> 
             val turn: @Composable () -> Unit = {
                 if (s != null && step != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     ManeuverIcon(step.type, step.turnDeg, Brand.CyanGlow, 150.dp, step.text, step.ringArmsDeg, step.ringExitDeg, before = maxOf(0, s.turnNumber - 1))
-                    Text(turnDistanceText(s.toStepM), color = Brand.CyanGlow, fontSize = 58.sp, lineHeight = 62.sp, fontWeight = FontWeight.Bold)
+                    Text(turnDistanceText(s.toReadyM), color = Brand.CyanGlow, fontSize = 58.sp, lineHeight = 62.sp, fontWeight = FontWeight.Bold)
                 } else Text(when { s?.arrived == true -> "Arrived"; s?.offRoute == true -> "New route…"; s?.turnRound == true -> "Turn round"; else -> "" }, color = Brand.CyanGlow, fontSize = 44.sp, fontWeight = FontWeight.Bold)
             }
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) { speed(); turn() }

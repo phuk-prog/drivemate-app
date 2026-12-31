@@ -517,6 +517,7 @@ void Navigator::nextStep(Now& now) {
     if (newStep) atStep_ = false;
     s.toStepM = atStep_ && st.atM - along < 15.0 ? 0.0 : std::max(0.0, st.atM - along);
     atStep_ = s.toStepM <= 0.0;
+    s.toReadyM = atStep_ ? 0.0 : std::max(0.0, readyAtM(st) - along);
     if (st.type == Maneuver::Roundabout)
       for (double x : st.roundaboutExitsAtM) s.roundaboutExitsPassed += along > x ? 1 : 0;
     // "Then" only when it helps: the next step is close and the one after follows
@@ -541,6 +542,7 @@ void Navigator::whichLanes(Now& now) {
   const double along = now.m.alongM;
   const auto& steps = guidance_.steps;
   s.laneRangeM = laneRangeM(s.road, s.road.speedLimitMph, est.speedMps, cfg_.more);
+  if (s.stepIndex >= 0 && s.toReadyM > 0.0) s.laneRangeM += s.toStepM - s.toReadyM;  // for a way off: from where its lane opens
   if (s.stepIndex >= 0) {
     const Before b = roadsBefore(steps[s.stepIndex], along);
     if (beforeStep_ != s.stepIndex) beforeStep_ = s.stepIndex, beforeLeast_ = b.count;

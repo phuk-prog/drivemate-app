@@ -50,6 +50,18 @@ void Junction::otherWays() {
   }
 }
 
+// The tip of an island: behind a roundabout, or where a dual carriageway ends. The only other way there is the road's own other side,
+// back to where the car has just come from. Nobody sees a choice in that.
+bool Junction::onlyBack() const {
+  const auto same = [&](const Tags& t) { return nameOf(t) == nameOf(out) && refOf(t) == refOf(out); };
+  // A road that may not be driven into is a road all the same to look at.
+  if (const auto no = route.barred.find(static_cast<int>(i)); no != route.barred.end())
+    for (const RouteExit& e : no->second)
+      if (!same(c.wayTags(e.way)) && !ignorable(c.wayTags(e.way))) return false;
+  return same(in) && isOneway(in) && !isLink(out) && std::fabs(turn) < 70.0 && !others.empty() &&
+         std::all_of(others.begin(), others.end(), [&](const auto& o) { return isOneway(*o.second) && same(*o.second) && std::fabs(o.first) >= 100.0; });
+}
+
 // Leaving a fast road by a slip road (the fast road carries on beside it)
 bool Junction::leavingFastRoad() {
   double mainRel = 0.0;
@@ -424,7 +436,7 @@ Junction::Junction(Ctx& ctx, Guidance& guidance, const TagSource& tags, const Ju
 size_t Junction::look() {
   if (roundabout() || offTheRoundabout() || isRoundabout(in) || miniRoundabout() || joiningMotorway() || noOtherWay()) return i;
   otherWays();
-  if (leavingFastRoad() || straightOver()) return i;
+  if (onlyBack() || leavingFastRoad() || straightOver()) return i;
   weigh();
   if (longCurve() || followingTheRoad() || fork()) return i;
   ordinary();
