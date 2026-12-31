@@ -72,7 +72,7 @@ PLANTED = [
     ("engine: the call for an exit without its lane", E + "navigator_say.cpp", "callV, fast, lateS, cfg_.more) + c.leadM;", "callV, fast, lateS, cfg_.more);", "exits_eval exits."),
     ("engine: an exit from any lane", E + "guidance_lanes.cpp", "  if (first == n || s.lanes.use[lane(first)]) return;", "  return;", "engine"),
     ("engine: a town cut at a compass word", E + "guidance_ctx.hpp", "(to == part.size() || part[to] == ' ')", "(to == part.size() || part[to] != '\\0')", "engine"),
-    ("engine: online lanes light the wrong side", E + "provider.cpp", "  LaneHint x = byArrows(h, s);", "  return h;\n  LaneHint x;", "exit_lanes_eval exit_lanes."),
+    ("engine: online lanes light the wrong side", E + "provider.cpp", "  LaneHint x = byArrows(h, s);", "  LaneHint x = byArrows(h, s);\n  if (!x.use.empty()) return h;", "exit_lanes_eval exit_lanes."),
 ]
 
 
