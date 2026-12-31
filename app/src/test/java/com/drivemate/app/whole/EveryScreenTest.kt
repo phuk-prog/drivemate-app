@@ -5,6 +5,7 @@ import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -60,7 +61,13 @@ class EveryScreenTest {
      * show the same; what is worked out on other threads has its time in between, while that clock waits.
      */
     private fun see(what: String) {
-        repeat(6) { r.others(120); r.fix(here.first, here.second, 0.0, 0.0) }
+        repeat(6) {
+            r.others(120)
+            // Compose tells its screens of a change from one place for the whole process, which after other tests listens to a clock that is gone.
+            Snapshot.sendApplyNotifications()
+            r.fix(here.first, here.second, 0.0, 0.0)
+        }
+        Snapshot.sendApplyNotifications()
         r.others(60)
         out.append("== $what\n").append(asItIs())
     }
