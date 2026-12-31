@@ -10,6 +10,7 @@
 
 #include "dm/call_timing.hpp"
 #include "dm/navigator.hpp"
+#include "dm/spoken_line.hpp"
 #include "dm/trip_time.hpp"
 #include "dm/turn_count.hpp"
 #include "dm/uk_distance.hpp"

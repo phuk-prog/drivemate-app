@@ -4,6 +4,7 @@
 
 #include "check.hpp"
 #include "dm/call_timing.hpp"
+#include "dm/spoken_line.hpp"
 #include "dm/navigator.hpp"
 #include "dm/turn_count.hpp"
 #include "tiny_core.hpp"
@@ -192,10 +193,10 @@ TEST(a_drive_word_for_word) {
   std::string err;
   CHECK(nav.start(kStart, kEnd, 90, &err));
   const Drive d = drive(nav);
-  SAME(d, {"Head east on High Street", "Speed limit 30 miles per hour ahead", "In 550 yards, turn left onto Mill Lane", "Turn left onto Mill Lane", "Turn left", "In 550 yards, turn right onto Back Lane", "Turn right onto Back Lane", "Turn right", "In 550 yards, your destination is ahead", "You have arrived"});
+  SAME(d, {"Head east on High Street", "Speed limit 30 ahead", "In 550 yards, turn left onto Mill Lane", "Turn left onto Mill Lane", "Turn left", "In 550 yards, turn right onto Back Lane", "Turn right onto Back Lane", "Turn right", "In 550 yards, your destination is ahead", "You have arrived"});
   CHECK_EQ(d.reroutes, 0);
   // Each in time, and with what it is about.
-  const Said* limit = find(d, "Speed limit 30 miles per hour ahead");
+  const Said* limit = find(d, "Speed limit 30 ahead");
   if (limit) CHECK(limit->cue.kind == dm::Navigator::Alert::LowerLimit && limit->cue.step == -2);
   const Said* call = find(d, "Turn left onto Mill Lane");
   if (call) CHECK(call->cue.last && call->cue.step == 1 && call->toM > 70 && call->toM < 160 && call->cue.untilM > 0);
@@ -409,4 +410,40 @@ TEST(no_plan_without_all_the_paint) {
   dm::Guidance far = ring({false, true, false}, {at(130, 1, {false, true, true}), at(190, 2, {true, false})});  // beyond our way out: another roundabout's
   dm::planRings(far);
   CHECK(!far.steps[0].ring.known);
+}
+
+// What goes when a line is too long, in this order: the second name of a road, the road only passed through, and the road in the early call.
+TEST(a_line_is_a_dozen_words) {
+  const auto is = [](const char* line, const char* said) { CHECK_EQ(dm::shortLine(line), std::string(said)); };
+  is("Turn right onto Hibel Road, the A537", "Turn right onto Hibel Road, the A537");
+  is("At the roundabout, take the 2nd exit onto London Road, the A1114", "At the roundabout, take the 2nd exit onto London Road, the A1114");
+  is("At the roundabout, take the 2nd exit onto Ring Road East, the A1114", "At the roundabout, take the 2nd exit onto the A1114");
+  is("In 350 yards, at the lights, turn left onto West Town Lane, the A4174", "In 350 yards, at the lights, turn left onto West Town Lane");
+  is("In half a mile, at the lights, turn left onto West Town Lane, the A4174", "In half a mile, at the lights, turn left");
+  is("In half a mile, at the roundabout, take the 3rd exit onto Bath Road, the A3102. Use the right lane", "In half a mile, at the roundabout, take the 3rd exit. Use the right lane");
+  is("Turn right onto Barrhead Road, the B762, then turn left onto Nether Auldhouse Road", "Turn right onto Barrhead Road, then turn left onto Nether Auldhouse Road");
+  is("Turn right onto Barrhead Road, the B762, then turn left to stay on Nether Auldhouse Road", "Turn right, then turn left to stay on Nether Auldhouse Road");
+  is("At the roundabout, take the 2nd exit onto London Road, the A1114, then at the next roundabout, take the 1st exit onto Westway", "At the roundabout, take the 2nd exit, then at the next roundabout, take the 1st exit");
+  is("Go past the next left, then turn left onto Upper Mill Lane, then turn right onto Back Lane", "Go past the next left, then turn left, then turn right onto Back Lane");
+  // North and south are two ways; the towns on a sign are one.
+  is("In half a mile, use the left lane to take the exit towards the M1, the South", "In half a mile, use the left lane to take the exit towards the M1 South");
+  is("In half a mile, use the left lane to take the exit towards the M61, Preston, not the one before it", "In half a mile, use the left lane to take the exit towards the M61, not the one before it");
+  CHECK_EQ(dm::wordsIn("  Turn left "), 2);
+}
+
+// A voice that speaks faster can begin later, and a slow one has to begin sooner.
+TEST(the_pace_of_the_voice_moves_the_call) {
+  const auto core = streets();
+  const Streets t = names();
+  const auto callAt = [&](double rate) {
+    dm::Navigator nav(*core, t);
+    nav.setVoiceSpeed(rate);
+    std::string err;
+    CHECK(nav.start(kStart, kEnd, 90, &err));
+    const Drive d = drive(nav);
+    const Said* s = find(d, "Turn left onto Mill Lane");
+    return s ? s->toM : -1.0;
+  };
+  CHECK(callAt(8) > callAt(14) + 11);
+  CHECK(callAt(20) <= callAt(14) && callAt(20) > 60);
 }

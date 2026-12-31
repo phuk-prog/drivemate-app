@@ -15,6 +15,7 @@
 //    step after it if that comes straight after ("..., then turn right").
 // Never after the junction, and never two prompts on top of each other.
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -113,6 +114,7 @@ struct NavigatorConfig {
   double speechLeadS = 0.0;     // the car plays the voice this much late: everything is said this much sooner
   double soundS = 0.0;          // the sound before the last call for a turn: the words start this much later
   double more = 1.0;            // the driver's time to react: above 1 everything comes sooner, below it later (call_timing.hpp)
+  double lettersPerS = 14.0;    // how fast the phone's voice speaks: measured by the app, kLettersPerS until then
   bool sayBends = true;         // hairpins and the like, aloud; they are on the screen anyway
   // Only what has to be heard: the call to prepare and the call at the turn, cameras, closed roads and queues. Not the first call a
   // mile off when another comes, "Continue for nine miles", the reminder at the corner, lower limits or bends: those are on the screen.
@@ -148,6 +150,7 @@ class Navigator {
   void setTurnSound(double seconds) { cfg_.soundS = seconds; }
   void setBrief(bool on) { cfg_.brief = on; }
   void setMore(double more) { cfg_.more = more; }
+  void setVoiceSpeed(double lettersPerS) { cfg_.lettersPerS = std::clamp(lettersPerS, 8.0, 30.0); }
   // Turns the driver has made so often that the call at the turn is enough for them; see NavState::turnMade.
   void setKnownTurns(std::unordered_set<int64_t> keys) { known_ = std::move(keys); }
   // A turn by the roads it goes from and to, the same on every route; 0 for what is no turn. Fits in a double.
@@ -300,6 +303,7 @@ class Navigator {
   void bends(const GpsEstimate& est, NavState& s, double alongM);
   void trouble(const GpsEstimate& est, NavState& s, double alongM);
   double nowM_ = 0.0;  // where the car is along the route, for spoken()
+  std::string straightOnTheSame(const Step& s, std::string words) const;
   std::string spoken(int stepIndex, bool withChain, double speed) const;
   int pieceAt(double alongM) const;
   double elapsedAt(double alongM) const;

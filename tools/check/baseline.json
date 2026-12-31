@@ -132,7 +132,7 @@
   "synthetic.early_warning_pct": {
     "better": "higher",
     "tolerance": 0.3,
-    "value": 99.23
+    "value": 99.43
   },
   "synthetic.false_reroutes": {
     "better": "lower",
@@ -152,7 +152,7 @@
   "synthetic.limits_announced_pct": {
     "better": "higher",
     "tolerance": 0.7,
-    "value": 99.37
+    "value": 99.06
   },
   "synthetic.spoken_before_junction_pct": {
     "better": "higher",
@@ -229,29 +229,49 @@
     "tolerance": 0,
     "value": 0.0
   },
+  "voice.busiest_minute_s": {
+    "better": "lower",
+    "tolerance": 1,
+    "value": 25.0
+  },
   "voice.faults": {
     "better": "lower",
     "tolerance": 8,
-    "value": 267.0
+    "value": 261.0
   },
   "voice.lines_a_turn": {
     "better": "lower",
-    "tolerance": 0.1,
-    "value": 2.71
+    "tolerance": 0.05,
+    "value": 2.68
   },
   "voice.longest_words": {
     "better": "lower",
-    "tolerance": 2,
-    "value": 30.0
+    "tolerance": 0,
+    "value": 20.0
+  },
+  "voice.over_12_words_pct": {
+    "better": "lower",
+    "tolerance": 0.3,
+    "value": 5.19
   },
   "voice.over_20_words_pct": {
     "better": "lower",
-    "tolerance": 0.2,
-    "value": 0.76
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "voice.over_7_seconds": {
+    "better": "lower",
+    "tolerance": 1,
+    "value": 5.0
+  },
+  "voice.talking_pct": {
+    "better": "lower",
+    "tolerance": 0.1,
+    "value": 5.27
   },
   "voice.words_a_line": {
     "better": "lower",
-    "tolerance": 0.4,
-    "value": 8.68
+    "tolerance": 0.1,
+    "value": 7.63
   }
 }

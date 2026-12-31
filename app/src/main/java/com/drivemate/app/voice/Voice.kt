@@ -30,7 +30,7 @@ enum class Output(val label: String) {
 enum class Fallback(val label: String) { Automatic("Let Android choose"), PhoneSpeaker("Phone speaker"), ScreenOnly("Screen only, say nothing") }
 
 /** What is said first when several lines wait. */
-enum class Priority { Urgent, Direction, Notice }
+enum class Priority { /** Somebody may be hurt in the next seconds: stops whatever is being said. */ AtOnce, Urgent, Direction, Notice }
 
 /** A short sound just before the words. */
 enum class Sound { None, /** Two soft notes, going up: this is the turn. */ Turn, /** Two firm notes, the same: look out. */ Danger, /** One note by itself, no words: over the limit. */ Fast }
@@ -123,6 +123,29 @@ class Voice(
 
     private val tones = Tones(app.cacheDir)
 
+    /**
+     * How fast this phone's voice speaks, in letters a second: every line begins that much sooner or later, so that its last word is out in
+     * time. Learnt from the lines themselves; until there are a few, what is usual. Each voice has its own, kept on the phone.
+     */
+    @Volatile var lettersPerS = USUAL_RATE
+        private set
+    private val rates = app.getSharedPreferences("voicespeed", Context.MODE_PRIVATE)
+    private val heardRates = ArrayDeque<Double>()
+    private var startedMs = 0L
+
+    private fun learn(text: String, ms: Long) {
+        if (text.length < 20 || ms <= 500) return // (a short line is mostly the pause around it)
+        val rate = text.length * 1000.0 / (ms - 300)
+        if (rate !in 7.0..35.0) return // cut short, or held up
+        heardRates.addLast(rate)
+        if (heardRates.size > 9) heardRates.removeFirst()
+        if (heardRates.size < 3) return
+        val middle = Math.round(heardRates.sorted()[heardRates.size / 2] * 2) / 2.0
+        if (middle != lettersPerS) { lettersPerS = middle; rates.edit().putFloat(speaker, middle.toFloat()).apply() }
+    }
+
+    private fun recallRate() { heardRates.clear(); lettersPerS = rates.getFloat(speaker, USUAL_RATE.toFloat()).toDouble() }
+
     private val devices = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) = findCar()
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) = findCar()
@@ -181,7 +204,7 @@ class Voice(
         set(value) {
             if (field == value) return
             field = value
-            onMain { if (ready && !closed) useSpeaker() }
+            onMain { recallRate(); if (ready && !closed) useSpeaker() }
         }
 
     private fun useSpeaker() {
@@ -212,13 +235,18 @@ class Voice(
         if (status != TextToSpeech.SUCCESS) return
         main.post {
             if (closed) return@post
+            recallRate()
             useSpeaker()
             for (s in Sound.entries) tones.file(s)?.let { runCatching { tts.addEarcon(s.name, it) } }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
-                    main.post { current?.let { if (it.id == utteranceId && made == null) fate?.invoke(it.text, Fate.Started) } }
+                    val at = SystemClock.elapsedRealtime()
+                    main.post { current?.let { if (it.id == utteranceId && made == null) { startedMs = at; fate?.invoke(it.text, Fate.Started) } } }
                 }
-                override fun onDone(utteranceId: String?) { main.post { spoken(utteranceId) } }
+                override fun onDone(utteranceId: String?) {
+                    val at = SystemClock.elapsedRealtime()
+                    main.post { current?.let { if (it.id == utteranceId && made == null && startedMs > 0) learn(it.text, at - startedMs) }; startedMs = 0; spoken(utteranceId) }
+                }
                 @Deprecated("Android still asks for it") override fun onError(utteranceId: String?) { main.post { finished(utteranceId) } }
                 override fun onError(utteranceId: String?, errorCode: Int) { main.post { finished(utteranceId) } }
                 override fun onStop(utteranceId: String?, interrupted: Boolean) { main.post { finished(utteranceId) } }
@@ -261,7 +289,10 @@ class Voice(
 
     /** A danger, or the last call for a turn, does not wait for the end of what is only good to know. A direction being said is let finish: it is short. */
     private fun cannotWait(line: Line): Boolean {
-        if (current?.priority != Priority.Notice || !ready || !line.holds()) return false
+        val now = current ?: return false
+        if (!ready || !line.holds()) return false
+        if (line.priority == Priority.AtOnce) return now.priority != Priority.AtOnce
+        if (now.priority != Priority.Notice) return false
         val left = endsMs - SystemClock.elapsedRealtime()
         return line.priority == Priority.Urgent && left > 1_000 || line.priority == Priority.Direction && line.sound == Sound.Turn && left > 2_000
     }
@@ -324,7 +355,7 @@ class Voice(
         }
         current = line
         val lead = if (fresh) sound.lead else 0
-        endsMs = SystemClock.elapsedRealtime() + lead + (if (line.sound == Sound.None) 0 else (Tones.SECONDS * 1000).toLong()) + line.text.length * MS_A_LETTER
+        endsMs = SystemClock.elapsedRealtime() + lead + (if (line.sound == Sound.None) 0 else (Tones.SECONDS * 1000).toLong()) + (line.text.length * 1000 / lettersPerS).toLong()
         main.postDelayed(stuck, lead + 4_000L + line.text.length * 130L)
         if (way.device == null) {
             tts.setAudioAttributes(GUIDANCE)
@@ -371,11 +402,12 @@ class Voice(
         var words = first === f || f == null
         val ok = runCatching {
             ready(first)
+            if (first === f) learn(line.text, p.duration.toLong())
             p.setOnCompletionListener {
                 if (words) finished(line.id)
                 else {
                     words = true
-                    runCatching { p.reset(); ready(f!!); p.start() }.onFailure { finished(line.id) }
+                    runCatching { p.reset(); ready(f!!); learn(line.text, p.duration.toLong()); p.start() }.onFailure { finished(line.id) }
                 }
             }
             p.setOnErrorListener { _, _, _ -> finished(line.id); true }
@@ -459,7 +491,7 @@ class Voice(
         const val STALE_MS = 9_000L
 
         /** About 165 words a minute, a phone's normal voice. */
-        private const val MS_A_LETTER = 71L
+        const val USUAL_RATE = 14.0
 
         /** Held on to after the last word, so that its end is not cut off. */
         const val TAIL_MS = 200L

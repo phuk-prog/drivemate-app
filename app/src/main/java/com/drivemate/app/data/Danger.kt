@@ -11,7 +11,7 @@ import com.drivemate.app.voice.Sound
  */
 enum class Danger(val said: Priority, val onCar: Boolean) {
     /** Along a one-way road against its traffic. */
-    WrongWay(Priority.Urgent, true),
+    WrongWay(Priority.AtOnce, true),
     /** A closed road close by. */
     Closed(Priority.Urgent, true),
     /** A bridge or a road that the vehicle may not fit. */
@@ -36,7 +36,7 @@ enum class Danger(val said: Priority, val onCar: Boolean) {
     MapsDiffer(Priority.Notice, false);
 
     /** What can hurt somebody or cost a licence now has two firm notes before its words. */
-    val sound: Sound get() = if (said == Priority.Urgent) Sound.Danger else Sound.None
+    val sound: Sound get() = if (said <= Priority.Urgent) Sound.Danger else Sound.None
 
     companion object {
         /** What a line of the engine is about; null: no warning, or one that has no place here. */

@@ -11,7 +11,7 @@ constexpr double kFixS = 0.5;     // places come once a second: on average half 
 constexpr double kMouthM = 5.0;   // half the width of a side road: past its middle by this much, it is behind the car
 }  // namespace
 
-double sayingS(const std::string& words) { return 0.3 + static_cast<double>(words.size()) / kLettersPerS; }
+double sayingS(const std::string& words, double rate) { return 0.3 + static_cast<double>(words.size()) / rate; }
 
 double turnMps(const Step& s) {
   switch (s.type) {
@@ -31,10 +31,10 @@ double lastWordM(const Step& s, double v, bool fast) {
   return std::max(v * 4.0, v * kReactS + slowing);
 }
 
-double finalCallM(const Step& s, const std::string& words, double v, bool fast, double lateS, double more) {
+double finalCallM(const Step& s, const std::string& words, double v, bool fast, double lateS, double more, double rate) {
   // Less time: only what is over and above gentle braking goes, and a little of that braking. More time: all of it is longer.
   const double last = lastWordM(s, v, fast) * (more >= 1.0 ? more : 0.5 + 0.5 * more);
-  return std::clamp(std::max(v * 7.0 * more, last + v * sayingS(words)), 40.0, 480.0 * std::max(1.0, more)) + v * (lateS + kFixS);
+  return std::clamp(std::max(v * 7.0 * more, last + v * sayingS(words, rate)), 40.0, 480.0 * std::max(1.0, more)) + v * (lateS + kFixS);
 }
 
 double leadM(const Step& s, double v) {

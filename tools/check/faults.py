@@ -56,6 +56,8 @@ PLANTED = [
 
     ("app: Back leads nowhere", K + "MainScreens.kt", "screen = Screen.Preview else goHome() }", "screen = Screen.Preview }", "EveryScreenTest"),
     ("app: the card counts past the exit's lane", K + "ui/TurnCard.kt", "countdownText(s.stepIndex, s.toReadyM, arrive)", "countdownText(s.stepIndex, s.toStepM, arrive)", "ExitsAndSignsTest"),
+    ("app: the wrong way waits its turn", K + "voice/Voice.kt", "return now.priority != Priority.AtOnce", "return false", "VoiceTest"),
+    ("app: the voice's pace is never learnt", K + "voice/Voice.kt", "if (heardRates.size < 3) return", "return", "VoiceTest"),
     ("app: Do Not Disturb stays on", K + "QuietDrive.kt", "INTERRUPTION_FILTER_PRIORITY) phone.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)", "INTERRUPTION_FILTER_NONE) phone.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)", "NoticeTest"),
     ("app: a closed preview wipes the live roads", K + "routing/RoutingController.kt", "        closed = true\n", "", "LiveRoutingTest"),
     ("app: Home's time is never worked out", K + "MainWatch.kt", "times + (p to t)", "times", "EveryScreenTest"),
@@ -69,6 +71,9 @@ PLANTED = [
     ("engine: a missed exit is noticed late", E + "navigator_follow.cpp", "const bool fork = now.fork = parted_ >= 2;", "const bool fork = now.fork = parted_ >= 60;", "exit_miss_eval exit_miss."),
     ("engine: no word of a camera", E + "navigator_say.cpp", "if (!cfg_.warnCameras) return;", "return;", "drive_eval synthetic."),
     ("engine: no word of a lower limit", E + "navigator_say.cpp", "s.speedLimitMph < 40 ||", "s.speedLimitMph < 400 ||", "drive_eval synthetic."),
+    ("engine: lines as long as they come", E + "spoken_line.cpp", "  if (wordsIn(line) <= kWordsInALine) return line;", "  if (!line.empty()) return line;", "engine"),
+    ("engine: a second turn with the same words is left out", E + "navigator_say.cpp", "if (!bare || text != bare) return;", "return;", "drive_eval synthetic."),
+    ("engine: the pace of the voice is not reckoned with", E + "call_timing.cpp", "static_cast<double>(words.size()) / rate;", "static_cast<double>(words.size()) / (rate * 0 + kLettersPerS);", "engine"),
     ("engine: the call for an exit without its lane", E + "navigator_say.cpp", "callV, fast, lateS, cfg_.more) + c.leadM;", "callV, fast, lateS, cfg_.more);", "exits_eval exits."),
     ("engine: an exit from any lane", E + "guidance_lanes.cpp", "  if (first == n || s.lanes.use[lane(first)]) return;", "  return;", "engine"),
     ("engine: a town cut at a compass word", E + "guidance_ctx.hpp", "(to == part.size() || part[to] == ' ')", "(to == part.size() || part[to] != '\\0')", "engine"),

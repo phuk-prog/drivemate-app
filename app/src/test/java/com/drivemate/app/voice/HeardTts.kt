@@ -19,7 +19,7 @@ class HeardTts : ShadowTextToSpeech() {
     private var busy = false
     private var ear: UtteranceProgressListener? = null
 
-    init { heard.clear(); volumes.clear(); files.clear(); last = this }
+    init { msALetter = 71L; heard.clear(); volumes.clear(); files.clear(); last = this }
 
     @Implementation protected fun setOnUtteranceProgressListener(l: UtteranceProgressListener?): Int { ear = l; return 0 }
     @Implementation protected fun addEarcon(name: String, file: File): Int { files[name] = file; return 0 }
@@ -31,7 +31,7 @@ class HeardTts : ShadowTextToSpeech() {
     @Implementation protected override fun speak(text: CharSequence?, mode: Int, params: Bundle?, id: String?): Int {
         val v = params?.getFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) ?: 1f
         if (v > 0) volumes += v
-        return add(if (v == 0f) "" else text.toString(), id, 300L + (text?.length ?: 0) * 71L)
+        return add(if (v == 0f) "" else text.toString(), id, 300L + (text?.length ?: 0) * msALetter)
     }
     @Implementation protected fun playSilentUtterance(ms: Long, mode: Int, id: String?): Int = add("", id, ms)
     @Implementation protected override fun stop(): Int {
@@ -56,6 +56,8 @@ class HeardTts : ShadowTextToSpeech() {
         val heard = mutableListOf<String>()
         val volumes = mutableListOf<Float>()
         val files = mutableMapOf<String, File>()
+        /** How fast it speaks: 71 is what is usual. */
+        var msALetter = 71L
         var last: HeardTts? = null
     }
 }

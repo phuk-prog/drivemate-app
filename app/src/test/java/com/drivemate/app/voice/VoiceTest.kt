@@ -52,6 +52,37 @@ class VoiceTest {
         assertTrue(!held())
     }
 
+    /** Seconds count: whatever is being said stops, a direction too. Any other danger lets a direction finish. */
+    @Test fun the_wrong_way_stops_every_line() {
+        ready(); idle(3_000)
+        voice.say("In half a mile, at the roundabout, take the 2nd exit", priority = Priority.Direction); idle(1_000)
+        voice.say("The road ahead is closed", priority = Priority.Urgent); idle(200)
+        assertEquals("In half a mile, at the roundabout, take the 2nd exit", HeardTts.heard.last())
+        voice.say("Wrong way", priority = Priority.AtOnce); idle(200)
+        assertEquals(listOf("(cut off)", "Wrong way"), HeardTts.heard.takeLast(2))
+        voice.say("Wrong way again", priority = Priority.AtOnce); idle(100)
+        assertEquals("not by itself", "Wrong way", HeardTts.heard.last())
+        idle(9_000)
+        assertEquals("then the next in line", listOf("Wrong way again", "The road ahead is closed"), HeardTts.heard.takeLast(2))
+    }
+
+    @Test fun it_learns_how_fast_the_voice_speaks() {
+        ready(); idle(3_000)
+        assertEquals(Voice.USUAL_RATE, voice.lettersPerS, 0.0)
+        HeardTts.msALetter = 50 // 20 letters a second
+        repeat(2) { voice.say("Turn left onto Station Road"); idle(5_000) }
+        voice.say("Turn left"); idle(3_000)
+        assertEquals("not from two lines, nor from a short one", Voice.USUAL_RATE, voice.lettersPerS, 0.0)
+        voice.say("Turn left onto Station Road"); idle(5_000)
+        assertEquals(20.0, voice.lettersPerS, 0.5)
+        val next = Voice(context)
+        shadowOf(ShadowTextToSpeech.getLastTextToSpeechInstance()).onInitListener.onInit(TextToSpeech.SUCCESS); idle(3_000)
+        assertEquals("kept for the next drive", 20.0, next.lettersPerS, 0.5)
+        next.speaker = "another"; idle()
+        assertEquals("another voice has its own", Voice.USUAL_RATE, next.lettersPerS, 0.0)
+        next.close()
+    }
+
     @Test fun an_old_line_is_not_said() {
         voice.say("Turn left")
         idle(Voice.STALE_MS + 1_000)

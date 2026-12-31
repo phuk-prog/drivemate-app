@@ -420,7 +420,7 @@ class DriveController(
         val now = com.drivemate.app.engine.TripConditions.now(pace)
         navigation.setConditions(if (trafficAt == 0L) now else com.drivemate.app.engine.TripConditions.quiet(pace))
         if (movingSince == 0L && e.speedMps > 2.0) movingSince = android.os.SystemClock.elapsedRealtime()
-        navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras, voice.brief && !voice.alertsOnly, voice.soundS, voice.more)
+        navigation.setSpeech(voice.leadS, voice.sayBends, voice.cameras, voice.brief && !voice.alertsOnly, voice.soundS, voice.more, voice.lettersPerS)
         navigation.setAutoReroute(voice.autoReroute)
         val s = navigation.update(e)
         if (closed) return // ended meanwhile: nothing more is said
