@@ -45,20 +45,24 @@ class EveryScreenTest {
         val c = n.config
         return listOfNotNull(c.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }, c.getOrNull(SemanticsProperties.EditableText)?.text?.let { "<$it>" }, c.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") { "($it)" }).joinToString(" ")
     }
-    private fun see(what: String) {
-        // What is worked out on other threads (a search, a route) has its own time.
-        r.fix(here.first, here.second, 0.0, 0.0)
-        repeat(5) { Thread.sleep(60); r.pass(200) }
-        // A window that has only just opened has nothing in it yet.
-        check(r.until { runCatching { nodes() }.isSuccess }) { "nothing on the screen" }
-        out.append("== $what\n")
+    private fun asItIs() = buildString {
         for (n in nodes()) {
             val w = words(n)
             val tap = n.config.getOrNull(SemanticsActions.OnClick) != null
             if (w.isBlank() && !tap) continue
             val b = n.boundsInRoot
-            out.append("${if (tap) "*" else " "} $w [${b.left.toInt()} ${b.top.toInt()} ${b.right.toInt()} ${b.bottom.toInt()}]\n")
+            append("${if (tap) "*" else " "} $w [${b.left.toInt()} ${b.top.toInt()} ${b.right.toInt()} ${b.bottom.toInt()}]\n")
         }
+    }
+
+    /**
+     * Writes the screen down once it stands still. Always the same six seconds of the app's clock, with a place from the GPS in each, so that two runs
+     * show the same; what is worked out on other threads has its time in between, while that clock waits.
+     */
+    private fun see(what: String) {
+        repeat(6) { r.others(120); r.fix(here.first, here.second, 0.0, 0.0) }
+        r.others(60)
+        out.append("== $what\n").append(asItIs())
     }
 
     private fun node(what: String): SemanticsNode = nodes().lastOrNull { it.config.getOrNull(SemanticsActions.OnClick) != null && words(it).contains(what) } ?: error("no \"$what\" to press. The last screens:\n${out.lines().takeLast(60).joinToString("\n")}")
