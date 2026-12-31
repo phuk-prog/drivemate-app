@@ -176,4 +176,40 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
+
+    // JVM screen tests (Robolectric): no emulator needed. The engine's JNI library is built for the host
+    // by tools/check/build_host_jni.sh and found through DM_HOST_JNI_DIR.
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
+
+android.testOptions.unitTests.isIncludeAndroidResources = true
+
+// Robolectric's Android runtime, fetched by Gradle (which works on CI) and handed to
+// Robolectric as a local folder, instead of Robolectric downloading it itself at test time.
+val robolectricRuntime by configurations.creating
+dependencies {
+    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+}
+val robolectricRuntimeDir = layout.buildDirectory.dir("robolectric-runtime")
+val copyRobolectricRuntime by tasks.registering(Copy::class) {
+    from(robolectricRuntime)
+    into(robolectricRuntimeDir)
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricRuntime)
+    systemProperty("java.library.path", System.getenv("DM_HOST_JNI_DIR") ?: "")
+    systemProperty("robolectric.dependency.dir", robolectricRuntimeDir.get().asFile.absolutePath)
+    systemProperty("robolectric.offline", "true")
+    // Each test as it starts, and what it prints (the SCORE lines), so a run that stops says where.
+    testLogging {
+        events("started", "failed")
+        showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }

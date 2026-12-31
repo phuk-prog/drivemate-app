@@ -1,0 +1,39 @@
+{
+ "attribution": "(c) OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
+ "format": "pmtiles-v3",
+ "generated": "2026-12-23T22:07:50Z",
+ "packs": [
+  {
+   "bbox": [
+    -3.65,
+    52.95,
+    -1.8,
+    55.2
+   ],
+   "bundled": false,
+   "bytes": 1395612,
+   "id": "north-west-england",
+   "maxzoom": 14,
+   "minzoom": 0,
+   "name": "North West England",
+   "sha256": "da4334b4fb471cd8da98a892c04abf82dbbc5965d287a472f76f43403676f809",
+   "urls": [
+    "https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-20261222/north-west-england.pmtiles"
+   ],
+   "version": "20261222"
+  }
+ ],
+ "schema": 1,
+ "steps": [
+  {
+   "bytes": 9698,
+   "from": "ea15f52db00c33548aa5e66c04a93f2fa7f24f4a704f6e319da27f86384bda2e",
+   "id": "north-west-england",
+   "sha256": "3c19cfc937720d96c3e19b10c95c491c8f8b0cbd7fc0a14ab2cc8251683206bd",
+   "to": "da4334b4fb471cd8da98a892c04abf82dbbc5965d287a472f76f43403676f809",
+   "url": "https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-20261222/north-west-england.delta"
+  }
+ ],
+ "tile_type": "mvt",
+ "version": "20261222"
+}

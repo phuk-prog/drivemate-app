@@ -1,0 +1,137 @@
+{
+  "exit_lanes.straight_on_cards": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "exit_lanes.wrong_lane": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "exit_miss.false_alarms": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "exit_miss.never": {
+    "better": "lower",
+    "tolerance": 3,
+    "value": 12.0
+  },
+  "exit_miss.noticed_median_s": {
+    "better": "lower",
+    "tolerance": 0.5,
+    "value": 6.0
+  },
+  "exit_miss.noticed_p90_s": {
+    "better": "lower",
+    "tolerance": 1,
+    "value": 15.0
+  },
+  "ring.needless_new_route": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "ring.next_exit_at_the_wrong_place": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "ring.next_exit_too_late": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "ring.roundabout_never_said": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "ring.wrong_count_from_here": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "synthetic.arrivals": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 205.0
+  },
+  "synthetic.cameras_warned_pct": {
+    "better": "higher",
+    "tolerance": 0.5,
+    "value": 100.0
+  },
+  "synthetic.close_prompts": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "synthetic.early_warning_pct": {
+    "better": "higher",
+    "tolerance": 0.3,
+    "value": 99.23
+  },
+  "synthetic.false_reroutes": {
+    "better": "lower",
+    "tolerance": 0,
+    "value": 0.0
+  },
+  "synthetic.lead_median_s": {
+    "better": "higher",
+    "tolerance": 0.3,
+    "value": 12.45
+  },
+  "synthetic.lead_p5_s": {
+    "better": "higher",
+    "tolerance": 0.3,
+    "value": 6.41
+  },
+  "synthetic.limits_announced_pct": {
+    "better": "higher",
+    "tolerance": 0.7,
+    "value": 99.37
+  },
+  "synthetic.spoken_before_junction_pct": {
+    "better": "higher",
+    "tolerance": 0.05,
+    "value": 100.0
+  },
+  "synthetic.start_manoeuvre_said_at_start_pct": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 100.0
+  },
+  "traces.arrivals": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 15.0
+  },
+  "traces.clean_reroutes": {
+    "better": "lower",
+    "tolerance": 1,
+    "value": 1.0
+  },
+  "traces.lead_median_s": {
+    "better": "higher",
+    "tolerance": 0.5,
+    "value": 9.0
+  },
+  "traces.spoken_before_junction_pct": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 100.0
+  },
+  "traces.turn_direction_pct": {
+    "better": "higher",
+    "tolerance": 0,
+    "value": 100.0
+  },
+  "traces.wrong_reroutes": {
+    "better": "lower",
+    "tolerance": 2,
+    "value": 41.0
+  }
+}
