@@ -81,8 +81,10 @@ internal fun GuidancePanel(
         val pass = if (ui.unsure || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
         val painted = pass?.lanesAt(s.laneStage) ?: if (s.showLanes(ui.unsure)) step.lanesAt(s.laneStage) else null
         val to = if (pass != null) s.toPassM else s.toStepM
-        if (pass != null) PassRow(pass, s, step)
-        else {
+        if (pass != null) {
+            PassRow(pass, s, step)
+            if (pass.ring > 0) RingLanes(ui, s, step)
+        } else {
             TurnRow(ui, s, step, destinationName, stage)
             val gantry = !ui.gpsLost && hasGantry(s, step)
             // Only on a tall screen, and kept until the turn is made: a picture that changes on the way in is no help.
@@ -91,6 +93,7 @@ internal fun GuidancePanel(
             val seen = remember(s.stepIndex) { booleanArrayOf(false) }
             if (s.toStepM <= (ui.speedMph * 0.447 * 18).coerceIn(150.0, 500.0)) seen[0] = true
             val picture = if (tall && !ui.gpsLost && !ui.unsure && s.onRoute && seen[0] && s.toStepM in 0.0..500.0) junctionLook(step) else null
+            RingLanes(ui, s, step)
             if (gantry || picture != null) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (gantry) Gantry(s, step)
                 if (picture != null) JunctionLookBox(picture, step)
@@ -100,6 +103,27 @@ internal fun GuidancePanel(
         // C1, C4: the turn after this one, and not the arrival. Past a junction to go straight through, the turn itself is the one after.
         val after = (if (pass != null) step.takeIf { pass.ring == 0 } else then)?.takeIf { it.type != Navigation.Maneuver.Arrive }
         LowerStrip(after, if (pass != null) s.toStepM - s.toPassM else s.thenGapM, painted, (1 - to / maxOf(s.laneRangeM, 1.0)).toFloat())
+    }
+}
+
+/** The roundabout with its lanes and the one to follow all the way: only where the paint is known at every way out, and only on a tall screen, near it. */
+@Composable
+internal fun RingLanes(ui: DriveController.Ui, s: Navigation.State, step: Navigation.Step) {
+    val plan = step.ringPlan ?: return
+    val tall = androidx.compose.ui.platform.LocalConfiguration.current.run { screenHeightDp >= 720 && screenWidthDp < screenHeightDp }
+    val seen = remember(s.stepIndex) { booleanArrayOf(false) }
+    if (s.toStepM <= (ui.speedMph * 0.447 * 18).coerceIn(200.0, 500.0)) seen[0] = true
+    if (!tall || !seen[0] || ui.gpsLost || ui.unsure || !s.onRoute || step.ringExitDeg < 0) return
+    val look = DriveLook.of(LocalDmColors.current.map)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        val says = "Lane ${plan.inLane} from the left leads to your exit"
+        Canvas(Modifier.size(128.dp).semantics { contentDescription = says }) {
+            drawIntoCanvas { TurnArt.ringLanes(it.nativeCanvas, size.width, Color(0xFF52658F).toArgb(), Color(0xB3FFFFFF).toArgb(), look.glow.toArgb(), step.ringExitDeg, step.ringArmsDeg, plan.inLane, plan.outLane, plan.entry, plan.most) }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(if (plan.inLane == 1) "Left lane" else if (plan.inLane == plan.entry) "Right lane" else "Lane ${plan.inLane} from the left", color = look.ink, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+            Text("Stay in it all the way to your exit", color = look.quiet, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 

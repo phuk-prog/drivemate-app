@@ -66,6 +66,14 @@ struct Opening {
   bool sure = false;  // everybody would count it
 };
 
+// The lanes of a roundabout from the way in to the way out (ring_plan.cpp).
+struct RingPlan {
+  bool known = false;       // every place on the way has its paint, and one lane leads all the way out
+  int inLane = 0, outLane = 0, most = 0;  // from the left: the lane to come in by, the one to leave by; and the most lanes there are
+  bool leaveKnown = false;  // only the lanes at the way out itself, which need no plan
+  LaneHint leaveLanes;
+};
+
 struct Step {
   Maneuver type = Maneuver::Continue;
   int point = 0;            // index of the route point where it happens
@@ -87,6 +95,7 @@ struct Step {
   double ringExitDeg = -1.0;
   LaneHint lanes;
   std::vector<LaneStage> stages;  // fast roads: the lanes as they open on the way there, the last being `lanes`; else empty
+  RingPlan ring;
   bool lanesAnswered = false;  // the driver has said what is painted here
   bool atLights = false;    // a turn at traffic lights, and they are the first the driver meets there
   std::string landmark;     // passed just before the turn, and nobody can mistake it: "traffic lights", "petrol station"; never a name; "" for none
@@ -226,6 +235,9 @@ struct Landmark {
 void afterTheLights(const Route& route, Guidance& g);
 // Gives each plain turn without those the landmark that the driver passes just before it, where there is one and no doubt which is meant.
 void setLandmarks(const Route& route, Guidance& g, const std::vector<Landmark>& all, const std::vector<std::string>& words);
+
+// The lane plan of each roundabout, from the lanes at the steps and passes as they are now.
+void planRings(Guidance& g);
 
 // From the road details and the zones: the whole run of road around `alongM`. start < 0: in none.
 SectionSpan sectionAt(const Guidance& g, double alongM);

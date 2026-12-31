@@ -41,6 +41,8 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val lanesUsual: Boolean = false,
         /** Fast roads: the lanes as they open on the way there; empty when they are always [lanes]. */
         val stages: List<Lanes> = emptyList(),
+        /** A roundabout whose paint is known all the way round: one lane leads from the way in to the way out. */
+        val ringPlan: RingPlan? = null,
     ) {
         /** The lanes that are on the road at [stage], or null where it has others. */
         fun lanesAt(stage: Int): Lanes? = if (stages.isEmpty()) lanes else stages.getOrNull(stage)
@@ -49,6 +51,9 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val arrowDeg: Double get() = arrowDeg(type, turnDeg)
         val lanes: Lanes? get() = if (laneArrows.isEmpty()) null else Lanes(laneArrows, laneUse, laneFollow, laneBest, lanesUsual)
     }
+
+    /** From the left, from 1: the lane to come in by, of [entry], and the one to leave by; [most]: the most lanes there are on the way round. */
+    data class RingPlan(val inLane: Int, val outLane: Int, val entry: Int, val most: Int)
 
     /** What is painted on the road, left to right, and which of it to use. */
     data class Lanes(
@@ -390,6 +395,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             ringExitDeg = f.getOrElse(13) { "-1" }.toDoubleOrNull() ?: -1.0,
             leaveAtM = f.getOrElse(14) { "0" }.toDoubleOrNull() ?: 0.0,
             stages = readStages(f.getOrElse(16) { "" }),
+            ringPlan = f.getOrElse(17) { "" }.split(',').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 4 }?.let { RingPlan(it[0], it[1], it[2], it[3]) },
         )
     }
 

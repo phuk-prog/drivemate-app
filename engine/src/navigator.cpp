@@ -1212,8 +1212,10 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
       // The first real manoeuvre is at the start (a route that begins at a junction):
       // say that, not "Head ...", and do not repeat it at the junction.
       said_[s.stepIndex] |= kFar | kHalf | kPrepare | kAct;
-      s.say.push_back(spoken(s.stepIndex, true, std::max(est.speedMps, 5.0)));
-      lastPromptT_ = est.t;
+      s.say.push_back(lastSpoken_ = spoken(s.stepIndex, true, std::max(est.speedMps, 5.0)));
+      lastSpokenStep_ = s.stepIndex, lastSpokenAtM_ = steps[s.stepIndex].atM, lastSpokenAct_ = false;
+      lastSpokenPlace_ = route_.points[static_cast<size_t>(steps[s.stepIndex].point)];
+      lastSpokenT_ = lastPromptT_ = est.t;
     }
   }
   // A new route made while the car waits at the very corner where it begins: its first turn is at the bonnet, and by the
@@ -1251,6 +1253,27 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
     }
     return;
   }
+  // Ways out behind the car for certain, and those it may have passed already: a receiver puts it some metres ahead or back, and "the next exit"
+  // a moment too soon is the wrong one.
+  const auto exitsBehind = [&](double by) { return static_cast<int>(std::count_if(st.roundaboutExitsAtM.begin(), st.roundaboutExitsAtM.end(), [&](double at) { return at < st.leaveAtM - 1.0 && s.match.alongM > at + by; })); };
+  const double unsureM = std::clamp(4.0 + 1.0 * est.accuracyM, 7.0, 25.0);
+  // On a roundabout, past the last way out before ours: this is the one. With the lanes to leave by where they are known and the car may be in
+  // another; a lane that was right from the way in needs no word. A small roundabout is over before it could be said.
+  if (st.type == Maneuver::Roundabout && d <= 0.0 && st.roundaboutExit >= 2 && exitsBehind(unsureM) == st.roundaboutExit - 1 && !(said_[k] & kNow) && !est.coasting && !known) {
+    const double left = st.leaveAtM - s.match.alongM - 0.7 * unsureM, pace = std::max(est.speedMps, 4.0);  // it may be that much further on
+    const bool move = st.ring.leaveKnown && !st.ring.known;
+    std::string now = "Take the next exit";
+    if (move)
+      if (const std::string lanes = laneAdvice(st.ring.leaveLanes); !lanes.empty()) now = lanes + " to take the next exit";
+    if (left < pace * (cfg_.speechLeadS + sayingS(now) + 1.0) && move) now = "Take the next exit";
+    if (st.leaveAtM - st.atM >= 90.0 && !cfg_.brief && est.t >= talkingUntilT_ + 1.0 && left >= pace * (cfg_.speechLeadS + sayingS(now) + 1.0)) {
+      said_[k] |= kNow | kAct | kPrepare | kHalf | kFar;
+      lastSpoken_ = now, lastSpokenAct_ = false, lastSpokenStep_ = k;
+      lastSpokenT_ = lastPromptT_ = est.t;
+      s.say.push_back(now);
+      return;
+    }
+  }
   // Held at the lights for a while after the last call: by the time they change it is half forgotten, and at a roundabout it is a number.
   // Said once more as the car sets off, twice at most for one turn.
   if (againStep_ != k) againStep_ = k, agains_ = 0;
@@ -1264,8 +1287,14 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
         st.type != Maneuver::Arrive && st.type != Maneuver::Continue && st.type != Maneuver::Join && (d <= 250.0 || ring) && (ring || d >= 12.0)) {
       std::string again;
       if (d > 5.0) again = spoken(k, false, std::max(est.speedMps, 5.0));
-      else if (const int left = st.roundaboutExit - s.roundaboutExitsPassed; left == 1) again = "Take the next exit";
-      else if (left > 1) again = "Take the " + ordinal(left) + " exit from here";
+      else if (st.leaveAtM - s.match.alongM > std::max(est.speedMps, 4.0) * (cfg_.speechLeadS + 3.0) + unsureM) {
+        // Counted from here only where it is sure which are behind; else by its road, which is right from anywhere.
+        const int behind = exitsBehind(unsureM), left = st.roundaboutExit - behind;
+        const std::string onto = st.text.find(" onto ") == std::string::npos ? "" : st.text.substr(st.text.find(" onto "));
+        if (behind != exitsBehind(-unsureM)) again = onto.empty() ? "" : "Take the exit" + onto;
+        else again = left == 1 ? "Take the next exit" : left > 1 ? "Take the " + ordinal(left) + " exit from here" : "";
+        if (left == 1 && !again.empty()) said_[k] |= kNow;
+      }
       if (!again.empty()) {
         ++agains_;
         if (d <= 100.0) said_[k] |= kFar | kHalf | kPrepare | kAct;
@@ -1292,8 +1321,10 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   const bool fast = fastRoad(s.road) || est.speedMps > 22.0;
   int& said = said_[k];
   // Not while the screen shows the lanes of a junction before this one: they are said once that is behind.
-  const std::string lanes = !est.coasting && d <= s.laneRangeM && s.passIndex < 0 && s.laneStage >= 0
+  std::string lanes = !est.coasting && d <= s.laneRangeM && s.passIndex < 0 && s.laneStage >= 0
                                 ? laneAdvice(k != s.stepIndex || st.stages.empty() ? st.lanes : st.stages[static_cast<size_t>(s.laneStage)].lanes) : "";
+  // The lane that leads all the way to the way out, as the paint is at every one that is passed.
+  if (!lanes.empty() && st.ring.known && st.roundaboutExit >= 2) lanes += " and stay in lane";
   const bool gapOk = quiet(est.t);
   const bool unsure = st.type != Maneuver::Arrive && est.coasting && matcher_->blindS() > cfg_.blindSayS;
   // In town, once more at the corner itself, where one street follows another: "Turn left". Only when the call before it
@@ -1415,6 +1446,9 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   // The line before it is said to its end first, as long as this one can still be said in time.
   const bool lastCall = est.t - lastPromptT_ >= cfg_.minPromptGapS && d <= v * (sayS + 1.0);
   if (!(said & kAct) && d <= act && (gapOk || urgent || lastCall)) {  // avoid a late lane change on a very short approach
+    // Told already as the second half of the line that is still being said ("..., then turn left"): not on top of it. After it, if there is time.
+    // The same for "In 150 yards, ..." of this very turn.
+    if (est.t < talkingUntilT_ && (lastSpokenStep_ == k || (lastSpokenStep_ == k - 1 && lastSpoken_.find(", then ") != std::string::npos))) return;
     // "In 300 yards, join the M60" was all there is to know: the slip road leads nowhere else.
     if (st.type == Maneuver::Join && (said & (kPrepare | kHalf)) && lastSpokenStep_ == k && est.t - lastSpokenT_ < 15.0) {
       said |= kFar | kHalf | kPrepare | kAct;

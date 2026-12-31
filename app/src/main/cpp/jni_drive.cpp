@@ -368,7 +368,8 @@ JNIEXPORT jobjectArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeSt
                 "\t" + st.ref + "\t" + std::to_string(refStyle(st.refStyle)) + "\t" + st.towards + "\t" + st.text +
                 "\t" + laneFields(st.lanes) + "\t" + std::to_string(st.turnDeg) + "\t" + std::to_string(st.atM) +
                 "\t" + st.junction + "\t" + arms + "\t" + std::to_string(st.ringExitDeg) + "\t" +
-                std::to_string(st.leaveAtM) + "\t" + branches + "\t" + stageFields(st.stages));
+                std::to_string(st.leaveAtM) + "\t" + branches + "\t" + stageFields(st.stages) + "\t" +
+                (st.ring.known ? std::to_string(st.ring.inLane) + "," + std::to_string(st.ring.outLane) + "," + std::to_string(st.lanes.use.size()) + "," + std::to_string(st.ring.most) : ""));
   }
   return strings(env, v);
 }

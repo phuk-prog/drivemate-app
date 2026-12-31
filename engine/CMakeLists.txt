@@ -36,6 +36,7 @@ add_library(dm_engine STATIC
   src/guidance_sections.cpp
   src/lane_signs.cpp
   src/lanes.cpp
+  src/ring_plan.cpp
   src/roadside.cpp
   src/trip_time.cpp
   src/navigator.cpp
