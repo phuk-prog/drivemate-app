@@ -28,7 +28,7 @@ import com.drivemate.app.ui.theme.LocalDmColors
 internal fun hasJunctionPicture(l: Navigation.Lanes): Boolean = l.use.size in 2..7 && l.use.any { it } && l.use.any { !it }
 
 /** The picture that helps at a hard junction, if any does. */
-internal enum class JunctionLook { /** The lanes seen from the car, some of them leaving. */ Lanes, /** The roads from above, where one parts into three or more. */ Arms, /** A roundabout with so many exits that the small ring on the card is hard to read. */ Ring }
+internal enum class JunctionLook { /** The lanes seen from the car, some of them leaving. */ Lanes, /** The roads from above, where one parts into three or more. */ Arms }
 
 /** The same all the way in: from what the junction is, never from where the car is. */
 internal fun junctionLook(step: Navigation.Step): JunctionLook? {
@@ -36,7 +36,6 @@ internal fun junctionLook(step: Navigation.Step): JunctionLook? {
     return when {
         side && step.lanes?.let(::hasJunctionPicture) == true -> JunctionLook.Lanes
         step.branches.size in 3..5 && step.type != Navigation.Maneuver.Continue && step.type != Navigation.Maneuver.Roundabout && separateArms(step) -> JunctionLook.Arms
-        step.type == Navigation.Maneuver.Roundabout && step.roundaboutExit > 0 && step.ringArmsDeg.size >= 5 -> JunctionLook.Ring
         else -> null
     }
 }
@@ -45,7 +44,6 @@ internal fun junctionLook(step: Navigation.Step): JunctionLook? {
 internal fun JunctionLookBox(look: JunctionLook, step: Navigation.Step) = when (look) {
     JunctionLook.Lanes -> JunctionPicture(step.lanes!!, right = step.type == Navigation.Maneuver.ExitRight || step.type == Navigation.Maneuver.KeepRight)
     JunctionLook.Arms -> ArmsPicture(step)
-    JunctionLook.Ring -> Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { RoundaboutIcon(step, DriveLook.of(LocalDmColors.current.map).ink, 150.dp) }
 }
 
 /** Where a road parts into three or more: each at its own angle, seen from above, the way to take lit up. */

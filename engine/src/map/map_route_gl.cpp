@@ -12,14 +12,14 @@ void MapView::Impl::drawLine(const Camera& cam, GLuint vao, GLsizei count, doubl
   setMatrix(route.matrix, m);
   glUniform1f(route.progress, static_cast<float>(prog));
   // Out and back on one road: the way back is fainter, until it is the way to go.
-  std::pair<double, double> back{1e9, 1e9};
-  if (vao == routeVao)
+  GLfloat back[2 * kBacks];
+  std::fill(std::begin(back), std::end(back), 1e9f);
+  if (vao == routeVao) {
+    size_t k = 0;
     for (const auto& b : routeBack)
-      if (b.first > prog + 150.0) {
-        back = b;
-        break;
-      }
-  glUniform2f(route.back, static_cast<float>(back.first), static_cast<float>(back.second));
+      if (b.first > prog + 150.0 && k < kBacks) back[2 * k] = static_cast<float>(b.first), back[2 * k + 1] = static_cast<float>(b.second), ++k;
+  }
+  glUniform2fv(route.back, kBacks, back);
   // The depth at the car; the line keeps at least 45% of its width beyond it.
   const double cx = Camera::mercX(cam.lon) * cam.worldSize, cy = Camera::mercY(cam.lat) * cam.worldSize;
   const double carW = cam.matrix[3] * cx + cam.matrix[7] * cy + cam.matrix[15];

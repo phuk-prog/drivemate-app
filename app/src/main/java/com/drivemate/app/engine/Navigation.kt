@@ -231,12 +231,6 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     /** Turns made so often that the call at the turn is enough ([State.turnMade]). */
     fun setKnownTurns(keys: Collection<Double>) = nativeSetKnownTurns(handle, keys.toDoubleArray())
 
-    /** What missing the turn of a step costs, to be worked out away from the drive: it takes as long as finding a route. Null where that is no question. */
-    fun missing(step: Int): (() -> Double?)? {
-        val ask = nativeMissAsk(handle, step)
-        return if (ask == 0L) null else ({ nativeMissCost(coreHandle, ask).takeIf { it >= 0 } })
-    }
-
     private var auto = true
 
     /** Whether a wrong turn brings a new route by itself. */
@@ -469,7 +463,6 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             nativeSetAnswers(lines.toTypedArray())
         }
 
-        @JvmStatic private external fun nativeMissCost(core: Long, ask: Long): Double
         @JvmStatic private external fun nativeSetAnswers(lines: Array<String>)
         @JvmStatic private external fun nativeSetMapFiles(paths: Array<String>)
         @JvmStatic private external fun nativeSetRoadside(text: ByteArray): Int
@@ -513,7 +506,6 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
     private external fun nativeClearStop(handle: Long)
     private external fun nativeSetSpeech(handle: Long, leadS: Double, sayBends: Boolean, cameras: Boolean, brief: Boolean, soundS: Double, more: Double)
     private external fun nativeSetKnownTurns(handle: Long, keys: DoubleArray)
-    private external fun nativeMissAsk(handle: Long, step: Int): Long
     private external fun nativeSetAutoReroute(handle: Long, on: Boolean)
     private external fun nativeCues(handle: Long): DoubleArray
 }

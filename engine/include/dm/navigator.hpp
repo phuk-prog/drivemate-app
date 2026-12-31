@@ -24,7 +24,6 @@
 
 #include "dm/gps_filter.hpp"
 #include "dm/guidance.hpp"
-#include "dm/miss_cost.hpp"
 #include "dm/road_tracker.hpp"
 #include "dm/route_matcher.hpp"
 #include "dm/provider.hpp"
@@ -152,8 +151,6 @@ class Navigator {
   void setKnownTurns(std::unordered_set<int64_t> keys) { known_ = std::move(keys); }
   // A turn by the roads it goes from and to, the same on every route; 0 for what is no turn. Fits in a double.
   int64_t turnKey(int step) const;
-  // What it takes to work out the cost of missing a step's turn, away from this navigator (miss_cost.hpp). Nothing where that is no question.
-  std::optional<MissAsk> missAsk(int step) const;
   // What a line of the last update's `say` is about, so that it can be dropped when it no longer holds: a direction is for one step of
   // one route, and is worth nothing once the car is past `untilM` along it. A warning (camera, bend, limit, trouble) is step -2; anything
   // else is a notice (step -1). `kind` says which warning it is, so that nobody has to tell it from its words.

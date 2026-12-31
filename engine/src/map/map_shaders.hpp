@@ -67,14 +67,19 @@ precision highp float;
 uniform vec4 u_color;
 uniform vec4 u_passed;
 uniform float u_progress;
-uniform highp vec2 u_back;  // from and to along the route: the way back, beside the way there
+uniform highp vec2 u_back[8];  // from and to along the route: the next stretches of the way back, beside the way there (kBacks)
 uniform highp float u_dash;  // metres from one white stripe to the next, 0: none
 uniform highp float u_gap;   // where in that the stripe begins, 0 to 1
 in highp float v_dist;
 out vec4 o_color;
 void main() {
   o_color = v_dist < u_progress ? u_passed : u_color;
-  if (v_dist > u_back.x && v_dist < u_back.y && v_dist >= u_progress) o_color.rgb = mix(o_color.rgb, u_passed.rgb, 0.55);
+  if (v_dist >= u_progress)
+    for (int k = 0; k < 8; ++k)
+      if (v_dist > u_back[k].x && v_dist < u_back[k].y) {
+        o_color.rgb = mix(o_color.rgb, u_passed.rgb, 0.55);
+        break;
+      }
   if (u_dash > 0.0 && v_dist >= u_progress && fract(v_dist / u_dash) > u_gap) o_color = vec4(1.0, 1.0, 1.0, u_color.a);
 }
 )";

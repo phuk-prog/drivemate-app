@@ -89,7 +89,7 @@ internal class SettingsEntry(val label: String, val part: SettingsPart, val adva
 internal val SETTINGS_INDEX: List<SettingsEntry> = buildList {
     fun add(part: SettingsPart, advanced: Boolean, vararg e: Pair<String, String>) = e.forEach { (l, w) -> add(SettingsEntry(l, part, advanced, w)) }
     add(SettingsPart.Display, false, "Day, night or auto" to "theme dark light colour color map look", "Distance units" to "miles kilometres kilometers km mi metres yards imperial metric",
-        "How much on the screen" to "simple standard everything calm buttons clutter driving layout", "Bigger and simpler at a turn" to "larger arrow near junction buttons hide", "What a missed turn costs" to "miss it minutes", "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay immersive lights bridges", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
+        "How much on the screen" to "simple standard everything calm buttons clutter driving layout", "Bigger and simpler at a turn" to "larger arrow near junction buttons hide", "How the map lies" to "2d 3d flat tilt north up heading view compass orientation", "Map layers" to "traffic buildings 3d hills terrain cameras satellite overlay immersive lights bridges", "Your vehicle on the map" to "icon arrow car van motorbike model", "Speed on the screen" to "speedometer limit sign hide show", "Phone is on my right" to "buttons left hand side layout passenger mirror")
     add(SettingsPart.Display, true, "True black at night" to "amoled oled dark battery", "Stronger colours in bright sun" to "sunlight glare contrast", "Less movement of the map" to "motion sickness reduce animation tilt 3d calm")
     add(SettingsPart.Navigation, false, "Your vehicle" to "car van lorry truck caravan motorbike motorcycle height width weight length limit", "Avoid" to "motorways tolls ferries avoid charge unpaved gravel dirt track rough difficult hard junctions right turns easy", "Home and Work" to "places address recent saved favourites favorites")
     add(SettingsPart.Navigation, true, "Which way is picked first" to "shortest fastest quickest distance eco economy fuel petrol diesel", "New routes" to "reroute rerouting wrong turn automatic manual ask", "Faster ways" to "traffic offer save minutes", "Electric range" to "ev battery charge charging reserve plug connector ccs chademo kwh stops plan", "Live traffic keys" to "tomtom here api key online traffic national highways closures",
@@ -230,10 +230,6 @@ fun SettingsScreen(
                     Section("Bigger and simpler at a turn", untitled = true) {
                         Toggle("Bigger and simpler at a turn", v.nearTurn) { on -> onChange { it.copy(nearTurn = on) } }
                         Text("The turn gets larger as you reach it, and what is not about it goes. Far from a turn its card is small, for more map.", color = c.textMuted, fontSize = 15.sp)
-                    }
-                    Section("What a missed turn costs", untitled = true) {
-                        Toggle("What a missed turn costs", v.missCost) { on -> onChange { it.copy(missCost = on) } }
-                        Text("\"Miss it: +2 min\" under the turn, as you come near it. Worked out on this phone, without the traffic.", color = c.textMuted, fontSize = 15.sp)
                     }
                     Section("Phone is on my right", untitled = true) {
                         Toggle("Phone is on my right", v.sound(car).phoneOnRight) { on -> onChange { it.copy(cars = it.cars + (car.orEmpty() to it.sound(car).copy(phoneOnRight = on))) } }

@@ -213,7 +213,7 @@ std::vector<std::pair<double, double>> wayBack(const std::vector<LatLon>& pts, c
           if (const auto q = squares.find(key(p, dy, dx)); q != squares.end())
             for (const Mark& m : q->second) beside |= next - m.along > 100.0 && distanceM(m.at, p) < 45.0 && bearingDiffDeg(m.way, way) > 130.0;
       if (beside) {
-        if (!out.empty() && next - out.back().second <= 170.0) out.back().second = next + 40.0;
+        if (!out.empty() && next - out.back().second <= 900.0) out.back().second = next + 40.0;  // (where the two part for a junction and meet again too)
         else out.push_back({next, next + 40.0});
       }
       squares[key(p, 0, 0)].push_back({p, next, way});

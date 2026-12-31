@@ -355,22 +355,23 @@ internal class LabelOverlay(context: Context) : View(context) {
             if (angle != 0f) canvas.rotate(angle)
             when (kind) {
                 3 -> RouteMarkers.junction(canvas, bold, s, size, alpha)
-                2 -> { // road number, as on UK signs: motorways (and A-road motorways) blue, others green
+                2 -> { // road number, as on UK signs: motorways (and A-road motorways) blue, primary routes green, other A roads white
                     val motorway = s.startsWith("M") || s.endsWith("(M)")
+                    val white = !motorway && d[at + 7] > 0.5f
                     bold.textSize = size
                     val w = bold.measureText(s)
                     val pad = size * 0.35f
                     rect.set(-w / 2 - pad, -size * 0.72f, w / 2 + pad, size * 0.5f)
-                    chip.color = if (motorway) 0xFF0B3C9A.toInt() else 0xFF006B3F.toInt()
+                    chip.color = if (motorway) 0xFF0B3C9A.toInt() else if (white) Color.WHITE else 0xFF006B3F.toInt()
                     chip.alpha = alpha
                     canvas.drawRoundRect(rect, size * 0.25f, size * 0.25f, chip)
-                    chip.color = Color.WHITE
+                    chip.color = if (white) 0xFF111111.toInt() else Color.WHITE
                     chip.alpha = alpha
                     chip.style = Paint.Style.STROKE
                     chip.strokeWidth = max(1f, size * 0.08f)
                     canvas.drawRoundRect(rect, size * 0.25f, size * 0.25f, chip)
                     chip.style = Paint.Style.FILL
-                    bold.color = if (motorway) Color.WHITE else 0xFFFFD200.toInt()
+                    bold.color = if (motorway) Color.WHITE else if (white) 0xFF111111.toInt() else 0xFFFFD200.toInt()
                     bold.alpha = alpha
                     canvas.drawText(s, -w / 2, size * 0.35f, bold)
                 }

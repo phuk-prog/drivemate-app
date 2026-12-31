@@ -22,7 +22,8 @@ struct TileLabel {
   // Road names and numbers only: 1 motorway and trunk, 2 primary (A roads),
   // 3 secondary and tertiary, 4 minor roads. Places leave it at 0.
   uint8_t tier = 0;
-  float curve = 0;       // how fast the road turns there, radians in the width of a tile (clockwise on the screen is positive)
+  float curve = 0;       // how fast the road turns there, radians in the width of a tile (clockwise on the screen is positive). Road numbers: 1 for a white one, as
+                         // on the signs of an A road that is no primary route
 };
 
 struct TileGeometry {

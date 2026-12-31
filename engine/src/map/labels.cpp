@@ -45,7 +45,7 @@ const std::vector<ScreenLabel>& LabelPlacer::place(const Camera& cam, const std:
         if (l.tier < 1 || l.tier > 4 || cam.zoom < opt.roadTierMinZoom[l.tier]) continue;
         if (l.tier >= 3 && dist > 2.2) continue;  // the streets round about, not those of the next village
       }
-      float angle = 0, curve = 0;
+      float angle = 0, curve = l.kind == TileLabel::Kind::RoadRef ? l.curve : 0;
       if (l.kind == TileLabel::Kind::Road) {
         // Screen direction of the road at the anchor.
         const double step = 0.002 * size;
@@ -107,7 +107,7 @@ const std::vector<ScreenLabel>& LabelPlacer::place(const Camera& cam, const std:
       if (p.hash == hash && *p.text == c.label->text && std::hypot(p.x - c.x, p.y - c.y) < repeat) near = true;
     if (near) continue;
     const float tw = static_cast<float>(c.label->text.size()) * c.size * opt.charWidth + c.size * 0.8f;
-    const float th = c.size * 1.5f + std::fabs(c.curve) * tw / 2;
+    const float th = c.size * 1.5f + (c.label->kind == TileLabel::Kind::Road ? std::fabs(c.curve) : 0.0f) * tw / 2;
     // The box of the (possibly rotated) text.
     const float cs = std::fabs(std::cos(c.angle)), sn = std::fabs(std::sin(c.angle));
     const float bw = tw * cs + th * sn, bh = tw * sn + th * cs;

@@ -15,7 +15,6 @@ add_library(dm_engine STATIC
   src/landmarks.cpp
   src/turn_count.cpp
   src/call_timing.cpp
-  src/miss_cost.cpp
   src/car_parks.cpp
   src/wrong_way.cpp
   src/uk_distance.cpp

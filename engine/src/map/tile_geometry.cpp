@@ -110,6 +110,7 @@ void addLabels(const Layer& layer, std::string_view name, float scale, int tileZ
         if (!ref.empty() && rank >= 5) {
           TileLabel l{TileLabel::Kind::RoadRef, std::string(ref), x, y, a, 20 + rank, 9};
           l.tier = roadTier(kind);
+          if (rank < 6) l.curve = 1.0f;  // not a primary route: a white number
           out.push_back(std::move(l));
         }
         const std::string_view n = nameOf(f);
