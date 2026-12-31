@@ -521,6 +521,9 @@ class MainActivity : ComponentActivity() {
                 if (d != null) {
                     val ui by d.ui.collectAsState()
                     val track by app.music.track.collectAsState()
+                    // Paused for a while: its strip gives the map the room.
+                    var resting by androidx.compose.runtime.remember { mutableStateOf(false) }
+                    androidx.compose.runtime.LaunchedEffect(track?.playing) { resting = false; if (track?.playing == false) { kotlinx.coroutines.delay(30_000); resting = true } }
                     val blocked by app.blocks.all.collectAsState()
                     val listening by app.control.listener.state.collectAsState()
                     val carName by app.voice.car.collectAsState()
@@ -573,7 +576,7 @@ class MainActivity : ComponentActivity() {
                         onBlock = app::blockAhead,
                         onUnblock = if (blocked.isNotEmpty()) app::undoBlock else null,
                         onFaster = { yes -> if (yes) app.scope.launch { d.off { takeFaster() } } else d.stay() },
-                        music = track?.takeIf { v.musicStrip }?.let { t -> { com.drivemate.app.ui.MusicStrip(t, app.music::previous, app.music::toggle, app.music::next, app.music::switch) } },
+                        music = track?.takeIf { v.musicStrip && !resting }?.let { t -> { com.drivemate.app.ui.MusicStrip(t, app.music::previous, app.music::toggle, app.music::next, app.music::switch) } },
                         onEnd = {
                             app.endDrive()
                             goHome()

@@ -46,12 +46,14 @@ void RoadView::setRoute(const std::vector<LatLon>& points) {
   cum_.assign(points.size(), 0.0);
   for (size_t i = 1; i < points.size(); ++i) cum_[i] = cum_[i - 1] + distanceM(points[i - 1], points[i]);
   runs_.clear();
+  shifted_ = false;
   gaps_.clear();
   decks_.clear();
 }
 
 void RoadView::setRoads(std::vector<RoadRun> runs, std::vector<double> gapsAtM, std::vector<LaneDeck> decks) {
   runs_ = std::move(runs);
+  shifted_ = std::any_of(runs_.begin(), runs_.end(), [](const RoadRun& r) { return r.shiftM != 0.0; });
   gaps_ = std::move(gapsAtM);
   decks_ = std::move(decks);
 }
@@ -64,6 +66,7 @@ RoadView::Here RoadView::at(double along) const {
     --it;
   }
   h.oneWay = it->oneWay;
+  h.shift = it->shiftM;
   h.ring = it->ring;
   h.lanes = it->lanes;
   h.cls = it->cls;
@@ -124,8 +127,14 @@ LatLon RoadView::place(double along, double* bearing) const {
     q[i] = onLine(along + reach * (i - kHalf) / kHalf);
     lat += q[i].lat - q[0].lat, lon += q[i].lon - q[0].lon;
   }
-  if (bearing) *bearing = bearingDeg(q[0], q[2 * kHalf]);  // the way the mean itself moves
-  return {q[0].lat + lat / (2 * kHalf + 1), q[0].lon + lon / (2 * kHalf + 1)};
+  const double way = bearingDeg(q[0], q[2 * kHalf]);  // the way the mean itself moves
+  if (bearing) *bearing = way;
+  LatLon out{q[0].lat + lat / (2 * kHalf + 1), q[0].lon + lon / (2 * kHalf + 1)};
+  // Where the line on the map is not the middle of the road: to the middle, slowly where that changes.
+  if (shifted_)
+    if (const double off = steady(along, &RoadView::rawShift, 40.0); std::fabs(off) > 0.05)
+      out.lat -= std::sin(way * kRad) * off / 111'195.0, out.lon += std::cos(way * kRad) * off / (111'195.0 * std::cos(out.lat * kRad));
+  return out;
 }
 
 std::vector<LatLon> RoadView::slice(double from, double to) const {
@@ -334,7 +343,7 @@ std::string writeRoads(const std::vector<RoadRun>& runs, const std::vector<doubl
   std::string out;
   for (const RoadRun& r : runs)
     out += "R\t" + std::to_string(r.fromM) + "\t" + std::to_string(r.toM) + "\t" + std::to_string(r.lanes) + "\t" + std::to_string(r.cls) + "\t" +
-           std::to_string((r.oneWay ? 1 : 0) | (r.ring ? 2 : 0) | (r.link ? 4 : 0)) + "\n";
+           std::to_string((r.oneWay ? 1 : 0) | (r.ring ? 2 : 0) | (r.link ? 4 : 0)) + "\t" + std::to_string(r.shiftM) + "\n";
   for (const double g : gaps) out += "G\t" + std::to_string(g) + "\n";
   return out;
 }
@@ -349,13 +358,14 @@ void readRoads(const std::string& text, std::vector<RoadRun>* runs, std::vector<
     std::vector<double> v;
     for (std::string f; std::getline(in, f, '\t');) v.push_back(std::atof(f.c_str()));
     if (line[0] == 'G' && v.size() == 1) gaps->push_back(v[0]);
-    if (line[0] != 'R' || v.size() != 5) continue;
+    if (line[0] != 'R' || v.size() < 5) continue;
     RoadRun r;
     r.fromM = v[0], r.toM = v[1];
     r.lanes = static_cast<int>(v[2]);
     r.cls = std::clamp(static_cast<int>(v[3]), 0, kRoadClasses - 1);
     const int f = static_cast<int>(v[4]);
     r.oneWay = f & 1, r.ring = f & 2, r.link = f & 4;
+    if (v.size() > 5 && std::fabs(v[5]) < 12.0) r.shiftM = v[5];
     if (r.toM > r.fromM) runs->push_back(r);
   }
 }

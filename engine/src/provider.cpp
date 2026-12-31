@@ -212,12 +212,13 @@ std::vector<Difference> useProvider(const Route& route, Guidance& g, const std::
     if (h.arrows.size() < 2 || h.use.size() != h.arrows.size() || wanted == 0 || wanted == static_cast<std::ptrdiff_t>(h.use.size()) ||
         std::any_of(h.arrows.begin(), h.arrows.end(), [](const std::string& a) { return a.empty(); }))
       continue;
-    if (plainLanes(s.lanes.arrows) != plainLanes(h.arrows)) {
+    const std::vector<std::string> mapped = s.lanes.usual ? std::vector<std::string>{} : s.lanes.arrows;  // a rule is not what the map says
+    if (plainLanes(mapped) != plainLanes(h.arrows)) {
       Difference d = place(route, g, std::max(0.0, s.atM - 60.0), s.atM);
       d.kind = Difference::Kind::Lanes;
-      d.mapLanes = join(s.lanes.arrows);
+      d.mapLanes = join(mapped);
       d.theirLanes = join(h.arrows);
-      d.rank = s.lanes.arrows.empty() ? 3 : 1;
+      d.rank = mapped.empty() ? 3 : 1;
       out.push_back(std::move(d));
     }
     s.lanes = h;

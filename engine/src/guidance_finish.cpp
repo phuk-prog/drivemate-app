@@ -145,6 +145,13 @@ void finish(const Ctx& c, Guidance& g, LatLon destination) {
   for (size_t k = 1; k + 1 < g.steps.size(); ++k)
     if (g.steps[k].type != Maneuver::Roundabout && g.steps[k].leaveAtM > g.steps[k + 1].atM - 10.0) g.steps[k].leaveAtM = std::max(g.steps[k].atM, g.steps[k + 1].atM - 10.0);
 
+  for (Step& s : g.steps) signTowards(c, s);
+  for (Step& s : g.steps)
+    if (s.type != Maneuver::Depart && s.type != Maneuver::Continue && s.lanes.arrows.empty() && s.point > 0 && c.lanesUpTo(static_cast<size_t>(s.point)).empty()) {
+      s.lanes = lanesBySigns(c, s);
+      if (s.lanes.arrows.empty()) s.lanes = lanesByLinks(c, s);
+    }
+
   // An exit off a fast road that takes lanes with it, by their number: four before it, three on the road beyond.
   for (Step& s : g.steps) {
     if ((s.type != Maneuver::ExitLeft && s.type != Maneuver::ExitRight) || s.point < 1 || !s.lanes.arrows.empty()) continue;
@@ -170,6 +177,9 @@ void finish(const Ctx& c, Guidance& g, LatLon destination) {
       s.lanes.follow.push_back(ours ? s.lanes.arrows.back() : "");
     }
   }
+
+  for (Step& s : g.steps)
+    if (s.lanes.arrows.empty()) s.lanes = usualLane(c, s);
 
   // Told to stay on the road, or to go on ahead, past a lane that was added for others to leave by: the lanes say nothing to anybody.
   for (Step& s : g.steps) {
@@ -279,12 +289,20 @@ void finish(const Ctx& c, Guidance& g, LatLon destination) {
     r.lanes = std::clamp(laneCount(t), 0, 8);
     r.oneWay = isOneway(t);
     r.ring = isRoundabout(t);
+    if (const std::string& at = t.get("placement"); r.oneWay && r.lanes > 1 && !at.empty())
+      if (const size_t colon = at.find(':'); colon != std::string::npos) {
+        // "right_of:1": the line is drawn along the right edge of the 1st lane from the left.
+        const int lane = std::atoi(at.c_str() + colon + 1);
+        const std::string where = at.substr(0, colon);
+        const double edge = where == "right_of" ? lane : where == "left_of" ? lane - 1 : where == "middle_of" ? lane - 0.5 : -1.0;
+        if (lane >= 1 && lane <= r.lanes && edge >= 0.0) r.shiftM = (r.lanes / 2.0 - edge) * 3.2;
+      }
     r.link = kind.size() > 5 && kind.compare(kind.size() - 5, 5, "_link") == 0;
     const std::string base = r.link ? kind.substr(0, kind.size() - 5) : kind;
     r.cls = base == "motorway" ? 6 : base == "trunk" ? 5 : base == "primary" ? 4 : base == "secondary" ? 3 : base == "tertiary" ? 2 : base == "service" ? 0 : 1;
     if (!g.runs.empty()) {
       RoadRun& last = g.runs.back();
-      if (last.lanes == r.lanes && last.cls == r.cls && last.oneWay == r.oneWay && last.ring == r.ring && last.link == r.link) {
+      if (last.lanes == r.lanes && last.cls == r.cls && last.oneWay == r.oneWay && last.ring == r.ring && last.link == r.link && last.shiftM == r.shiftM) {
         last.toM = r.toM;
         continue;
       }

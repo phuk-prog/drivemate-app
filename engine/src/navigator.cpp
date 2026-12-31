@@ -309,7 +309,9 @@ void Navigator::use(Route r) {
   steeredM_ = steeredT_ = steeredVar_ = 0.0;
   offsetWas_ = -1.0;
   drivenM_ = 1e9;  // it may start off it
-  beside_ = nowhere_ = other_ = 0;
+  beside_ = parted_ = nowhere_ = other_ = 0;
+  forkDoubt_ = false;
+  againStep_ = -1, agains_ = 0, stoodS_ = 0.0;
   otherwise_ = false;
   turnRound_ = false;
   against_ = 0;
@@ -688,7 +690,23 @@ NavState Navigator::step(const GpsEstimate& raw) {
     for (double x = -60.0; x <= 60.0 && wentThere; x += 10.0)
       wentThere = bearingDiffDeg(course, line_->bearingAt(std::clamp(m.alongM + x, 0.0, line_->lengthM()))) > 30.0;
   }
-  if (which.left && wentThere && !blunt && m.onRoute && !m.coasting && joined_) {
+  // Two roads that part at a small angle, as at an exit off a motorway: the roads weighed against each other say which one it is long before
+  // the car is far from the route. A GPS that slides takes the place with it but not the direction, so some steering to that side is enough
+  // to believe it, also where the slide that was put right is in truth this very parting.
+  bool parted = false;
+  if (which.odds > (raw.speedMps >= 15.0 ? 3.0 : 6.0) && which.apartM >= 8.0 && which.apartM < 200.0 && m.onRoute && !m.coasting && joined_ &&
+      !std::isnan(raw.courseDeg) && raw.speedMps >= 8.0 && raw.accuracyM <= 10.0 && est.t - firstT_ >= 30.0) {
+    const double way = line_->bearingAt(m.alongM);
+    const double to = std::sin((bearingDeg(m.snapped, which.place) - way) * 3.14159265358979 / 180.0) < 0.0 ? -1.0 : 1.0;
+    parted = steeredM_ * to >= std::max(0.45 * std::min(which.apartM, 60.0), 1.7 * std::sqrt(steeredVar_));
+  }
+  parted_ = parted ? parted_ + 1 : 0;
+  // More likely on the other of the two than on ours, though not sure yet: nothing that is only true of ours is told as a fact, or a driver
+  // who stays on the motorway is warned of the slip road's 30.
+  forkDoubt_ = m.onRoute && !m.coasting && which.odds > 0.0 && which.apartM >= 5.0 && which.apartM < 200.0;
+  const bool fork = parted_ >= 2;
+  if ((which.left && wentThere && !blunt && m.onRoute && !m.coasting && joined_) || fork) {
+    parted_ = 0;
     m.onRoute = false;
     m.leftRoute = true;
     why_ = "another road fits";
@@ -725,7 +743,7 @@ NavState Navigator::step(const GpsEstimate& raw) {
       biasE_ = biasN_ = 0.0;
       est = raw;
       // The GPS may be nearer to the old road than to the one the car is on.
-      if (which.left) est.pos = which.place;
+      if (which.left || fork) est.pos = which.place;
       // Asked once: a driver who goes on is not told again at the next corner.
       const bool mayTurn = est.t - turnAskedT_ > 180.0 && est.speedMps >= 3.0;
       turnChosen_ = false;
@@ -782,7 +800,8 @@ NavState Navigator::step(const GpsEstimate& raw) {
   if (along > roadAlongM_ || roadAlongM_ - along > 15.0) roadAlongM_ = along;
   const int piece = pieceAt(roadAlongM_);
   s.road = guidance_.pieces[piece];
-  s.speedLimitMph = m.onRoute && !m.coasting && !s.offRoute ? s.road.speedLimitMph : 0;
+  s.forkDoubt = forkDoubt_;
+  s.speedLimitMph = m.onRoute && !m.coasting && !s.offRoute && !forkDoubt_ ? s.road.speedLimitMph : 0;
   if (s.speedLimitMph > 0) {
     s.lowerLimitMph = lowerLimitAhead(guidance_, piece, along, s.lowerLimitInM, lowerLimitReachM(est.speedMps, cfg_.speechLeadS, cfg_.more));
   }
@@ -1162,7 +1181,7 @@ void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
   }
   if (std::fabs(changeAt - limitWarnedAtM_) < 1.0) return;
   // Not on top of a long line that is still being spoken.
-  const double talking = lastSpokenT_ == lastPromptT_ ? 0.5 + static_cast<double>(lastSpoken_.size()) / 14.0 : 0.0;
+  const double talking = lastSpokenT_ == lastPromptT_ ? 2.5 + static_cast<double>(lastSpoken_.size()) / 14.0 : 0.0;  // and a breath after it
   if (est.t - lastPromptT_ < std::max(cfg_.minPromptGapS, talking)) return;
   limitWarnedAtM_ = changeAt;
   lastAlertKind_ = Alert::LowerLimit;
@@ -1231,6 +1250,32 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
       }
     }
     return;
+  }
+  // Held at the lights for a while after the last call: by the time they change it is half forgotten, and at a roundabout it is a number.
+  // Said once more as the car sets off, twice at most for one turn.
+  if (againStep_ != k) againStep_ = k, agains_ = 0;
+  if (est.speedMps < 1.0) stoodS_ += std::clamp(est.t - promptsT_, 0.0, 3.0);
+  promptsT_ = est.t;
+  if (est.speedMps > 2.0 && stoodS_ > 0.0) {
+    const double stood = stoodS_;
+    stoodS_ = 0.0;
+    const bool ring = st.type == Maneuver::Roundabout && st.roundaboutExit > 0;
+    if (stood >= 12.0 && !cfg_.brief && !est.coasting && agains_ < 2 && (said_[k] & (kAct | kPrepare)) && k == lastSpokenStep_ && est.t - lastSpokenT_ > 15.0 && quiet(est.t) &&
+        st.type != Maneuver::Arrive && st.type != Maneuver::Continue && st.type != Maneuver::Join && (d <= 250.0 || ring) && (ring || d >= 12.0)) {
+      std::string again;
+      if (d > 5.0) again = spoken(k, false, std::max(est.speedMps, 5.0));
+      else if (const int left = st.roundaboutExit - s.roundaboutExitsPassed; left == 1) again = "Take the next exit";
+      else if (left > 1) again = "Take the " + ordinal(left) + " exit from here";
+      if (!again.empty()) {
+        ++agains_;
+        if (d <= 100.0) said_[k] |= kFar | kHalf | kPrepare | kAct;
+        lastSpoken_ = again;
+        lastSpokenAct_ = false;
+        lastSpokenT_ = lastPromptT_ = est.t;
+        s.say.push_back(again);
+        return;
+      }
+    }
   }
   // On a roundabout whose instruction was never heard (a late GPS fix, prompts
   // close together): say the exit while there is still time.
@@ -1370,7 +1415,18 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   // The line before it is said to its end first, as long as this one can still be said in time.
   const bool lastCall = est.t - lastPromptT_ >= cfg_.minPromptGapS && d <= v * (sayS + 1.0);
   if (!(said & kAct) && d <= act && (gapOk || urgent || lastCall)) {  // avoid a late lane change on a very short approach
+    // "In 300 yards, join the M60" was all there is to know: the slip road leads nowhere else.
+    if (st.type == Maneuver::Join && (said & (kPrepare | kHalf)) && lastSpokenStep_ == k && est.t - lastSpokenT_ < 15.0) {
+      said |= kFar | kHalf | kPrepare | kAct;
+      return;
+    }
     std::string action = call;
+    // Too near to say all of it before the turn (straight after a roundabout, or a long line before it): the turn alone, which is out in time.
+    if (!unsure && shortTurn(st.type) && d / v < lateS + sayingS(call) + 1.5 && roadsBefore(st, nowM_).count == 0 && !wayOffBefore()) {
+      const size_t then = call.find(", then ");
+      call = shortTurn(st.type) + (then == std::string::npos || d / v < lateS + 3.0 ? std::string() : call.substr(then));
+      action = call;
+    }
     // A lower limit near this junction is said with it (once), not in a separate prompt on top of it: so look a little
     // further than for one alone, as this line takes some seconds to say.
     double lowerInM = 0.0;

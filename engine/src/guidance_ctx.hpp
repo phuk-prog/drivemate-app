@@ -527,6 +527,7 @@ inline std::vector<LaneStage> laneStages(const Ctx& c, size_t i, const LaneHint&
     // The slip road the driver came on by, a lane that ends, or a single lane: no lanes to show before that.
     if (isLink(*c.piece[k]) != onSlip || lanes > now || lanes < 2) return out;
     LaneStage x;
+    x.lanes.usual = all.usual;
     const size_t skip = side < 0 ? static_cast<size_t>(full - lanes) : 0;
     bool any = false;
     for (size_t l = skip; l < skip + static_cast<size_t>(lanes); ++l) {
@@ -599,6 +600,14 @@ inline std::string exitDetails(const Ctx& c, Step& s, size_t i, const Tags& in, 
   if (s.towards.empty() && s.road.empty() && !s.junction.empty()) s.road = "Junction " + s.junction;
   return said.empty() || s.road.rfind("Junction ", 0) == 0 ? "" : " onto " + said;
 }
+
+// The lanes of a step that has no arrows on the map (lane_signs.cpp): by the signs over them, by which lane leads into which, and the lane
+// that is always right for that side.
+LaneHint lanesBySigns(const Ctx& c, const Step& s);
+LaneHint lanesByLinks(const Ctx& c, const Step& s);
+LaneHint usualLane(const Ctx& c, const Step& s);
+// What the road sign at the junction says, where the road itself has no destination on the map.
+void signTowards(const Ctx& c, Step& s);
 
 // The steps are found: those that are one to a driver are joined, their lanes chosen, and what is seen on the way added.
 void finish(const Ctx& c, Guidance& g, LatLon destination);

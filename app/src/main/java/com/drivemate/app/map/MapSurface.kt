@@ -67,7 +67,7 @@ fun DriveMap(
     val position = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     androidx.compose.runtime.LaunchedEffect(position.longValue) {
         if (position.longValue > 0L) {
-            kotlinx.coroutines.delay(8000)
+            kotlinx.coroutines.delay(MapEngine.BACK_MS)
             engine.recentre()
         }
     }

@@ -1,3 +1,5 @@
+# edition 2
+# One more with every change: phones use the newer of the app's file and the map's.
 # Lanes read from street photos where OpenStreetMap has no arrows. Only roads whose lane count in OpenStreetMap agrees with the photo.
 # Photos (c) KartaView contributors, CC BY-SA 4.0; roads (c) OpenStreetMap contributors, ODbL 1.0. Remove a line once OpenStreetMap has it.
 # Hollywood Way down to Brinksway, Stockport: left lane "Cheadle, Town Ctre", right lane right only. KartaView photos 1784680633 and 1784680649, 12 Aug 2023.
@@ -22,3 +24,8 @@ N	29078882	325486	3	4	350
 # A1(M) north: three lanes, one leaves and two go on. OpenStreetMap: four and three (since 2014). KartaView photos 1688779033 and 1688778985, 22 Jan 2023.
 N	280766465	403015	4	3	0
 N	280766445	403012	3	2	0
+# M60 clockwise after junction 3, to the M56 at junction 4: sign over the lanes "M56", "M56 & M60", then two "M60"; four lanes, as on the map. KartaView photos 2632661278, 23 Aug 2026, and 2628592736, 8 Mar 2026.
+O	30631490	slight_left|slight_left;through|through|through
+O	30631502	slight_left|slight_left;through|through|through
+# M56 westbound to junction 2: "A560" over the left lane, "M56" over the right one; two lanes, as on the map. KartaView photo 1763458985, 12 Jul 2023: an older one.
+O	482908022	slight_left;through|through

@@ -173,6 +173,25 @@ Roadside Roadside::parse(const std::string& text) {
       if (f.size() == 11 && std::none_of(f.begin(), f.end(), isBlank) && isDay(f[8]) && isDay(f[10])) reviewed.push_back(f);
       continue;
     }
+    if (line[0] == 'J' || line[0] == 'T') {
+      // J  from  to  lanes  1,2      T  from  to  number  places
+      if (line.back() == '\r') line.pop_back();
+      std::vector<std::string> f;
+      std::istringstream fields(line);
+      for (std::string v; std::getline(fields, v, '\t');) f.push_back(v);
+      if (f.size() != 5) continue;
+      const uint64_t key = pairKey(std::strtoll(f[1].c_str(), nullptr, 10), std::strtoll(f[2].c_str(), nullptr, 10));
+      if (line[0] == 'T') {
+        r.roadSigns_[key] = {f[3] == "-" ? "" : f[3], f[4] == "-" ? "" : f[4]};
+        continue;
+      }
+      Link l;
+      l.count = std::atoi(f[3].c_str());
+      std::istringstream each(f[4]);
+      for (std::string v; std::getline(each, v, ',');) l.lanes.push_back(std::atoi(v.c_str()));
+      r.links_[key] = std::move(l);
+      continue;
+    }
     if (line[0] == 'O') {
       if (const size_t tab = line.find('\t', 2); tab != std::string::npos) {
         const std::string lanes = line.substr(tab + 1);

@@ -642,7 +642,8 @@ JNIEXPORT jboolean JNICALL Java_com_drivemate_app_map_MapEngine_nativeRender(JNI
       m->arrowPts = arrow;
       m->arrowAt = turnAt;
     }
-    if (pose.alongM != m->lastProgress) {
+    // Arrived, or off it for a moment: what was driven stays grey.
+    if (pose.alongM != m->lastProgress && m->driving) {
       m->view.setRouteProgress(pose.alongM);
       m->lastProgress = pose.alongM;
     }

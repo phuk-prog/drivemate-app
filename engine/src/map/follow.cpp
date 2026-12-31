@@ -235,13 +235,14 @@ FollowPose FollowCamera::frame(double t) {
   if (lanes) want = std::max(want, std::clamp(19.1 - (mph - 25.0) * 0.02, 18.3, 19.1));
   const double wantPitch = lanes ? 60.0 : browse_ ? 20.0 : view_ != FollowView::Tilted ? 0.0 : calm_ ? 38.0 : open + (turnPitch - open) * near;
 
-  // The road bends before the turn, which would be past the side of the screen: further out, until it is on it.
+  // The road bends before the turn, which would be past the side of the screen: further out, until it is on it. Not so
+  // far that the road the car is on is lost among a whole district: that turn comes into view by itself round the bend.
   if (near > 0 && byRoad && pose_.toTurnM > 0) {
     const LatLon turn = routeAt(in_.nextTurnAtM, nullptr);
     const double off = wrap180(bearingDeg(pose_.pos, turn) - pose_.bearingDeg) * 0.017453292519943295, far = distanceM(pose_.pos, turn);
     // Half the view is some 165 points wide at the car, and wider further up the tilted map.
     const double mpp = (std::fabs(std::sin(off)) * far - 0.14 * std::sin(wantPitch * 0.017453292519943295) * std::max(0.0, std::cos(off) * far)) / 165.0;
-    if (mpp > 0) zoomCap = std::min(zoomCap, std::max(std::min(cruiseZoom_, 16.4), std::log2(78271.5 * std::cos(pose_.pos.lat * 0.017453292519943295) / mpp)));
+    if (mpp > 0) zoomCap = std::min(zoomCap, std::max(std::min(cruiseZoom_, std::max(16.4, cruiseZoom_ - 0.8)), std::log2(78271.5 * std::cos(pose_.pos.lat * 0.017453292519943295) / mpp)));
   }
   want = std::min(want, zoomCap);
   // A bend: the road of the next seconds stays on the screen, not past its side.
@@ -254,7 +255,7 @@ FollowPose FollowCamera::frame(double t) {
       const double off = wrap180(bearingDeg(pose_.pos, q) - pose_.bearingDeg) * 0.017453292519943295, far = distanceM(pose_.pos, q);
       wide = std::max(wide, (std::fabs(std::sin(off)) * far - 0.14 * std::sin(wantPitch * 0.017453292519943295) * std::max(0.0, std::cos(off) * far)) / 150.0);
     }
-    if (wide > 0) want = std::min(want, std::max(want - 1.2, std::log2(78271.5 * std::cos(pose_.pos.lat * 0.017453292519943295) / wide)));
+    if (wide > 0) want = std::min(want, std::max(want - 0.6, std::log2(78271.5 * std::cos(pose_.pos.lat * 0.017453292519943295) / wide)));
   }
   if (!std::isnan(zoomOverride_)) {
     pose_.zoom += (zoomOverride_ - pose_.zoom) * ease(dt, 0.05);

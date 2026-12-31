@@ -60,7 +60,7 @@ inline GLuint compile(GLenum type, const char* src) {
 
 struct Program {
   GLuint id = 0;
-  GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1, farW = -1, carW = -1, dash = -1, gap = -1, tree = -1, glass = -1;
+  GLint matrix = -1, color = -1, half = -1, passed = -1, progress = -1, farW = -1, carW = -1, dash = -1, gap = -1, back = -1, tree = -1, glass = -1;
   void build(const char* vs, const char* fs) {
     const GLuint v = compile(GL_VERTEX_SHADER, vs), f = compile(GL_FRAGMENT_SHADER, fs);
     id = glCreateProgram();
@@ -80,6 +80,7 @@ struct Program {
     farW = glGetUniformLocation(id, "u_farW");
     carW = glGetUniformLocation(id, "u_carW");
     dash = glGetUniformLocation(id, "u_dash");
+    back = glGetUniformLocation(id, "u_back");
     gap = glGetUniformLocation(id, "u_gap");
     tree = glGetUniformLocation(id, "u_tree");
     glass = glGetUniformLocation(id, "u_glass");
@@ -272,6 +273,7 @@ struct MapView::Impl {
   GLuint chevVao = 0, chevVbo = 0, chevIbo = 0;
   GLuint routeVao = 0, routeVbo = 0, routeIbo = 0;
   GLsizei routeCount = 0;
+  std::vector<std::pair<double, double>> routeBack;  // stretches of the route that run beside an earlier one, the other way
   bool routeDirty = false;
   GLuint altVao = 0, altVbo = 0, altIbo = 0;
   GLsizei altCount = 0;

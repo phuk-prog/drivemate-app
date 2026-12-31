@@ -150,6 +150,13 @@ internal fun countdownText(key: Int, toM: Double, arrive: Boolean): String {
 /** From how far out the bar shows: some 20 seconds, and never less than lane range in town. */
 internal fun countdownFromM(speedMps: Double): Double = (speedMps * 20).coerceIn(200.0, 800.0)
 
+/** A sign's words without the road number that stands beside them already: "A560 Cheadle" next to an A560 is "Cheadle", and "M56" next to an M56 nothing. */
+internal fun besideNumber(words: String, ref: String): String {
+    if (ref.isBlank()) return words
+    if (words == ref) return ""
+    return if (words.startsWith(ref) && words.getOrNull(ref.length)?.let { it == ' ' || it == ',' } == true) words.drop(ref.length).trimStart(' ', ',') else words
+}
+
 /** The turn after this one in a word or two, to go after "Then". */
 internal fun thenWords(step: Navigation.Step): String = when (step.type) {
     Navigation.Maneuver.KeepLeft -> "keep left"
@@ -203,22 +210,27 @@ internal fun LowerStrip(then: Navigation.Step?, gapM: Double, lanes: Navigation.
         }
         when {
             lanes == null -> next()
-            then == null -> LaneStrip(lanes, Modifier.fillMaxWidth(), near, 56.dp)
+            then == null -> Column(horizontalAlignment = Alignment.CenterHorizontally) { LaneStrip(lanes, Modifier.fillMaxWidth(), near, 56.dp); if (lanes.usual) UsualLane() }
             beside -> Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(left)) { next() }
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.width(1.dp).fillMaxHeight().background(look.quiet.copy(alpha = 0.35f)))
                 Spacer(Modifier.width(10.dp))
                 val each = minOf((this@BoxWithConstraints.maxWidth - left - 22.dp - 6.dp * (n - 1)) / n, 44.dp)
-                LanesInARow(lanes, near, each, 6.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) { LanesInARow(lanes, near, each, 6.dp); if (lanes.usual) UsualLane() }
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 next()
                 LaneStrip(lanes, Modifier.fillMaxWidth(), near, 48.dp)
+                if (lanes.usual) UsualLane()
             }
         }
     }
 }
+
+/** Under lanes that go by the rule of the road and not by what is painted, which the map does not know: the signs come first. */
+@Composable
+internal fun UsualLane() = Text("Usual lane · check signs", color = DriveLook.of(LocalDmColors.current.map).quiet, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
 
 /** Straight through a junction where some lanes leave the road: how far, and what to stay on. The strip under it has the lanes and the next turn. */
 @Composable
@@ -261,7 +273,8 @@ internal fun Gantry(s: Navigation.State, step: Navigation.Step) {
                 Text(step.junction, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             RoadChip(step.ref, step.refStyle, 18)
-            Text(step.towards, color = Color.White, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val places = besideNumber(step.towards, step.ref)
+            if (places.isNotEmpty()) Text(places, color = Color.White, fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -326,13 +339,13 @@ internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigati
                 look.ink, stage.icon, step.text, step.ringArmsDeg, step.ringExitDeg, before = if (cruise || ui.unsure) 0 else maxOf(0, s.turnNumber - 1))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            OneLine(countdownText(s.stepIndex, s.toStepM, arrive), look.ink, stage.figures.value.toInt(), stage.line.value.toInt(), FontWeight.Bold)
+            OneLine(if (ui.speedMph < 2 && s.alongM < 15 && s.toStepM <= NOW_M && !arrive) "When you set off" else countdownText(s.stepIndex, s.toStepM, arrive), look.ink, stage.figures.value.toInt(), stage.line.value.toInt(), FontWeight.Bold)
             if (action.isNotBlank()) Text(action, color = look.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!cruise && (ui.gpsLost || !hasGantry(s, step))) {
                 val label = when {
                     arrive -> destinationName
-                    exit || keep -> road
-                    else -> road.ifBlank { step.towards }
+                    exit || keep -> besideNumber(road, step.ref)
+                    else -> besideNumber(road.ifBlank { step.towards }, step.ref)
                 }
                 val detail = if (step.ref.isBlank() && label.isBlank() && action.isBlank()) step.text else label
                 if (step.ref.isNotBlank() || detail.isNotBlank()) FlowRow(

@@ -76,6 +76,26 @@ class Roadside {
     return it == oneWay_.end() ? nullptr : &it->second;
   }
 
+  // Which of the `count` lanes of a one-way road lead into another one (OpenStreetMap's connectivity relations), from 1 on the left.
+  struct Link {
+    int count = 0;
+    std::vector<int> lanes;
+  };
+  const Link* link(int64_t from, int64_t to) const {
+    const auto it = links_.find(pairKey(from, to));
+    return it == links_.end() ? nullptr : &it->second;
+  }
+  // The road sign for a road, as it stands at the end of another one (destination_sign relations): "A501" and "Ring Road (W), West End".
+  struct Sign {
+    std::string ref, places;
+  };
+  const Sign* signFor(int64_t from, int64_t to) const {
+    const auto it = roadSigns_.find(pairKey(from, to));
+    return it == roadSigns_.end() ? nullptr : &it->second;
+  }
+  size_t linkCount() const { return links_.size(); }
+  size_t signCount() const { return roadSigns_.size(); }
+
   // Whether the signs over the lanes of a one-way road (destination:lanes) send the first `from` of its `count` lanes to other
   // places than the rest: 1 yes, -1 no, one place is over lanes of both, 0 not known.
   int signsPart(int64_t way, int count, int from) const;
@@ -115,6 +135,10 @@ class Roadside {
   std::unordered_map<int64_t, Lanes> lanes_;
   std::unordered_map<int64_t, std::string> oneWay_;
   std::unordered_map<int64_t, std::pair<int, std::vector<int>>> signs_;  // lanes, and after which of them the signs part
+  // Two roads as one number; way ids have 31 bits and will do for long.
+  static uint64_t pairKey(int64_t a, int64_t b) { return static_cast<uint64_t>(a) * 0x9E3779B97F4A7C15ull ^ static_cast<uint64_t>(b); }
+  std::unordered_map<uint64_t, Link> links_;
+  std::unordered_map<uint64_t, Sign> roadSigns_;
   std::unordered_map<int64_t, LaneCount> counts_;
   std::unordered_map<int64_t, Reviewed> reviewed_;
   std::vector<Camera> cameras_;

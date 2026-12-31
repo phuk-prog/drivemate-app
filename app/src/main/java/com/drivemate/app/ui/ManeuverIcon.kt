@@ -94,7 +94,8 @@ internal fun LanesInARow(lanes: com.drivemate.app.engine.Navigation.Lanes, near:
     ) {
         lanes.arrows.forEachIndexed { i, a ->
             val use = lanes.use.getOrElse(i) { false }
-            LaneArrow(a, use, lanes.best.getOrElse(i) { false }, lanes.follow.getOrElse(i) { "" }, size,
+            // What is painted in the others is not known: an empty lane, there to be counted.
+            if (lanes.usual && !use) Box(Modifier.size(size, size * 1.1f)) else LaneArrow(a, use, lanes.best.getOrElse(i) { false }, lanes.follow.getOrElse(i) { "" }, size,
                 Modifier.graphicsLayer { alpha = if (use || lanes.use.none { it }) 1f else 1f - 0.4f * near.coerceIn(0f, 1f) })
         }
     }

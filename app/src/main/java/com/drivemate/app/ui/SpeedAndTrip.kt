@@ -55,7 +55,7 @@ internal fun SpeedDial(ui: DriveController.Ui, s: Navigation.State?, modifier: M
     Row(
         modifier.heightIn(min = 64.dp).clip(shape).background(if (ui.overLimit) RoadSign.limitRing else c.surface)
             .border(2.dp, if (ui.overLimit) Color.White else c.surfaceLine, shape)
-            .padding(start = 14.dp, end = if (limit > 0) 8.dp else 14.dp, top = 4.dp, bottom = 4.dp),
+            .padding(start = 14.dp, end = if ((s?.advisedMph ?: 0) > 0) 18.dp else if (limit > 0) 8.dp else 14.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (show.speed) Column(Modifier.widthIn(min = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -63,7 +63,11 @@ internal fun SpeedDial(ui: DriveController.Ui, s: Navigation.State?, modifier: M
             Text("mph", color = if (ui.overLimit) Color.White else c.textMuted, fontSize = 13.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         // White round the red ring: it would be lost on the red of too fast.
-        if (show.limit && (limit > 0 || (s != null && s.onRoute && !s.arrived && !ui.gpsLost))) LimitOrNone(limit, 44, unsure = show.oldMap || limitUnsure(ui))
+        if (show.limit && (limit > 0 || (s != null && s.onRoute && !s.arrived && !ui.gpsLost))) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            LimitOrNone(limit, 44, unsure = show.oldMap || limitUnsure(ui))
+            // Not the limit: a sign that only advises, as for an advisory 20 zone or a tight slip road.
+            if (s != null && s.advisedMph > 0 && s.onRoute && !ui.gpsLost) Text("Advised ${s.advisedMph}", color = if (ui.overLimit) Color.White else c.textMuted, fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
     }
 }
 

@@ -95,10 +95,6 @@ internal fun warningFor(s: com.drivemate.app.engine.FreeDrive.State, quiet: Set<
     if (s.wrongWay) wrongWayWarning else if (!s.sure) null
     else Danger.entries.firstNotNullOfOrNull { RoadSpot.toShow(s.spots, it, quiet, school) }?.let(::spotWarning)
 
-/** The last of all: TomTom's map says something else of the road ahead. */
-internal fun differsWarning(d: Navigation.Difference): Warning =
-    Warning(RouteMarkers.DIFFERS, "TomTom: ${d.theirs} · Our map: ${d.ours}", name = "The maps differ. TomTom says ${d.theirs}, ours says ${d.ours}")
-
 /** Its picture where there is one, else the sign for any other danger; always with its name, as nobody should have to guess. */
 internal fun spotWarning(s: com.drivemate.app.data.RoadSpot): Warning = Warning(
     when (s.kind) {

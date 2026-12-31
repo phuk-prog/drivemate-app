@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -99,7 +100,7 @@ fun DriveScreen(
     DisposableEffect(map) { onDispose { map.follow() } }
     DriveLayout(
         ui, destinationName, nowMs, onEnd, voiceOn, toggleVoice, onParking, searchStops, onAddStop,
-        follow = { map.follow() },
+        follow = { map.follow() }, moved = map.moved.collectAsState().value,
         showRoute = { map.showRoutes(listOf(routePoints()), 0.36f, 0.25f) }, onFaster = onFaster, music = music, onBlock = onBlock, onUnblock = onUnblock, onStops = onStops, onBestOrder = onBestOrder, report = report, onHud = onHud, phoneOnRight = phoneOnRight, mic = mic, dashcam = dashcam, trip = trip,
     ) { keep -> DriveMap(map, look = look, centerY = LocalDriveShow.current.carAt, modifier = Modifier.fillMaxSize(), keepClear = keep) }
 }
@@ -114,6 +115,7 @@ internal fun DriveLayout(
     onBlock: (suspend (Double) -> String)? = null, onUnblock: (() -> Unit)? = null,
     onStops: (List<SavedPlace>) -> String? = { null }, onBestOrder: suspend () -> String = { "" },
     report: Report = Report(), onHud: (() -> Unit)? = null, phoneOnRight: Boolean = false, mic: Mic? = null, dashcam: Dashcam? = null, trip: Trip = Trip(),
+    /** The map has been moved by hand and the car may be off the screen. */ moved: Boolean = false,
     map: @Composable (FloatArray) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -163,13 +165,13 @@ internal fun DriveLayout(
         }
         DriveCards(
             ui, s, step, then, destinationName, nowMs, onParking, overview, voiceOn, toggleVoice,
-            toggleOverview = { overview = !overview; if (!overview) follow() },
+            toggleOverview = { if (moved && !overview) follow() else { overview = !overview; if (!overview) follow() } },
             follow = { overview = false; follow() },
             onTrip = { stopSearch = false; ending = false; tripSheet = true },
             onSearch = { stopSearch = true; ending = false; tripSheet = true },
             onWrong = report.wrong?.let { keep -> { keep(""); Unit } },
             onReport = { stopSearch = false; ending = false; reporting = true; tripSheet = true },
-            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music, phoneOnRight = phoneOnRight, mic = mic, dashcam = dashcam,
+            onEnd = { stopSearch = false; ending = true; tripSheet = true }, onDone = onEnd, onFaster = onFaster, music = music, phoneOnRight = phoneOnRight, mic = mic, dashcam = dashcam, moved = moved,
         ) { key, r -> if (r == null) boxes.remove(key) else boxes[key] = r }
         if (tripSheet) CompositionLocalProvider(LocalDensity provides density) {
             TripSheet(destinationName, onEnd, { tripSheet = false; reporting = false }, stopSearch, ending, searchStops, onAddStop, onBlock.takeIf { s != null && !s.arrived && !s.offRoute }, onUnblock, ui.stops, onStops, onBestOrder, report, ui.speedMph >= 3, onHud, trip,
@@ -214,7 +216,7 @@ internal fun DriveCards(
     music: (@Composable () -> Unit)?,
     phoneOnRight: Boolean,
     mic: Mic?,
-    dashcam: Dashcam?,
+    dashcam: Dashcam?, moved: Boolean = false,
     report: (String, Rect?) -> Unit,
 ) {
     val c = LocalDmColors.current
@@ -246,8 +248,10 @@ internal fun DriveCards(
     // Under the compass, beside the map buttons: no room is taken from anything.
     val compassAndFilm: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { compass(); film() } }
     // The speed, and beside it the one warning that matters most now.
-    val warning = if (s == null || s.arrived || ui.gpsLost) null else warningFor(s, show.quiet, com.drivemate.app.data.schoolTime(java.time.LocalDateTime.now()))
-        ?: ui.differs.firstOrNull { it.fromM - s.alongM in 0.0..300.0 }?.takeIf { com.drivemate.app.data.Alert.MapsDiffer !in show.quiet }?.let { differsWarning(it.what) }
+    val warning = if (s == null || s.arrived || ui.gpsLost) null else warningFor(s, show.quiet, com.drivemate.app.data.schoolTime(java.time.LocalDateTime.now())) { d ->
+        // Standing still, a crossing or a bump ahead is no news any more.
+        ui.speedMph >= 2 || (d != com.drivemate.app.data.Danger.Small && d != com.drivemate.app.data.Danger.Bump && d != com.drivemate.app.data.Danger.Spot)
+    }
     // The calm screen says one thing at a time: a warning before all else, then the first of these.
     val oneLine: @Composable () -> Unit = {
         val line = when {
@@ -267,8 +271,14 @@ internal fun DriveCards(
         }
         if (line != null) StatusLine(line.first, line.second)
     }
-    val messages: @Composable (Modifier) -> Unit = { m ->
+    val pill: @Composable () -> Unit = {
+        if (warning != null) WarningPill(warning, Modifier.reportBox("warning", report))
+        else DisposableEffect(Unit) { report("warning", null); onDispose {} }
+    }
+    val messages: @Composable (Modifier, Boolean) -> Unit = { m, withWarning ->
         Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Upright it is right under the turn card, where the eyes are, and never on top of the car.
+            if (withWarning) pill()
             if (show.calm) oneLine() else {
             if (mic?.listening == true) StatusLine("Listening…", c.text)
             if (ui.state?.arrived != true && (ui.speedMph < 45 || ui.state?.stepIndex == 0) && (ui.state?.toStepM ?: 1e9) > 300.0) ui.weather.firstOrNull()?.let { StatusLine(it.text, c.caution) }
@@ -311,19 +321,15 @@ internal fun DriveCards(
                 else -> MapButton(Glyph.Sound, "Directions are said. Tap for warnings only", toggleVoice)
             }
             if (mic != null) MapButton(Glyph.Mic, if (mic.listening) "Listening" else "Talk to DriveMate", mic.tap)
-            MapButton(if (overview) Glyph.Recentre else Glyph.Route, if (overview) "Recentre" else "Overview", toggleOverview)
+            MapButton(if (overview || moved) Glyph.Recentre else Glyph.Route, if (overview || moved) "Recentre" else "Overview", toggleOverview)
         }
         if (show.calm) MoreKeys(
-            Modifier.reportBox("tools", report), voiceOn, show.alertsOnly, toggleVoice, mic, overview, toggleOverview, onReport, onSearch, dashcam, wrong = onWrong,
+            Modifier.reportBox("tools", report), voiceOn, show.alertsOnly, toggleVoice, mic, overview || moved, toggleOverview, onReport, onSearch, dashcam, wrong = onWrong,
             mapWay = { if (!overview) show.onCompass(); follow() },
         )
-        else if (atTurn) Gone("tools", report)
+        else if (atTurn && !moved) Gone("tools", report)
         else if (inARow) Row(Modifier.reportBox("tools", report), horizontalArrangement = Arrangement.spacedBy(10.dp)) { keys() }
         else Column(Modifier.reportBox("tools", report), verticalArrangement = Arrangement.spacedBy(10.dp)) { keys() }
-    }
-    val pill: @Composable () -> Unit = {
-        if (warning != null) WarningPill(warning, Modifier.reportBox("warning", report))
-        else DisposableEffect(Unit) { report("warning", null); onDispose {} }
     }
     val dial: @Composable () -> Unit = {
         if (show.speed || show.limit) SpeedDial(ui, s, Modifier.reportBox("speed", report))
@@ -364,12 +370,12 @@ internal fun DriveCards(
             val low = maxHeight < 440.dp
             val near = if (phoneOnRight) Alignment.TopStart else Alignment.TopEnd // the map's side
             val clear = Modifier.padding(top = top + 10.dp, bottom = bottom + 10.dp, start = if (phoneOnRight) leftIn + 10.dp else 0.dp, end = if (phoneOnRight) 0.dp else rightIn + 10.dp)
-            if (low) messages(Modifier.align(near).then(clear).padding(top = if (show.calm) KEY + 10.dp else 62.dp).width(minOf(maxWidth - left - 20.dp - (if (phoneOnRight) leftIn else rightIn), 420.dp)))
+            if (low) messages(Modifier.align(near).then(clear).padding(top = if (show.calm) KEY + 10.dp else 62.dp).width(minOf(maxWidth - left - 20.dp - (if (phoneOnRight) leftIn else rightIn), 420.dp)), false)
             val sides = if (phoneOnRight) PaddingValues(end = rightIn) else PaddingValues(start = leftIn)
             Column(Modifier.align(if (phoneOnRight) Alignment.TopEnd else Alignment.TopStart).width(left).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 panel(Modifier, if (phoneOnRight) RoundedCornerShape(bottomStart = 22.dp) else RoundedCornerShape(bottomEnd = 22.dp),
                     if (phoneOnRight) PaddingValues(top = top, end = rightIn) else PaddingValues(top = top, start = leftIn))
-                if (!low) messages(Modifier.fillMaxWidth().padding(sides).padding(horizontal = 10.dp))
+                if (!low) messages(Modifier.fillMaxWidth().padding(sides).padding(horizontal = 10.dp), false)
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.padding(sides).padding(horizontal = 10.dp)) { strip(!low) }
                 bar(if (phoneOnRight) RoundedCornerShape(topStart = 22.dp) else RoundedCornerShape(topEnd = 22.dp),
@@ -395,7 +401,7 @@ internal fun DriveCards(
         } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val sides = Modifier.fillMaxWidth().padding(start = leftIn + 10.dp, end = rightIn + 10.dp)
             panel(Modifier, RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp), PaddingValues(top = top, start = leftIn, end = rightIn))
-            messages(sides)
+            messages(sides, true)
             rail(sides.weight(1f))
             // The buttons are down here, counted from the bottom, where the hand is: they stay where they are whatever the turn's card does.
             Row(sides, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
@@ -404,7 +410,6 @@ internal fun DriveCards(
             }
             Row(sides.heightIn(min = 68.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 dial()
-                pill()
             }
             // Its room is kept while the music is away near a turn, for the same reason.
             Box(sides.heightIn(min = if (music != null && this@BoxWithConstraints.maxHeight >= 620.dp) MUSIC_ROOM else 0.dp)) { strip(this@BoxWithConstraints.maxHeight >= 620.dp) }
