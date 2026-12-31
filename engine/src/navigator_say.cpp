@@ -192,7 +192,7 @@ void Navigator::limits(const GpsEstimate& est, NavState& s, double alongM) {
   if (s.lowerLimitMph <= 0 || s.speedLimitMph < 40 || s.lowerLimitInM < 10.0) return;
   // A junction close before the change gets its own prompt first.
   // (Where the change comes first, and there is time to say both, it does not wait: it would be too late to slow gently.)
-  const double v = std::max(est.speedMps, 5.0), callM = s.stepIndex >= 0 ? finalCallM(guidance_.steps[s.stepIndex], guidance_.steps[s.stepIndex].text, v, fastRoad(s.road) || v > 22.0, cfg_.speechLeadS + cfg_.soundS, cfg_.more) : 0.0;
+  const double v = std::max(est.speedMps, 5.0), callM = s.stepIndex >= 0 ? finalCallM(guidance_.steps[s.stepIndex], guidance_.steps[s.stepIndex].text, v, fastRoad(s.road) || v > 22.0, cfg_.speechLeadS + cfg_.soundS, cfg_.more) + leadM(guidance_.steps[s.stepIndex], v) : 0.0;
   if (s.stepIndex >= 0 && guidance_.steps[s.stepIndex].type != Maneuver::Arrive && s.toStepM < s.lowerLimitInM + 50.0 &&
       (s.toStepM < s.lowerLimitInM || s.toStepM - callM < v * 4.0))
     return;
@@ -519,7 +519,7 @@ bool Navigator::lastCall(Call& c) {
   call = spoken(k, true, v);
   // (With the lanes, when they have not been said: more words take longer.)
   const bool lanesToo = !lanes.empty() && !(said & kLanes) && call == spoken(k, false, v);
-  act = finalCallM(st, lanesToo ? withLanes(call, lanes) : call, callV, fast, lateS, cfg_.more);
+  act = finalCallM(st, lanesToo ? withLanes(call, lanes) : call, callV, fast, lateS, cfg_.more) + c.leadM;
   const double sayS = std::min(9.0, 3.0 + static_cast<double>(call.size()) / kLettersPerS);
   // Another road to the same side comes first: "turn left" now would mean that one. (Lights or a landmark at the turn tell it apart.)
   if (const Before b = roadsBefore(st, nowM_); b.count > 0 && !unsure && st.countable && st.type != Maneuver::ExitLeft && call.rfind("At the ", 0) != 0 && call.rfind("After ", 0) != 0) {
@@ -552,7 +552,7 @@ bool Navigator::lastCall(Call& c) {
   // so close that waiting would leave too little time to say it.
   const bool urgent = d <= v * 2.0 && est.t - lastPromptT_ >= 1.5;
   // The line before it is said to its end first, as long as this one can still be said in time.
-  const bool lastCall = est.t - lastPromptT_ >= cfg_.minPromptGapS && d <= v * (sayS + 1.0);
+  const bool lastCall = est.t - lastPromptT_ >= cfg_.minPromptGapS && d <= c.leadM + v * (sayS + 1.0);
   if (!(said & kAct) && d <= act && (gapOk || urgent || lastCall)) {  // avoid a late lane change on a very short approach
     // Told already as the second half of the line that is still being said ("..., then turn left"): not on top of it. After it, if there is time.
     // The same for "In 150 yards, ..." of this very turn.
@@ -574,7 +574,7 @@ bool Navigator::lastCall(Call& c) {
     double lowerInM = 0.0;
     const int lower = s.speedLimitMph >= 40 ? lowerLimitAhead(guidance_, static_cast<size_t>(pieceAt(s.match.alongM)), s.match.alongM, lowerInM, 200.0 + v * 5.0) : 0;
     // Only with time to say it all before the turn. Without, the turn alone: the limit is on the screen, and is said by itself when it can be.
-    const bool time = 3.0 + static_cast<double>(action.size() + 40) / kLettersPerS <= d / std::max(1.0, v);
+    const bool time = 3.0 + static_cast<double>(action.size() + 40) / kLettersPerS <= (d - c.leadM) / std::max(1.0, v);
     if (time && !cfg_.brief && lower > 0 && lowerInM >= 10.0 && std::fabs(s.match.alongM + lowerInM - limitWarnedAtM_) >= 1.0) {
       action += ". Speed limit " + std::to_string(lower) + " miles per hour ahead";
       limitWarnedAtM_ = s.match.alongM + lowerInM;
@@ -594,14 +594,15 @@ void Navigator::early(Call& c) {
   NavState& s = c.s;
   const Step& st = c.st;
   const int k = c.k;
-  const double d = c.d;
+  // Counted as on the signs beside the road: to where the lane for a way off opens.
+  const double d = c.d - c.shownM;
   const double v = c.v;
   const bool known = c.known;
   const bool fast = c.fast;
   const bool gapOk = c.gapOk;
   int& said = said_[c.k];
   const std::string& lanes = c.lanes;
-  double& act = c.act;
+  double act = c.act > 0.0 ? c.act - c.shownM : c.act;
   const std::string& call = c.call;
   const double lateS = cfg_.speechLeadS + cfg_.soundS, callV = c.callV;
   const bool limitFirst = fast && !cfg_.brief && s.lowerLimitMph > 0 && s.speedLimitMph >= 40 && s.lowerLimitInM >= 10.0 &&
@@ -630,7 +631,7 @@ void Navigator::early(Call& c) {
   // Only with time to say it all before the call at the turn itself is due: so a long line starts sooner.
   // A car held up at a crossing is soon as fast as the road again, and by then it would be too late: so by the road's pace.
   const double pace = paceMps(s.road, s.speedLimitMph, v);
-  if (act <= 0.0) act = finalCallM(st, call, callV, fast, lateS, cfg_.more);  // (it waits for another road to be passed)
+  if (act <= 0.0) act = finalCallM(st, call, callV, fast, lateS, cfg_.more) + c.leadM - c.shownM;  // (it waits for another road to be passed)
   const std::string plain = spoken(k, false, v);
   const auto takesS = [&](bool withThem) { return 1.8 + static_cast<double>(plain.size() + 12 + (withThem ? 24 : 0)) / kLettersPerS; };
   const double prepare = std::clamp(std::max(earlyCallM(pace, fast, cfg_.more), act + (pace + 3.0) * takesS(!lanes.empty()) + pace * 3.0), 150.0, 900.0 * std::max(1.0, cfg_.more)) + v * cfg_.speechLeadS;
@@ -651,7 +652,8 @@ void Navigator::prompts(const GpsEstimate& est, NavState& s) {
   if (s.stepIndex < 0) return;
   const int k = s.stepIndex;
   const Step& st = guidance_.steps[k];
-  Call c{est, s, st, k, s.toStepM, std::max(est.speedMps, 5.0), std::clamp(4.0 + 1.0 * est.accuracyM, 7.0, 25.0)};
+  const double v = std::max(est.speedMps, 5.0);
+  Call c{est, s, st, k, s.toStepM, v, std::clamp(4.0 + 1.0 * est.accuracyM, 7.0, 25.0), st.atM - readyAtM(st), leadM(st, v)};
   // A turn the driver has made time and again.
   c.known = known_.count(turnKey(k)) > 0;
   if (sameRoadAgain(c) || nextExitIsOurs(c) || afterAWait(c) || exitNotHeard(c)) return;

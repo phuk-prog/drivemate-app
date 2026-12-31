@@ -270,7 +270,7 @@ JNIEXPORT jdoubleArray JNICALL Java_com_drivemate_app_engine_Navigation_nativeUp
                          double(n->nav.differences().size()), s.liveDelayS, s.laneRangeM, double(s.passIndex), s.toPassM, s.turnRound ? 1.0 : 0.0, double(s.laneStage),
                          double(s.bendKind), s.bendRight ? 1.0 : 0.0, s.bendInM, double(s.stopsLeft), s.toStopM, s.toStopS,
                          s.sectionLeftM, double(s.sectionLimitMph), s.sectionWhole ? 1.0 : 0.0, s.sectionWaiting ? 1.0 : 0.0, s.wrongWay ? 1.0 : 0.0,
-                         double(s.roadsBefore), s.roadsBeforeSure ? 1.0 : 0.0, s.quietS, static_cast<double>(s.turnMade), s.speedLimitMph > 0 || s.road.speedLimitMph == 0 ? double(s.road.advisedMph) : 0.0, s.forkDoubt ? 1.0 : 0.0};
+                         double(s.roadsBefore), s.roadsBeforeSure ? 1.0 : 0.0, s.quietS, static_cast<double>(s.turnMade), s.speedLimitMph > 0 || s.road.speedLimitMph == 0 ? double(s.road.advisedMph) : 0.0, s.forkDoubt ? 1.0 : 0.0, s.toReadyM};
   return withSpots(env, v, s.spots);
 }
 

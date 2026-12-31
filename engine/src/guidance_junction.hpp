@@ -20,6 +20,7 @@ struct Junction {
   bool miniRoundabout();
   bool joiningMotorway();
   bool noOtherWay();
+  bool onlyBack() const;
   bool leavingFastRoad();
   bool straightOver();
   bool longCurve();

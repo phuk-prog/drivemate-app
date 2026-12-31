@@ -33,6 +33,7 @@ add_library(dm_engine STATIC
   src/gzip_same.cpp
   src/guidance.cpp
   src/guidance_junctions.cpp
+  src/guidance_lanes.cpp
   src/guidance_road.cpp
   src/guidance_roundabouts.cpp
   src/guidance_finish.cpp
@@ -144,7 +145,7 @@ if(DM_BUILD_TESTS)
 
   # Each says at its top what it does. They need the UK road data (tools/check/check.sh fetches it), all but trace_eval.
   foreach(tool
-      beside_eval drive_eval eta_eval exit_lanes_eval exit_miss_eval gps_check
+      beside_eval drive_eval eta_eval exit_lanes_eval exit_miss_eval exits_eval gps_check
       gps_dump guidance_dump guide_eval journey_eval make_journeys motion_eval
       plan_dump record_dump reroute_eval ring_eval roads_near roadside_build route_eval
       rules_eval screen_eval search_batch search_query section_eval simulated_drive

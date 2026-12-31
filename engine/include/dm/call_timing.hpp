@@ -24,6 +24,10 @@ double lastWordM(const Step& s, double v, bool fast);
 // `more`: the driver's own time to react, 1 as usual, above it sooner, below it later (but never too late to brake gently).
 double finalCallM(const Step& s, const std::string& words, double v, bool fast, double lateS, double more = 1.0);
 
+// A way off a fast road: the driver has to be in the lane for it well before the roads part. How much sooner than at atM everything is said:
+// from where that lane opens on the map; where the map does not say, the hatching before the parting is reckoned with.
+double leadM(const Step& s, double v);
+
 // The pace to reckon with: the car's, but not less than the road will soon allow. A narrow country lane has a 60 sign and is driven at 30.
 double paceMps(const RoadPiece& road, int speedLimitMph, double v);
 

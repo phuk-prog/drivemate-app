@@ -180,7 +180,7 @@ def planted(only):
     return missed
 
 
-FILES = ["guidance_junctions.cpp", "guidance_roundabouts.cpp", "guidance_road.cpp", "guidance_finish.cpp", "guidance_sections.cpp", "navigator.cpp", "navigator_follow.cpp", "navigator_say.cpp", "call_timing.cpp", "turn_count.cpp", "lane_signs.cpp", "lanes.cpp", "ring_plan.cpp", "wrong_way.cpp", "provider.cpp"]
+FILES = ["guidance_junctions.cpp", "guidance_roundabouts.cpp", "guidance_road.cpp", "guidance_finish.cpp", "guidance_lanes.cpp", "guidance_sections.cpp", "navigator.cpp", "navigator_follow.cpp", "navigator_say.cpp", "call_timing.cpp", "turn_count.cpp", "lane_signs.cpp", "lanes.cpp", "ring_plan.cpp", "wrong_way.cpp", "provider.cpp"]
 SWAPS = [(" < ", " >= "), (" > ", " <= "), (" <= ", " > "), (" >= ", " < "), (" && ", " || "), (" || ", " && "), (" == ", " != "), (" + ", " - "), (" - ", " + ")]
 
 

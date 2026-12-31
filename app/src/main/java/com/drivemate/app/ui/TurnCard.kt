@@ -80,7 +80,7 @@ internal fun GuidancePanel(
         // A2: the lanes for this turn; before that, those for a junction to go straight through on the way to it. Only where the map knows them.
         val pass = if (ui.unsure || !s.onRoute) null else ui.passes.getOrNull(s.passIndex)
         val painted = pass?.lanesAt(s.laneStage) ?: if (s.showLanes(ui.unsure)) step.lanesAt(s.laneStage) else null
-        val to = if (pass != null) s.toPassM else s.toStepM
+        val to = if (pass != null) s.toPassM else s.toReadyM
         if (pass != null) {
             PassRow(pass, s, step)
             if (pass.ring > 0) RingLanes(ui, s, step)
@@ -365,7 +365,7 @@ internal fun TurnRow(ui: DriveController.Ui, s: Navigation.State, step: Navigati
                 look.ink, stage.icon, step.text, step.ringArmsDeg, step.ringExitDeg, before = if (cruise || ui.unsure) 0 else maxOf(0, s.turnNumber - 1))
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            OneLine(if (ui.speedMph < 2 && s.alongM < 15 && s.toStepM <= NOW_M && !arrive) "When you set off" else countdownText(s.stepIndex, s.toStepM, arrive), look.ink, stage.figures.value.toInt(), stage.line.value.toInt(), FontWeight.Bold)
+            OneLine(if (ui.speedMph < 2 && s.alongM < 15 && s.toStepM <= NOW_M && !arrive) "When you set off" else countdownText(s.stepIndex, s.toReadyM, arrive), look.ink, stage.figures.value.toInt(), stage.line.value.toInt(), FontWeight.Bold)
             if (action.isNotBlank()) Text(action, color = look.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!cruise && (ui.gpsLost || !hasGantry(s, step))) {
                 val label = when {

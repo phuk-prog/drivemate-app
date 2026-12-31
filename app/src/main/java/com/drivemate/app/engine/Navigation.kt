@@ -184,7 +184,12 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
         val turnMade: Double = 0.0,
         /** What each line of [say] is about, in the same order. */
         val cues: List<Cue> = emptyList(),
+        /** From where the driver has to be ready for the next step to the step itself: the length of a slip road's own lane. */
+        val readyBeforeM: Double = 0.0,
     ) {
+        /** What the driver is shown and told: to where the lane for an exit opens, as on the signs; to the turn itself anywhere else. */
+        val toReadyM: Double get() = (toStepM - readyBeforeM).coerceAtLeast(0.0)
+
         /** The next turn is the 2nd or 3rd to its side from here: 2 or 3; 0 when it is the first, or when that cannot be told for certain. */
         val turnNumber: Int get() = if (roadsBeforeSure && roadsBefore in 1..2) roadsBefore + 1 else 0
 
@@ -262,7 +267,7 @@ class Navigation(core: RoutingCore, ways: WayDetails) : AutoCloseable {
             liveDelayS = v[32].takeIf { it >= 0 }, laneRangeM = v[33], passIndex = v[34].toInt(), toPassM = v[35], turnRound = v[36] != 0.0, laneStage = v[37].toInt(),
             bendKind = v[38].toInt(), bendRight = v[39] != 0.0, bendInM = v[40], stopsLeft = v[41].toInt(), toStopM = v[42], toStopS = v[43],
             sectionLeftM = v[44], sectionLimitMph = v[45].toInt(), sectionWhole = v[46] != 0.0, sectionWaiting = v[47] != 0.0,
-            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 55), advisedMph = v[53].toInt(), forkDoubt = v[54] != 0.0,
+            wrongWay = v[48] != 0.0, spots = com.drivemate.app.data.RoadSpot.read(v, 56), advisedMph = v[53].toInt(), forkDoubt = v[54] != 0.0, readyBeforeM = (v[2] - v[55]).coerceAtLeast(0.0),
             roadsBefore = v[49].toInt(), roadsBeforeSure = v[50] != 0.0, quietS = v[51], turnMade = v[52],
         )
     }
