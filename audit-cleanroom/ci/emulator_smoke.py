@@ -117,9 +117,44 @@ class Smoke:
                     self.record("DM-02.03-0003","BLOCKED","system denial control not identifiable on this image")
                 else:
                     self.tap(deny)
+                    self.capture("03a-location-denied")
+                    # Android may present a separate notification permission
+                    # dialog from the same RequestMultiplePermissions call.
+                    # Deny that optional prompt explicitly; do not dismiss
+                    # unrecognised permissions or mistake a system overlay
+                    # for an app navigation failure.
+                    notification_denied = False
+                    returned = None
+                    for attempt in range(4):
+                        tree = self.xml(f"03b-post-location-denial-{attempt}")
+                        if self.foreground():
+                            returned = tree
+                            break
+                        nodes = list(tree.iter("node"))
+                        permission_nodes = [n for n in nodes if n.get("package","") in
+                                            ("com.google.android.permissioncontroller","com.android.permissioncontroller")]
+                        notification = any("notifications" in (n.get("text") or "").lower() and
+                                           "drivemate" in (n.get("text") or "").lower() for n in permission_nodes)
+                        if notification and not notification_denied:
+                            reject = self.find(tree, ["Don't allow", "Don’t allow"])
+                            if reject is None or reject.get("package") not in (
+                                "com.google.android.permissioncontroller","com.android.permissioncontroller"):
+                                raise EvidenceBlocked("notification prompt not safely identifiable")
+                            self.capture("03c-notification-prompt")
+                            self.tap(reject)
+                            notification_denied = True
+                        else:
+                            time.sleep(2)
                     self.capture("03-denied")
-                    self.assertion("DM-02.03-0003",self.foreground() and self.find(self.xml("03-denied"),"Allow location") is not None,
-                                   "denial leaves home usable and permission request available")
+                    permissions = self.adb("shell", "dumpsys", "package", PKG)
+                    (self.out/"03-denied-package.txt").write_text(permissions)
+                    location_lines = [line.strip() for line in permissions.splitlines() if
+                                      re.match(r"\s*android\.permission\.ACCESS_FINE_LOCATION:\s+granted=",line)]
+                    denial_known = any("granted=false" in l for l in location_lines) and not any("granted=true" in l for l in location_lines)
+                    self.assertion("DM-02.03-0003", returned is not None and self.find(returned,"Allow location") is not None and denial_known,
+                                   f"both applicable system prompts handled; Home returned and fine location denied (notification prompt denied={notification_denied}, denial confirmed={denial_known})")
+                    self.record("DM-S01.03-0007", "PASS" if notification_denied else "NEEDS_REVIEW",
+                                "separate optional notification permission prompt observed and denied" if notification_denied else "notification prompt not observed; no notification permission-behavior claim")
             else:
                 self.record("DM-02.03-0003","BLOCKED","permission affordance missing")
             # Direct adb grant is setup only; no claim about granted dialog UX.

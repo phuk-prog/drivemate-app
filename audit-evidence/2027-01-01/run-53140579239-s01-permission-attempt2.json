@@ -1,0 +1,47 @@
+{
+  "run_id": 53140579239,
+  "artifact_id": 18401598720,
+  "provenance": "harness_sha=fd990e3ddfdcf9810c8c41551445e5212e8dc83d\nproduct_sha=7395a21a6e64942d85de2c9dcc457cc24c153199\napk_build_run=53138701558 artifact=18402090670\nretry_run=53140579239 attempt=1 api=34 shard=permission\nbd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n",
+  "results": {
+    "shard": "permission",
+    "scope": "fresh offline startup smoke, not full navigation",
+    "results": [
+      {
+        "case_id": "DM-02.03-0001",
+        "status": "PASS",
+        "detail": "fresh install opens foreground activity without location grant"
+      },
+      {
+        "case_id": "DM-S01.03-0006",
+        "status": "PASS",
+        "detail": "fresh first-run setup dismissed using existing Skip setup action"
+      },
+      {
+        "case_id": "DM-02.03-0002",
+        "status": "PASS",
+        "detail": "explicit location permission affordance available"
+      },
+      {
+        "case_id": "DM-02.03-0003",
+        "status": "FAIL",
+        "detail": "denial leaves home usable and permission request available"
+      },
+      {
+        "case_id": "DM-02.03-0004",
+        "status": "PASS",
+        "detail": "location-granted fresh process opens"
+      },
+      {
+        "case_id": "DM-02.03-0005",
+        "status": "PASS",
+        "detail": "home no longer requests location already granted"
+      },
+      {
+        "case_id": "DM-02-permission-crash",
+        "status": "PASS",
+        "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+      }
+    ]
+  },
+  "diagnosis": "first-launch and location CTA passed; after location denial Android permissioncontroller still foreground; screenshot confirms secondary notifications permission dialog. Production MainPlaces.kt requests fine, coarse and POST_NOTIFICATIONS together. Preserve result, correct test precondition, not an app redesign."
+}

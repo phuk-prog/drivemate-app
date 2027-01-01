@@ -1,1 +1,1 @@
-{"stage":"S01","request_id":"S01-03-permission-home-precondition-2027-01-01","reason":"Correct only the first-launch onboarding precondition; reuse verified identical APK; no later-stage tests."}
+{"stage":"S01","request_id":"S01-03-permission-two-system-dialogs-2027-01-01","reason":"Actual first retry reached Home and location prompt, then Android requested notifications; handle only the observed additional prompt and verify real denied permission state. Same APK, permission shard only."}
