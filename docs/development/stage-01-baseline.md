@@ -53,10 +53,19 @@ Run in local workspace against source files fetched at the exact observed app re
 | [App #171](https://github.com/phuk-prog/drivemate-app/pull/171) | Author-reported full check and pixel parity; not independently rerun | PR body reports 1,000 exit test results (wrong lane 8→0, never called 0, last word after lane opens 94→0). Lane rule not independently photo verified. |
 | App baseline 454bb46f7b2bd9cf07c7cc8b687fb9507f53c9b6 | No push, pull_request, schedule, workflow_dispatch or workflow_run results returned for exact commit | NOT VERIFIED. Need fresh full Check at recorded revision/PR revision. |
 
+## Fresh CI and additional existing work discovered in Actions
+
+- **Fresh run [Check #5 / 53167371030](https://github.com/phuk-prog/drivemate-app/actions/runs/53167371030)** was manually dispatched on the development branch at exact commit 7fe3d629fc7e61acf5cc869f2d0f39af35c095ae. Inputs: quick=false, roads=true, same=main, faults=true. The check and faults jobs were both in progress on observation; no pass yet. This documentation-only follow-up does not change the tested script. Inspect logs and artifacts when the run finishes.
+- [Prior Check #4](https://github.com/phuk-prog/drivemate-app/actions/runs/53047669479) on exits-and-lanes: check SUCCESS; faults SKIPPED. This independently confirms a prior branch check, not the new branch.
+- Existing **audit/clean-room-audit** work is separate from main and must be reconciled before new Stage 1 benchmark/evaluator changes. [Scope and fresh evaluator qualification](https://github.com/phuk-prog/drivemate-app/actions/runs/53142234700) passed both jobs; [permission retry](https://github.com/phuk-prog/drivemate-app/actions/runs/53141299481) passed its authorization and API 34 emulator retry.
+- [Complete target qualification](https://github.com/phuk-prog/drivemate-app/actions/runs/53147172184) failed two startup launch jobs (API 34 and 36); location, permission and display jobs passed. The failed logs show configured-warm samples reporting HOT, correctly rejected as BLOCKED rather than counted as warm. Do not weaken/rename the target to force a pass.
+- [Startup diagnostic preflight](https://github.com/phuk-prog/drivemate-app/actions/runs/53149590238): gate and API 36 diagnostic succeeded; API 34 diagnostic failed. Diagnostic-only results do not count as performance qualification.
+- [GPS-to-route integration](https://github.com/phuk-prog/drivemate-app/actions/runs/53139457605) passed on another audit branch, relevant to new Stage 5. Reconcile and rerun against the active app/appropriate map release; no current-main qualification claim.
+
 ## Current blockers / next actions
 
 - Full repository clone failed with TLS certificate chain error. Local CMake, Android SDK/NDK, adb and emulator unavailable; connector permits file-level inspection, not a full local native/Android build. Do not disable TLS validation.
-- Run app GitHub Actions **Check** with quick=false, roads=true and faults=true on this branch, then inspect each job and stored logs; use pinned compatible core where required, record actual data identity. Connector only exposes workflow reads/retries, not new dispatch. Until a run is obtained, full suite, app build and actual journey outcomes are NOT VERIFIED.
+- Run app GitHub Actions **Check** with quick=false, roads=true and faults=true on this branch, then inspect each job and stored logs; use pinned compatible core where required, record actual data identity. The full Check was dispatched through GitHub Actions; see live run below. Until jobs complete and logs are inspected, full suite, app build and actual journey outcomes remain NOT VERIFIED.
 - Run reproducible release-like APK build and phone/emulator checks; collect actual hardware measurements with device and source versions; Android Auto/device/real-road checks as applicable. Do not reuse skipped emulator jobs as passes.
 - Finish source review and reconcile master specification, complete missing diagnostics/CI/profile implementations only after precise baseline and test evidence. Keep Stage 1 open until all four checkpoints pass.
 
