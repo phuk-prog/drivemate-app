@@ -1,0 +1,11 @@
+MATCH-001-straight-route-progress	PASS	0.000103534957191
+MATCH-002-straight-route-no-false-departure	PASS	200.000103535
+MATCH-003-single-compound-route-progress	PASS	0.000104016327214
+MATCH-004-double-compound-route-progress	PASS	0.000104405102661
+MATCH-005-compound-no-false-departure	PASS	1
+MATCH-006-recovery-progress	PASS	0.000144567244888
+MATCH-007-genuine-departure-detected	PASS	4
+MATCH-008-jitter-no-false-departure	PASS	0.000244080033099
+MATCH-009-outage-progress-within-route	PASS	900.000649401
+MATCH-010-outage-no-false-departure	PASS	900.000649401
+TOTAL	10	FAIL	0

@@ -1,0 +1,39 @@
+name: DriveMate clean-room 05.02 GPS-to-route
+on:
+  push:
+    branches: [audit/gps-matcher-integration]
+    paths:
+      - 'audit-cleanroom/gps_matcher_integration.*'
+      - '.github/workflows/cleanroom-matcher-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matcher:
+    name: 05.02 — GPS-to-route matcher before/after
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 454bb46f7b2bd9cf07c7cc8b687fb9507f53c9b6
+          path: audit-baseline
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5011533f58a071f21f1249328099c56032352b14
+          path: audit-candidate
+          persist-credentials: false
+      - run: bash audit-cleanroom/gps_matcher_integration.sh audit-baseline audit-candidate evidence/matcher
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: 05-02-matcher-before-after-${{ github.sha }}
+          retention-days: 14
+          path: |
+            evidence/matcher/*.tsv
+            evidence/matcher/*.txt
+            evidence/matcher/*.json
