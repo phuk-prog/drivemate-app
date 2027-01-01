@@ -88,6 +88,24 @@ class Smoke:
         if self.shard == "permission":
             self.assertion("DM-02.03-0001", self.launch("01-first-launch"), "fresh install opens foreground activity without location grant")
             root = self.xml("01-first-launch")
+            # A truly fresh install opens the first-run setup dialog. This
+            # shard tests the separate Home permission CTA, so exercise the
+            # existing "Skip setup" action to reach that screen without grants.
+            # The initial failed observation is retained; not a product fix.
+            if self.find(root, "Set up DriveMate") is not None:
+                skip = self.find(root, "Skip setup")
+                if skip is None:
+                    self.record("DM-S01.03-0006", "BLOCKED", "setup dialog visible but skip action not identifiable")
+                    raise EvidenceBlocked("cannot establish Home screen precondition")
+                self.tap(skip)
+                self.capture("01b-setup-skipped-to-home")
+                root = self.xml("01b-setup-skipped-to-home")
+                if self.find(root, "Set up DriveMate") is not None:
+                    self.record("DM-S01.03-0006", "FAIL", "setup remains after using existing skip action")
+                    raise EvidenceBlocked("Home permission precondition not reached")
+                self.record("DM-S01.03-0006", "PASS", "fresh first-run setup dismissed using existing Skip setup action")
+            else:
+                self.record("DM-S01.03-0006", "NEEDS_REVIEW", "no setup dialog in clean install; verify startup state")
             node = self.find(root, "Allow location")
             self.assertion("DM-02.03-0002", node is not None, "explicit location permission affordance available")
             if node is not None:

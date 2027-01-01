@@ -1,0 +1,129 @@
+{
+  "run_id": 53139688872,
+  "harness_sha": "937635a3467e269df4372c6d8d094bcadb46a6c2",
+  "product_sha": "7395a21a6e64942d85de2c9dcc457cc24c153199",
+  "stage": "S01.03",
+  "results": {
+    "permission": {
+      "artifact_id": 18402335321,
+      "provenance": "harness_sha=937635a3467e269df4372c6d8d094bcadb46a6c2\nproduct_sha=7395a21a6e64942d85de2c9dcc457cc24c153199\napk_build_run=53138701558 artifact=18402090670\nretry_run=53139688872 attempt=1 api=34 shard=permission\nbd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n",
+      "results": {
+        "shard": "permission",
+        "scope": "fresh offline startup smoke, not full navigation",
+        "results": [
+          {
+            "case_id": "DM-02.03-0001",
+            "status": "PASS",
+            "detail": "fresh install opens foreground activity without location grant"
+          },
+          {
+            "case_id": "DM-02.03-0002",
+            "status": "FAIL",
+            "detail": "explicit location permission affordance available"
+          },
+          {
+            "case_id": "DM-02.03-0003",
+            "status": "BLOCKED",
+            "detail": "permission affordance missing"
+          },
+          {
+            "case_id": "DM-02.03-0004",
+            "status": "PASS",
+            "detail": "location-granted fresh process opens"
+          },
+          {
+            "case_id": "DM-02.03-0005",
+            "status": "PASS",
+            "detail": "home no longer requests location already granted"
+          },
+          {
+            "case_id": "DM-02-permission-crash",
+            "status": "PASS",
+            "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+          }
+        ]
+      }
+    },
+    "location": {
+      "artifact_id": 18400869801,
+      "provenance": "harness_sha=937635a3467e269df4372c6d8d094bcadb46a6c2\nproduct_sha=7395a21a6e64942d85de2c9dcc457cc24c153199\napk_build_run=53138701558 artifact=18402090670\nretry_run=53139688872 attempt=1 api=36 shard=location\nbd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n",
+      "results": {
+        "shard": "location",
+        "scope": "fresh offline startup smoke, not full navigation",
+        "results": [
+          {
+            "case_id": "DM-02.04-0001",
+            "status": "PASS",
+            "detail": "granted startup foreground"
+          },
+          {
+            "case_id": "DM-02.04-0002",
+            "status": "PASS",
+            "detail": "Android location service reports app registration; console acknowledged six points (not proof of filter-level fix consumption)"
+          },
+          {
+            "case_id": "DM-02.04-0003",
+            "status": "PASS",
+            "detail": "home key backgrounds activity"
+          },
+          {
+            "case_id": "DM-02.04-0004",
+            "status": "PASS",
+            "detail": "resumes foreground after backgrounding"
+          },
+          {
+            "case_id": "DM-02.04-0005",
+            "status": "PASS",
+            "detail": "app remains alive after location provider disabled"
+          },
+          {
+            "case_id": "DM-02-location-crash",
+            "status": "PASS",
+            "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+          }
+        ]
+      }
+    },
+    "display": {
+      "artifact_id": 18402236120,
+      "provenance": "harness_sha=937635a3467e269df4372c6d8d094bcadb46a6c2\nproduct_sha=7395a21a6e64942d85de2c9dcc457cc24c153199\napk_build_run=53138701558 artifact=18402090670\nretry_run=53139688872 attempt=1 api=36 shard=display\nbd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n",
+      "results": {
+        "shard": "display",
+        "scope": "fresh offline startup smoke, not full navigation",
+        "results": [
+          {
+            "case_id": "DM-02.05-0001",
+            "status": "PASS",
+            "detail": "portrait startup"
+          },
+          {
+            "case_id": "DM-02.05-0002",
+            "status": "PASS",
+            "detail": "portrait PNG geometry"
+          },
+          {
+            "case_id": "DM-02.05-0003",
+            "status": "PASS",
+            "detail": "landscape PNG geometry and app foreground"
+          },
+          {
+            "case_id": "DM-02.05-0004",
+            "status": "PASS",
+            "detail": "returns to portrait and app remains foreground"
+          },
+          {
+            "case_id": "DM-02.05-0005",
+            "status": "NEEDS_REVIEW",
+            "detail": "inspect screenshots and tree for clipping, contrast, glanceability; orientation alone cannot pass visual design"
+          },
+          {
+            "case_id": "DM-02-display-crash",
+            "status": "PASS",
+            "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+          }
+        ]
+      }
+    }
+  },
+  "permission_diagnosis": "Test checked Home while product displayed first-run setup dialog. Do not mark as product failure yet. Existing Skip setup action will establish Home precondition, then exercise genuine permission denial. Original failed evidence preserved. Other two shards passed."
+}

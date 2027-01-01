@@ -1,0 +1,63 @@
+name: DriveMate S01 — permission smoke readiness retry
+on:
+  push:
+    branches: [audit/clean-room-audit]
+    paths: ['audit-control/s01-permission-request.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gate:
+    name: S01 authorization
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 -m unittest discover -s audit-control -p test_authorize_stage.py -v
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 audit-control/authorize_stage.py --state audit-control/stage-state.json --stage S01 --allowed S01
+          else
+            python3 audit-control/authorize_stage.py --state audit-control/stage-state.json --request audit-control/s01-permission-request.json --allowed S01
+          fi
+  permission:
+    name: S01.03 — API 34 first-launch and permission retry (same APK)
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          repository: phuk-prog/drivemate-app
+          run-id: 53138701558
+          name: cleanroom-apk-7395a21a6e64942d85de2c9dcc457cc24c153199
+          path: audit-apk
+      - run: |
+          cd audit-apk
+          echo 'bd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk' | sha256sum -c -
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence/permission
+          {
+            echo "harness_sha=$(git rev-parse HEAD)"
+            echo "product_sha=7395a21a6e64942d85de2c9dcc457cc24c153199"
+            echo "apk_build_run=53138701558 artifact=18402090670"
+            echo "retry_run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT api=34 shard=permission"
+            cat audit-apk/apk.sha256
+          } > evidence/permission/provenance.txt
+          bash audit-cleanroom/ci/boot_emulator.sh 34 evidence/permission \
+           python3 audit-cleanroom/ci/emulator_smoke.py --shard permission --apk audit-apk/drivemate-debug.apk --output evidence/permission
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: S01-permission-retry-${{ github.sha }}
+          path: evidence/permission/
+          retention-days: 14
