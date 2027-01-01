@@ -3,6 +3,7 @@ import argparse, copy, hashlib, json
 from pathlib import Path
 from authorize_stage import authorize
 from validate_targets import STAGES, load_registry, validate_predecessors, validate_card, need
+from validate_improvements import validate_completed_reviews, validate_stage_review
 
 def prepare(root,state,stage,completion_record):
     authorize(state,stage,[stage])
@@ -10,6 +11,8 @@ def prepare(root,state,stage,completion_record):
     card_path=root/'scorecards'/f'{stage}.json'
     need(card_path.is_file(),'required canonical scorecard missing')
     raw=card_path.read_bytes();validate_card(contract,stage,json.loads(raw))
+    register=validate_completed_reviews(state,root)
+    validate_stage_review(register,stage)
     need(isinstance(completion_record,str) and completion_record.strip(),'completion record required')
     new=copy.deepcopy(state);ix=STAGES.index(stage);row=new['stages'][ix]
     row.update(status='COMPLETE',scorecard=f'scorecards/{stage}.json',scorecard_sha256=hashlib.sha256(raw).hexdigest(),completion_evidence=[completion_record, f'audit-control/scorecards/{stage}.json'],blockers=[])

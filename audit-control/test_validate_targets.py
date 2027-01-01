@@ -59,6 +59,8 @@ class TargetTests(unittest.TestCase):
             root=Path(p);raw=json.dumps(C).encode();(root/'targets-v2.json').write_bytes(raw);state['target_contract_sha256']=hashlib.sha256(raw).hexdigest()
             with self.assertRaises(ValueError):prepare(root,state,'S01','synthetic')
             (root/'scorecards').mkdir();(root/'scorecards/S01.json').write_text(json.dumps(card()))
+            review={'status':'COMPLETE','reviewed_surfaces':['synthetic'], 'evidence':['synthetic unit test only'], 'reviewer':'synthetic test', 'limitations':'test fixture only', 'finding_ids':[], 'zero_findings_reason':'synthetic case'}
+            (root/'improvement-register.json').write_text(json.dumps({'schema':'drivemate-continuous-review-v1','stage_reviews':{x:dict(review) for x in STAGES},'entries':[]}))
             new=prepare(root,state,'S01','synthetic completion')
             self.assertEqual(new['active_stage'],'S02');self.assertEqual(state['active_stage'],'S01')
             self.assertEqual([x['status'] for x in new['stages']],['COMPLETE','ACTIVE']+['LOCKED']*7)

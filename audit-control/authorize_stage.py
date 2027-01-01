@@ -45,5 +45,7 @@ def main():
     from validate_targets import load_registry, validate_predecessors
     contract=load_registry(a.state.parent)
     validate_predecessors(state,a.state.parent,contract)
+    from validate_improvements import validate_completed_reviews
+    validate_completed_reviews(state,a.state.parent)
     print(stage)
 if __name__=="__main__":main()

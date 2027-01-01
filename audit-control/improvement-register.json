@@ -1,0 +1,197 @@
+{
+  "schema": "drivemate-continuous-review-v1",
+  "stage_reviews": {
+    "S01": {
+      "status": "IN_PROGRESS",
+      "reviewed_surfaces": [
+        "Source inventory and test scope",
+        "Fresh install, onboarding and permission flow",
+        "Orientation and screenshot capture",
+        "Location integration smoke",
+        "Repeated launch benchmark and evidence harness"
+      ],
+      "evidence": [
+        "https://github.com/phuk-prog/drivemate-app/actions/runs/53147172184",
+        "audit-evidence/2027-01-01/run-53147172184-s01-target-results.json"
+      ],
+      "finding_ids": [
+        "I-S01-001",
+        "I-S01-002",
+        "I-S01-003",
+        "I-S01-004",
+        "I-S01-005",
+        "I-S01-006"
+      ],
+      "reviewer": "DriveMate audit agent",
+      "limitations": "Emulator only; startup proxy, no physical-phone or real-driver evidence. Product UI opportunities are deferred to assigned stages; open S01 startup and invalid warm cohort block closure."
+    },
+    "S02": {
+      "status": "PENDING",
+      "reviewed_surfaces": [],
+      "evidence": [],
+      "finding_ids": [],
+      "reviewer": "",
+      "limitations": ""
+    },
+    "S03": {
+      "status": "PENDING",
+      "reviewed_surfaces": [],
+      "evidence": [],
+      "finding_ids": [],
+      "reviewer": "",
+      "limitations": ""
+    },
+    "S04": {
+      "status": "PENDING",
+      "reviewed_surfaces": [],
+      "evidence": [],
+      "finding_ids": [],
+      "reviewer": "",
+      "limitations": ""
+    },
+    "S05": {
+      "status": "PENDING",
+      "reviewed_surfaces": [],
+      "evidence": [],
+      "finding_ids": [],
+      "reviewer": "",
+      "limitations": ""
+    },
+    "S06": {
+      "status": "PENDING",
+      "reviewed_surfaces": [],
+      "evidence": [],
+      "finding_ids": [],
+      "reviewer": "",
+      "limitations": ""
+    },
+    "S07": {
+      "status": "PENDING",
+      "reviewed_surfaces": [],
+      "evidence": [],
+      "finding_ids": [],
+      "reviewer": "",
+      "limitations": ""
+    },
+    "S08": {
+      "status": "PENDING",
+      "reviewed_surfaces": [],
+      "evidence": [],
+      "finding_ids": [],
+      "reviewer": "",
+      "limitations": ""
+    },
+    "S09": {
+      "status": "PENDING",
+      "reviewed_surfaces": [],
+      "evidence": [],
+      "finding_ids": [],
+      "reviewer": "",
+      "limitations": ""
+    }
+  },
+  "entries": [
+    {
+      "id": "I-S01-001",
+      "discovered_stage": "S01",
+      "assigned_stage": "S01",
+      "surface": "Fresh app startup",
+      "kind": "CONFIRMED_FAULT",
+      "priority": "HIGH",
+      "observation": "API36 20/20 valid first-run cold launch samples: p95 5039 ms vs 3000 ms required; API34 only 19/20, observed p95 11567 ms is partial and unqualified. Same APK; no production performance improvement established.",
+      "recommendation": "Profile startup with a comparable launch cohort; separate initialization costs from UI drawing, diagnose outlier and deferrable nonessential work. Any code fix must be measured against identical cohort and holdout.",
+      "gate_impact": "BLOCKING",
+      "status": "OPEN",
+      "evidence": [
+        "https://github.com/phuk-prog/drivemate-app/actions/runs/53147172184; artifacts 18404784045/18405053217, startup-results.json"
+      ],
+      "target_or_case": "T-S01.03-015",
+      "disposition": "Required fresh cold target not met; S01 cannot close."
+    },
+    {
+      "id": "I-S01-002",
+      "discovered_stage": "S01",
+      "assigned_stage": "S01",
+      "surface": "Warm-start benchmark",
+      "kind": "HARNESS_BLOCK",
+      "priority": "HIGH",
+      "observation": "Both APIs yielded zero valid WARM samples (40 blocked); most launches classified HOT. No actual warm-start product latency result.",
+      "recommendation": "Correct activity recreation precondition with independent activity/process lifecycle evidence. Preserve all mismatched attempts; require actual WARM classification and 20 valid samples per API.",
+      "gate_impact": "BLOCKING",
+      "status": "OPEN",
+      "evidence": [
+        "https://github.com/phuk-prog/drivemate-app/actions/runs/53147172184; artifacts 18404784045/18405053217"
+      ],
+      "target_or_case": "T-S01.03-017",
+      "disposition": "Do not mistake invalid warm measurement for a product defect."
+    },
+    {
+      "id": "I-S01-003",
+      "discovered_stage": "S01",
+      "assigned_stage": "S01",
+      "surface": "Fresh startup reset and process termination",
+      "kind": "HARNESS_BLOCK",
+      "priority": "HIGH",
+      "observation": "API34 fresh cold iteration blocked because force-stop did not establish terminated process at check. Exact cause not yet established.",
+      "recommendation": "Investigate process termination acknowledgement versus process state, add bounded verification of no live process; do not discard outliers or silently retry.",
+      "gate_impact": "BLOCKING",
+      "status": "OPEN",
+      "evidence": [
+        "https://github.com/phuk-prog/drivemate-app/actions/runs/53147172184; artifact 18405053217, startup-results.json"
+      ],
+      "target_or_case": "T-S01.03-015",
+      "disposition": "One missing sample blocks cohort qualification."
+    },
+    {
+      "id": "I-S01-004",
+      "discovered_stage": "S01",
+      "assigned_stage": "S06",
+      "surface": "Startup screenshot and map presentation",
+      "kind": "OBSERVED_OPPORTUNITY",
+      "priority": "MEDIUM",
+      "observation": "Display smoke confirms capture and rotation, but DM-02.05-0005 explicitly requires visual review. No clipping or contrast defect claimed.",
+      "recommendation": "Inspect all actual captured screen states for legibility, map obstruction, labels, contrast, unnecessary information, and rotation behaviour. Take matched current/proposed/after evidence where changes warranted.",
+      "gate_impact": "NONBLOCKING",
+      "status": "DEFERRED",
+      "evidence": [
+        "https://github.com/phuk-prog/drivemate-app/actions/runs/53147172184; artifact 18404374550, display results.json"
+      ],
+      "target_or_case": "DM-02.05-0005",
+      "disposition": "Assigned to S06; no premature visual design pass or redesign."
+    },
+    {
+      "id": "I-S01-005",
+      "discovered_stage": "S01",
+      "assigned_stage": "S07",
+      "surface": "First-run setup and permission experience",
+      "kind": "OBSERVED_OPPORTUNITY",
+      "priority": "MEDIUM",
+      "observation": "Actual permission smoke saw setup, location dialog and separate optional notification dialog. All eight required checks now pass; no user confusion demonstrated.",
+      "recommendation": "Investigate whether permission explanation and sequencing are clear, optional requests necessary and appropriately timed, and denial recovery understandable. Compare original flow; any material redesign shown first.",
+      "gate_impact": "NONBLOCKING",
+      "status": "DEFERRED",
+      "evidence": [
+        "https://github.com/phuk-prog/drivemate-app/actions/runs/53147172184; artifact 18405500121, permission results.json"
+      ],
+      "target_or_case": "DM-02.03-0003; DM-S01.03-0007",
+      "disposition": "Review user experience in S07 alongside permission/product flows; retain successful smoke evidence."
+    },
+    {
+      "id": "I-S01-006",
+      "discovered_stage": "S01",
+      "assigned_stage": "S06",
+      "surface": "Pre-route screen and route preview",
+      "kind": "PROPOSED_INVESTIGATION",
+      "priority": "MEDIUM",
+      "observation": "Owner specifically requested inspection of the pre-route screen beyond scripted route tests. The actual screen has not been inspected in S01; no defect or design judgment claimed.",
+      "recommendation": "Review selection hierarchy, road name/code balance, alternative comparison, ETA/distance, route line/markers, Start action, warnings, readability and safe moving-state behaviour. Show current and proposed alternatives before any redesign.",
+      "gate_impact": "NONBLOCKING",
+      "status": "DEFERRED",
+      "evidence": [
+        "Owner instruction; no product visual evidence yet."
+      ],
+      "target_or_case": "S03 route selection and S06 driver UI scope",
+      "disposition": "Investigate when relevant stage opens; not out-of-order testing."
+    }
+  ]
+}

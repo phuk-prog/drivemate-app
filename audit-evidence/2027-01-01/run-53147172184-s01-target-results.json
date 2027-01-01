@@ -1,0 +1,1947 @@
+{
+  "run": 53147172184,
+  "harness": "db02d35d6388a94242dcd4c8d19fa76d6f89a48c",
+  "scope": "S01 qualification only, same debug APK, no physical device",
+  "artifacts": {
+    "launch34": {
+      "artifact_id": 18405053217,
+      "archive_sha256": "b0f7bbbd6395e866c21d6028d690cedbee6c2813c58d094838ab8ec5d05eef48",
+      "result_sha256": "8c1be115b6709924efce3dc267a6b69b95d19f6a0248f40db8e91beac55fb298",
+      "provenance": "harness_sha=db02d35d6388a94242dcd4c8d19fa76d6f89a48c\nproduct_sha=7395a21a6e64942d85de2c9dcc457cc24c153199\napk_build_run=53138701558 artifact=18402090670\nrun=53147172184 attempt=1 api=34 shard=launch34\nbd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n19014115dd701b2157ff03fd33046704781bfc7e3b4e87ac842e0464c2e7c638  audit-control/targets-v2.json\n",
+      "results": {
+        "stage": "S01",
+        "api": 34,
+        "metric": "Android am start -W TotalTime proxy, not TTFD or map-ready",
+        "scope": "offline disposable AVD debug APK, no physical device; whole sample set retained",
+        "summary": {
+          "fresh_cold": {
+            "n": 19,
+            "p50": 2717,
+            "p95": 11567,
+            "p99": 11567,
+            "max": 11567,
+            "min": 2377,
+            "required_ms": 3000,
+            "stretch_ms": 2000,
+            "expected_n": 20,
+            "blocked": 1,
+            "status": "BLOCKED"
+          },
+          "configured_cold": {
+            "n": 20,
+            "p50": 2609,
+            "p95": 2755,
+            "p99": 2800,
+            "max": 2800,
+            "min": 2456,
+            "required_ms": 3000,
+            "stretch_ms": 1500,
+            "expected_n": 20,
+            "blocked": 0,
+            "status": "PASS"
+          },
+          "configured_warm": {
+            "n": 0,
+            "required_ms": 1500,
+            "stretch_ms": 800,
+            "expected_n": 20,
+            "blocked": 20,
+            "status": "BLOCKED"
+          },
+          "configured_hot": {
+            "n": 20,
+            "p50": 236,
+            "p95": 286,
+            "p99": 619,
+            "max": 619,
+            "min": 108,
+            "required_ms": 800,
+            "stretch_ms": 400,
+            "expected_n": 20,
+            "blocked": 0,
+            "status": "PASS"
+          }
+        },
+        "samples": [
+          {
+            "mode": "fresh_cold",
+            "iteration": 1,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 4528,
+            "wait_time_ms": 4539,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 2,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 11567,
+            "wait_time_ms": 11595,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 3,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 3164,
+            "wait_time_ms": 3172,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 4,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "status": "BLOCKED",
+            "reason": "RuntimeError('force stop did not terminate app')"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 5,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2437,
+            "wait_time_ms": 2482,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 6,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 3214,
+            "wait_time_ms": 3227,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 7,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2775,
+            "wait_time_ms": 2779,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 8,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2742,
+            "wait_time_ms": 2790,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 9,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2602,
+            "wait_time_ms": 2693,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 10,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2691,
+            "wait_time_ms": 2707,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 11,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2717,
+            "wait_time_ms": 2739,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 12,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2785,
+            "wait_time_ms": 2791,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 13,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2640,
+            "wait_time_ms": 2644,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 14,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2724,
+            "wait_time_ms": 2772,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 15,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2688,
+            "wait_time_ms": 2781,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 16,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2641,
+            "wait_time_ms": 2648,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 17,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2792,
+            "wait_time_ms": 2846,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 18,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2377,
+            "wait_time_ms": 2383,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 19,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2377,
+            "wait_time_ms": 2417,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 20,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2578,
+            "wait_time_ms": 2584,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 1,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2711,
+            "wait_time_ms": 2814,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 2,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2712,
+            "wait_time_ms": 2834,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 3,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2617,
+            "wait_time_ms": 2696,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 4,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2507,
+            "wait_time_ms": 2574,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 5,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2521,
+            "wait_time_ms": 2639,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 6,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2485,
+            "wait_time_ms": 2532,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 7,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2663,
+            "wait_time_ms": 2862,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 8,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2637,
+            "wait_time_ms": 2687,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 9,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2755,
+            "wait_time_ms": 2763,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 10,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2515,
+            "wait_time_ms": 2541,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 11,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2613,
+            "wait_time_ms": 2646,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 12,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2457,
+            "wait_time_ms": 2492,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 13,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2716,
+            "wait_time_ms": 2794,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 14,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2569,
+            "wait_time_ms": 2596,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 15,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2539,
+            "wait_time_ms": 2549,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 16,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2555,
+            "wait_time_ms": 2577,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 17,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2456,
+            "wait_time_ms": 2543,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 18,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2609,
+            "wait_time_ms": 2618,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 19,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2630,
+            "wait_time_ms": 2642,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 20,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2800,
+            "wait_time_ms": 2855,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 1,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('missing launch evidence: ^LaunchState:\\\\s*(\\\\w+)\\\\s*$')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 2,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('missing launch evidence: ^LaunchState:\\\\s*(\\\\w+)\\\\s*$')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 3,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 4,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 5,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 6,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 7,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 8,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 9,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 10,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 11,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 12,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 13,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 14,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 15,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 16,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 17,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 18,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 19,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 20,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 1,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 203,
+            "wait_time_ms": 277,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 2,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 229,
+            "wait_time_ms": 239,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 3,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 159,
+            "wait_time_ms": 165,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 4,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 619,
+            "wait_time_ms": 621,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 5,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 208,
+            "wait_time_ms": 210,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 6,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 269,
+            "wait_time_ms": 276,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 7,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 270,
+            "wait_time_ms": 278,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 8,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 269,
+            "wait_time_ms": 283,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 9,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 227,
+            "wait_time_ms": 240,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 10,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 250,
+            "wait_time_ms": 254,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 11,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 108,
+            "wait_time_ms": 111,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 12,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 187,
+            "wait_time_ms": 190,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 13,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 236,
+            "wait_time_ms": 243,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 14,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 282,
+            "wait_time_ms": 304,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 15,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 179,
+            "wait_time_ms": 182,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 16,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 282,
+            "wait_time_ms": 285,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 17,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 263,
+            "wait_time_ms": 270,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 18,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 286,
+            "wait_time_ms": 292,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 19,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 241,
+            "wait_time_ms": 246,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 20,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 135,
+            "wait_time_ms": 152,
+            "status": "MEASURED"
+          }
+        ]
+      }
+    },
+    "launch36": {
+      "artifact_id": 18404784045,
+      "archive_sha256": "dbc60eecd9e60e591fbd843d7d7cda650b2cf9e82cc430a04bba36261445a4f4",
+      "result_sha256": "83d696e569942802d767bb2ab4059fea301785b50a7bb590a47e56671dcb9c3a",
+      "provenance": "harness_sha=db02d35d6388a94242dcd4c8d19fa76d6f89a48c\nproduct_sha=7395a21a6e64942d85de2c9dcc457cc24c153199\napk_build_run=53138701558 artifact=18402090670\nrun=53147172184 attempt=1 api=36 shard=launch36\nbd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n19014115dd701b2157ff03fd33046704781bfc7e3b4e87ac842e0464c2e7c638  audit-control/targets-v2.json\n",
+      "results": {
+        "stage": "S01",
+        "api": 36,
+        "metric": "Android am start -W TotalTime proxy, not TTFD or map-ready",
+        "scope": "offline disposable AVD debug APK, no physical device; whole sample set retained",
+        "summary": {
+          "fresh_cold": {
+            "n": 20,
+            "p50": 2997,
+            "p95": 5039,
+            "p99": 5403,
+            "max": 5403,
+            "min": 2106,
+            "required_ms": 3000,
+            "stretch_ms": 2000,
+            "expected_n": 20,
+            "blocked": 0,
+            "status": "FAIL"
+          },
+          "configured_cold": {
+            "n": 20,
+            "p50": 2013,
+            "p95": 2229,
+            "p99": 2429,
+            "max": 2429,
+            "min": 1613,
+            "required_ms": 3000,
+            "stretch_ms": 1500,
+            "expected_n": 20,
+            "blocked": 0,
+            "status": "PASS"
+          },
+          "configured_warm": {
+            "n": 0,
+            "required_ms": 1500,
+            "stretch_ms": 800,
+            "expected_n": 20,
+            "blocked": 20,
+            "status": "BLOCKED"
+          },
+          "configured_hot": {
+            "n": 20,
+            "p50": 273,
+            "p95": 367,
+            "p99": 398,
+            "max": 398,
+            "min": 181,
+            "required_ms": 800,
+            "stretch_ms": 400,
+            "expected_n": 20,
+            "blocked": 0,
+            "status": "PASS"
+          }
+        },
+        "samples": [
+          {
+            "mode": "fresh_cold",
+            "iteration": 1,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 4827,
+            "wait_time_ms": 4889,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 2,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 5403,
+            "wait_time_ms": 5429,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 3,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 3997,
+            "wait_time_ms": 4003,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 4,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 5039,
+            "wait_time_ms": 5090,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 5,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 4422,
+            "wait_time_ms": 4452,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 6,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 4297,
+            "wait_time_ms": 4311,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 7,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 3529,
+            "wait_time_ms": 3615,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 8,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 4044,
+            "wait_time_ms": 4049,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 9,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 3374,
+            "wait_time_ms": 3376,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 10,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 4048,
+            "wait_time_ms": 4059,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 11,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2997,
+            "wait_time_ms": 3017,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 12,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2330,
+            "wait_time_ms": 2332,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 13,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2749,
+            "wait_time_ms": 2771,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 14,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2258,
+            "wait_time_ms": 2264,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 15,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2174,
+            "wait_time_ms": 2215,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 16,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2243,
+            "wait_time_ms": 2250,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 17,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2106,
+            "wait_time_ms": 2108,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 18,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2394,
+            "wait_time_ms": 2411,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 19,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2208,
+            "wait_time_ms": 2213,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "fresh_cold",
+            "iteration": 20,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 2000,
+            "launch_state": "COLD",
+            "total_time_ms": 2310,
+            "wait_time_ms": 2330,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 1,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2191,
+            "wait_time_ms": 2246,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 2,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2083,
+            "wait_time_ms": 2085,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 3,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 1949,
+            "wait_time_ms": 1977,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 4,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 1934,
+            "wait_time_ms": 1936,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 5,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2098,
+            "wait_time_ms": 2101,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 6,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 1869,
+            "wait_time_ms": 1871,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 7,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 1613,
+            "wait_time_ms": 1634,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 8,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2163,
+            "wait_time_ms": 2197,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 9,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 1914,
+            "wait_time_ms": 1977,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 10,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2193,
+            "wait_time_ms": 2339,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 11,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2192,
+            "wait_time_ms": 2194,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 12,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 1987,
+            "wait_time_ms": 2026,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 13,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 1814,
+            "wait_time_ms": 1825,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 14,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2229,
+            "wait_time_ms": 2232,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 15,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2222,
+            "wait_time_ms": 2275,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 16,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 1934,
+            "wait_time_ms": 1996,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 17,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2013,
+            "wait_time_ms": 2020,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 18,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 1998,
+            "wait_time_ms": 2001,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 19,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2177,
+            "wait_time_ms": 2214,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_cold",
+            "iteration": 20,
+            "expected_launch_state": "COLD",
+            "threshold_ms": 3000,
+            "stretch_ms": 1500,
+            "launch_state": "COLD",
+            "total_time_ms": 2429,
+            "wait_time_ms": 2431,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 1,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 2,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 3,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 4,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 5,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 6,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 7,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 8,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 9,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 10,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 11,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 12,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 13,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 14,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 15,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 16,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 17,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 18,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 19,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_warm",
+            "iteration": 20,
+            "expected_launch_state": "WARM",
+            "threshold_ms": 1500,
+            "stretch_ms": 800,
+            "status": "BLOCKED",
+            "reason": "ValueError('expected WARM, observed HOT; no substitute')"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 1,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 183,
+            "wait_time_ms": 189,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 2,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 211,
+            "wait_time_ms": 214,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 3,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 296,
+            "wait_time_ms": 301,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 4,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 181,
+            "wait_time_ms": 184,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 5,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 316,
+            "wait_time_ms": 322,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 6,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 287,
+            "wait_time_ms": 292,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 7,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 187,
+            "wait_time_ms": 196,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 8,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 214,
+            "wait_time_ms": 225,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 9,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 249,
+            "wait_time_ms": 251,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 10,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 313,
+            "wait_time_ms": 318,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 11,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 398,
+            "wait_time_ms": 402,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 12,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 198,
+            "wait_time_ms": 200,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 13,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 325,
+            "wait_time_ms": 331,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 14,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 367,
+            "wait_time_ms": 368,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 15,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 344,
+            "wait_time_ms": 346,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 16,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 273,
+            "wait_time_ms": 275,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 17,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 311,
+            "wait_time_ms": 314,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 18,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 218,
+            "wait_time_ms": 261,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 19,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 268,
+            "wait_time_ms": 270,
+            "status": "MEASURED"
+          },
+          {
+            "mode": "configured_hot",
+            "iteration": 20,
+            "expected_launch_state": "HOT",
+            "threshold_ms": 800,
+            "stretch_ms": 400,
+            "launch_state": "HOT",
+            "total_time_ms": 295,
+            "wait_time_ms": 356,
+            "status": "MEASURED"
+          }
+        ]
+      }
+    },
+    "permission": {
+      "artifact_id": 18405500121,
+      "archive_sha256": "8846d17f999e36acc87ad0929d7ada591d1b30f9b586bdadad59efe252f079d2",
+      "result_sha256": "2d100b99efb06405d6fe2dcad9f3c4d8c273af79ce3477f8254af6de88cba228",
+      "provenance": "harness_sha=db02d35d6388a94242dcd4c8d19fa76d6f89a48c\nproduct_sha=7395a21a6e64942d85de2c9dcc457cc24c153199\napk_build_run=53138701558 artifact=18402090670\nrun=53147172184 attempt=1 api=34 shard=permission\nbd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n19014115dd701b2157ff03fd33046704781bfc7e3b4e87ac842e0464c2e7c638  audit-control/targets-v2.json\n",
+      "results": {
+        "shard": "permission",
+        "scope": "fresh offline startup smoke, not full navigation",
+        "results": [
+          {
+            "case_id": "DM-02.03-0001",
+            "status": "PASS",
+            "detail": "fresh install opens foreground activity without location grant"
+          },
+          {
+            "case_id": "DM-S01.03-0006",
+            "status": "PASS",
+            "detail": "fresh first-run setup dismissed using existing Skip setup action"
+          },
+          {
+            "case_id": "DM-02.03-0002",
+            "status": "PASS",
+            "detail": "explicit location permission affordance available"
+          },
+          {
+            "case_id": "DM-02.03-0003",
+            "status": "PASS",
+            "detail": "both applicable system prompts handled; Home returned and fine location denied (notification prompt denied=True, denial confirmed=True)"
+          },
+          {
+            "case_id": "DM-S01.03-0007",
+            "status": "PASS",
+            "detail": "separate optional notification permission prompt observed and denied"
+          },
+          {
+            "case_id": "DM-02.03-0004",
+            "status": "PASS",
+            "detail": "location-granted fresh process opens"
+          },
+          {
+            "case_id": "DM-02.03-0005",
+            "status": "PASS",
+            "detail": "home no longer requests location already granted"
+          },
+          {
+            "case_id": "DM-02-permission-crash",
+            "status": "PASS",
+            "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+          }
+        ]
+      }
+    },
+    "location": {
+      "artifact_id": 18405146147,
+      "archive_sha256": "027bfe78f7f71aecd3c4e6bac401ff858bf2b9c9614e5bd8736dffcb7b5420cc",
+      "result_sha256": "06ec6cdd76cd807671615e28f7bebad4512257a6ccf9dd177fb48abc5834eac1",
+      "provenance": "harness_sha=db02d35d6388a94242dcd4c8d19fa76d6f89a48c\nproduct_sha=7395a21a6e64942d85de2c9dcc457cc24c153199\napk_build_run=53138701558 artifact=18402090670\nrun=53147172184 attempt=1 api=36 shard=location\nbd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n19014115dd701b2157ff03fd33046704781bfc7e3b4e87ac842e0464c2e7c638  audit-control/targets-v2.json\n",
+      "results": {
+        "shard": "location",
+        "scope": "fresh offline startup smoke, not full navigation",
+        "results": [
+          {
+            "case_id": "DM-02.04-0001",
+            "status": "PASS",
+            "detail": "granted startup foreground"
+          },
+          {
+            "case_id": "DM-02.04-0002",
+            "status": "PASS",
+            "detail": "Android location service reports app registration; console acknowledged six points (not proof of filter-level fix consumption)"
+          },
+          {
+            "case_id": "DM-02.04-0003",
+            "status": "PASS",
+            "detail": "home key backgrounds activity"
+          },
+          {
+            "case_id": "DM-02.04-0004",
+            "status": "PASS",
+            "detail": "resumes foreground after backgrounding"
+          },
+          {
+            "case_id": "DM-02.04-0005",
+            "status": "PASS",
+            "detail": "app remains alive after location provider disabled"
+          },
+          {
+            "case_id": "DM-02-location-crash",
+            "status": "PASS",
+            "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+          }
+        ]
+      }
+    },
+    "display": {
+      "artifact_id": 18404374550,
+      "archive_sha256": "5022fc75365306bb1f7b40ef98ebe2e74041777369b5e23d583c6b147e7c46ab",
+      "result_sha256": "636834adf069a97fe9a93d8686ec1efc3c771c7ba73f873eb2caaec3b32e8010",
+      "provenance": "harness_sha=db02d35d6388a94242dcd4c8d19fa76d6f89a48c\nproduct_sha=7395a21a6e64942d85de2c9dcc457cc24c153199\napk_build_run=53138701558 artifact=18402090670\nrun=53147172184 attempt=1 api=36 shard=display\nbd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n19014115dd701b2157ff03fd33046704781bfc7e3b4e87ac842e0464c2e7c638  audit-control/targets-v2.json\n",
+      "results": {
+        "shard": "display",
+        "scope": "fresh offline startup smoke, not full navigation",
+        "results": [
+          {
+            "case_id": "DM-02.05-0001",
+            "status": "PASS",
+            "detail": "portrait startup"
+          },
+          {
+            "case_id": "DM-02.05-0002",
+            "status": "PASS",
+            "detail": "portrait PNG geometry"
+          },
+          {
+            "case_id": "DM-02.05-0003",
+            "status": "PASS",
+            "detail": "landscape PNG geometry and app foreground"
+          },
+          {
+            "case_id": "DM-02.05-0004",
+            "status": "PASS",
+            "detail": "returns to portrait and app remains foreground"
+          },
+          {
+            "case_id": "DM-02.05-0005",
+            "status": "NEEDS_REVIEW",
+            "detail": "inspect screenshots and tree for clipping, contrast, glanceability; orientation alone cannot pass visual design"
+          },
+          {
+            "case_id": "DM-02-display-crash",
+            "status": "PASS",
+            "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+          }
+        ]
+      }
+    }
+  }
+}

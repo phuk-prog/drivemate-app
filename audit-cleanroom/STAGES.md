@@ -22,6 +22,9 @@ Each stage follows the same internal loop: define scope and independent truth (l
 
 ## Completion protocol
 
+**Continuous review is mandatory:** every encountered surface is reviewed for additional improvements, even those outside the scripted case. Maintain the [continuous review policy](CONTINUOUS_REVIEW.md) and [shared improvement register](../audit-control/improvement-register.json), with evidence, stage assignment, before/proposed/after and explicit disposition. The closure guard requires completed stage review and no unresolved owned blocking finding. Future-stage suggestions are logged but not executed out of sequence. No material redesign adopted before showing the owner; no removal without explicit approval.
+
+
 The numerical and evidence gates in [TARGETS_V2.md](TARGETS_V2.md) are required in addition to every row above. For every completed predecessor, the authorization CLI validates the canonical versioned scorecard against every required target and stratum; a bare COMPLETE claim or nonempty evidence list cannot unlock the next stage. No later stage is executed during contract planning. No threshold changes to mask failures. All original scope, governance and preceding evidence remain.
 
 
