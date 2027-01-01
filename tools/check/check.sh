@@ -41,6 +41,7 @@ fresh() { # drives nobody has tuned anything to: others for each number
   "$B/dm_drive_eval" "$CORE/uk.dmcore" "$CORE/uk.dmcore.ways" synthetic "$OUT/fresh.tsv" --roadside "$SIDE" --log "$OUT/fresh-log.txt"
 }
 
+check "Scorecard pass/fail gate self-tests" scorecard-gate python3 "$HERE/test_check_metrics.py"
 check "The engine and its tools build" build build || exit 1
 check "Engine tests, and 15 recorded drives" engine ctest --test-dir "$B" --output-on-failure
 check "The app's bridge to the engine" bridge env DM_ENGINE_BUILD="$B" tools/check/build_host_jni.sh "$ROOT/build/hostjni" && check "App tests: every card, button and setting" app app
