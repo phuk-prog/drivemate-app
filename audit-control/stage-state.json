@@ -1,0 +1,72 @@
+{
+  "schema": "drivemate-sequential-stage-state-v3",
+  "active_stage": "S01",
+  "stages": [
+    {
+      "id": "S01",
+      "name": "Foundation and test environment",
+      "status": "ACTIVE",
+      "completion_evidence": [],
+      "blockers": [
+        "Exact-APK recovery run 53139688872 booted all three emulators. Display and location smoke jobs succeeded. Permission smoke opened onboarding but expected Home; onboarding precondition must be handled and permission shard rerun in S01.",
+        "Infrastructure readiness and inventory coverage checklist still needs closure."
+      ],
+      "observed_evidence": [
+        "53138701558: native oracle job and debug APK build succeeded; initial AVD registration failure preserved.",
+        "53139688872: location and display emulator jobs passed; permission job failed/blocked because test did not dismiss first-launch onboarding (artifact 18402335321).",
+        "Eight local sequential authorization evaluator tests passed; later-stage request denied."
+      ]
+    },
+    {
+      "id": "S02",
+      "name": "Map and data foundation",
+      "status": "LOCKED",
+      "completion_evidence": []
+    },
+    {
+      "id": "S03",
+      "name": "Route planning engine",
+      "status": "LOCKED",
+      "completion_evidence": []
+    },
+    {
+      "id": "S04",
+      "name": "Position and movement",
+      "status": "LOCKED",
+      "completion_evidence": []
+    },
+    {
+      "id": "S05",
+      "name": "End-to-end navigation",
+      "status": "LOCKED",
+      "completion_evidence": []
+    },
+    {
+      "id": "S06",
+      "name": "Driver-facing visual and spoken experience",
+      "status": "LOCKED",
+      "completion_evidence": []
+    },
+    {
+      "id": "S07",
+      "name": "Remaining app products and features",
+      "status": "LOCKED",
+      "completion_evidence": []
+    },
+    {
+      "id": "S08",
+      "name": "Cross-feature robustness and protection",
+      "status": "LOCKED",
+      "completion_evidence": []
+    },
+    {
+      "id": "S09",
+      "name": "Independent final validation and readiness",
+      "status": "LOCKED",
+      "completion_evidence": []
+    }
+  ],
+  "earlier_probe_evidence": "Preliminary only: exact releases and native GPS/matcher comparisons were exercised before sequential rule; retain, do not re-run or award later-stage completion credit until stage is active.",
+  "parallelism": "Only within the single active stage",
+  "advancement": "Only on explicit recorded completion of current required gate. No automatic advancement"
+}

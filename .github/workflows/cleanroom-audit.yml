@@ -1,25 +1,47 @@
-name: DriveMate clean-room 02 / 05
+name: DriveMate sequential audit (app)
 on:
   push:
     branches: [audit/clean-room-audit]
     paths:
-      - 'audit-cleanroom/**'
-      - '.github/workflows/cleanroom-audit.yml'
-      - 'app/src/main/**'
-      - 'engine/include/**'
-      - 'engine/src/**'
-      - 'app/build.gradle.kts'
-      - 'gradle/**'
-      - 'data-versions.json'
+      - 'audit-control/run-request.json'
   workflow_dispatch:
+    inputs:
+      stage:
+        description: Exact currently active stage ID (e.g. S01)
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
   group: cleanroom-app-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  gate:
+    name: Sequential authorization — only current stage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      stage: ${{ steps.authorize.outputs.stage }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: authorize
+        env:
+          INPUT_STAGE: ${{ inputs.stage }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s audit-control -p test_authorize_stage.py -v
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            stage="$(python3 audit-control/authorize_stage.py --state audit-control/stage-state.json --stage "$INPUT_STAGE" --allowed S01,S04)"
+          else
+            stage="$(python3 audit-control/authorize_stage.py --state audit-control/stage-state.json --request audit-control/run-request.json --allowed S01,S04)"
+          fi
+          echo "stage=$stage" >> "$GITHUB_OUTPUT"
   oracle:
-    name: 01.02 — independent oracle and comparison contract
+    needs: gate
+    if: needs.gate.outputs.stage == 'S01'
+    name: S01.02 — independent oracle and comparison contract
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -39,7 +61,9 @@ jobs:
           path: evidence/oracle/
           retention-days: 14
   gps_comparison:
-    name: 05.01 — original vs experimental GPS (same fresh fixtures)
+    needs: gate
+    if: needs.gate.outputs.stage == 'S04'
+    name: S04.01 — original vs experimental GPS (same fresh fixtures)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -67,7 +91,9 @@ jobs:
             evidence/gps/*.json
           retention-days: 14
   apk:
-    name: 02.02 — build one x86_64-capable debug APK
+    needs: gate
+    if: needs.gate.outputs.stage == 'S01'
+    name: S01.03 — build one x86_64-capable debug APK
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -107,7 +133,8 @@ jobs:
           retention-days: 14
   emulators:
     name: ${{ matrix.stage }} — ${{ matrix.shard }} API ${{ matrix.api }}
-    needs: apk
+    needs: [gate, apk]
+    if: needs.gate.outputs.stage == 'S01'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -115,9 +142,9 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - {stage: '02.03', shard: permission, api: 34}
-          - {stage: '02.04', shard: location, api: 36}
-          - {stage: '02.05', shard: display, api: 36}
+          - {stage: 'S01.03-permission', shard: permission, api: 34}
+          - {stage: 'S01.03-location', shard: location, api: 36}
+          - {stage: 'S01.03-display', shard: display, api: 36}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
