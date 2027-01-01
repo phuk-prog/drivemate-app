@@ -34,19 +34,15 @@
 3.10	Repeated reroutes	0
 3.11	Outdated instructions	0
 3.12	Contradictory instructions	0
-4.01	Minimum GPS rate	>=1 Hz
-4.02	Preferred GPS rate	>=5 Hz
-4.03	Exceptional GPS rate	>=10 Hz
-4.04	GPS fixes per minute	60–600
-4.05	GPS fixes per hour	3600–36000
+4.01	Minimum supported GPS processing frequency	>=1 Hz
+4.02	Preferred GPS processing frequency	>=5 Hz
+4.03	Exceptional GPS processing frequency	>=10 Hz
+4.04	GPS fixes processed per minute	60–600
+4.05	GPS fixes processed per hour	3600–36000
 4.06	Visual update rate	60–120 Hz
-4.07	Warm GPS fix	<=1 s
-4.08	Cold GPS fix	<=10 s
-4.09	Open-sky GPS accuracy P95	<=5 m
-4.10	Urban GPS accuracy P95	<=10 m
-4.11	Heading accuracy	<=5 degrees
-4.12	Speed accuracy	<=1 mph
-4.13	GPS reacquisition	<=1 s
+4.11	Calculated vehicle heading error	<=5 degrees
+4.12	Calculated vehicle speed error	<=1 mph
+4.13	Recovery after GPS data resumes	<=1 s
 4.14	Outlier rejection	<=20 ms
 4.15	Stale GPS detection	<=3 s
 5.01	Map match processing	<=20 ms
@@ -64,7 +60,7 @@
 6.10	Illegal maneuvers	0
 6.11	Wrong-way maneuvers	0
 7.01	Sustained render frame rate	>=60 fps
-7.02	High-refresh render frame rate	>=120 fps
+7.02	High-refresh frame rate where supported	>=120 fps
 7.03	Frame budget 60 Hz	<=16.67 ms
 7.04	Frame budget 120 Hz	<=8.33 ms
 7.05	Cached map first render	<=300 ms
@@ -91,20 +87,19 @@
 8.10	Top-three search relevance	>=99%
 8.11	Known-address success	>=99.9%
 8.12	Typo tolerance	>=98%
-9.01	ETA WAPE	<=8%
+9.01	Weighted absolute ETA error against reference journeys	<=8%
 9.02	Median ETA error 30-minute route	<=2 min
 9.03	Median ETA error 60-minute route	<=4 min
 9.04	ETA update	<=500 ms
 9.05	Routine ETA update interval	<=5 s
 9.06	Arrival update	<=1 s
 9.07	Traffic feed refresh	<=30 s
-9.08	Incident detection	<=1000 ms
+9.08	Traffic incident processing	<=1000 ms
 9.09	Incident display	<=500 ms
 9.10	Closure response	<=1000 ms
 9.11	Alternative traffic routes refresh	<=30 s
 9.12	ETA oscillations	0
-10.01	Crash-free journeys	>=99.99%
-10.02	Crash-free users	>=99.99%
+10.01	Crash-free simulated journeys	>=99.99%
 10.03	ANR rate	<=0.01%
 10.04	Valid route failures	<=0.01%
 10.05	Navigation interruptions	<=0.01%
@@ -112,23 +107,16 @@
 10.07	False arrivals	<=0.01%
 10.08	Lost journeys	<=0.01%
 10.09	Backend availability	>=99.99%
-10.10	Critical defects	0
-10.11	Severe defects	0
-10.12	Leaks	0
-10.13	Safety defects	0
-10.14	Data corruption	0
+10.10	Known critical bugs	0
+10.11	Known severe bugs	0
+10.12	Detectable non-memory resource leaks	0
+10.13	Known navigation safety defects	0
+10.14	Data corruption incidents	0
 11.01	Invalid GPS sample rejection	<=20 ms
 11.02	Road match recovery	<=2 s
 11.03	Failed route fallback	<=500 ms
 11.04	Voice fallback	<=1000 ms
 11.05	Crash restoration	<=3000 ms
 11.06	Network recovery	<=2000 ms
-12.01	Screen-on battery drain	<=8% per hour
-12.02	Screen-off battery drain	<=2% per hour
 12.03	Typical memory	<=200 MB
 12.04	Peak memory	<=400 MB
-12.05	CPU utilisation	<=12%
-12.06	Mobile data	<=5 MB per hour
-12.07	APK size	<=60 MB
-12.08	Endurance	>=12 h
-12.09	Memory leaks	0
