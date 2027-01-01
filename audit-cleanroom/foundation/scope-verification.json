@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "tracked": 910,
+  "catalogued": 687,
+  "excluded": 223,
+  "initial_candidate_retained": 626,
+  "unclassified": 0,
+  "limit": "path/blob and stage accounting only"
+}

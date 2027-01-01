@@ -1,0 +1,102 @@
+{
+  "stage": "S01.01",
+  "scope": "pinned tree path/blob accounting; production reachability and product tests pending; excluded historical test paths counted only",
+  "repositories": [
+    {
+      "repo": "phuk-prog/drivemate-app",
+      "commit": "454bb46f7b2bd9cf07c7cc8b687fb9507f53c9b6",
+      "tree": "c088dde432075df6c9ffdc0dc717e0a7b11549fe",
+      "tracked_blobs": 550,
+      "classified_counts": {
+        "BUILD_CONFIG": 14,
+        "DATA_PIN": 1,
+        "EXCLUDED_EXISTING_WORKFLOW": 3,
+        "EXCLUDED_HISTORICAL_OR_DEV_TOOL": 37,
+        "EXCLUDED_HISTORICAL_TEST_PATH": 150,
+        "EXCLUDED_NONRUNTIME_METADATA": 1,
+        "PACKAGED_RUNTIME_DATA": 11,
+        "PRODUCTION_PIPELINE_CANDIDATE": 7,
+        "PROVENANCE_DOC": 1,
+        "RUNTIME_CANDIDATE": 325
+      },
+      "catalogued": 359,
+      "excluded_count": 191,
+      "initial_candidates": 330,
+      "added_catalogued_paths": 29,
+      "unclassified": 0
+    },
+    {
+      "repo": "phuk-prog/Drivemate-map",
+      "commit": "b13eb6fbf4336503dd440e24a9579d07f8f4f2e5",
+      "tree": "c8b6ce983db4baed86fee2532bf582b1ab88d143",
+      "tracked_blobs": 44,
+      "classified_counts": {
+        "EXCLUDED_EXISTING_WORKFLOW": 3,
+        "EXCLUDED_HISTORICAL_TEST_PATH": 2,
+        "EXCLUDED_NONRUNTIME_METADATA": 3,
+        "MAP_DATA_OR_PIN": 9,
+        "MAP_PIPELINE_CANDIDATE": 20,
+        "PROVENANCE_DOC": 7
+      },
+      "catalogued": 36,
+      "excluded_count": 8,
+      "initial_candidates": 27,
+      "added_catalogued_paths": 9,
+      "unclassified": 0
+    },
+    {
+      "repo": "phuk-prog/drivemate-improvements",
+      "commit": "67cb0cb99fb453e365d17e4a9c4df714158e17c4",
+      "tree": "c3b4821db826f17c2a19c82ac72a0fa501dd3c51",
+      "tracked_blobs": 316,
+      "classified_counts": {
+        "ALTERNATE_BUILD_CONFIG": 9,
+        "ALTERNATE_PIPELINE_CANDIDATE": 4,
+        "ALTERNATE_RUNTIME_ASSET": 17,
+        "ALTERNATE_RUNTIME_CANDIDATE": 261,
+        "EXCLUDED_EXISTING_WORKFLOW": 3,
+        "EXCLUDED_HISTORICAL_OR_DEV_TOOL": 9,
+        "EXCLUDED_HISTORICAL_TEST_PATH": 11,
+        "EXCLUDED_NONRUNTIME_METADATA": 1,
+        "PROVENANCE_DOC": 1
+      },
+      "catalogued": 292,
+      "excluded_count": 24,
+      "initial_candidates": 269,
+      "added_catalogued_paths": 23,
+      "unclassified": 0
+    }
+  ],
+  "total_tracked_blobs": 910,
+  "total_catalogued": 687,
+  "total_excluded": 223,
+  "unclassified": 0,
+  "class_counts": {
+    "ALTERNATE_BUILD_CONFIG": 9,
+    "ALTERNATE_PIPELINE_CANDIDATE": 4,
+    "ALTERNATE_RUNTIME_ASSET": 17,
+    "ALTERNATE_RUNTIME_CANDIDATE": 261,
+    "BUILD_CONFIG": 14,
+    "DATA_PIN": 1,
+    "EXCLUDED_EXISTING_WORKFLOW": 9,
+    "EXCLUDED_HISTORICAL_OR_DEV_TOOL": 46,
+    "EXCLUDED_HISTORICAL_TEST_PATH": 163,
+    "EXCLUDED_NONRUNTIME_METADATA": 5,
+    "MAP_DATA_OR_PIN": 9,
+    "MAP_PIPELINE_CANDIDATE": 20,
+    "PACKAGED_RUNTIME_DATA": 11,
+    "PRODUCTION_PIPELINE_CANDIDATE": 7,
+    "PROVENANCE_DOC": 9,
+    "RUNTIME_CANDIDATE": 325
+  },
+  "candidate_primary_stages": {
+    "S01": 25,
+    "S02": 105,
+    "S03": 28,
+    "S04": 36,
+    "S05": 63,
+    "S06": 89,
+    "S07": 331,
+    "S08": 10
+  }
+}

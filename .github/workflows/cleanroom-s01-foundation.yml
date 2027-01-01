@@ -1,0 +1,50 @@
+name: DriveMate S01 — scope and fresh evaluator qualification
+on:
+  push:
+    branches: [audit/clean-room-audit]
+    paths: ['audit-control/s01-foundation-request.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gate:
+    name: S01 authorization and fail-closed scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 -m unittest discover -s audit-control -p test_authorize_stage.py -v
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 audit-control/authorize_stage.py --state audit-control/stage-state.json --stage S01 --allowed S01
+          else
+            python3 audit-control/authorize_stage.py --state audit-control/stage-state.json --request audit-control/s01-foundation-request.json --allowed S01
+          fi
+  foundation:
+    name: S01.01 / S01.02 — reconciled scope, independent evaluator
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence/s01
+          python3 -m unittest discover -s audit-cleanroom/foundation -p test_catalog_scope.py -v 2>&1 | tee evidence/s01/scope-tests.txt
+          python3 audit-cleanroom/foundation/verify_catalog.py audit-cleanroom/foundation/scope-ledger.tsv audit-cleanroom/foundation/scope-summary.json audit-cleanroom/source-inventory.json | tee evidence/s01/scope-verification.json
+          python3 -m unittest discover -s audit-cleanroom -p test_oracle.py -v 2>&1 | tee evidence/s01/oracle-tests.txt
+          python3 -m unittest discover -s audit-cleanroom/ci -p test_compare_gps.py -v 2>&1 | tee evidence/s01/comparison-contract-tests.txt
+          python3 audit-cleanroom/evaluate.py audit-cleanroom/fixtures-v1.json > evidence/s01/oracle-only.json
+          git rev-parse HEAD > evidence/s01/source-sha.txt
+          sha256sum audit-cleanroom/foundation/scope-ledger.tsv audit-cleanroom/foundation/scope-summary.json audit-cleanroom/foundation/pinned-baselines.json > evidence/s01/scope-hashes.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: S01-foundation-${{ github.sha }}
+          path: evidence/s01/
+          retention-days: 14

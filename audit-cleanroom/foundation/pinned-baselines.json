@@ -1,0 +1,51 @@
+{
+  "stage": "S01.01",
+  "source_pins": [
+    {
+      "repo": "phuk-prog/drivemate-app",
+      "commit": "454bb46f7b2bd9cf07c7cc8b687fb9507f53c9b6",
+      "tree": "c088dde432075df6c9ffdc0dc717e0a7b11549fe"
+    },
+    {
+      "repo": "phuk-prog/Drivemate-map",
+      "commit": "b13eb6fbf4336503dd440e24a9579d07f8f4f2e5",
+      "tree": "c8b6ce983db4baed86fee2532bf582b1ab88d143"
+    },
+    {
+      "repo": "phuk-prog/drivemate-improvements",
+      "commit": "67cb0cb99fb453e365d17e4a9c4df714158e17c4",
+      "tree": "c3b4821db826f17c2a19c82ac72a0fa501dd3c51"
+    }
+  ],
+  "app_data_pin_path": "data-versions.json",
+  "data_pins": {
+    "_comment": "The one place that pins published data releases. The tools and the app read it: app/build.gradle.kts passes it to the app. Change it with tools/update_data.py, not by hand.",
+    "routing_core": {
+      "release": "routing-core-5-20261202T105716Z-7d3fb1d7c0d7",
+      "manifest_sha256": "6ef47a7f273ebd48084c4b84d1efd41b4729451410e2c3091939f76b236a139d",
+      "repo": "phuk-prog/Drivemate-map",
+      "download_bytes": 859632789
+    },
+    "overview_map": {
+      "release": "map-packs-20261204",
+      "file": "uk-base.pmtiles",
+      "sha256": "5496b5ba839c744eab2cb32fef7561516635c80074726e6961f48f129019fc1a",
+      "repo": "phuk-prog/Drivemate-map"
+    },
+    "search": {
+      "release": "search-uk-20261225T230928Z",
+      "gz_sha256": "8e9f7fc3746ddf7d9d69240ca768440286729e3acef3dac61c1f384913cac274",
+      "raw_sha256": "13fc5eddb85b4da403e04ccd5b7e991713cd2ab6092e1ff4d5dbcb28b395a3c4",
+      "repo": "phuk-prog/drivemate-app",
+      "gz_bytes": 74123220,
+      "raw_bytes": 155775102
+    }
+  },
+  "map_region_catalogue": {
+    "path": "tiles/map-pack-regions.json",
+    "repo": "phuk-prog/Drivemate-map",
+    "commit": "b13eb6fbf4336503dd440e24a9579d07f8f4f2e5",
+    "blob_sha": "be702533b0b4da3ecb4a1a7efb99f7d3d7d848c2"
+  },
+  "scope": "Frozen source and declared data versions only. Artifact/road truth deferred until S02. Earlier byte checks preliminary; do not award S02 completion."
+}
