@@ -1,0 +1,63 @@
+name: DriveMate clean-room 02 emulator recovery
+on:
+  push:
+    branches: [audit/emulator-recovery]
+    paths:
+      - 'audit-cleanroom/ci/boot_emulator.sh'
+      - 'audit-cleanroom/ci/emulator_smoke.py'
+      - '.github/workflows/cleanroom-emulator-recovery.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulators:
+    name: ${{ matrix.stage }} — ${{ matrix.shard }} API ${{ matrix.api }} exact APK retry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {stage: '02.03', shard: permission, api: 34}
+          - {stage: '02.04', shard: location, api: 36}
+          - {stage: '02.05', shard: display, api: 36}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          repository: phuk-prog/drivemate-app
+          run-id: 53138701558
+          name: cleanroom-apk-7395a21a6e64942d85de2c9dcc457cc24c153199
+          path: audit-apk
+      - run: |
+          cd audit-apk
+          sha256sum -c apk.sha256
+          echo 'bd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk' | sha256sum -c -
+          cat apk-identity.txt
+      - env:
+          AUDIT_SHARD: ${{ matrix.shard }}
+          AUDIT_API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          mkdir -p "evidence/emu-${AUDIT_SHARD}"
+          {
+            echo "harness_sha=$(git rev-parse HEAD)"
+            echo "product_sha=7395a21a6e64942d85de2c9dcc457cc24c153199"
+            echo "apk_build_run=53138701558 artifact=18402090670"
+            echo "retry_run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT api=$AUDIT_API shard=$AUDIT_SHARD"
+            cat audit-apk/apk.sha256
+          } > "evidence/emu-${AUDIT_SHARD}/provenance.txt"
+          bash audit-cleanroom/ci/boot_emulator.sh "$AUDIT_API" "evidence/emu-${AUDIT_SHARD}" \
+            python3 audit-cleanroom/ci/emulator_smoke.py --shard "$AUDIT_SHARD" --apk audit-apk/drivemate-debug.apk \
+            --output "evidence/emu-${AUDIT_SHARD}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: ${{ matrix.stage }}-emulator-recovery-${{ matrix.shard }}-${{ github.sha }}
+          path: evidence/emu-${{ matrix.shard }}/
+          retention-days: 14

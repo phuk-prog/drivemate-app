@@ -1,0 +1,4 @@
+V2 Signer: certificate DN: CN=DriveMate Debug, O=DriveMate, C=GB
+V2 Signer: certificate SHA-256 digest: 8107b2e7ea2aabad90abf9fff49587f517fbe5b3df3e783a6696a86dec372e3d
+V2 Signer: certificate SHA-1 digest: e35fbf63064c1c82afcf54244b5b848314bb74f8
+V2 Signer: certificate MD5 digest: 50f870e3c94288b299fa50646ba9f2d9
