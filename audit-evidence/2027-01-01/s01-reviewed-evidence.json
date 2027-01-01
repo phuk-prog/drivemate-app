@@ -1,0 +1,365 @@
+{
+  "stage": "S01",
+  "status": "PASS",
+  "scope": "Infrastructure readiness only, not product certification",
+  "build": {
+    "run_id": 53138701558,
+    "apk_artifact_id": 18402090670,
+    "build_evidence_artifact_id": 18401098541,
+    "files": {
+      "apk-identity.txt": "com.drivemate.app\n0.1.0\n1\n34\n36\n",
+      "apk.sha256": "bd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk\n",
+      "debug-signature.txt": "V2 Signer: certificate DN: CN=DriveMate Debug, O=DriveMate, C=GB\nV2 Signer: certificate SHA-256 digest: 8107b2e7ea2aabad90abf9fff49587f517fbe5b3df3e783a6696a86dec372e3d\nV2 Signer: certificate SHA-1 digest: e35fbf63064c1c82afcf54244b5b848314bb74f8\nV2 Signer: certificate MD5 digest: 50f870e3c94288b299fa50646ba9f2d9\n",
+      "build-environment.txt": "7395a21a6e64942d85de2c9dcc457cc24c153199\nopenjdk version \"21.0.13.1\" 2026-11-17 LTS\nOpenJDK Runtime Environment Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS)\nOpenJDK 64-Bit Server VM Temurin-21.0.13.1+2 (build 21.0.13.1+2-LTS, mixed mode, sharing)\nDownloading https://services.gradle.org/distributions/gradle-9.9.4-bin.zip\n............10%.............20%.............30%.............40%.............50%.............60%.............70%.............80%............90%.............100%\n\nWelcome to Gradle 9.9.4!\n\nHere are the highlights of this release:\n - Performance improvements for Kotlin DSL compilation\n - Test filtering for non-method JUnit Platform tests\n - Wrapper settings preserved on upgrade\n - Predefined groups in the Problems API\n\nFor more details see https://docs.gradle.org/9.9.4/release-notes.html\n\n\n------------------------------------------------------------\nGradle 9.9.4\n------------------------------------------------------------\n\nBuild time:    2026-12-10 13:31:58 UTC\nRevision:      2ba2e7612d71111c28a471d1c68e0a7bf8605a7c\n\nKotlin:        2.4.21\nGroovy:        4.0.33\nAnt:           Apache Ant(TM) version 1.10.17 compiled on April 6 2026\nLauncher JVM:  21.0.13.1 (Eclipse Adoptium 21.0.13.1+2-LTS)\nDaemon JVM:    /usr/lib/jvm/temurin-21-jdk-amd64 (no Daemon JVM specified, using current Java home)\nOS:            Linux 7.0.0-1020-azure amd64\n\n"
+    }
+  },
+  "emulator_shards": [
+    {
+      "run_id": 53139688872,
+      "artifact_id": 18400869801,
+      "archive_sha256": "8e97afead7d60434e6bc44ef3c44f429eb7738bec07d6cdb14b99cdd136bb58e",
+      "provenance": [
+        "harness_sha=937635a3467e269df4372c6d8d094bcadb46a6c2",
+        "product_sha=7395a21a6e64942d85de2c9dcc457cc24c153199",
+        "apk_build_run=53138701558 artifact=18402090670",
+        "retry_run=53139688872 attempt=1 api=36 shard=location",
+        "bd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk"
+      ],
+      "results": {
+        "shard": "location",
+        "scope": "fresh offline startup smoke, not full navigation",
+        "results": [
+          {
+            "case_id": "DM-02.04-0001",
+            "status": "PASS",
+            "detail": "granted startup foreground"
+          },
+          {
+            "case_id": "DM-02.04-0002",
+            "status": "PASS",
+            "detail": "Android location service reports app registration; console acknowledged six points (not proof of filter-level fix consumption)"
+          },
+          {
+            "case_id": "DM-02.04-0003",
+            "status": "PASS",
+            "detail": "home key backgrounds activity"
+          },
+          {
+            "case_id": "DM-02.04-0004",
+            "status": "PASS",
+            "detail": "resumes foreground after backgrounding"
+          },
+          {
+            "case_id": "DM-02.04-0005",
+            "status": "PASS",
+            "detail": "app remains alive after location provider disabled"
+          },
+          {
+            "case_id": "DM-02-location-crash",
+            "status": "PASS",
+            "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+          }
+        ]
+      },
+      "screenshots": [
+        {
+          "file": "01-granted.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "a30abe6f3d6bd121a856bb6d8291cefbe166f8ac6489a98705c1e51327d5861d"
+        },
+        {
+          "file": "02-injected-fixes.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "1486e2b1eca26132f2681bd9b4b4da870a1d377d52626ae99b5231d78aaf1b83"
+        },
+        {
+          "file": "03-resume.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "255a03346356c2a69faac5a23d66eb3bb81c02d16f37c31aec846f12b9fb899a"
+        },
+        {
+          "file": "04-location-disabled.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "c07047c410ea858675c26ac4dbca1355546c7d7497c82865aeca1e7ebc454432"
+        }
+      ],
+      "ui_xml": []
+    },
+    {
+      "run_id": 53139688872,
+      "artifact_id": 18402236120,
+      "archive_sha256": "536d5f55d55cfbc35cad08966471599e3aac1ec8a1a5e2b14f8ecbb7478232bb",
+      "provenance": [
+        "harness_sha=937635a3467e269df4372c6d8d094bcadb46a6c2",
+        "product_sha=7395a21a6e64942d85de2c9dcc457cc24c153199",
+        "apk_build_run=53138701558 artifact=18402090670",
+        "retry_run=53139688872 attempt=1 api=36 shard=display",
+        "bd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk"
+      ],
+      "results": {
+        "shard": "display",
+        "scope": "fresh offline startup smoke, not full navigation",
+        "results": [
+          {
+            "case_id": "DM-02.05-0001",
+            "status": "PASS",
+            "detail": "portrait startup"
+          },
+          {
+            "case_id": "DM-02.05-0002",
+            "status": "PASS",
+            "detail": "portrait PNG geometry"
+          },
+          {
+            "case_id": "DM-02.05-0003",
+            "status": "PASS",
+            "detail": "landscape PNG geometry and app foreground"
+          },
+          {
+            "case_id": "DM-02.05-0004",
+            "status": "PASS",
+            "detail": "returns to portrait and app remains foreground"
+          },
+          {
+            "case_id": "DM-02.05-0005",
+            "status": "NEEDS_REVIEW",
+            "detail": "inspect screenshots and tree for clipping, contrast, glanceability; orientation alone cannot pass visual design"
+          },
+          {
+            "case_id": "DM-02-display-crash",
+            "status": "PASS",
+            "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+          }
+        ]
+      },
+      "screenshots": [
+        {
+          "file": "01-portrait.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "b8d9dd18fd8411cf67fc4b9f34541639b3a8b1f7221027e9532f1d5994020e60"
+        },
+        {
+          "file": "02-portrait.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "6737f377253cf257cdeeac24c3dff36df69abd3fdaf2fb2f57b83d2c301a6a7f"
+        },
+        {
+          "file": "03-landscape.png",
+          "width": 2400,
+          "height": 1080,
+          "sha256": "419f81a819e32af975cdf36938116eb3bb1a04cf233ce40b7191a6b250e78024"
+        },
+        {
+          "file": "04-return-portrait.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "4a843860c2f6389174e1ebcf9ac8e6414bb03da14d6460d9779eb26c526348d4"
+        }
+      ],
+      "ui_xml": [
+        {
+          "file": "02-portrait.xml",
+          "sha256": "d3413335a3a9ccc61c906a60622de7c44b0f0098b2122caa087a78466c9c4196",
+          "packages": [
+            "com.drivemate.app"
+          ]
+        },
+        {
+          "file": "03-landscape.xml",
+          "sha256": "ec1e9ea877c94b4d51b7b1b44278ea3bbc6d25ce731ec47784b1feaf2745c913",
+          "packages": [
+            "com.drivemate.app"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": 53141299481,
+      "artifact_id": 18401957520,
+      "archive_sha256": "50c61890ef617b48c7d49ab650168120beb39b2339a0eb702bf2b0eb68bc345d",
+      "provenance": [
+        "harness_sha=5112a60741b18532d8da0f766796f7b6f47f0c23",
+        "product_sha=7395a21a6e64942d85de2c9dcc457cc24c153199",
+        "apk_build_run=53138701558 artifact=18402090670",
+        "retry_run=53141299481 attempt=1 api=34 shard=permission",
+        "bd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk"
+      ],
+      "results": {
+        "shard": "permission",
+        "scope": "fresh offline startup smoke, not full navigation",
+        "results": [
+          {
+            "case_id": "DM-02.03-0001",
+            "status": "PASS",
+            "detail": "fresh install opens foreground activity without location grant"
+          },
+          {
+            "case_id": "DM-S01.03-0006",
+            "status": "PASS",
+            "detail": "fresh first-run setup dismissed using existing Skip setup action"
+          },
+          {
+            "case_id": "DM-02.03-0002",
+            "status": "PASS",
+            "detail": "explicit location permission affordance available"
+          },
+          {
+            "case_id": "DM-02.03-0003",
+            "status": "PASS",
+            "detail": "both applicable system prompts handled; Home returned and fine location denied (notification prompt denied=True, denial confirmed=True)"
+          },
+          {
+            "case_id": "DM-S01.03-0007",
+            "status": "PASS",
+            "detail": "separate optional notification permission prompt observed and denied"
+          },
+          {
+            "case_id": "DM-02.03-0004",
+            "status": "PASS",
+            "detail": "location-granted fresh process opens"
+          },
+          {
+            "case_id": "DM-02.03-0005",
+            "status": "PASS",
+            "detail": "home no longer requests location already granted"
+          },
+          {
+            "case_id": "DM-02-permission-crash",
+            "status": "PASS",
+            "detail": "no app-named crash buffer entry (not exhaustive crash/ANR proof)"
+          }
+        ]
+      },
+      "screenshots": [
+        {
+          "file": "01-first-launch.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "a3ea466857f4d2b3da9335e6c0f7f9e57e6c7dc9696e7aefbfd5b03236609c64"
+        },
+        {
+          "file": "01b-setup-skipped-to-home.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "926cb6764297ce344752381f19baf7965cb6416e2cbc02eea54017bee9ac44ce"
+        },
+        {
+          "file": "02-permission-request.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "b8a7d533100fa0a2f934f10c2d1819e34d777d9c3799e8e83abe556ccfd1b901"
+        },
+        {
+          "file": "03-denied.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "f37470ded000e2bdf138a08a14258756bf84b9799b5c2cfc6ba712d573170711"
+        },
+        {
+          "file": "03a-location-denied.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "ce34531a8d35c6ca7a7fe89d6b6bf9b6af136f57ce40dc639763a696c30a9354"
+        },
+        {
+          "file": "03c-notification-prompt.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "ce34531a8d35c6ca7a7fe89d6b6bf9b6af136f57ce40dc639763a696c30a9354"
+        },
+        {
+          "file": "04-granted.png",
+          "width": 1080,
+          "height": 2400,
+          "sha256": "9a00988c378e2de8d6d6f45646267b22d44943c0fdf2f52c11ef0e83bf442c65"
+        }
+      ],
+      "ui_xml": [
+        {
+          "file": "01-first-launch.xml",
+          "sha256": "593a5c01cce6b36300bb44ba7ce07f159cd625c0d9723907f70ab92522ab4d9c",
+          "packages": [
+            "com.drivemate.app"
+          ]
+        },
+        {
+          "file": "01b-setup-skipped-to-home.xml",
+          "sha256": "a3e0b57fb5518ce20b4784d4109cdbec5fabb04f87022470d23f860fe4a25a54",
+          "packages": [
+            "com.drivemate.app"
+          ]
+        },
+        {
+          "file": "02-permission-request.xml",
+          "sha256": "1c07d2a846c09129ea89807c161d8f13c1c6e7727f9f59a36777c13577f8301b",
+          "packages": [
+            "com.google.android.permissioncontroller"
+          ]
+        },
+        {
+          "file": "03b-post-location-denial-0.xml",
+          "sha256": "a967df1a92b054ce43b724d1aa7caec09c13d358bdc3168559aeeb246ecc095b",
+          "packages": [
+            "com.google.android.permissioncontroller"
+          ]
+        },
+        {
+          "file": "03b-post-location-denial-1.xml",
+          "sha256": "a3e0b57fb5518ce20b4784d4109cdbec5fabb04f87022470d23f860fe4a25a54",
+          "packages": [
+            "com.drivemate.app"
+          ]
+        },
+        {
+          "file": "04-granted.xml",
+          "sha256": "9db34b94fbc742a7ea45abf1860ad2c8733f0fc58bf9f043acdcbf51f55987b6",
+          "packages": [
+            "com.drivemate.app"
+          ]
+        }
+      ],
+      "denial_package_evidence": [
+        "android.permission.ACCESS_FINE_LOCATION: granted=false, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]",
+        "android.permission.ACCESS_COARSE_LOCATION: granted=false, flags=[ USER_SET|USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]"
+      ]
+    }
+  ],
+  "foundation": {
+    "run_id": 53142234700,
+    "artifact_id": 18402058852,
+    "archive_sha256": "ab4a1167ea08fcd4bc175aacb0ee42de5613f21d9e6dc7b560b400c768d43b5a",
+    "authorization_job": 164562379905,
+    "authorization_unit_checks": 8,
+    "scope_and_evaluator_job": 164562428648,
+    "source_sha": "6e1c00cc98c3fc1083e94dd30a53c0284fdaf899",
+    "scope_verification": {
+      "status": "PASS",
+      "tracked": 910,
+      "catalogued": 687,
+      "excluded": 223,
+      "initial_candidate_retained": 626,
+      "unclassified": 0,
+      "limit": "path/blob and stage accounting only"
+    },
+    "files": {
+      "comparison-contract-tests.txt": "test_case_set_mismatch_blocks (test_compare_gps.ComparisonTests.test_case_set_mismatch_blocks) ... ok\ntest_improvement_and_regression (test_compare_gps.ComparisonTests.test_improvement_and_regression) ... ok\ntest_incomplete_and_duplicate_rejected (test_compare_gps.ComparisonTests.test_incomplete_and_duplicate_rejected) ... ok\n\n----------------------------------------------------------------------\nRan 3 tests in 0.002s\n\nOK\n",
+      "oracle-only.json": "{\n  \"scope\": \"synthetic frozen graph only\",\n  \"mode\": \"oracle_only\",\n  \"results\": [\n    {\n      \"id\": \"CR-001\",\n      \"reference_status\": \"NO_ROUTE\",\n      \"reference_cost\": null,\n      \"reference_edges\": [],\n      \"reference_reason\": \"\"\n    },\n    {\n      \"id\": \"CR-002\",\n      \"reference_status\": \"ROUTE\",\n      \"reference_cost\": 5,\n      \"reference_edges\": [\n        \"AC\",\n        \"CB\",\n        \"BD\"\n      ],\n      \"reference_reason\": \"\"\n    },\n    {\n      \"id\": \"CR-003\",\n      \"reference_status\": \"ROUTE\",\n      \"reference_cost\": 9,\n      \"reference_edges\": [\n        \"AB\",\n        \"BD\"\n      ],\n      \"reference_reason\": \"\"\n    },\n    {\n      \"id\": \"CR-004\",\n      \"reference_status\": \"ROUTE\",\n      \"reference_cost\": 6,\n      \"reference_edges\": [\n        \"AB\",\n        \"BC\",\n        \"CD\"\n      ],\n      \"reference_reason\": \"\"\n    },\n    {\n      \"id\": \"CR-005\",\n      \"reference_status\": \"BLOCKED\",\n      \"reference_cost\": null,\n      \"reference_edges\": [],\n      \"reference_reason\": \"edge eligibility unresolved in independent truth\"\n    }\n  ]\n}\n",
+      "oracle-tests.txt": "test_compulsory_turn (test_oracle.FreshOracleTests.test_compulsory_turn) ... ok\ntest_directed_shortest (test_oracle.FreshOracleTests.test_directed_shortest) ... ok\ntest_equal_optimal_paths (test_oracle.FreshOracleTests.test_equal_optimal_paths) ... ok\ntest_external_hand_labelled_fixture_contract (test_oracle.FreshOracleTests.test_external_hand_labelled_fixture_contract) ... ok\ntest_failure_sentinels (test_oracle.FreshOracleTests.test_failure_sentinels) ... ok\ntest_forbidden_road (test_oracle.FreshOracleTests.test_forbidden_road) ... ok\ntest_forbidden_turn_preserves_alternate_incoming (test_oracle.FreshOracleTests.test_forbidden_turn_preserves_alternate_incoming) ... ok\ntest_malformed_and_unsupported_truth (test_oracle.FreshOracleTests.test_malformed_and_unsupported_truth) ... ok\ntest_metamorphic_remove_allowed_edge_never_improves_cost (test_oracle.FreshOracleTests.test_metamorphic_remove_allowed_edge_never_improves_cost) ... ok\ntest_positive_cycle_needed_for_legal_arrival (test_oracle.FreshOracleTests.test_positive_cycle_needed_for_legal_arrival) ... ok\ntest_seeded_independent_enumeration (test_oracle.FreshOracleTests.test_seeded_independent_enumeration) ... ok\ntest_start_equals_destination (test_oracle.FreshOracleTests.test_start_equals_destination) ... ok\ntest_unknown_blocks_not_false_no_route (test_oracle.FreshOracleTests.test_unknown_blocks_not_false_no_route) ... ok\ntest_wrong_way_unreachable (test_oracle.FreshOracleTests.test_wrong_way_unreachable) ... ok\n\n----------------------------------------------------------------------\nRan 14 tests in 0.013s\n\nOK\n",
+      "scope-hashes.txt": "89814881ab6ffa7e37b6eb12e0d1e6bb23714a412ad27532a5659a2160b246df  audit-cleanroom/foundation/scope-ledger.tsv\n7457ddd5d9ae6f67d4a1e249e400e653f55a108210df76bf358e69dc7f14dcdc  audit-cleanroom/foundation/scope-summary.json\n7a3f16f145a0edc42a20491d41fd4308cb63ea529ffcf720604971eaf9f89d4e  audit-cleanroom/foundation/pinned-baselines.json\n",
+      "scope-tests.txt": "test_alternate_not_truth (test_catalog_scope.ScopeTests.test_alternate_not_truth) ... ok\ntest_build_and_pipeline (test_catalog_scope.ScopeTests.test_build_and_pipeline) ... ok\ntest_historic_test_paths_excluded (test_catalog_scope.ScopeTests.test_historic_test_paths_excluded) ... ok\ntest_map_data_and_new_stage_order (test_catalog_scope.ScopeTests.test_map_data_and_new_stage_order) ... ok\ntest_prod_runtime_assets_not_test_oracle (test_catalog_scope.ScopeTests.test_prod_runtime_assets_not_test_oracle) ... ok\ntest_production_test_named_feature_is_not_old_suite (test_catalog_scope.ScopeTests.test_production_test_named_feature_is_not_old_suite) ... ok\ntest_truncated_or_wrong_pin_fails_closed (test_catalog_scope.ScopeTests.test_truncated_or_wrong_pin_fails_closed) ... ok\n\n----------------------------------------------------------------------\nRan 7 tests in 0.000s\n\nOK\n",
+      "source-sha.txt": "6e1c00cc98c3fc1083e94dd30a53c0284fdaf899\n"
+    }
+  },
+  "deferred_product_case": {
+    "id": "DM-02.05-0005",
+    "stage": "S06",
+    "status": "NEEDS_REVIEW",
+    "reason": "First launch/orientation capture valid; driver visual quality not evaluated."
+  }
+}

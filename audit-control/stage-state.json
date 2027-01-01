@@ -1,27 +1,33 @@
 {
   "schema": "drivemate-sequential-stage-state-v3",
-  "active_stage": "S01",
+  "active_stage": "S02",
   "stages": [
     {
       "id": "S01",
       "name": "Foundation and test environment",
-      "status": "ACTIVE",
-      "completion_evidence": [],
-      "blockers": [
-        "Exact-APK recovery run 53139688872 booted all three emulators. Display and location smoke jobs succeeded. Permission smoke opened onboarding but expected Home; onboarding precondition must be handled and permission shard rerun in S01.",
-        "Infrastructure readiness and inventory coverage checklist still needs closure."
+      "status": "COMPLETE",
+      "completion_evidence": [
+        "audit-evidence/2027-01-01/S01_COMPLETION.md",
+        "audit-evidence/2027-01-01/s01-reviewed-evidence.json",
+        "GitHub Actions build 53138701558; recovery 53139688872; permission 53141299481; foundation 53142234700",
+        "Foundation source commit 6e1c00cc98c3fc1083e94dd30a53c0284fdaf899"
       ],
+      "blockers": [],
       "observed_evidence": [
         "53138701558: native oracle job and debug APK build succeeded; initial AVD registration failure preserved.",
         "53139688872: location and display emulator jobs passed; permission job failed/blocked because test did not dismiss first-launch onboarding (artifact 18402335321).",
-        "Eight local sequential authorization evaluator tests passed; later-stage request denied."
+        "Eight local sequential authorization evaluator tests passed; later-stage request denied.",
+        "53141299481: eight permission checks PASS, Android fine/coarse location denial verified, unchanged APK reused; both setup and optional notification prompt handled.",
+        "53142234700: authorization and scope/evaluator qualification jobs PASS; 910 tracked blobs, 687 catalogued, 223 excluded, zero unclassified; 8 gate + 7 scope + 14 oracle + 3 comparator tests passed.",
+        "All three planned emulator capability shards passed required infrastructure checks. Visual review DM-02.05-0005 remains explicitly deferred to S06, not a product pass."
       ]
     },
     {
       "id": "S02",
       "name": "Map and data foundation",
-      "status": "LOCKED",
-      "completion_evidence": []
+      "status": "ACTIVE",
+      "completion_evidence": [],
+      "execution": "ELIGIBLE_NOT_STARTED — requires explicit matching S02 run request; no request created by S01 completion."
     },
     {
       "id": "S03",
@@ -68,5 +74,6 @@
   ],
   "earlier_probe_evidence": "Preliminary only: exact releases and native GPS/matcher comparisons were exercised before sequential rule; retain, do not re-run or award later-stage completion credit until stage is active.",
   "parallelism": "Only within the single active stage",
-  "advancement": "Only on explicit recorded completion of current required gate. No automatic advancement"
+  "advancement": "Only on explicit recorded completion of current required gate. No automatic advancement",
+  "status_summary": "S01 complete. S02 eligible, not started. S03–S09 locked. No automatic product test launch."
 }
