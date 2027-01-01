@@ -1,0 +1,68 @@
+name: DriveMate S01 — startup measurement preflight (diagnostic only)
+on:
+  push:
+    branches: [audit/clean-room-audit]
+    paths: ['audit-control/s01-startup-preflight-request.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 -m unittest discover -s audit-control -p 'test_*.py' -v
+          python3 -m unittest discover -s audit-cleanroom/ci -p test_startup_preflight.py -v
+          python3 audit-control/authorize_stage.py --state audit-control/stage-state.json --stage S01 --allowed S01
+  pilot:
+    needs: gate
+    name: API ${{ matrix.api }} S01 diagnostic (no target credit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          repository: phuk-prog/drivemate-app
+          run-id: 53138701558
+          name: cleanroom-apk-7395a21a6e64942d85de2c9dcc457cc24c153199
+          path: audit-apk
+      - env:
+          API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          cd audit-apk
+          echo 'bd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk' | sha256sum -c -
+          cd ..
+          out="evidence/preflight"
+          mkdir -p "$out"
+          {
+            echo "harness_sha=$(git rev-parse HEAD)"
+            echo "product_sha=7395a21a6e64942d85de2c9dcc457cc24c153199"
+            echo "run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT api=$API"
+            cat audit-apk/apk.sha256
+            echo "diagnostic_only=true qualification_credit=false"
+            uname -a
+            lscpu
+            free -m
+          } > "$out/provenance.txt"
+          bash audit-cleanroom/ci/boot_emulator.sh "$API" "$out" python3 audit-cleanroom/ci/startup_preflight.py --api "$API" --pilot 3 --apk audit-apk/drivemate-debug.apk --output "$out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: S01-diagnostic-preflight-api-${{ matrix.api }}-${{ github.sha }}
+          path: evidence/preflight/
+          retention-days: 14

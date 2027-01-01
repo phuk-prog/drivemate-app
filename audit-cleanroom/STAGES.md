@@ -22,6 +22,9 @@ Each stage follows the same internal loop: define scope and independent truth (l
 
 ## Completion protocol
 
+Apply [test-quality controls](TEST_QUALITY.md) in each stage: diagnostic preflight before expensive cohorts, controlled comparisons, verified raw evidence, failure categorization and adaptive/genuine holdout tests. A pilot never supplies target qualification credit. Failed measurement preconditions are blockers, not product results.
+
+
 **Continuous review is mandatory:** every encountered surface is reviewed for additional improvements, even those outside the scripted case. Maintain the [continuous review policy](CONTINUOUS_REVIEW.md) and [shared improvement register](../audit-control/improvement-register.json), with evidence, stage assignment, before/proposed/after and explicit disposition. The closure guard requires completed stage review and no unresolved owned blocking finding. Future-stage suggestions are logged but not executed out of sequence. No material redesign adopted before showing the owner; no removal without explicit approval.
 
 
