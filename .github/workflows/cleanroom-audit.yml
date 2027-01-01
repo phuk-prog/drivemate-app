@@ -1,0 +1,154 @@
+name: DriveMate clean-room 02 / 05
+on:
+  push:
+    branches: [audit/clean-room-audit]
+    paths:
+      - 'audit-cleanroom/**'
+      - '.github/workflows/cleanroom-audit.yml'
+      - 'app/src/main/**'
+      - 'engine/include/**'
+      - 'engine/src/**'
+      - 'app/build.gradle.kts'
+      - 'gradle/**'
+      - 'data-versions.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cleanroom-app-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  oracle:
+    name: 01.02 — independent oracle and comparison contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence/oracle
+          python3 -m unittest discover -s audit-cleanroom -p test_oracle.py -v 2>&1 | tee evidence/oracle/oracle-tests.txt
+          python3 -m unittest discover -s audit-cleanroom/ci -p test_compare_gps.py -v 2>&1 | tee evidence/oracle/comparison-tests.txt
+          python3 audit-cleanroom/evaluate.py audit-cleanroom/fixtures-v1.json > evidence/oracle/oracle-only.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: 01-oracle-${{ github.sha }}
+          path: evidence/oracle/
+          retention-days: 14
+  gps_comparison:
+    name: 05.01 — original vs experimental GPS (same fresh fixtures)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 454bb46f7b2bd9cf07c7cc8b687fb9507f53c9b6
+          path: audit-baseline
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 5011533f58a071f21f1249328099c56032352b14
+          path: audit-candidate
+          persist-credentials: false
+      - run: bash audit-cleanroom/ci/compare_gps.sh audit-baseline audit-candidate evidence/gps
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: 05-01-gps-before-after-${{ github.sha }}
+          path: |
+            evidence/gps/*.tsv
+            evidence/gps/*.txt
+            evidence/gps/*.json
+          retention-days: 14
+  apk:
+    name: 02.02 — build one x86_64-capable debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/drivemate-cache
+          key: cleanroom-overview-${{ runner.os }}-${{ hashFiles('data-versions.json') }}
+      - run: bash audit-cleanroom/ci/build_apk.sh evidence/build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: cleanroom-apk-${{ github.sha }}
+          path: |
+            evidence/build/drivemate-debug.apk
+            evidence/build/apk.sha256
+            evidence/build/apk-identity.txt
+            evidence/build/debug-signature.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: 02-build-evidence-${{ github.sha }}
+          path: |
+            evidence/build/*.txt
+            evidence/build/*.log
+            evidence/build/apk.sha256
+          retention-days: 14
+  emulators:
+    name: ${{ matrix.stage }} — ${{ matrix.shard }} API ${{ matrix.api }}
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {stage: '02.03', shard: permission, api: 34}
+          - {stage: '02.04', shard: location, api: 36}
+          - {stage: '02.05', shard: display, api: 36}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cleanroom-apk-${{ github.sha }}
+          path: audit-apk
+      - run: |
+          cd audit-apk
+          sha256sum -c apk.sha256
+          cat apk-identity.txt
+      - name: Boot fresh emulator and run only this shard
+        env:
+          AUDIT_SHARD: ${{ matrix.shard }}
+          AUDIT_API: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          mkdir -p "evidence/emu-${AUDIT_SHARD}"
+          {
+            echo "checked_out_sha=$(git rev-parse HEAD)"
+            echo "workflow_sha=$GITHUB_SHA"
+            echo "run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT api=$AUDIT_API shard=$AUDIT_SHARD"
+            cat audit-apk/apk.sha256
+          } > "evidence/emu-${AUDIT_SHARD}/provenance.txt"
+          bash audit-cleanroom/ci/boot_emulator.sh "$AUDIT_API" "evidence/emu-${AUDIT_SHARD}" \
+            python3 audit-cleanroom/ci/emulator_smoke.py --shard "$AUDIT_SHARD" --apk audit-apk/drivemate-debug.apk \
+            --output "evidence/emu-${AUDIT_SHARD}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: ${{ matrix.stage }}-emulator-${{ matrix.shard }}-${{ github.sha }}
+          path: evidence/emu-${{ matrix.shard }}/
+          retention-days: 14

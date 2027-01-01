@@ -1,0 +1,388 @@
+{
+  "stage": "05.01",
+  "finding": "F-05.01-0001",
+  "alias": "DM-GPS-001",
+  "scope": "native synthetic assertions; not real driver, Android integration or hardware",
+  "before_sha": "454bb46f7b2bd9cf07c7cc8b687fb9507f53c9b6",
+  "after_sha": "5011533f58a071f21f1249328099c56032352b14",
+  "counts": {
+    "IMPROVED": 5,
+    "REGRESSED": 0,
+    "UNCHANGED_PASS": 26,
+    "REMAINING_FAILURE": 0
+  },
+  "results": [
+    {
+      "case_id": "GPS-001-no-fix-invalid",
+      "before": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-002-nominal-position",
+      "before": {
+        "status": "PASS",
+        "observation": 4.07764175065e-05
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 4.07764175065e-05
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-003-nominal-speed",
+      "before": {
+        "status": "PASS",
+        "observation": 10.0000004815
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 10.0000004815
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-004-nominal-tracked",
+      "before": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-005-isolated-jump",
+      "before": {
+        "status": "PASS",
+        "observation": 4.7757120285e-05
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 4.7757120285e-05
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-006-outage-held",
+      "before": {
+        "status": "PASS",
+        "observation": 60.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 60.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-007-older-than-accepted",
+      "before": {
+        "status": "PASS",
+        "observation": 20.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 20.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-008-predict-monotonic",
+      "before": {
+        "status": "PASS",
+        "observation": 30.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 30.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-009-invalid-first-0",
+      "before": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-010-invalid-after-lock-0",
+      "before": {
+        "status": "PASS",
+        "observation": 21.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 21.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-009-invalid-first-1",
+      "before": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-010-invalid-after-lock-1",
+      "before": {
+        "status": "PASS",
+        "observation": 21.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 21.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-009-invalid-first-2",
+      "before": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-010-invalid-after-lock-2",
+      "before": {
+        "status": "PASS",
+        "observation": 21.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 21.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-009-invalid-first-3",
+      "before": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 0.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-010-invalid-after-lock-3",
+      "before": {
+        "status": "PASS",
+        "observation": 20.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 20.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-011-malformed-optional-0",
+      "before": {
+        "status": "PASS",
+        "observation": 10.0000000467
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 10.0000000467
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-011-malformed-optional-1",
+      "before": {
+        "status": "PASS",
+        "observation": 10.0000155252
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 10.0000155252
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-011-malformed-optional-2",
+      "before": {
+        "status": "PASS",
+        "observation": 10.0000121831
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 10.0000121831
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-012-single-fix-after-outage-not-tracked",
+      "before": {
+        "status": "PASS",
+        "observation": 4.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 4.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-013-compound-fault-speed",
+      "before": {
+        "status": "FAIL",
+        "observation": 77.6296187843
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 10.0000004815
+      },
+      "change": "IMPROVED"
+    },
+    {
+      "case_id": "GPS-014-compound-fault-position",
+      "before": {
+        "status": "PASS",
+        "observation": 46.010846807
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 4.75106128306e-05
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "GPS-015-compound-fault-next-position",
+      "before": {
+        "status": "FAIL",
+        "observation": 133.640409577
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 5.42448081546e-05
+      },
+      "change": "IMPROVED"
+    },
+    {
+      "case_id": "HOLD-001-good-Doppler-on-position-outlier",
+      "before": {
+        "status": "PASS",
+        "observation": 11.9473
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 11.9473
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "HOLD-002-emergency-braking-on-position-outlier",
+      "before": {
+        "status": "PASS",
+        "observation": 0.0964409
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 0.0964409
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "HOLD-003-normal-acceleration",
+      "before": {
+        "status": "PASS",
+        "observation": 11.9372
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 11.9372
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "HOLD-004-plausible-course-change-on-position-outlier",
+      "before": {
+        "status": "PASS",
+        "observation": 26.5466
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 26.5466
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "HOLD-005-recover-after-gap",
+      "before": {
+        "status": "PASS",
+        "observation": 1.0
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 1.0
+      },
+      "change": "UNCHANGED_PASS"
+    },
+    {
+      "case_id": "HOLD-006-two-compound-faults-speed",
+      "before": {
+        "status": "FAIL",
+        "observation": 79.9376
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 10.0
+      },
+      "change": "IMPROVED"
+    },
+    {
+      "case_id": "HOLD-007-two-compound-faults-position",
+      "before": {
+        "status": "FAIL",
+        "observation": 134.857
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 5.42448e-05
+      },
+      "change": "IMPROVED"
+    },
+    {
+      "case_id": "HOLD-008-good-sample-after-compound-fault",
+      "before": {
+        "status": "FAIL",
+        "observation": 7.69236
+      },
+      "after": {
+        "status": "PASS",
+        "observation": 10.0
+      },
+      "change": "IMPROVED"
+    }
+  ]
+}
