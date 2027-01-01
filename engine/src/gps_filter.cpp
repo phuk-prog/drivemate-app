@@ -253,6 +253,29 @@ GpsEstimate GpsFilter::update(const GpsFix& raw) {
     turnedAtFix_ = motion_.turned(fix.t);
   }
 
+  // Keep usable Doppler on rejected positions, but do not let a jointly
+  // corrupt position and velocity sample reverse or accelerate a settled
+  // track implausibly within the last two seconds of a believed fix.
+  // This conservative short-gap guard is deliberately inactive on accepted
+  // positions, acquisition, and long-gap recovery.
+  const double sinceBelievedS = fix.t - lastFixT_;
+  if (!accepted && wasTracked_ && sinceBelievedS > 0.0 && sinceBelievedS <= 2.0 &&
+      isNum(fix.speedMps)) {
+    const double previousSpeed = std::hypot(x_[2], x_[3]);
+    double velocityChange = std::fabs(fix.speedMps - previousSpeed);
+    if (fix.speedMps >= 1.0 && isNum(fix.bearingDeg)) {
+      const double b = fix.bearingDeg * kDegToRad;
+      velocityChange = std::hypot(fix.speedMps * std::sin(b) - x_[2],
+                                  fix.speedMps * std::cos(b) - x_[3]);
+    }
+    // Provisional robustness envelope: allow up to 15 m/s per second,
+    // with a one-second floor for brief GNSS sample intervals.
+    if (velocityChange > 15.0 * std::max(1.0, sinceBelievedS)) {
+      fix.speedMps = kNoValue;
+      fix.bearingDeg = kNoValue;
+    }
+  }
+
   // Doppler speed and bearing are usually good even when the position jumps.
   course_ = isNum(fix.speedMps) && fix.speedMps >= 2.0 ? fix.bearingDeg : kNoValue;
   if (isNum(fix.speedMps)) {
