@@ -1,0 +1,24 @@
+GPS-001-no-fix-invalid	PASS	0
+GPS-002-nominal-position	PASS	4.07764175065e-05
+GPS-003-nominal-speed	PASS	10.0000004815
+GPS-004-nominal-tracked	PASS	0
+GPS-005-isolated-jump	PASS	4.7757120285e-05
+GPS-006-outage-held	PASS	60
+GPS-007-older-than-accepted	PASS	20
+GPS-008-predict-monotonic	PASS	30
+GPS-009-invalid-first-0	PASS	0
+GPS-010-invalid-after-lock-0	PASS	21
+GPS-009-invalid-first-1	PASS	0
+GPS-010-invalid-after-lock-1	PASS	21
+GPS-009-invalid-first-2	PASS	0
+GPS-010-invalid-after-lock-2	PASS	21
+GPS-009-invalid-first-3	PASS	0
+GPS-010-invalid-after-lock-3	PASS	20
+GPS-011-malformed-optional-0	PASS	10.0000000467
+GPS-011-malformed-optional-1	PASS	10.0000155252
+GPS-011-malformed-optional-2	PASS	10.0000121831
+GPS-012-single-fix-after-outage-not-tracked	PASS	4
+GPS-013-compound-fault-speed	FAIL	77.6296187843
+GPS-014-compound-fault-position	PASS	46.010846807
+GPS-015-compound-fault-next-position	FAIL	133.640409577
+TOTAL	23	FAIL	2

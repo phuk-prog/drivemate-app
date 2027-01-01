@@ -1,0 +1,9 @@
+HOLD-001-good-Doppler-on-position-outlier	PASS	11.9473
+HOLD-002-emergency-braking-on-position-outlier	PASS	0.0964409
+HOLD-003-normal-acceleration	PASS	11.9372
+HOLD-004-plausible-course-change-on-position-outlier	PASS	26.5466
+HOLD-005-recover-after-gap	PASS	1
+HOLD-006-two-compound-faults-speed	FAIL	79.9376
+HOLD-007-two-compound-faults-position	FAIL	134.857
+HOLD-008-good-sample-after-compound-fault	FAIL	7.69236
+TOTAL	8	FAIL	3
