@@ -1,0 +1,373 @@
+{
+  "1.01": [
+    {
+      "id": "1.01",
+      "attempt": "cold-1",
+      "ms": 3130.0,
+      "status": "FAIL",
+      "evidence": "cold-cold-1-launch.txt: Android COLD TotalTime (initial display)"
+    },
+    {
+      "id": "1.01",
+      "attempt": "cold-2",
+      "ms": 2650.0,
+      "status": "FAIL",
+      "evidence": "cold-cold-2-launch.txt: Android COLD TotalTime (initial display)"
+    },
+    {
+      "id": "1.01",
+      "attempt": "cold-3",
+      "ms": 2036.0,
+      "status": "FAIL",
+      "evidence": "cold-cold-3-launch.txt: Android COLD TotalTime (initial display)"
+    }
+  ],
+  "1.02": [
+    {
+      "id": "1.02",
+      "attempt": "cold-1",
+      "ms": 4086.052263,
+      "status": "FAIL",
+      "evidence": "cold-cold-1-launch.txt; ready Home Window frame at 58629503738; focus at 58696052263; launch shell clock has ~10 ms resolution; interactive readiness requires routing data and location permission"
+    },
+    {
+      "id": "1.02",
+      "attempt": "cold-2",
+      "ms": 3387.671425,
+      "status": "FAIL",
+      "evidence": "cold-cold-2-launch.txt; ready Home Window frame at 66224927609; focus at 66297671425; launch shell clock has ~10 ms resolution; interactive readiness requires routing data and location permission"
+    },
+    {
+      "id": "1.02",
+      "attempt": "cold-3",
+      "ms": 2691.962785,
+      "status": "FAIL",
+      "evidence": "cold-cold-3-launch.txt; ready Home Window frame at 72583277308; focus at 72641962785; launch shell clock has ~10 ms resolution; interactive readiness requires routing data and location permission"
+    }
+  ],
+  "1.03": [
+    {
+      "id": "1.03",
+      "attempt": "warm-1",
+      "ms": 1497.0,
+      "status": "FAIL",
+      "evidence": "warm-warm-1-launch.txt: Android WARM TotalTime, retained PID and new Activity"
+    },
+    {
+      "id": "1.03",
+      "attempt": "warm-2",
+      "ms": 1497.0,
+      "status": "FAIL",
+      "evidence": "warm-warm-2-launch.txt: Android WARM TotalTime, retained PID and new Activity"
+    },
+    {
+      "id": "1.03",
+      "attempt": "warm-3",
+      "ms": 1343.0,
+      "status": "FAIL",
+      "evidence": "warm-warm-3-launch.txt: Android WARM TotalTime, retained PID and new Activity"
+    }
+  ],
+  "1.04": [
+    {
+      "id": "1.04",
+      "attempt": "hot-1",
+      "ms": 163.0,
+      "status": "FAIL",
+      "evidence": "hot-hot-1-launch.txt: same live Activity and PID; Android HOT TotalTime"
+    },
+    {
+      "id": "1.04",
+      "attempt": "hot-2",
+      "ms": 104.0,
+      "status": "PASS",
+      "evidence": "hot-hot-2-launch.txt: same live Activity and PID; Android HOT TotalTime"
+    },
+    {
+      "id": "1.04",
+      "attempt": "hot-3",
+      "ms": 162.0,
+      "status": "FAIL",
+      "evidence": "hot-hot-3-launch.txt: same live Activity and PID; Android HOT TotalTime"
+    }
+  ],
+  "1.05": [
+    {
+      "id": "1.05",
+      "attempt": "hot-1",
+      "ms": 244.439845,
+      "status": "FAIL",
+      "evidence": "hot-hot-1-launch.txt: background-to-interactive same task, window focus and completed Window frame"
+    },
+    {
+      "id": "1.05",
+      "attempt": "hot-2",
+      "ms": 183.990812,
+      "status": "PASS",
+      "evidence": "hot-hot-2-launch.txt: background-to-interactive same task, window focus and completed Window frame"
+    },
+    {
+      "id": "1.05",
+      "attempt": "hot-3",
+      "ms": 216.190638,
+      "status": "FAIL",
+      "evidence": "hot-hot-3-launch.txt: background-to-interactive same task, window focus and completed Window frame"
+    }
+  ],
+  "1.11": [
+    {
+      "id": "1.11",
+      "attempt": "restore-1",
+      "ms": 83.935131,
+      "status": "FAIL",
+      "evidence": "Activity recreation produced Home instead of prior Search screen; query not retained"
+    },
+    {
+      "id": "1.11",
+      "attempt": "restore-2",
+      "ms": 91.406083,
+      "status": "FAIL",
+      "evidence": "Activity recreation produced Home instead of prior Search screen; query not retained"
+    },
+    {
+      "id": "1.11",
+      "attempt": "restore-3",
+      "ms": 52.042817,
+      "status": "FAIL",
+      "evidence": "Activity recreation produced Home instead of prior Search screen; query not retained"
+    }
+  ],
+  "1.07": [
+    {
+      "id": "1.07",
+      "attempt": "search-open-1",
+      "ms": 688.103151,
+      "status": "FAIL",
+      "evidence": "ui_action Search at 106125616473 \u2192 matching completed Window frame 106813719624; clickable enabled actual UI control"
+    },
+    {
+      "id": "1.07",
+      "attempt": "search-open-2",
+      "ms": 828.823527,
+      "status": "FAIL",
+      "evidence": "ui_action Search at 120918363572 \u2192 matching completed Window frame 121747187099; clickable enabled actual UI control"
+    },
+    {
+      "id": "1.07",
+      "attempt": "search-open-3",
+      "ms": 196.434519,
+      "status": "FAIL",
+      "evidence": "ui_action Search at 135507395233 \u2192 matching completed Window frame 135703829752; clickable enabled actual UI control"
+    }
+  ],
+  "1.06": [
+    {
+      "id": "1.06",
+      "attempt": "search-open-1",
+      "ms": 688.103151,
+      "status": "FAIL",
+      "evidence": "ui_action Search at 106125616473 \u2192 matching completed Window frame 106813719624; clickable enabled actual UI control"
+    },
+    {
+      "id": "1.06",
+      "attempt": "search-open-2",
+      "ms": 828.823527,
+      "status": "FAIL",
+      "evidence": "ui_action Search at 120918363572 \u2192 matching completed Window frame 121747187099; clickable enabled actual UI control"
+    },
+    {
+      "id": "1.06",
+      "attempt": "search-open-3",
+      "ms": 196.434519,
+      "status": "FAIL",
+      "evidence": "ui_action Search at 135507395233 \u2192 matching completed Window frame 135703829752; clickable enabled actual UI control"
+    },
+    {
+      "id": "1.06",
+      "attempt": "settings-open-1",
+      "ms": 1325.554187,
+      "status": "FAIL",
+      "evidence": "Action callback \u2192 Compose screen-state lower bound; completed Window frame missing"
+    },
+    {
+      "id": "1.06",
+      "attempt": "settings-open-2",
+      "ms": 953.099869,
+      "status": "FAIL",
+      "evidence": "Action callback \u2192 Compose screen-state lower bound; completed Window frame missing"
+    },
+    {
+      "id": "1.06",
+      "attempt": "settings-open-3",
+      "ms": 1722.604174,
+      "status": "FAIL",
+      "evidence": "Action callback \u2192 Compose screen-state lower bound; completed Window frame missing"
+    }
+  ],
+  "1.08": [
+    {
+      "id": "1.08",
+      "attempt": "settings-open-1",
+      "ms": 1325.554187,
+      "status": "FAIL",
+      "evidence": "Action callback \u2192 Compose screen-state lower bound; completed Window frame missing"
+    },
+    {
+      "id": "1.08",
+      "attempt": "settings-open-2",
+      "ms": 953.099869,
+      "status": "FAIL",
+      "evidence": "Action callback \u2192 Compose screen-state lower bound; completed Window frame missing"
+    },
+    {
+      "id": "1.08",
+      "attempt": "settings-open-3",
+      "ms": 1722.604174,
+      "status": "FAIL",
+      "evidence": "Action callback \u2192 Compose screen-state lower bound; completed Window frame missing"
+    }
+  ],
+  "1.09": [
+    {
+      "id": "1.09",
+      "attempt": "overview-1",
+      "ms": 54.426347,
+      "status": "PASS",
+      "evidence": "Native map overview request at 226428859603 \u2192 completed GL draw/overlay callback at 226483285950; not physical display fence"
+    },
+    {
+      "id": "1.09",
+      "attempt": "overview-2",
+      "ms": 331.385471,
+      "status": "FAIL",
+      "evidence": "Native map overview request at 236691456464 \u2192 completed GL draw/overlay callback at 237022841935; not physical display fence"
+    },
+    {
+      "id": "1.09",
+      "attempt": "overview-3",
+      "ms": 298.507201,
+      "status": "FAIL",
+      "evidence": "Native map overview request at 247074453890 \u2192 completed GL draw/overlay callback at 247372961091; not physical display fence"
+    }
+  ],
+  "1.10": [
+    {
+      "id": "1.10",
+      "attempt": "style-1",
+      "ms": null,
+      "status": "NOT MEASURABLE",
+      "evidence": "No confirmed changed renderer style frame after actual theme setting action"
+    },
+    {
+      "id": "1.10",
+      "attempt": "style-2",
+      "ms": 180.47262,
+      "status": "PASS",
+      "evidence": "Benchmark receiver requests actual setting change Night \u2192 Day; application settings and renderer path to GL draw completion"
+    },
+    {
+      "id": "1.10",
+      "attempt": "style-3",
+      "ms": 182.84876,
+      "status": "PASS",
+      "evidence": "Benchmark receiver requests actual setting change Day \u2192 Night; application settings and renderer path to GL draw completion"
+    },
+    {
+      "id": "1.10",
+      "attempt": "style-4",
+      "ms": 211.325097,
+      "status": "PASS",
+      "evidence": "Benchmark receiver requests actual setting change Night \u2192 Day; application settings and renderer path to GL draw completion"
+    }
+  ],
+  "8.02": [
+    {
+      "id": "8.02",
+      "attempt": "search-1",
+      "ms": 312.265413,
+      "status": "PASS",
+      "evidence": "Final query 'Milton Keynes' \u2192 publication of entire offline result list, count 25; includes actual debounce; no online provider configured"
+    },
+    {
+      "id": "8.02",
+      "attempt": "search-2",
+      "ms": 204.991082,
+      "status": "PASS",
+      "evidence": "Final query 'Bletchley' \u2192 publication of entire offline result list, count 25; includes actual debounce; no online provider configured"
+    },
+    {
+      "id": "8.02",
+      "attempt": "search-3",
+      "ms": 166.375338,
+      "status": "PASS",
+      "evidence": "Final query 'Milton Keynes' \u2192 publication of entire offline result list, count 25; includes actual debounce; no online provider configured"
+    },
+    {
+      "id": "8.02",
+      "attempt": "search-4",
+      "ms": 153.820806,
+      "status": "PASS",
+      "evidence": "Final query 'Bletchley' \u2192 publication of entire offline result list, count 25; includes actual debounce; no online provider configured"
+    }
+  ],
+  "8.01": [
+    {
+      "id": "8.01",
+      "attempt": "search-1",
+      "ms": 389.112026,
+      "status": "FAIL",
+      "evidence": "Final query 'Milton Keynes' \u2192 matching result list Window frame; app publishes all local results together"
+    },
+    {
+      "id": "8.01",
+      "attempt": "search-2",
+      "ms": 339.606519,
+      "status": "FAIL",
+      "evidence": "Final query 'Bletchley' \u2192 matching result list Window frame; app publishes all local results together"
+    },
+    {
+      "id": "8.01",
+      "attempt": "search-3",
+      "ms": 254.007313,
+      "status": "FAIL",
+      "evidence": "Final query 'Milton Keynes' \u2192 matching result list Window frame; app publishes all local results together"
+    },
+    {
+      "id": "8.01",
+      "attempt": "search-4",
+      "ms": 195.491436,
+      "status": "FAIL",
+      "evidence": "Final query 'Bletchley' \u2192 matching result list Window frame; app publishes all local results together"
+    }
+  ],
+  "8.08": [
+    {
+      "id": "8.08",
+      "attempt": "search-1",
+      "ms": 51309.501581,
+      "status": "FAIL",
+      "evidence": "Selected Milton Keynes at 94443341303 \u2192 successful preview state 145539048305 \u2192 rendered route callback 145752842884; enabled GO validated (never tapped)"
+    },
+    {
+      "id": "8.08",
+      "attempt": "search-2",
+      "ms": 3821.278916,
+      "status": "FAIL",
+      "evidence": "Selected Bletchley at 165361825525 \u2192 successful preview state 168640552714 \u2192 rendered route callback 169183104441; enabled GO validated (never tapped)"
+    },
+    {
+      "id": "8.08",
+      "attempt": "search-3",
+      "ms": 1210.766686,
+      "status": "FAIL",
+      "evidence": "Selected Milton Keynes at 186734921674 \u2192 successful preview state 187520368574 \u2192 rendered route callback 187945688360; enabled GO validated (never tapped)"
+    },
+    {
+      "id": "8.08",
+      "attempt": "search-4",
+      "ms": 925.145531,
+      "status": "FAIL",
+      "evidence": "Selected Bletchley at 203020207958 \u2192 successful preview state 203171685594 \u2192 rendered route callback 203945353489; enabled GO validated (never tapped)"
+    }
+  ]
+}
