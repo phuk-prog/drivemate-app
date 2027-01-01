@@ -1,0 +1,52 @@
+{
+  "scope": "synthetic frozen graph only",
+  "mode": "oracle_only",
+  "results": [
+    {
+      "id": "CR-001",
+      "reference_status": "NO_ROUTE",
+      "reference_cost": null,
+      "reference_edges": [],
+      "reference_reason": ""
+    },
+    {
+      "id": "CR-002",
+      "reference_status": "ROUTE",
+      "reference_cost": 5,
+      "reference_edges": [
+        "AC",
+        "CB",
+        "BD"
+      ],
+      "reference_reason": ""
+    },
+    {
+      "id": "CR-003",
+      "reference_status": "ROUTE",
+      "reference_cost": 9,
+      "reference_edges": [
+        "AB",
+        "BD"
+      ],
+      "reference_reason": ""
+    },
+    {
+      "id": "CR-004",
+      "reference_status": "ROUTE",
+      "reference_cost": 6,
+      "reference_edges": [
+        "AB",
+        "BC",
+        "CD"
+      ],
+      "reference_reason": ""
+    },
+    {
+      "id": "CR-005",
+      "reference_status": "BLOCKED",
+      "reference_cost": null,
+      "reference_edges": [],
+      "reference_reason": "edge eligibility unresolved in independent truth"
+    }
+  ]
+}
