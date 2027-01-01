@@ -39,5 +39,11 @@ def main():
             raise ValueError("request_id required")
         requested=req.get("stage")
     state=json.loads(a.state.read_text())
-    print(authorize(state,requested,a.allowed.split(",")))
+    stage=authorize(state,requested,a.allowed.split(","))
+    # Mandatory scorecards are independent of the human-readable completion claim.
+    # The map workflow sparse-checks out this same audit-control directory.
+    from validate_targets import load_registry, validate_predecessors
+    contract=load_registry(a.state.parent)
+    validate_predecessors(state,a.state.parent,contract)
+    print(stage)
 if __name__=="__main__":main()

@@ -1,0 +1,6 @@
+{
+  "stage": "S01",
+  "request_id": "S01-v2-20270101-full-target-qualification",
+  "scope": "all current S01 foundation, authorization, required emulator smoke and classified startup cohorts only; no S02 product work",
+  "auto_advance": false
+}

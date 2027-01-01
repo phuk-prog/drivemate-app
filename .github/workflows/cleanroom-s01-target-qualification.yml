@@ -1,0 +1,112 @@
+name: DriveMate S01 — complete target qualification
+on:
+  push:
+    branches: [audit/clean-room-audit]
+    paths: ['audit-control/s01-target-request.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: drivemate-s01-target-qualification
+  cancel-in-progress: false
+jobs:
+  gate:
+    name: S01 — fail-closed target and stage contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          python3 -m unittest discover -s audit-control -p 'test_*.py' -v
+          python3 audit-control/validate_targets.py --state audit-control/stage-state.json --registry-only
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python3 audit-control/authorize_stage.py --state audit-control/stage-state.json --stage S01 --allowed S01
+          else
+            python3 audit-control/authorize_stage.py --state audit-control/stage-state.json --request audit-control/s01-target-request.json --allowed S01
+          fi
+  foundation:
+    name: S01.01–02 — all fresh independent qualification cases
+    runs-on: ubuntu-24.04
+    needs: gate
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          mkdir -p evidence/s01
+          python3 -m unittest discover -s audit-cleanroom/foundation -p test_catalog_scope.py -v 2>&1 | tee evidence/s01/scope.txt
+          python3 audit-cleanroom/foundation/verify_catalog.py audit-cleanroom/foundation/scope-ledger.tsv audit-cleanroom/foundation/scope-summary.json audit-cleanroom/source-inventory.json | tee evidence/s01/scope-verification.json
+          python3 -m unittest discover -s audit-cleanroom -p test_oracle.py -v 2>&1 | tee evidence/s01/oracle.txt
+          python3 -m unittest discover -s audit-cleanroom/ci -p test_compare_gps.py -v 2>&1 | tee evidence/s01/comparator.txt
+          python3 -m unittest discover -s audit-cleanroom/ci -p test_startup_benchmark.py -v 2>&1 | tee evidence/s01/startup-parser.txt
+          python3 audit-cleanroom/evaluate.py audit-cleanroom/fixtures-v1.json > evidence/s01/oracle-only.json
+          git rev-parse HEAD > evidence/s01/source-sha.txt
+          sha256sum audit-control/targets-v2.json audit-cleanroom/foundation/scope-ledger.tsv audit-cleanroom/foundation/pinned-baselines.json > evidence/s01/hashes.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: S01-v2-foundation-${{ github.sha }}
+          path: evidence/s01/
+          retention-days: 14
+  emulators:
+    name: S01.03 — ${{ matrix.shard }} API ${{ matrix.api }}
+    runs-on: ubuntu-24.04
+    needs: gate
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - {shard: permission, api: 34, kind: smoke}
+          - {shard: location, api: 36, kind: smoke}
+          - {shard: display, api: 36, kind: smoke}
+          - {shard: launch34, api: 34, kind: startup}
+          - {shard: launch36, api: 36, kind: startup}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          repository: phuk-prog/drivemate-app
+          run-id: 53138701558
+          name: cleanroom-apk-7395a21a6e64942d85de2c9dcc457cc24c153199
+          path: audit-apk
+      - env:
+          API: ${{ matrix.api }}
+          SHARD: ${{ matrix.shard }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          set -euo pipefail
+          cd audit-apk
+          echo 'bd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84  drivemate-debug.apk' | sha256sum -c -
+          cd ..
+          out="evidence/$SHARD"
+          mkdir -p "$out"
+          {
+            echo "harness_sha=$(git rev-parse HEAD)"
+            echo "product_sha=7395a21a6e64942d85de2c9dcc457cc24c153199"
+            echo "apk_build_run=53138701558 artifact=18402090670"
+            echo "run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT api=$API shard=$SHARD"
+            cat audit-apk/apk.sha256
+            sha256sum audit-control/targets-v2.json
+          } > "$out/provenance.txt"
+          if [[ "$KIND" == startup ]]; then
+            bash audit-cleanroom/ci/boot_emulator.sh "$API" "$out" python3 audit-cleanroom/ci/startup_benchmark.py --api "$API" --samples 20 --apk audit-apk/drivemate-debug.apk --output "$out"
+          else
+            bash audit-cleanroom/ci/boot_emulator.sh "$API" "$out" python3 audit-cleanroom/ci/emulator_smoke.py --shard "$SHARD" --apk audit-apk/drivemate-debug.apk --output "$out"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: S01-v2-${{ matrix.shard }}-${{ github.sha }}
+          path: evidence/${{ matrix.shard }}/
+          retention-days: 14

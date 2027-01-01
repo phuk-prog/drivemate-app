@@ -1,0 +1,2709 @@
+{
+  "schema": "drivemate-target-contract-v2",
+  "version": "2027-01-01.1",
+  "interpretation": "Required laboratory acceptance thresholds; stretch goals are reported but not silently treated as mandatory. G hard safety/integrity, E externally informed applicable criterion, H ambitious engineering hypothesis. No certification of road safety. No extrapolation of emulator/human lab to real vehicle. Fixed strata, minimum independent sample count, all required measured; owner-approved omission only for verified unshipped optional feature.",
+  "sources": {
+    "android_startup": "https://developer.android.com/topic/performance/vitals/launch-time",
+    "android_performance_goals": "https://developer.android.com/topic/performance/measuring-performance",
+    "android_emulator_limits": "https://developer.android.com/topic/performance/benchmarking/macrobenchmark-instrumentation-args",
+    "android_startup_metric": "https://developer.android.com/reference/androidx/benchmark/macro/StartupTimingMetric",
+    "android_rendering": "https://developer.android.com/topic/performance/vitals/render",
+    "android_car": "https://developer.android.com/docs/quality-guidelines/car-app-quality",
+    "android_accessibility": "https://developer.android.com/guide/topics/ui/accessibility/apps",
+    "wcag_text": "https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum",
+    "wcag_non_text": "https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast",
+    "highway_code": "https://www.gov.uk/guidance/the-highway-code/general-rules-techniques-and-advice-for-all-drivers-and-riders-103-to-158",
+    "traffic_signs": "https://www.gov.uk/guidance/the-highway-code/traffic-signs",
+    "traffic_signs_manual": "https://www.gov.uk/government/publications/traffic-signs-manual",
+    "osm_license": "https://osmfoundation.org/wiki/Attribution_Guidelines",
+    "mobile_security": "https://mas.owasp.org/MASVS/"
+  },
+  "stages": {
+    "S01": [
+      {
+        "id": "T-S01.01-001",
+        "stage": "S01",
+        "substep": "S01.01",
+        "name": "Pinned repos/data and hashes accounted",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 3,
+        "strata": [
+          "source_and_data"
+        ],
+        "grade": "G",
+        "method": "Check immutable commits trees declared release names and SHA; actual map bytes S02",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.01-002",
+        "stage": "S01",
+        "substep": "S01.01",
+        "name": "Source path classification complete",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 910,
+        "strata": [
+          "all_pinned_blobs"
+        ],
+        "grade": "G",
+        "method": "Enumerate every tracked path and reconcile includes and excluded reason; extend denominator if new scope",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.01-003",
+        "stage": "S01",
+        "substep": "S01.01",
+        "name": "Unassigned feature families",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 28,
+        "strata": [
+          "feature_inventory"
+        ],
+        "grade": "G",
+        "method": "All known families assigned to substeps and responsible owner; later discoveries append",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S01.01-004",
+        "stage": "S01",
+        "substep": "S01.01",
+        "name": "Historical tests or fixtures imported/reused",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "audit_manifest"
+        ],
+        "grade": "G",
+        "method": "Inspect dependencies and invocation manifests; only fresh clean-room suite",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S01.02-005",
+        "stage": "S01",
+        "substep": "S01.02",
+        "name": "Independent evaluator host tests passed",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 24,
+        "strata": [
+          "scope_oracle_comparator"
+        ],
+        "grade": "G",
+        "method": "Seven scope fourteen oracle three comparator fresh checks plus any additional required tests",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.02-006",
+        "stage": "S01",
+        "substep": "S01.02",
+        "name": "Independent graph enumeration agreement",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "seeded_synthetic_graphs"
+        ],
+        "grade": "G",
+        "method": "Independent enumerator against oracle incl directed/turn rules; not production routing",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.02-007",
+        "stage": "S01",
+        "substep": "S01.02",
+        "name": "Evaluator sentinel detection",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 10,
+        "strata": [
+          "critical_mutations"
+        ],
+        "grade": "G",
+        "method": "Deliberate wrong direction cost restriction stale and missing/duplicate case defects must be detected",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.02-008",
+        "stage": "S01",
+        "substep": "S01.02",
+        "name": "Evidence fields and independent truth completeness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "foundation_cases"
+        ],
+        "grade": "G",
+        "method": "Every required case has ID expected actual version method and evidence or explicit block; raw artifact hash and trace",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.03-009",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "APK build and install identity success",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "api34_permission",
+          "api36_location",
+          "api36_display"
+        ],
+        "grade": "G",
+        "method": "One repeatable pinned APK SHA package signer API compatibility; same binary installed in all jobs",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.03-010",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "Independent emulator boot success",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 3,
+        "strata": [
+          "all_emulator_shards"
+        ],
+        "grade": "G",
+        "method": "Fresh AVD registration KVM boot within existing 300s hard timeout; record duration per profile",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.03-011",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "ADB/evidence smoke required checks pass",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 8,
+        "strata": [
+          "api34_permission"
+        ],
+        "grade": "G",
+        "method": "All eight first-run and permission cases; establish real UI preconditions and explicit denial/grant",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.03-012",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "GPS injection/lifecycle smoke checks pass",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 6,
+        "strata": [
+          "api36_location"
+        ],
+        "grade": "G",
+        "method": "Six checks app foreground registration six injected acknowledgements background resume provider loss",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.03-013",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "Orientation and capture smoke checks pass",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 5,
+        "strata": [
+          "api36_display"
+        ],
+        "grade": "G",
+        "method": "Five required launch orientation capture and crash-buffer checks; visual quality S06",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.03-014",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "Decoded screenshots and parseable UI captures",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 15,
+        "strata": [
+          "evidence_capture"
+        ],
+        "grade": "G",
+        "method": "Valid PNG geometry plus XML/ADB provenance; all collected files valid",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.03-015",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "Cold first-run startup p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 3000,
+        "stretch": 2000,
+        "minimum_samples_per_stratum": 20,
+        "strata": [
+          "api34",
+          "api36"
+        ],
+        "grade": "H",
+        "method": "Fixed offline fresh synthetic state Android am start -W TotalTime classified COLD; report initial display proxy and full readiness separately",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S01.03-016",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "Cold configured startup p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 3000,
+        "stretch": 1500,
+        "minimum_samples_per_stratum": 20,
+        "strata": [
+          "api34",
+          "api36"
+        ],
+        "grade": "H",
+        "method": "After setup force-stop process; exact same debug APK profile; initial display proxy",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S01.03-017",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "Warm configured startup p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 1500,
+        "stretch": 800,
+        "minimum_samples_per_stratum": 20,
+        "strata": [
+          "api34",
+          "api36"
+        ],
+        "grade": "H",
+        "method": "Retained process recreated activity; verified WARM launch classification; do not substitute hot/cold",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S01.03-018",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "Hot configured resume p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 800,
+        "stretch": 400,
+        "minimum_samples_per_stratum": 20,
+        "strata": [
+          "api34",
+          "api36"
+        ],
+        "grade": "H",
+        "method": "Home background/resume verify HOT launch classification; report p50 p95 p99 max",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S01.03-019",
+        "stage": "S01",
+        "substep": "S01.03",
+        "name": "Unexpected app crash/ANR",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 3,
+        "strata": [
+          "startup_emulator_jobs"
+        ],
+        "grade": "G",
+        "method": "Crash buffer and ANR diagnostics plus process state; no claim of complete product reliability",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S01.04-020",
+        "stage": "S01",
+        "substep": "S01.04",
+        "name": "Sequential authorization negative/positive tests pass",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 8,
+        "strata": [
+          "stage_gate"
+        ],
+        "grade": "G",
+        "method": "Validate exact order one active stage predecessor scorecard digest and rejection of omission/failure",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.04-021",
+        "stage": "S01",
+        "substep": "S01.04",
+        "name": "Stage target validator adversarial tests pass",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 12,
+        "strata": [
+          "target_gate"
+        ],
+        "grade": "G",
+        "method": "Exercise missing targets forged status wrong thresholds bad evidence blocked missing strata insufficient samples and regressions",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S01.04-022",
+        "stage": "S01",
+        "substep": "S01.04",
+        "name": "Required stage failures unexplained or open",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "stage1_findings"
+        ],
+        "grade": "G",
+        "method": "Preserve attempts and root cause; every mandatory target meets threshold after correction",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S01.04-023",
+        "stage": "S01",
+        "substep": "S01.04",
+        "name": "Unverified hardware claims",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "scope_review"
+        ],
+        "grade": "G",
+        "method": "Document emulator bias no phone real vehicle/driver; do not equate device measurements",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      }
+    ],
+    "S02": [
+      {
+        "id": "T-S02.01-001",
+        "stage": "S02",
+        "substep": "S02.01",
+        "name": "Asset catalogue completeness and checksums",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_pinned_assets"
+        ],
+        "grade": "G",
+        "method": "Download actual bytes every pinned map routing/search file verify size SHA compatible version; no metadata-only PASS",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S02.01-002",
+        "stage": "S02",
+        "substep": "S02.01",
+        "name": "Provider provenance and license traceability",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_data_sources"
+        ],
+        "grade": "G",
+        "method": "Dated supplier licence permission attribution derived-data and update obligations; ODbL where applicable",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S02.01-003",
+        "stage": "S02",
+        "substep": "S02.01",
+        "name": "Cross-version incompatible assemblies accepted",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 50,
+        "strata": [
+          "mismatch_faults"
+        ],
+        "grade": "G",
+        "method": "Reject mixed map graph search and ABI schema versions; fail safe",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S02.02-004",
+        "stage": "S02",
+        "substep": "S02.02",
+        "name": "Tile/index/graph decode success",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_assets",
+          "all_index_regions"
+        ],
+        "grade": "G",
+        "method": "Full structural decode schema endianness compression dimensions offsets bounds no truncation",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S02.02-005",
+        "stage": "S02",
+        "substep": "S02.02",
+        "name": "Unexplained missing or empty tiles",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "uk_regions",
+          "zoom_levels",
+          "seams"
+        ],
+        "grade": "G",
+        "method": "Independent expected geography; distinguish legitimate water and unavailable regions",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S02.02-006",
+        "stage": "S02",
+        "substep": "S02.02",
+        "name": "Map cache/index open p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 1500,
+        "stretch": 750,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "cold_local",
+          "warm_local"
+        ],
+        "grade": "H",
+        "method": "Pinned bytes locally installed; time from open to query-ready not network download",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S02.02-007",
+        "stage": "S02",
+        "substep": "S02.02",
+        "name": "Local tile data query p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 100,
+        "stretch": 50,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "dense_urban",
+          "rural",
+          "seam"
+        ],
+        "grade": "H",
+        "method": "Decode/load representative tiles from same storage/cache mode; display renderer S06",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S02.03-008",
+        "stage": "S02",
+        "substep": "S02.03",
+        "name": "Critical road-direction or access data errors",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "england",
+          "scotland",
+          "wales",
+          "northern_ireland"
+        ],
+        "grade": "G",
+        "method": "Independent current authority signs/orders and licensed facts; unknown recorded not assumed permitted",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S02.03-009",
+        "stage": "S02",
+        "substep": "S02.03",
+        "name": "Road geometry completeness against independent sample",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 99.5,
+        "stretch": 99.9,
+        "minimum_samples_per_stratum": 400,
+        "strata": [
+          "urban",
+          "rural",
+          "motorway",
+          "region_seams"
+        ],
+        "grade": "H",
+        "method": "Sample road classes locations graph links bridges tunnels stacked roads; no critical omissions",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S02.03-010",
+        "stage": "S02",
+        "substep": "S02.03",
+        "name": "Turn restriction schema preservation",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "no_turn",
+          "only_turn",
+          "via_way",
+          "conditional"
+        ],
+        "grade": "G",
+        "method": "Independent source decode and correctly retained time profile and units; unknown fails safe",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S02.03-011",
+        "stage": "S02",
+        "substep": "S02.03",
+        "name": "Map attributes accurate",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 99,
+        "stretch": 99.5,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "roads",
+          "lanes",
+          "speed_names",
+          "junctions"
+        ],
+        "grade": "H",
+        "method": "Independent truth actual names numbers restrictions speeds lanes; zero safety-critical known errors",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S02.04-012",
+        "stage": "S02",
+        "substep": "S02.04",
+        "name": "Offline search index completeness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 99,
+        "stretch": 99.5,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "addresses",
+          "postcodes",
+          "poi"
+        ],
+        "grade": "H",
+        "method": "Independent known query index entries across supported regions; interaction UX S07",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S02.04-013",
+        "stage": "S02",
+        "substep": "S02.04",
+        "name": "Healthy map update success",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "download",
+          "install",
+          "upgrade"
+        ],
+        "grade": "G",
+        "method": "Hash/authentication validation atomic install and last-known-good remain; local bandwidth recorded",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S02.04-014",
+        "stage": "S02",
+        "substep": "S02.04",
+        "name": "Faulted map update safe recovery",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "interrupt",
+          "corrupt",
+          "low_space",
+          "version_mismatch"
+        ],
+        "grade": "G",
+        "method": "No partial destructive install; resume or rollback with explicit status",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S02.04-015",
+        "stage": "S02",
+        "substep": "S02.04",
+        "name": "Missing data signaled with no false route coverage",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 50,
+        "strata": [
+          "missing_region",
+          "corrupt_index",
+          "offline"
+        ],
+        "grade": "G",
+        "method": "Unknown/unavailable clear; preserve installed coverage; no route fabricated",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      }
+    ],
+    "S03": [
+      {
+        "id": "T-S03.01-001",
+        "stage": "S03",
+        "substep": "S03.01",
+        "name": "Exact path cost and legal transition correctness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "synthetic_graphs",
+          "holdout_graphs"
+        ],
+        "grade": "G",
+        "method": "Independent exhaustive oracle directed weighted graphs restrictions; equal cost alternative valid",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S03.01-002",
+        "stage": "S03",
+        "substep": "S03.01",
+        "name": "Wrong/no route outcome on known graph",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 150,
+        "strata": [
+          "disconnected",
+          "equal_cost",
+          "loops"
+        ],
+        "grade": "G",
+        "method": "Correct no-route and unknown distinction; no false route",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S03.02-003",
+        "stage": "S03",
+        "substep": "S03.02",
+        "name": "Illegal route decisions",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "turns",
+          "conditional",
+          "vehicle_access",
+          "uk_regions"
+        ],
+        "grade": "G",
+        "method": "Verify legal orders/signs date vehicle mode including via-way timed restrictions and barriers",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S03.02-004",
+        "stage": "S03",
+        "substep": "S03.02",
+        "name": "Critical unsupported restrictions fail safely",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "unknown",
+          "ambiguous",
+          "time_boundary"
+        ],
+        "grade": "G",
+        "method": "Do not silently assume legal; explicit supported coverage and fallback",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S03.03-005",
+        "stage": "S03",
+        "substep": "S03.03",
+        "name": "Supported connected route success",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 99.5,
+        "stretch": 99.9,
+        "minimum_samples_per_stratum": 400,
+        "strata": [
+          "urban",
+          "rural",
+          "motorway",
+          "remote"
+        ],
+        "grade": "H",
+        "method": "Verified connected endpoints same profile data; include holdout unknown separately",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S03.03-006",
+        "stage": "S03",
+        "substep": "S03.03",
+        "name": "Matched objective cost regret p95",
+        "unit": "percent",
+        "operator": "lte",
+        "required": 5,
+        "stretch": 2,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "urban",
+          "rural",
+          "motorway"
+        ],
+        "grade": "H",
+        "method": "Against independently lawful equivalent reference; cost not necessarily ETA",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S03.03-007",
+        "stage": "S03",
+        "substep": "S03.03",
+        "name": "Destination access and stops correctness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 99.5,
+        "stretch": 100,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "entrances",
+          "stops",
+          "parking",
+          "restricted_access"
+        ],
+        "grade": "H",
+        "method": "No critical unsafe destination; exact safe arrival and stop order",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S03.03-008",
+        "stage": "S03",
+        "substep": "S03.03",
+        "name": "Alternative routes obey hard preferences",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "tolls",
+          "avoidances",
+          "vehicle_profiles"
+        ],
+        "grade": "G",
+        "method": "No forbidden edge duplicated misleading alternative or ignore hard constraints",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S03.03-009",
+        "stage": "S03",
+        "substep": "S03.03",
+        "name": "Offline route latency p95 local <=50km",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 2000,
+        "stretch": 1000,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "cold_cache",
+          "warm_cache"
+        ],
+        "grade": "H",
+        "method": "Fixed runner equivalent local data and profile; separate engine compute and usable route",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S03.03-010",
+        "stage": "S03",
+        "substep": "S03.03",
+        "name": "Offline route latency p95 50-500km",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 5000,
+        "stretch": 2500,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "cold_cache",
+          "warm_cache"
+        ],
+        "grade": "H",
+        "method": "Fixed runner comparable route lengths and data",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S03.03-011",
+        "stage": "S03",
+        "substep": "S03.03",
+        "name": "Offline route latency p95 nationwide",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 10000,
+        "stretch": 5000,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "cold_cache",
+          "warm_cache"
+        ],
+        "grade": "H",
+        "method": "Report max and p99 along with p95",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S03.03-012",
+        "stage": "S03",
+        "substep": "S03.03",
+        "name": "ETA known model correctness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "synthetic_time_model"
+        ],
+        "grade": "G",
+        "method": "Model exact independent calculation; real ETA requires observed trips",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S03.04-013",
+        "stage": "S03",
+        "substep": "S03.04",
+        "name": "Matched engine comparison completed",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "osrm",
+          "valhalla",
+          "graphhopper"
+        ],
+        "grade": "G",
+        "method": "Fixed version same dated licensed data matched profile access cost and route cases; approved lawful adapters, no winner by consensus",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      }
+    ],
+    "S04": [
+      {
+        "id": "T-S04.01-001",
+        "stage": "S04",
+        "substep": "S04.01",
+        "name": "Invalid/stale impossible fixes handled safely",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "stale",
+          "out_of_order",
+          "spikes",
+          "duplicates"
+        ],
+        "grade": "G",
+        "method": "Independent traces with timestamps uncertainty; reject or flag no crash",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S04.01-002",
+        "stage": "S04",
+        "substep": "S04.01",
+        "name": "GPS input processing p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 250,
+        "stretch": 100,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "nominal_load",
+          "concurrent_load"
+        ],
+        "grade": "H",
+        "method": "Monotonic reception to engine state; separate UI latency",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S04.01-003",
+        "stage": "S04",
+        "substep": "S04.01",
+        "name": "Valid fix to current position p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 1000,
+        "stretch": 500,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "moving",
+          "slow_moving"
+        ],
+        "grade": "H",
+        "method": "End-to-end controlled fix through production position state",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S04.02-004",
+        "stage": "S04",
+        "substep": "S04.02",
+        "name": "Correct road segment/direction nominal",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 99,
+        "stretch": 99.5,
+        "minimum_samples_per_stratum": 500,
+        "strata": [
+          "urban",
+          "rural",
+          "motorway"
+        ],
+        "grade": "H",
+        "method": "Hand/independently labelled unambiguous trajectories; confidence explicitly calibrated",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S04.02-005",
+        "stage": "S04",
+        "substep": "S04.02",
+        "name": "Confidently wrong critical road or carriageway",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "parallel",
+          "stacked",
+          "ramps",
+          "forks"
+        ],
+        "grade": "G",
+        "method": "No forced lane-level certainty; test alternate candidate and holdouts",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S04.02-006",
+        "stage": "S04",
+        "substep": "S04.02",
+        "name": "False stationary movement or turn completion",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "stationary",
+          "creeping",
+          "reversing"
+        ],
+        "grade": "G",
+        "method": "Jitter and signal drift; legitimate motion preserved",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S04.02-007",
+        "stage": "S04",
+        "substep": "S04.02",
+        "name": "Heading absolute error p95",
+        "unit": "degrees",
+        "operator": "lte",
+        "required": 10,
+        "stretch": 5,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "well_conditioned_motion"
+        ],
+        "grade": "H",
+        "method": "No heading certainty at rest; independent trajectory truth",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S04.02-008",
+        "stage": "S04",
+        "substep": "S04.02",
+        "name": "False snap switches during stable on-road travel",
+        "unit": "per_100km",
+        "operator": "lte",
+        "required": 0.1,
+        "stretch": 0.05,
+        "minimum_samples_per_stratum": 10,
+        "strata": [
+          "urban",
+          "rural",
+          "motorway"
+        ],
+        "grade": "H",
+        "method": "Road/carriageway snap churn on independently labelled distance; count same-road legitimate transitions separately",
+        "allow_not_applicable": false,
+        "minimum_exposure_km": 1000,
+        "aggregation": "rate_per_100km"
+      },
+      {
+        "id": "T-S04.03-009",
+        "stage": "S04",
+        "substep": "S04.03",
+        "name": "GNSS loss uncertainty surfaced p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 3000,
+        "stretch": 1500,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "tunnel",
+          "urban_canyon",
+          "provider_loss"
+        ],
+        "grade": "H",
+        "method": "After defined verified stale/poor confidence threshold; no invented precision",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S04.03-010",
+        "stage": "S04",
+        "substep": "S04.03",
+        "name": "Reliable GPS reacquisition p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 5000,
+        "stretch": 2500,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "tunnel_exit",
+          "provider_return"
+        ],
+        "grade": "H",
+        "method": "Unambiguous recovery after reliable fixes resume; no RF hardware claim",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S04.03-011",
+        "stage": "S04",
+        "substep": "S04.03",
+        "name": "Unsafe dead reckoning or fake precision",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "long_outage",
+          "low_speed",
+          "divergence"
+        ],
+        "grade": "G",
+        "method": "Bound uncertainty, do not pretend verified position",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S04.04-012",
+        "stage": "S04",
+        "substep": "S04.04",
+        "name": "Route progress absolute error p95",
+        "unit": "m",
+        "operator": "lte",
+        "required": 10,
+        "stretch": 5,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "nominal_movement",
+          "low_speed"
+        ],
+        "grade": "H",
+        "method": "Independent distance along expected route; severe noise stratified",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S04.04-013",
+        "stage": "S04",
+        "substep": "S04.04",
+        "name": "False progress reversal or premature advance",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "jitter",
+          "wrong_branch",
+          "stops"
+        ],
+        "grade": "G",
+        "method": "No advance solely from noise; required events independently labelled",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S04.04-014",
+        "stage": "S04",
+        "substep": "S04.04",
+        "name": "Location integration actual fix consumption",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "api34",
+          "api36"
+        ],
+        "grade": "G",
+        "method": "Instrument production reception/state against injected timestamp, not console ack alone",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      }
+    ],
+    "S05": [
+      {
+        "id": "T-S05.01-001",
+        "stage": "S05",
+        "substep": "S05.01",
+        "name": "Trip lifecycle and arrival correctness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "start",
+          "stop",
+          "pause",
+          "resume",
+          "arrive",
+          "via_stop"
+        ],
+        "grade": "G",
+        "method": "No premature arrival or lost stop; independent complete event timeline",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S05.02-002",
+        "stage": "S05",
+        "substep": "S05.02",
+        "name": "Off-route confirmed detection p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 3000,
+        "stretch": 1500,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "wrong_turn",
+          "missed_exit",
+          "diversion"
+        ],
+        "grade": "H",
+        "method": "From first independently unambiguous deviation not raw point",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S05.02-003",
+        "stage": "S05",
+        "substep": "S05.02",
+        "name": "Usable local offline reroute p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 5000,
+        "stretch": 2500,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "wrong_turn",
+          "missed_exit",
+          "closure"
+        ],
+        "grade": "H",
+        "method": "From detection to valid route published; preserve instruction until valid",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S05.02-004",
+        "stage": "S05",
+        "substep": "S05.02",
+        "name": "False reroute churn",
+        "unit": "per_100km",
+        "operator": "lte",
+        "required": 0.1,
+        "stretch": 0.05,
+        "minimum_samples_per_stratum": 10,
+        "strata": [
+          "urban",
+          "rural",
+          "motorway"
+        ],
+        "grade": "H",
+        "method": "Measure on-route nominal labelled distance; clustered confidence and event counts",
+        "allow_not_applicable": false,
+        "minimum_exposure_km": 1000,
+        "aggregation": "rate_per_100km"
+      },
+      {
+        "id": "T-S05.02-005",
+        "stage": "S05",
+        "substep": "S05.02",
+        "name": "Unsafe U-turn/stale/oscillating guidance",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "deviation",
+          "ambiguous_position",
+          "rapid_rejoin"
+        ],
+        "grade": "G",
+        "method": "Do not oscillate route/card or change critical instruction prematurely",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S05.03-006",
+        "stage": "S05",
+        "substep": "S05.03",
+        "name": "Critical maneuver/action/direction correctness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "turns",
+          "motorway",
+          "roundabout",
+          "complex_junction"
+        ],
+        "grade": "G",
+        "method": "Correct intermediate and final actions and road identity; no prohibited turns",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S05.03-007",
+        "stage": "S05",
+        "substep": "S05.03",
+        "name": "Roundabout exit count correctness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "mini",
+          "spiral",
+          "multi_exit",
+          "missed_exit"
+        ],
+        "grade": "G",
+        "method": "Verified topology and direction, unknown no guess",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S05.03-008",
+        "stage": "S05",
+        "substep": "S05.03",
+        "name": "Critical lane recommendation errors",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "motorway",
+          "urban",
+          "complex_lanes"
+        ],
+        "grade": "G",
+        "method": "Verified lane geometry only; unavailable confidence explicitly labelled",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S05.03-009",
+        "stage": "S05",
+        "substep": "S05.03",
+        "name": "Critical cue deadline violations",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "speed_strata",
+          "complex_lanes",
+          "closely_spaced_turns"
+        ],
+        "grade": "G",
+        "method": "Actual speech end before independently labelled safe preparation/decision deadline, not fixed metres",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S05.03-010",
+        "stage": "S05",
+        "substep": "S05.03",
+        "name": "Expanded cue deadline compliance",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 99.5,
+        "stretch": 99.9,
+        "minimum_samples_per_stratum": 400,
+        "strata": [
+          "urban",
+          "rural",
+          "motorway"
+        ],
+        "grade": "H",
+        "method": "Measure audio playback timeline and event sequence; critical failures still block",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S05.03-011",
+        "stage": "S05",
+        "substep": "S05.03",
+        "name": "Critical card/voice/action synchronization errors",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "reroute",
+          "turns",
+          "arrival",
+          "gps_loss"
+        ],
+        "grade": "G",
+        "method": "Actual spoken and visible event ID consistent; no stale or overlap",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S05.03-012",
+        "stage": "S05",
+        "substep": "S05.03",
+        "name": "Incorrect verified speed-limit/alert claims",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "speed_change",
+          "conditional_limits",
+          "closures",
+          "cameras"
+        ],
+        "grade": "G",
+        "method": "Applicable law/source and direction time/vehicle restrictions; unknown explicit, no evasion",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S05.04-013",
+        "stage": "S05",
+        "substep": "S05.04",
+        "name": "Offline required complete journeys",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "urban",
+          "rural",
+          "motorway",
+          "wrong_turn"
+        ],
+        "grade": "G",
+        "method": "Network actually disabled after data install; correct event route and arrival",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S05.04-014",
+        "stage": "S05",
+        "substep": "S05.04",
+        "name": "Independent full-trip holdouts",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 50,
+        "strata": [
+          "unseen_journeys"
+        ],
+        "grade": "G",
+        "method": "Frozen holdout routes, faults, loss/resume and no critical regressions",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S05.04-015",
+        "stage": "S05",
+        "substep": "S05.04",
+        "name": "Traffic update processing p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 60000,
+        "stretch": 15000,
+        "minimum_samples_per_stratum": 50,
+        "strata": [
+          "live_feed",
+          "closure_recovery"
+        ],
+        "grade": "H",
+        "method": "From received timely verified provider event to usable update; not provider network latency",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      }
+    ],
+    "S06": [
+      {
+        "id": "T-S06.01-001",
+        "stage": "S06",
+        "substep": "S06.01",
+        "name": "Ready map first usable viewport p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 2000,
+        "stretch": 1000,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "cold_local",
+          "warm_local"
+        ],
+        "grade": "H",
+        "method": "Separate app first frame, local data open, usable rendered tiles; complete pinned map installed",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S06.01-002",
+        "stage": "S06",
+        "substep": "S06.01",
+        "name": "Visible tile fill p95 after pan/zoom",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 500,
+        "stretch": 250,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "urban",
+          "rural",
+          "seams"
+        ],
+        "grade": "H",
+        "method": "Local installed data representative view changes; no blank/incorrect viewport",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S06.01-003",
+        "stage": "S06",
+        "substep": "S06.01",
+        "name": "Missing or wrong displayed essential map elements",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "road_labels",
+          "route_line",
+          "vehicle_marker",
+          "overlays"
+        ],
+        "grade": "G",
+        "method": "Independent screenshots and semantic geometry; correct road side/direction and route not obscured",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S06.01-004",
+        "stage": "S06",
+        "substep": "S06.01",
+        "name": "Map update engine-to-pixel p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 500,
+        "stretch": 250,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "city",
+          "motorway",
+          "complex_junction"
+        ],
+        "grade": "H",
+        "method": "Synchronized engine event and video frame; actual visible movement",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S06.01-005",
+        "stage": "S06",
+        "substep": "S06.01",
+        "name": "Camera/marker/label unstable uncommanded switches",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "stationary",
+          "parallel_roads",
+          "steady_motion"
+        ],
+        "grade": "G",
+        "method": "Count unwanted jumps/flicker, not intentional route/camera transitions",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S06.01-006",
+        "stage": "S06",
+        "substep": "S06.01",
+        "name": "Steady navigation frame budget compliance",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 95,
+        "stretch": 99,
+        "minimum_samples_per_stratum": 3000,
+        "strata": [
+          "low_tier",
+          "mid_tier",
+          "high_tier"
+        ],
+        "grade": "H",
+        "method": "Chosen refresh budget 16.7ms at 60Hz; instrument custom GL and Compose using frame timeline",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S06.01-007",
+        "stage": "S06",
+        "substep": "S06.01",
+        "name": "Frozen frames over 700ms",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 3000,
+        "strata": [
+          "pan_zoom",
+          "rotation",
+          "navigation",
+          "reroute"
+        ],
+        "grade": "E",
+        "method": "Actual frame presentation including custom surface; Android vitals criteria used as lab proxy",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S06.02-008",
+        "stage": "S06",
+        "substep": "S06.02",
+        "name": "Critical card completeness and legibility",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "single_turn",
+          "dual_turn",
+          "complex_turn",
+          "roundabout",
+          "motorway"
+        ],
+        "grade": "G",
+        "method": "No cryptic or truncated road/action/distance/lane; distinguish road codes vs names and sequential actions",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S06.02-009",
+        "stage": "S06",
+        "substep": "S06.02",
+        "name": "Unnecessary card changes/duplicate guidance",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "stationary",
+          "approach",
+          "closely_spaced_turns",
+          "reroute"
+        ],
+        "grade": "G",
+        "method": "Count unjustified card churn flicker and duplication; legitimate next event explicit",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S06.02-010",
+        "stage": "S06",
+        "substep": "S06.02",
+        "name": "Turn-card candidate task correctness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 98,
+        "stretch": 99.5,
+        "minimum_samples_per_stratum": 60,
+        "strata": [
+          "single_vs_grouped",
+          "code_vs_name",
+          "short_vs_long"
+        ],
+        "grade": "H",
+        "method": "Independent human lab comprehension exact action and direction; paired randomized designs; software proxy cannot pass human target",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S06.02-011",
+        "stage": "S06",
+        "substep": "S06.02",
+        "name": "Driver critical action comprehension",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 95,
+        "stretch": 98,
+        "minimum_samples_per_stratum": 60,
+        "strata": [
+          "day",
+          "night",
+          "complex",
+          "accessible"
+        ],
+        "grade": "H",
+        "method": "Independent human lab after 1.5s exposure; disclose sampling not real-road guarantee",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S06.02-012",
+        "stage": "S06",
+        "substep": "S06.02",
+        "name": "Primary guidance exposure duration p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 1500,
+        "stretch": 1000,
+        "minimum_samples_per_stratum": 60,
+        "strata": [
+          "simple_turn",
+          "complex_turn"
+        ],
+        "grade": "H",
+        "method": "Parked participant task, action distance lane where needed; no eye-glance claim without driver study",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S06.02-013",
+        "stage": "S06",
+        "substep": "S06.02",
+        "name": "Essential speech errors/clipping/overlap",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "tts",
+          "interruptions",
+          "reroute",
+          "close_turns"
+        ],
+        "grade": "G",
+        "method": "Listen to actual audio and compare timeline; no rushed or confusing wording; evaluate 3-8 vs 8-18 words normal rate test variants, not mandatory lengths",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S06.02-014",
+        "stage": "S06",
+        "substep": "S06.02",
+        "name": "Speech exact action plus direction recognition",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 98,
+        "stretch": 99.5,
+        "minimum_samples_per_stratum": 60,
+        "strata": [
+          "short",
+          "medium",
+          "long"
+        ],
+        "grade": "H",
+        "method": "Independent human listening comprehension including audio interruptions; no cabin claim",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S06.03-015",
+        "stage": "S06",
+        "substep": "S06.03",
+        "name": "Essential contrast normal text minimum",
+        "unit": "ratio",
+        "operator": "gte",
+        "required": 4.5,
+        "stretch": 7,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "day",
+          "night",
+          "high_contrast"
+        ],
+        "grade": "E",
+        "method": "WCAG AA proxy; measure background at actual text location; driver legibility separately",
+        "allow_not_applicable": false,
+        "aggregation": "minimum"
+      },
+      {
+        "id": "T-S06.03-016",
+        "stage": "S06",
+        "substep": "S06.03",
+        "name": "Essential contrast large text/icons minimum",
+        "unit": "ratio",
+        "operator": "gte",
+        "required": 3,
+        "stretch": 4.5,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "day",
+          "night",
+          "high_contrast"
+        ],
+        "grade": "E",
+        "method": "WCAG large text/non-text specified cases; not sole driving standard",
+        "allow_not_applicable": false,
+        "aggregation": "minimum"
+      },
+      {
+        "id": "T-S06.03-017",
+        "stage": "S06",
+        "substep": "S06.03",
+        "name": "Minimum accessible touch target",
+        "unit": "dp",
+        "operator": "gte",
+        "required": 48,
+        "stretch": 56,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_phone_controls"
+        ],
+        "grade": "E",
+        "method": "Enumerate every applicable control; moving interactions minimized",
+        "allow_not_applicable": false,
+        "aggregation": "minimum"
+      },
+      {
+        "id": "T-S06.03-018",
+        "stage": "S06",
+        "substep": "S06.03",
+        "name": "Essential clipping/color-only/accessibility failures",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "portrait",
+          "landscape",
+          "font_scale",
+          "screen_reader"
+        ],
+        "grade": "G",
+        "method": "Required action readable without colour alone; parked flows reachable",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S06.03-019",
+        "stage": "S06",
+        "substep": "S06.03",
+        "name": "Ordinary navigation touches while moving",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 50,
+        "strata": [
+          "normal_navigation"
+        ],
+        "grade": "G",
+        "method": "All ordinary guidance automatic; no unnecessary distracting interactions; actual road driver must maintain control",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S06.03-020",
+        "stage": "S06",
+        "substep": "S06.03",
+        "name": "Android Auto button response maximum",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 2000,
+        "stretch": 250,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "authorized_car_simulator"
+        ],
+        "grade": "E",
+        "method": "Applicable Android for Cars DR-1; simulated only not actual head unit",
+        "allow_not_applicable": true,
+        "aggregation": "maximum"
+      },
+      {
+        "id": "T-S06.03-021",
+        "stage": "S06",
+        "substep": "S06.03",
+        "name": "Android Auto launch/content maximum",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 10000,
+        "stretch": 3000,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "authorized_car_simulator"
+        ],
+        "grade": "E",
+        "method": "DR-2/DR-3; separate prompt and content, no actual head unit guarantee",
+        "allow_not_applicable": true,
+        "aggregation": "maximum"
+      },
+      {
+        "id": "T-S06.03-022",
+        "stage": "S06",
+        "substep": "S06.03",
+        "name": "Android Auto/HUD critical sync/connection defects",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "auto_sim",
+          "hud",
+          "disconnect",
+          "reconnect"
+        ],
+        "grade": "G",
+        "method": "Applicable app quality criteria, no copied UI; if shipped unsupported real hardware limits documented",
+        "allow_not_applicable": true,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S06.04-023",
+        "stage": "S06",
+        "substep": "S06.04",
+        "name": "Material redesign alternatives and before/after shown",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_material_redesigns"
+        ],
+        "grade": "G",
+        "method": "Owner shown current/proposed matched state rationale before adoption, original interface, approval record",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S06.04-024",
+        "stage": "S06",
+        "substep": "S06.04",
+        "name": "Comparable consumer app behavior observed",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "authorized_competitor_tasks"
+        ],
+        "grade": "G",
+        "method": "Version/device/network/date comparable task; observed apps not documentation-only; record unavailable products no unsupported superiority",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      }
+    ],
+    "S07": [
+      {
+        "id": "T-S07.01-001",
+        "stage": "S07",
+        "substep": "S07.01",
+        "name": "Known address/postcode top-1 accuracy",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 95,
+        "stretch": 98,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "urban",
+          "rural",
+          "variant_spellings"
+        ],
+        "grade": "H",
+        "method": "Independent UK query ground truth; offline and online separately",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S07.01-002",
+        "stage": "S07",
+        "substep": "S07.01",
+        "name": "POI top-3 accuracy",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 95,
+        "stretch": 98,
+        "minimum_samples_per_stratum": 300,
+        "strata": [
+          "poi_categories",
+          "rural",
+          "urban"
+        ],
+        "grade": "H",
+        "method": "Verified existence/access/location and stale data disclosure",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S07.01-003",
+        "stage": "S07",
+        "substep": "S07.01",
+        "name": "Local search usable results p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 750,
+        "stretch": 350,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "cold_index",
+          "warm_index"
+        ],
+        "grade": "H",
+        "method": "Time from submit to stable results; network separate",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S07.01-004",
+        "stage": "S07",
+        "substep": "S07.01",
+        "name": "Saved places/trips/history/core task success",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 98,
+        "stretch": 100,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "create",
+          "edit",
+          "restore",
+          "share"
+        ],
+        "grade": "H",
+        "method": "Reachable workflows and state correctness including privacy",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S07.02-005",
+        "stage": "S07",
+        "substep": "S07.02",
+        "name": "Verified traffic/parking/EV/fuel/weather accuracy",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 95,
+        "stretch": 98,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "traffic",
+          "parking",
+          "ev",
+          "fuel",
+          "weather"
+        ],
+        "grade": "H",
+        "method": "Independent provider/time sample; no fabricated availability or compatibility",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent",
+        "optional_strata": [
+          "traffic",
+          "parking",
+          "ev",
+          "fuel",
+          "weather"
+        ]
+      },
+      {
+        "id": "T-S07.02-006",
+        "stage": "S07",
+        "substep": "S07.02",
+        "name": "Charges/fees/tolls/zone applicability verified",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 150,
+        "strata": [
+          "region",
+          "vehicle",
+          "time",
+          "exemption"
+        ],
+        "grade": "G",
+        "method": "Authority current legal basis boundary fee and time; no silent guess",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S07.02-007",
+        "stage": "S07",
+        "substep": "S07.02",
+        "name": "Shared reports stale/incorrect critical statuses",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "stale",
+          "new",
+          "duplicate",
+          "conflicting"
+        ],
+        "grade": "G",
+        "method": "Source/direction/time/confidence, no false certainty or unsafe distraction",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S07.03-008",
+        "stage": "S07",
+        "substep": "S07.03",
+        "name": "Walking/off-car mode and vehicle mode isolation",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "walking",
+          "driving",
+          "mode_transition"
+        ],
+        "grade": "G",
+        "method": "Never use prohibited road or driving rule in wrong mode",
+        "allow_not_applicable": true,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S07.03-009",
+        "stage": "S07",
+        "substep": "S07.03",
+        "name": "Dashcam/media permission and file integrity",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "permissions",
+          "stop",
+          "low_storage",
+          "interruption"
+        ],
+        "grade": "G",
+        "method": "If shipped: no unauthorized recording/export, safe stop, file intact; no actual camera simulation guarantee",
+        "allow_not_applicable": true,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S07.04-010",
+        "stage": "S07",
+        "substep": "S07.04",
+        "name": "Settings/widgets/notifications/backup persistence",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "settings",
+          "widgets",
+          "notifications",
+          "backup_restore"
+        ],
+        "grade": "G",
+        "method": "No hidden reset or stale notifications; all supported states traced",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S07.04-011",
+        "stage": "S07",
+        "substep": "S07.04",
+        "name": "Reachable inventory product requirements tested",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_inventory_features"
+        ],
+        "grade": "G",
+        "method": "Every reachable feature path fresh case, truth, actual outcome, defect disposition; new discoveries appended",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S07.04-012",
+        "stage": "S07",
+        "substep": "S07.04",
+        "name": "Parked feature task success",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 98,
+        "stretch": 100,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "all_core_product_tasks"
+        ],
+        "grade": "H",
+        "method": "Independent task completion, errors and recovery; distinguish feature not shipped with evidence",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S07.04-013",
+        "stage": "S07",
+        "substep": "S07.04",
+        "name": "Unapproved removals",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_diff_changes"
+        ],
+        "grade": "G",
+        "method": "Explicit owner approval before removal; preserve code/tests/data; no hidden regression",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      }
+    ],
+    "S08": [
+      {
+        "id": "T-S08.01-001",
+        "stage": "S08",
+        "substep": "S08.01",
+        "name": "Open confirmed high/critical security bugs",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "mobile",
+          "backend",
+          "data_pipeline"
+        ],
+        "grade": "G",
+        "method": "OWASP MASVS applicable controls/auth/storage/network/platform; independently verify fixes",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S08.01-002",
+        "stage": "S08",
+        "substep": "S08.01",
+        "name": "Privacy/legal material obligations accounted",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_processors_and_data_flows"
+        ],
+        "grade": "G",
+        "method": "Location data minimisation rights consent basis retention export/delete DPIA screening; current jurisdiction verify",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S08.01-003",
+        "stage": "S08",
+        "substep": "S08.01",
+        "name": "Unsafe permission or data exposure cases",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "denial",
+          "revoke",
+          "sharing",
+          "malformed_ipc"
+        ],
+        "grade": "G",
+        "method": "Least privilege; no secret or unwanted trace/log disclosure",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S08.02-004",
+        "stage": "S08",
+        "substep": "S08.02",
+        "name": "Safe interruption/recovery scenarios",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 150,
+        "strata": [
+          "network",
+          "process_kill",
+          "reboot",
+          "audio_focus",
+          "low_storage"
+        ],
+        "grade": "G",
+        "method": "Foreground trip restored safely or explicit safe stop; no lost data or stale cue",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S08.02-005",
+        "stage": "S08",
+        "substep": "S08.02",
+        "name": "Usable state after relaunch p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 5000,
+        "stretch": 2500,
+        "minimum_samples_per_stratum": 30,
+        "strata": [
+          "process_death",
+          "restart"
+        ],
+        "grade": "H",
+        "method": "Reliable inputs and installed local data; separate startup S01",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S08.02-006",
+        "stage": "S08",
+        "substep": "S08.02",
+        "name": "Network freshness/error correctness",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "offline",
+          "flaky",
+          "dns",
+          "timeout",
+          "server_error"
+        ],
+        "grade": "G",
+        "method": "No stale data mislabelled; bounded retries no unsafe route",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S08.03-007",
+        "stage": "S08",
+        "substep": "S08.03",
+        "name": "App interaction feedback p95",
+        "unit": "ms",
+        "operator": "lte",
+        "required": 250,
+        "stretch": 100,
+        "minimum_samples_per_stratum": 100,
+        "strata": [
+          "low_tier",
+          "mid_tier",
+          "high_tier"
+        ],
+        "grade": "H",
+        "method": "Monotonic action to visible feedback; not render-only; map interaction separately",
+        "allow_not_applicable": false,
+        "aggregation": "p95_nearest_rank"
+      },
+      {
+        "id": "T-S08.03-008",
+        "stage": "S08",
+        "substep": "S08.03",
+        "name": "Crash ANR OOM native failures during soak",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 2,
+        "strata": [
+          "8h_soak",
+          "24h_soak"
+        ],
+        "grade": "G",
+        "method": "Retain logs and actual durations; no physical battery/thermal claim",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S08.03-009",
+        "stage": "S08",
+        "substep": "S08.03",
+        "name": "Sustained steady-state memory growth",
+        "unit": "percent",
+        "operator": "lte",
+        "required": 10,
+        "stretch": 5,
+        "minimum_samples_per_stratum": 20,
+        "strata": [
+          "low_tier",
+          "mid_tier",
+          "high_tier"
+        ],
+        "grade": "H",
+        "method": "After warm-up same cycles and allocation accounting; absolute RAM/CPU budgets set prospectively per calibrated tier",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S08.03-010",
+        "stage": "S08",
+        "substep": "S08.03",
+        "name": "Frozen frame regressions",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 3000,
+        "strata": [
+          "combined_load",
+          "junction",
+          "reroute"
+        ],
+        "grade": "G",
+        "method": "Actual frame timeline; severe stalls not masked by averages",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S08.04-011",
+        "stage": "S08",
+        "substep": "S08.04",
+        "name": "Critical cross-feature fault combinations safe",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "pairwise",
+          "adversarial",
+          "new_failures"
+        ],
+        "grade": "G",
+        "method": "Fault injection network GPS storage time-zone DST permissions playback orientation; independent holdouts",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S08.04-012",
+        "stage": "S08",
+        "substep": "S08.04",
+        "name": "Failure learning traceability",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_findings"
+        ],
+        "grade": "G",
+        "method": "Reproduce classify diagnose regression test neighbouring cases before-after and holdout; no threshold gaming",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      }
+    ],
+    "S09": [
+      {
+        "id": "T-S09.01-001",
+        "stage": "S09",
+        "substep": "S09.01",
+        "name": "Independent end-to-end critical cases pass",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "frozen_regression",
+          "blind_holdout"
+        ],
+        "grade": "G",
+        "method": "One frozen release candidate, no high/critical unresolved; all affected case IDs executed",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S09.01-002",
+        "stage": "S09",
+        "substep": "S09.01",
+        "name": "Safety/legal critical violations",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 200,
+        "strata": [
+          "critical_road_and_driver_cases"
+        ],
+        "grade": "G",
+        "method": "Independent UK authoritative dated truth, no release claim from simulator alone",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S09.01-003",
+        "stage": "S09",
+        "substep": "S09.01",
+        "name": "Noncritical target regressions beyond tolerance",
+        "unit": "count",
+        "operator": "eq",
+        "required": 0,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_prior_target_metrics"
+        ],
+        "grade": "G",
+        "method": "Reconfirm target and prior baseline on same cohort, report all changes; no tolerance for critical error",
+        "allow_not_applicable": false,
+        "aggregation": "observed_count"
+      },
+      {
+        "id": "T-S09.02-004",
+        "stage": "S09",
+        "substep": "S09.02",
+        "name": "Competitive metric comparisons documented",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_applicable_comparison_tasks"
+        ],
+        "grade": "G",
+        "method": "Same input data/settings/route class and lawful access, individual measurements and versions; blocked comparators explained",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S09.02-005",
+        "stage": "S09",
+        "substep": "S09.02",
+        "name": "All target evidence and unknown coverage reconciled",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "all_stage_scorecards"
+        ],
+        "grade": "G",
+        "method": "Independent completeness audit, no undispositioned target or unsupported claim",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S09.03-006",
+        "stage": "S09",
+        "substep": "S09.03",
+        "name": "Release reproducibility/provenance verified",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "app",
+          "map",
+          "data",
+          "dependencies"
+        ],
+        "grade": "G",
+        "method": "Pinned build artifact and release manifest hashes, SBOM licence/security; no deployment",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      },
+      {
+        "id": "T-S09.03-007",
+        "stage": "S09",
+        "substep": "S09.03",
+        "name": "Owner approval and real-device limitations",
+        "unit": "percent",
+        "operator": "gte",
+        "required": 100,
+        "stretch": null,
+        "minimum_samples_per_stratum": 1,
+        "strata": [
+          "design_changes",
+          "release_review"
+        ],
+        "grade": "G",
+        "method": "Explicit owner approval for material redesign/removal and release scope; physical/human real-world tests required before real-world claim",
+        "allow_not_applicable": false,
+        "aggregation": "ratio_percent"
+      }
+    ]
+  }
+}

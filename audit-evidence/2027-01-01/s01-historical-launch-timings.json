@@ -1,0 +1,96 @@
+{
+  "scope": "raw observed startup proxies; no p95 qualification or product improvement",
+  "apk_sha256": "bd58934a321b39d412e83618536d3098eeca4ab64452531645af8ee939165f84",
+  "observations": [
+    {
+      "run": "53139688872 permission",
+      "file": "01-first-launch-start.txt",
+      "state": "COLD",
+      "total_time_ms": 4506,
+      "wait_time_ms": 4544,
+      "target_ms": 3000,
+      "observation": "OVER",
+      "qualification": "SINGLE OBSERVATION ONLY; p95 not established"
+    },
+    {
+      "run": "53139688872 permission",
+      "file": "04-granted-start.txt",
+      "state": "COLD",
+      "total_time_ms": 4211,
+      "wait_time_ms": 4248,
+      "target_ms": 3000,
+      "observation": "OVER",
+      "qualification": "SINGLE OBSERVATION ONLY; p95 not established"
+    },
+    {
+      "run": "53139688872 location",
+      "file": "01-granted-start.txt",
+      "state": "COLD",
+      "total_time_ms": 4952,
+      "wait_time_ms": 5055,
+      "target_ms": 3000,
+      "observation": "OVER",
+      "qualification": "SINGLE OBSERVATION ONLY; p95 not established"
+    },
+    {
+      "run": "53139688872 location",
+      "file": "03-resume-start.txt",
+      "state": "HOT",
+      "total_time_ms": 726,
+      "wait_time_ms": 739,
+      "target_ms": 800,
+      "observation": "WITHIN",
+      "qualification": "SINGLE OBSERVATION ONLY; p95 not established"
+    },
+    {
+      "run": "53139688872 display",
+      "file": "01-portrait-start.txt",
+      "state": "COLD",
+      "total_time_ms": 6649,
+      "wait_time_ms": 6654,
+      "target_ms": 3000,
+      "observation": "OVER",
+      "qualification": "SINGLE OBSERVATION ONLY; p95 not established"
+    },
+    {
+      "run": "53140579239 permission",
+      "file": "01-first-launch-start.txt",
+      "state": "COLD",
+      "total_time_ms": 5747,
+      "wait_time_ms": 5756,
+      "target_ms": 3000,
+      "observation": "OVER",
+      "qualification": "SINGLE OBSERVATION ONLY; p95 not established"
+    },
+    {
+      "run": "53140579239 permission",
+      "file": "04-granted-start.txt",
+      "state": "COLD",
+      "total_time_ms": 3839,
+      "wait_time_ms": 3846,
+      "target_ms": 3000,
+      "observation": "OVER",
+      "qualification": "SINGLE OBSERVATION ONLY; p95 not established"
+    },
+    {
+      "run": "53141299481 permission",
+      "file": "01-first-launch-start.txt",
+      "state": "COLD",
+      "total_time_ms": 5397,
+      "wait_time_ms": 5428,
+      "target_ms": 3000,
+      "observation": "OVER",
+      "qualification": "SINGLE OBSERVATION ONLY; p95 not established"
+    },
+    {
+      "run": "53141299481 permission",
+      "file": "04-granted-start.txt",
+      "state": "COLD",
+      "total_time_ms": 2732,
+      "wait_time_ms": 2895,
+      "target_ms": 3000,
+      "observation": "WITHIN",
+      "qualification": "SINGLE OBSERVATION ONLY; p95 not established"
+    }
+  ]
+}
