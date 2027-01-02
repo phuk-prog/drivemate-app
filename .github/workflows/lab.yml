@@ -1,19 +1,19 @@
-name: One drive
+name: Lab
 
-# The real app on an emulator, one short drive with things going wrong on purpose (lab/README.md). Only for the lab branches.
+# One category of lab/plan.tsv that needs the real app on an emulator: the number in lab/go.txt. Only a push that changes that file starts it.
 on:
-  workflow_dispatch:
   push:
     branches: ['lab-one-drive']
+    paths: ['lab/go.txt']
 permissions:
   contents: read
 concurrency:
   group: lab-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  drive:
+  category:
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -26,7 +26,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           tools/check/setup_ci.sh
-      - name: The app
+      - id: a   # one build for all the categories, as long as the app and its tests stay the same
+        uses: actions/cache@v4
+        with: { path: app/build/outputs/apk, key: "lab-app-${{ hashFiles('app/src/**', 'app/build.gradle.kts', 'engine/src/**', 'engine/include/**', 'gradle/**', 'data-versions.json') }}" }
+      - if: steps.a.outputs.cache-hit != 'true'
+        name: The app
         run: ./gradlew -q -PdmSplit=true -PdmTestBuild=lab assembleLab assembleLabAndroidTest && find app/build/outputs -name '*.apk'
       - id: v
         run: echo "k=lab-maps-$(sha256sum data-versions.json | cut -c1-16)" >> "$GITHUB_OUTPUT"
@@ -40,7 +44,7 @@ jobs:
           curl -fsSL https://github.com/phuk-prog/Drivemate-map/releases/download/map-packs-latest/map-packs.json > maps/packs.json
           curl -fsSL "$(jq -r '.packs[]|select(.id=="north-west-england").urls[0]' maps/packs.json)" -o maps/north-west-england.pmtiles
           echo "$(jq -r '.packs[]|select(.id=="north-west-england").sha256' maps/packs.json)  maps/north-west-england.pmtiles" | sha256sum -c
-      - run: ls -la maps maps/core; df -h . | tail -1; cat lab/only.txt
+      - run: ls -la maps maps/core; df -h . | tail -1; cat lab/go.txt
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -51,7 +55,7 @@ jobs:
           ram-size: 4096M
           cores: 4
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: ONLY=$(cat lab/only.txt) bash lab/run.sh app/build/outputs/apk/lab/app-x86_64-lab.apk "$(find app/build/outputs/apk/androidTest -name '*.apk' | head -1)" maps/core maps/uk.dmsearch maps/north-west-england.pmtiles north-west-england results
+          script: CATEGORY=$(cat lab/go.txt) bash lab/run.sh app/build/outputs/apk/lab/app-x86_64-lab.apk "$(find app/build/outputs/apk/androidTest -name '*.apk' | head -1)" maps/core maps/uk.dmsearch maps/north-west-england.pmtiles north-west-england results
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: results, path: results, retention-days: 30 }

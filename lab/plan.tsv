@@ -1,0 +1,11 @@
+# order	category	where	how hard: as much as its targets need, and no more	first run, minutes (writing what is missing included)
+1	Search	computer	3,000 streets, each as it is, with a typing slip and half typed; 300 postcodes; 300 house numbers; 300 places near by and 300 "where am I"	15
+2	Route planning speed	computer	1,000 random trips each: local, regional, national, long; 1,000 stops added, moved and taken out. No driving	15
+3	GPS and the right road	computer	30,000 seconds on random UK roads at 1, 5 and 10 places a second: open sky, town, bad signal; 1,000 each of lost signal, wild jump, stale place, parallel road	25
+4	Legal and correct	computer	30,000 turns, roundabouts and lanes on random UK routes, each held against the raw road map and the official rules; every difference looked up	40
+5	Rerouting	computer	10,000 missed turns with good and bad GPS, then 3,000 miles kept to the route to count false ones	35
+6	Following the route	computer	30,000 instructions on simulated trips of 2 to 50 miles: early, late, twice, never; arrival time; false arrivals; lost trips	35
+7	Opening, buttons and voice	emulator	20 cold, 20 warm and 20 hot starts; 30 presses of each button; 30 spoken lines	40
+8	Map drawing	emulator	12 to 20 of each: first drawing, pan, zoom, route, marker, style; 90 seconds under a moving car	30
+9	Faults, live traffic and memory	emulator	One drive of about 5 miles with a missed turn, no signal, closure, lost GPS, wild jump, dead voice, stops and the app killed; 35 rounds for leaks; damaged files	45
+10	All together	emulator	The same short drive once more, with only the missed turn and the app killed, when 1 to 9 are done	35
