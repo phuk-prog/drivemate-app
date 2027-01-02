@@ -281,6 +281,10 @@ TEST(search_nearby_by_kind) {
   CHECK_EQ(r.size(), 2u);  // not Cardiff (too far), not the street
   CHECK_EQ(r[0].name, std::string("Shell"));
   CHECK(r[0].distanceM < r[1].distanceM);
+  // Typed, it is the nearest too, and not whatever has those words in its name.
+  const auto typed = ix->search("petrol station", dm::LatLon{51.4545, -2.5879});
+  CHECK(typed.size() >= 3u && typed[0].name == "Shell" && typed[1].name == "BP");
+  CHECK_EQ(ix->search("ev charger", dm::LatLon{51.4545, -2.5879}).size(), 0u);
   unlink(path);
 }
 

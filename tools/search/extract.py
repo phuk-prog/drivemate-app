@@ -59,6 +59,8 @@ tank_trap anti-tank_block charcoal_pile hut_circle cannon""".split())
 PUBLIC_ONLY = {"Petrol station", "EV charging", "Car park", "Garden", "Swimming pool", "Fishing", "Slipway"}
 # Called by the firm when it has no name of its own.
 FIRMS = {"Petrol station", "EV charging", "Supermarket"}
+# Wanted by drivers whatever they are called: one in fifteen petrol stations and two in five chargers have no name on the map.
+NEEDED = {"Petrol station", "EV charging"}
 # Large grounds: mapped once as a point and again as an area, or in parts, some way apart.
 GROUNDS = {"Hospital", "University", "College", "School", "Park", "Golf course", "Castle", "Attraction", "Theme park",
            "Zoo", "Stadium", "Campsite", "Caravan site", "Nature reserve", "Shopping centre", "Services", "Airport",
@@ -90,12 +92,18 @@ def what_is(t):
     return None
 
 
+def items(t):
+    return [(x.k, x.v) for x in t] if not isinstance(t, dict) else list(t.items())
+
+
 def names(t, label):
     """What it is called: the English name first, and the name on the ground when that is another one."""
     own = t.get("name")
     out = [t.get("name:en") or own or ((t.get("brand") or t.get("operator") or t.get("network")) if label in FIRMS else None)]
     if not out[0]:
-        return []
+        # For boats, or a tank in a yard: not for a car.
+        boats = t.get("boat") == "yes" or t.get("motorcar") == "no" or any(k.startswith("seamark") for k, _ in items(t))
+        return [label] if label in NEEDED and not boats else []
     if own and fold(own) != fold(out[0]) and label not in PUBLIC_ONLY:
         out.append(own)
     return [re.sub(r"\s+", " ", n).strip() for n in out]
