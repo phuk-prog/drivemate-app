@@ -2,7 +2,11 @@ name: Check
 
 # Every test, with one button: Actions, Check, Run workflow. The same as tools/check/check.sh on a computer. And by itself early each Sunday, with
 # new drives and new mistakes, so that something is found before a driver finds it. It only reads: nothing is published or changed.
+# The quick part runs by itself on each pull request for main that touches what it tests: nothing goes in unseen.
 on:
+  pull_request:
+    branches: [main]
+    paths: ['app/**', 'engine/**', 'gradle/**', '*.kts', 'gradle.properties', 'data-versions.json', 'tools/**', '.github/workflows/check.yml']
   workflow_dispatch:
     inputs:
       quick:
@@ -27,6 +31,10 @@ on:
 permissions:
   contents: read
 
+concurrency:   # a newer push to the same pull request stops the older check
+  group: check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -46,7 +54,7 @@ jobs:
         run: |
           # New drives each week, the same ones all week.
           export FRESH=$(( $(date +%s) / 604800 ))
-          tools/check/check.sh ${{ inputs.quick && 'quick' || '' }}
+          tools/check/check.sh ${{ (inputs.quick || github.event_name == 'pull_request') && 'quick' || '' }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
