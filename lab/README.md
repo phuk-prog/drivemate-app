@@ -17,7 +17,10 @@ Category 10, the one short drive with everything together, comes last.
 A share is only proved by enough tries: with no fault at all, about 3 divided by the share allowed to go wrong (19 times in 20).
 So 95 in 100 takes 60, 99 takes 300, 99.9 takes 3,000, 99.99 takes 30,000, and one false reroute in 1,000 miles takes 3,000 miles.
 Where that many cannot be had (crash-free journeys, with the real app), the result says "no fault seen in N", never "pass".
-A time is the slowest but for 5 in 100. Times on a computer are six times over as a guess at a phone; times on an emulator say "emulator".
+A time is the slowest but for 5 in 100. All of it is for a Google Pixel 11 (`pixel11.json`). Times on a
+computer are 2.5 times over: the phone's slowest cores, or the phone when it is hot, by published benchmarks and a margin. On an emulator with
+the Pixel 11's screen, 120 Hz and Android, times say "emulator": its graphics are drawn by a processor and not by the phone's Tensor G6 chip, so frame
+rates there are far lower than on the phone.
 
 ## Starting
 Categories 1 to 6 run on a computer, with the app's own engine. 7 to 10 need an emulator: put the number in `go.txt` and push, and GitHub

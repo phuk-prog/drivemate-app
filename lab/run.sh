@@ -18,6 +18,7 @@ adb push "$repo/lab/queries.tsv" $data/lab/ >/dev/null
 adb shell "printf %s $(pin routing_core manifest_sha256) > $data/routing/$r/installed.txt; printf %s $(pin search raw_sha256) > $data/search/$s/installed.txt; chown -R $owner:$owner $data; restorecon -R $data"
 adb shell cmd package compile -m speed -f $app | tail -1   # as the phone does by itself after a few nights
 adb shell svc power stayon true; adb shell wm dismiss-keyguard; adb shell settings put global hide_error_dialogs 0
+adb shell "wm size; wm density; getprop ro.build.version.release; dumpsys display | grep -m3 -oE '(fps|refreshRate|vsyncRate)[ =][0-9.]+'" | tee "$out/phone.txt"   # is it a Pixel 11: 1080x2424, 420, 17, 120
 adb logcat -G 16M; adb logcat -c
 go() { echo "== $1"; timeout "$2" adb shell am instrument -w -r -e faults "${3:-yes}" -e class "$app.OneDrive#$1" $app.test/androidx.test.runner.AndroidJUnitRunner > "$out/$1.txt" 2>&1; tail -c 300 "$out/$1.txt"; adb pull $data/lab/log.jsonl "$out/log.jsonl" >/dev/null; }
 go a_ready 120

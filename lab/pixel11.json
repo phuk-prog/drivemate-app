@@ -1,0 +1,11 @@
+{
+ "_comment": "The phone the targets are judged for. Screen, memory, Android: Google's own specifications (store.google.com/product/pixel_11_specs) and UL's. Speed: Geekbench 6, one core.",
+ "name": "Google Pixel 11",
+ "android": 17,
+ "screen": {"width": 1080, "height": 2424, "ppi": 422, "hz": 120},
+ "ram_gb": 12,
+ "geekbench6_one_core": {"lowest_published": 2575, "others": [2677, 2776], "navigation": 2207},
+ "this_computer": {"cpu": "Intel Xeon Platinum 8581C 2.1 GHz (family 6, model 207)", "geekbench6_one_core": 1894, "navigation": 1686},
+ "_slower": "At its best the phone is about a quarter to a third FASTER than this computer. A route or a search can land on one of its slow cores, or the phone can be hot: taken, as an assumption that nobody has measured, as a third of its best. 1686 / (2207 / 3) = 2.3, rounded up.",
+ "slower_than_this_computer": 2.5
+}

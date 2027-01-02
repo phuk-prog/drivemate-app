@@ -47,12 +47,17 @@ jobs:
       - run: ls -la maps maps/core; df -h . | tail -1; cat lab/go.txt
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          # A Pixel 11 as near as an emulator gets (lab/pixel11.json): Android 17, its screen, 120 Hz. Its chip cannot be had: graphics are drawn by the processor.
+          api-level: '37.2'
           target: google_apis
           arch: x86_64
           profile: pixel_7
           disk-size: 12G
-          ram-size: 4096M
+          ram-size: 8192M   # of the phone's 12 GB: the machine has 16 in all
+          pre-emulator-launch-script: |
+            f=$(ls -d ~/.android/avd/*.avd | head -1)/config.ini
+            sed -i -E '/^(hw\.lcd\.(width|height|density|vsync)|skin\.(name|path)|showDeviceFrame)[ =]/d' "$f"
+            printf 'hw.lcd.width=1080\nhw.lcd.height=2424\nhw.lcd.density=420\nhw.lcd.vsync=120\nskin.name=1080x2424\nskin.path=1080x2424\nshowDeviceFrame=no\n' >> "$f"; cat "$f"
           cores: 4
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: CATEGORY=$(cat lab/go.txt) bash lab/run.sh app/build/outputs/apk/lab/app-x86_64-lab.apk "$(find app/build/outputs/apk/androidTest -name '*.apk' | head -1)" maps/core maps/uk.dmsearch maps/north-west-england.pmtiles north-west-england results
