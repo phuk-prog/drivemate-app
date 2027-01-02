@@ -1,0 +1,124 @@
+# id	name	limit	lane	measure	note
+# lane: E engine batches, L legality judge, S search, M map drawing, A the real app on an emulator, F faults in the app, R needs real journeys, O service monitoring, D duplicate (dropped)
+1.01	Cold start, first frame	<=800 ms	A	cold
+1.02	Cold start, ready to use	<=1200 ms	A	ready
+1.03	Warm start	<=300 ms	A	warm
+1.04	Hot start	<=150 ms	A	hot
+1.05	Resume	-	D	1.04
+1.06	Button response	<=100 ms	A	button
+1.07	Open search	<=100 ms	A	open_search
+1.08	Open settings	<=100 ms	A	open_settings
+1.09	Route overview	<=200 ms	A	overview
+1.10	Map style switch	<=300 ms	M	style
+1.11	State restoration	<=500 ms	A	restore
+2.01	Local route	<=300 ms	E	plan_local
+2.02	Regional route	<=600 ms	E	plan_regional
+2.03	National route	<=1000 ms	E	plan_national
+2.04	Long-distance route	<=1500 ms	E	plan_long
+2.05	Alternative routes	<=1000 ms	E	alternatives
+2.06	Add waypoint	<=500 ms	E	add_stop
+2.07	Remove waypoint	<=300 ms	E	remove_stop
+2.08	Change waypoint	<=500 ms	E	add_stop
+2.09	Route decoding	<=20 ms	A	decode
+2.10	Route rendering	<=100 ms	M	route
+2.11	Offline local route	<=500 ms	E	plan_local
+2.12	Valid routes	>=99.99 %	L	valid_routes
+2.13	Illegal route defects	=0 n	L	illegal
+3.01	Missed-turn detection	<=1000 ms	E	detect
+3.02	Off-route confirmation	<=3000 ms	E	confirm
+3.03	Reroute calculation	<=500 ms	E	reroute_calc
+3.04	Reroute rendering	<=100 ms	M	route
+3.05	Guidance after reroute	<=100 ms	A	guidance_shown
+3.06	Complete reroute	<=4000 ms	E	complete
+3.07	Offline reroute	<=1000 ms	E	reroute_calc
+3.08	Reroute success	>=99.99 %	E	reroute_success
+3.09	False reroutes	<=1 per 1,000 mi	E	false_reroutes
+3.10	Repeated reroutes	=0 n	E	repeated
+3.11	Outdated instructions	=0 n	E	outdated
+3.12	Contradictory instructions	=0 n	L	contradict
+4.01	GPS processing, minimum	>=1 Hz	E	hz
+4.02	GPS processing, preferred	>=5 Hz	E	hz
+4.03	GPS processing, exceptional	>=10 Hz	E	hz
+4.04	Fixes a minute	-	D	4.01
+4.05	Fixes an hour	-	D	4.01
+4.06	Visual update rate	>=60 Hz	M	fps
+4.11	Heading error	<=5 deg	E	heading
+4.12	Speed error	<=1 mph	E	speed
+4.13	Recovery after GPS resumes	<=1 s	E	recovery
+4.14	Outlier rejection	<=20 ms	E	filter
+4.15	Stale GPS detection	<=3 s	E	stale
+5.01	Map match processing	<=20 ms	E	update
+5.02	Correct road match	>=99.9 %	E	on_road
+5.03	Wrong road put right	<=3 s	E	recovery
+6.01	Correct manoeuvres	>=99.99 %	L	instructions
+6.02	Correct turn direction	>=99.99 %	L	direction
+6.03	Correct roundabout exit	>=99.99 %	L	exits
+6.04	Correct lane guidance	>=99 %	L	lanes
+6.05	Missed instructions	<=0.01 %	E	missed
+6.06	Duplicate instructions	<=0.01 %	E	duplicate
+6.07	Wrong manoeuvre completion	<=0.01 %	E	outdated_rate
+6.08	Guidance update	<=100 ms	E	update
+6.09	Voice playback	<=100 ms	A	voice
+6.10	Illegal manoeuvres	=0 n	L	illegal
+6.11	Wrong-way manoeuvres	=0 n	L	wrong_way
+7.01	Frame rate	>=60 FPS	M	fps
+7.02	High-refresh frame rate	>=120 FPS	M	fps
+7.03	Frame budget at 60 Hz	-	D	7.01
+7.04	Frame budget at 120 Hz	-	D	7.02
+7.05	Cached map, first drawing	<=300 ms	M	first_cached
+7.06	Online map, first drawing	<=800 ms	A	first_online
+7.07	Cached tile	<=10 ms	M	tile
+7.08	Online tile	<=500 ms	A	tile_online
+7.09	Pan response	<=50 ms	M	pan
+7.10	Zoom response	<=50 ms	M	zoom
+7.11	Camera transition	<=500 ms	M	camera
+7.12	Route redraw	<=50 ms	M	route
+7.13	Marker redraw	<=50 ms	M	marker
+7.14	Slow frames	<=5 %	A	slow_frames
+7.15	Map flicker	=0 n	M	flicker
+7.16	Route flicker	=0 n	M	flicker
+8.01	Search, first result	<=300 ms	S	search
+8.02	Search, all results	<=400 ms	S	search
+8.03	Search again	<=30 ms	S	search_again
+8.04	Postcode search	<=300 ms	S	postcode
+8.05	Address search	<=300 ms	S	address
+8.06	Reverse geocoding	<=300 ms	S	reverse
+8.07	Nearby search	<=400 ms	S	nearby
+8.08	Search to route (local)	<=700 ms	S	search_to_route
+8.09	Offline search	<=100 ms	S	search
+8.10	Right answer in the top three	>=95 %	S	top3
+8.11	Known address found	>=99 %	S	known
+8.12	Typing slips forgiven	>=95 %	S	slips
+9.01	Weighted ETA error	<=8 %	R	
+9.02	ETA error, 30-minute route	<=2 min	R	
+9.03	ETA error, 60-minute route	<=4 min	R	
+9.04	ETA update	<=500 ms	E	update
+9.05	ETA interval	<=5 s	E	eta_interval
+9.06	Arrival update	<=1000 ms	E	update
+9.07	Traffic feed refresh	supplier	O	
+9.08	Incident processing	<=1000 ms	F	incident
+9.09	Incident display	<=500 ms	F	incident
+9.10	Closure response starts	<=1000 ms	F	closure
+9.11	Other ways refreshed	<=300 s	F	alternatives
+9.12	ETA swings	=0 n	E	eta_swings
+10.01	Crash-free journeys	>=99.99 %	A	crash_free
+10.03	ANR rate	<=0.1 %	A	anr
+10.04	Valid route failures	-	D	2.12
+10.05	Navigation interruptions	<=0.01 %	E	interrupted
+10.06	Recoverable errors	<=1 per 2,000 mi	A	errors
+10.07	False arrivals	<=0.01 %	E	false_arrivals
+10.08	Lost journeys	<=0.01 %	E	lost
+10.09	Backend availability	>=99.9 %	O	
+10.10	Known critical bugs	=0 n	O	
+10.11	Known severe bugs	=0 n	O	
+10.12	Resource leaks	=0 n	F	leaks
+10.13	Known safety defects	=0 n	O	
+10.14	Data corruption	=0 n	F	corruption
+11.01	Invalid GPS rejection	-	D	4.14
+11.02	Road match recovery	-	D	5.03
+11.03	Failed route fallback	<=500 ms	F	fallback
+11.04	Voice fallback	<=1000 ms	F	voice
+11.05	Crash restoration	<=3000 ms	A	restore
+11.06	Network recovery	<=2000 ms	F	network
+12.03	Typical memory	<=350 MB	A	memory
+12.04	Peak memory	<=600 MB	A	memory_peak

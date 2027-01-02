@@ -1,0 +1,13 @@
+# Official sources: what each is used for, and what it takes. Looked at 2 January 2027.
+# source	what	use	needs
+Highway Code (gov.uk)	the rules	legal-rules.tsv	nothing
+legislation.gov.uk	the Acts and TSRGD 2016	legal-rules.tsv	nothing
+National Highways Network Model (Public)	one-way links and banned turns, England's motorways and trunk roads	official.py, every run	nothing
+National Highways Road and Lane Closures	closures now	to do	free key, registered by the owner
+North Ayrshire Council	traffic orders: one-way streets	official.py, every run	nothing
+Bradford Council	traffic orders	not used: parking and waiting only	nothing
+Transport for London	streets closed now	official.py counts them	nothing
+DfT Digital Traffic Regulation Orders (D-TRO)	councils' orders themselves, as far as each has published them	to do: the best source for the other councils	free registration by the owner
+DfT Street Manager	roadworks and closures, England	to do	an address that can receive its messages
+Ordnance Survey RAMI	every turn, width and height restriction, Great Britain	not used	a licence
+Traffic Scotland, Traffic Wales, TrafficwatchNI	closures	to do	terms to be read

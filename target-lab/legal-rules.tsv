@@ -1,0 +1,16 @@
+# The law a route or an instruction can break, where it is written, and which check looks for it. Read 2 January 2027. Not legal advice.
+# GB = England, Scotland and Wales. Northern Ireland has its own orders (Road Traffic (NI) Order 1995 and others), not read yet.
+# rule	source	where	check
+Signs that give orders must be obeyed: no entry, banned and compulsory turns	Road Traffic Act 1988 s.36; Highway Code 109; TSRGD 2016 Sch. 3	GB	audit.py: every turn rule; judge.py: banned turn
+One-way roads only the way the signs say	Highway Code 143; RTA 1988 s.36; RTRA 1984 ss.5, 8	GB	audit.py, official.py: every one-way road; judge.py
+Motorways: no reversing, no crossing the central reservation, no driving against the traffic	Highway Code 263; Motorways Traffic Regulations	GB	judge.py: one-way, turns round on the spot
+Roads closed to motor vehicles (signs 617, 619), bus gates and bus-only roads (sign 953)	TSRGD 2016 Sch. 3; RTA 1988 s.36	GB	audit.py: road closed to cars; judge.py
+Pedestrian zones, often only at some times	TSRGD 2016 Sch. 8	GB	judge.py: closed to cars, or for review where it has times
+"Except for access": not a way through	TSRGD 2016 Sch. 3	GB	judge.py: through a private or access-only road (review)
+No driving on pavements, footpaths or bridleways	Highway Code 145; Highway Act 1835 s.72; RTA 1988 s.34	GB	audit.py: road closed to cars; judge.py
+Mini-roundabouts: round the markings, not over	Highway Code 188	GB	not checked: needs the words judged
+Lane closed by a red X	Highway Code 258	GB	not checked: needs live signs
+Never above the limit for the road: 70 motorway and dual carriageway, 60 single, for a car	Highway Code 124; RTRA 1984 ss.81, 86, 89	GB	audit.py: shown limit
+Street lights and no signs: 30 mph, in Wales 20 mph	Highway Code 124; Restricted Roads (20 mph Speed Limit) (Wales) Order 2022	GB	not checked: the app shows no limit where the map has none
+Bus, tram and cycle lanes in their hours	Highway Code 140-142, 165	GB	not checked: lane advice against bus lanes is still to write
+No hand-held use; the driver must not be distracted by a sat nav	Highway Code 149, 150; RTA 1988 ss.2, 3; Construction and Use Regulations 104, 110	GB	app lane: a drive has to run from GO to arrival with no touch
