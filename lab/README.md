@@ -9,11 +9,11 @@ real journeys, a running service or a list of known faults.
 2. Run it. The result of each target is pass, fail or "no fault seen". Of two limits, the stricter of ours and the official one counts.
 3. Fix what fails, on a branch of its own. `main` stays as it is until the owner says so.
 4. Run again only what the fix can have changed. If a fix changes what an earlier category measured, that one is run again too.
-5. Look for what `extra.tsv` names for it. Whatever is wrong or could be better, target or not, goes into `findings.tsv`: how much it matters, how it
-   is known and what to do. A finding that is only read in the code says so until it has been seen.
-6. Write down before and after for each target, and go on to the next.
+5. Write down before and after for each target, and go on to the next.
 
-Category 10, the one short drive with everything together, comes last.
+Categories 1 to 9 are the 114 targets and nothing else. Whatever else is wrong or could be better goes into `findings.tsv` and waits for category 10,
+with the further checks in `extra.tsv`. Only what is unsafe or against the law is told at once. Category 11, the one short drive with everything
+together, comes last.
 
 ## How much is enough
 A share is only proved by enough tries: with no fault at all, about 3 divided by the share allowed to go wrong (19 times in 20).
@@ -25,5 +25,5 @@ the Pixel 11's screen, 120 Hz and Android, times say "emulator": its graphics ar
 rates there are far lower than on the phone.
 
 ## Starting
-Categories 1 to 6 run on a computer, with the app's own engine. 7 to 10 need an emulator: put the number in `go.txt` and push, and GitHub
+Categories 1 to 6 run on a computer, with the app's own engine. 7 to 9 and 11 need an emulator: put the number in `go.txt` and push, and GitHub
 runs just that (`.github/workflows/lab.yml`). Any other push starts nothing. All four use one build, which is kept while the app stays the same.

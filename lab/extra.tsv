@@ -1,4 +1,4 @@
-# order of lab/plan.tsv	what is looked for besides its targets: each fault or idea goes into findings.tsv
+# the category it belongs to	what is looked for besides the targets, in category 10: each fault or idea goes into findings.tsv
 1	Kinds of place that are missing (petrol, chargers, car parks) against the raw map; other names, Welsh and Gaelic; shops by what they sell; answers far away put before near ones; what the phone has to read from disk the first time
 2	Detours, loops and turning round; the route against a second router's time and length; stops in a silly order; ferries, tolls and zones told; how the memory grows over 1,000 routes
 3	Tunnels, multi-storey car parks, bridges over roads, parallel slip roads; a phone that lies about its accuracy; standing still; every line of the motion sensor code
@@ -8,5 +8,5 @@
 7	Android's own lint; screen reader names, text size at 200 per cent, colours told apart, buttons of at least 48 dp; refused permissions; turned sideways; a small screen and a folding one
 8	Words over words, road names upside down, day and night contrast, memory and heat over 30 minutes, 60 against 120 pictures a second
 9	A full phone, flying mode, a call, low battery, a slow or half-dead connection, the clock changing, Android closing the app; what is sent to whom
-10	All of the findings once more: fixed, open, or not wanted
+11	All of the findings once more: fixed, open, or not wanted
 0	Code: memory faults (sanitisers), parts no test reaches, libraries behind. Workflow: changes merged with no check, runs that fail unseen, what is published by itself. Map: how old each part is

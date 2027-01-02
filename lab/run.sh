@@ -33,11 +33,11 @@ drive() { # faults: yes or no
   ( sleep 200; adb exec-out screencap -p > "$out/screen1.png"; adb shell dumpsys gfxinfo $app > "$out/gfx.txt" ) &
   go c_drive 2000 "$1"; sleep 1; go d_again 900 "$1"; adb exec-out screencap -p > "$out/screen2.png"; wait
 }
-case "${CATEGORY:?a number of lab/plan.tsv, 7 to 10}" in
+case "${CATEGORY:?a number of lab/plan.tsv, 7 to 9, or 11}" in
   7) starts; go b_opening 900;;
   8) adb shell dumpsys gfxinfo $app reset >/dev/null; go b_map 900; go b_moving 300; adb shell dumpsys gfxinfo $app > "$out/gfx.txt"; adb exec-out screencap -p > "$out/screen1.png";;
   9) go b_faults 900; drive yes;;
-  10) go b_times 900; drive no;;
+  11) go b_times 900; drive no;;
   *) echo "Not for an emulator: $CATEGORY"; exit 2;;
 esac
 adb shell sha256sum $data/routing/$r/uk.dmcore $data/search/$s/uk.dmsearch | tr -d '\r' > "$out/after.sha"; (cd "$core" && sha256sum uk.dmcore) > "$out/before.sha"; sha256sum "$search" >> "$out/before.sha"
