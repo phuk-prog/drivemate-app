@@ -1,7 +1,7 @@
 # how much it matters (1 most)	area	what	how it is known	what to do	category that settles it	state
-1	Workflow	A change can go into main with no check at all: "Check" runs by hand or on Sundays only	Pull request 174 ran none	Run the quick check by itself on every pull request	0	open
-1	Map	Petrol stations with no name are left out: 562 of 8,483 on the map	20 of 300 stations asked for were not there; all 20 have no name on the map	Keep them as "Petrol station"	1	open
-1	Map	Charging points with no name are left out: about 3,500 of 8,651	Counted on the raw map against the search file	Keep them as "EV charging"	1	open
+1	Workflow	A change can go into main with no check at all: "Check" runs by hand or on Sundays only	Pull request 174 ran none	Run the quick check by itself on every pull request	0	fixed in pull request 175, not merged
+1	Map	Petrol stations with no name are left out: 562 of 8,483 on the map	20 of 300 stations asked for were not there; all 20 have no name on the map	Keep them as "Petrol station"	1	fixed in pull request 175, not merged
+1	Map	Charging points with no name are left out: about 3,500 of 8,651	Counted on the raw map against the search file	Keep them as "EV charging"	1	fixed in pull request 175, not merged
 1	App	With bad GPS a missed turn is seen after about 6.5 seconds	600 junctions with bad signal	Look at it with the motion sensors	5	open
 1	Code	The motion sensor code, used in tunnels, is hardly tested: 2 lines in 100	Coverage of the engine's tests	Tests from made-up and recorded drives	3	open
 2	App	After a lost signal live traffic can take up to about 45 seconds to come back	Read in the code, not measured	Ask again as soon as Android says there is a network	9	open
@@ -13,3 +13,5 @@
 3	Workflow	The search build has no time limit of its own	search-data.yml	Add one	0	open
 3	App	15 places have text of 13 sp or smaller	Read in the code	Larger where it is read while driving	7	open
 3	Code	Lane signs, landmarks, map heights and road tags are under half tested	Coverage of the engine's tests	More tests	0	open
+2	Code	Three places where a route goes round instead of turning, and the raw map has no rule that says it must: Brompton Road to Yeoman's Row, West Way in Botley, the A-road at 52.3932,-2.0922	4,000 routes	Look each up with the legal checks	4	open
+4	App	A destination picked out at sea can land on a ferry line and give a route of over 1,000 miles	4,000 routes	Say that there is no road there	2	open
