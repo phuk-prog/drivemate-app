@@ -93,6 +93,50 @@ TEST(guidance_roundabout_counts_public_roads_clockwise) {
   const auto banned = dm::buildGuidance(r, t, at(90, 300));
   const dm::Step* q = find(banned, dm::Maneuver::Roundabout);
   CHECK(q && q->roundaboutExit == 3);
+  // Nor one at that very place, nor being shut at this hour. But a road on the inside goes through the island, and is no exit.
+  r.barred.clear();
+  r.seen[2] = {{2, 270.0}};
+  const auto shut = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* u = find(shut, dm::Maneuver::Roundabout);
+  CHECK(u && u->roundaboutExit == 3);
+  r.seen[2] = {{2, 90.0}};
+  const auto inside = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* v = find(inside, dm::Maneuver::Roundabout);
+  CHECK(v && v->roundaboutExit == 2);
+}
+
+// Milton Interchange (A34): a road cuts through the island, and one counts it while another does not. The side and the road are said instead.
+TEST(guidance_no_number_where_a_road_cuts_through_the_roundabout) {
+  FakeTags t;
+  t.way(1, {{"highway", "primary"}, {"name", "South Road"}});
+  t.way(10, {{"highway", "primary"}, {"junction", "roundabout"}});
+  t.way(2, {{"highway", "residential"}, {"name", "West Street"}});
+  t.way(4, {{"highway", "secondary"}, {"name", "East Road"}});
+  t.way(5, {{"highway", "secondary"}});
+  auto r = route({at(180, 300), at(180, 20), at(270, 20), at(0, 20), at(90, 20), at(90, 300)}, {1, 10, 10, 10, 4});
+  r.exits[2] = {{2, 270.0}};
+  for (int k : {2, 3, 4}) r.choices[k] = 2;
+  r.crossed = {3};
+  const auto g = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* s = find(g, dm::Maneuver::Roundabout);
+  CHECK(s && s->roundaboutExit == 0 && s->text == "At the roundabout, take the exit on the right onto East Road");
+  // With no name to give, the number is better than neither.
+  r.ways.back() = 5;
+  const auto bare = dm::buildGuidance(r, t, at(90, 300));
+  const dm::Step* b = find(bare, dm::Maneuver::Roundabout);
+  CHECK(b && b->roundaboutExit == 2);
+}
+
+// 70 is for motorways and dual carriageways, whose sides the map has as one-way roads; 65 and 67 are for nobody.
+TEST(no_speed_limit_rather_than_one_that_cannot_be) {
+  const auto mph = [](std::vector<std::pair<std::string, std::string>> kv) { return dm::speedLimitMph(dm::Tags(std::move(kv))); };
+  CHECK_EQ(mph({{"highway", "trunk"}, {"maxspeed", "70 mph"}, {"oneway", "yes"}}), 70);
+  CHECK_EQ(mph({{"highway", "motorway"}, {"maxspeed", "70 mph"}}), 70);
+  CHECK_EQ(mph({{"highway", "trunk"}, {"maxspeed", "70 mph"}}), 0);
+  CHECK_EQ(mph({{"highway", "trunk"}, {"maxspeed", "70 mph"}, {"dual_carriageway", "yes"}, {"maxspeed:type", "GB:nsl_dual"}}), 0);  // A5 at Hints
+  CHECK_EQ(mph({{"highway", "secondary"}, {"maxspeed", "67 mph"}}), 0);
+  CHECK_EQ(mph({{"highway", "trunk"}, {"maxspeed", "65 mph"}, {"oneway", "yes"}}), 0);
+  CHECK_EQ(mph({{"highway", "trunk"}, {"maxspeed", "60 mph"}}), 60);
 }
 
 TEST(guidance_turn_right_onto_new_road) {

@@ -49,6 +49,9 @@ bool Junction::roundabout() {
     for (const RouteExit& e : c.exitsAt(p)) consider(e, p, 0.0);
     if (const auto barred = route.barred.find(static_cast<int>(p)); barred != route.barred.end())
       for (const RouteExit& e : barred->second) consider(e, p, 0.0);
+    if (const auto seen = route.seen.find(static_cast<int>(p)); seen != route.seen.end())
+      for (const RouteExit& e : seen->second)  // on the outside: a road to the right cuts through the island
+        if (norm180(e.bearingDeg - c.inBearing(p)) < norm180(c.outBearing(p) - c.inBearing(p))) consider(e, p, 0.0);
   }
   const Tags& exitWay = leaves ? *c.piece[leave] : out;
   double overall = 0.0;
@@ -70,6 +73,12 @@ bool Junction::roundabout() {
   // An exit well past straight on can point back to the left of the way in (Sharston, the 4th of 4: 149 degrees). To the driver it is
   // nearly all the way round, to the right: how far round it is, the ring says.
   if (leaves && exitNo != 1 && overall < -45.0 && s.ringExitDeg >= 0.0 && std::fmod(s.ringExitDeg + 180.0, 360.0) > 225.0) overall = std::min(179.0, overall + 360.0);
+  // Where a road cuts through the island one driver counts it and another does not (Milton Interchange: Google says 5th, the exits on the
+  // left are 4): which side and which road are never in doubt. With no road or sign to name, the number is still better than neither.
+  const auto cut = [&](size_t p) { return route.crossed.count(static_cast<int>(p)) != 0; };
+  bool cutThrough = false;
+  for (size_t p = i + 1; p < leave && !cutThrough; ++p) cutThrough = cut(p);
+  if (cutThrough && exitNo > 1 && leaves && !(ontoName(exitWay).empty() && towardsOf(exitWay).empty())) exitNo = 0;
   s.type = Maneuver::Roundabout;
   s.roundaboutExit = exitNo;
   s.turnDeg = overall;
@@ -115,7 +124,7 @@ bool Junction::roundabout() {
     s.text = "At the roundabout, take the " + ordinal(exitNo) + " exit" + onto(exitWay);
   } else if (std::fabs(overall) <= 35.0) {
     s.text = "At the roundabout, go straight on" + onto(exitWay);
-  } else if (std::fabs(overall) >= 150.0) {
+  } else if (std::fabs(overall) >= (cutThrough ? 170.0 : 150.0)) {
     s.text = "At the roundabout, go all the way round" + onto(exitWay);
   } else {
     s.text = std::string("At the roundabout, take the exit on the ") + (overall < 0 ? "left" : "right") + onto(exitWay);

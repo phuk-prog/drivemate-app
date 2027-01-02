@@ -122,6 +122,30 @@ TEST(search_index_round_trip_and_ranking) {
   unlink(path);
 }
 
+// A misspelling that some shop has for a name is a misspelling all the same; and of many that could be meant, the one close by.
+TEST(search_puts_a_slip_right_though_it_is_in_the_file) {
+  std::vector<EntryIn> e = {
+      {"Park Close", "Redfield, Bristol", Kind::Street, 40, {51.4600, -2.5600}},
+      {"Park Close", "Leith, Edinburgh", Kind::Street, 40, {55.9700, -3.1700}},
+      {"Clsoe Shave", "Barber \xC2\xB7 Hull", Kind::Poi, 10, {53.7400, -0.3300}},
+      {"Seaton Road", "Yeovil", Kind::Street, 40, {50.9400, -2.6300}},
+      {"Smeaton Road", "Hotwells, Bristol", Kind::Street, 40, {51.4500, -2.6250}},
+  };
+  char path[] = "/tmp/dm_search_XXXXXX";
+  const int fd = mkstemp(path);
+  CHECK(fd >= 0);
+  close(fd);
+  writeIndex(path, e, {});
+  auto ix = SearchIndex::open(path);
+  const dm::LatLon bristol{51.4545, -2.5879};
+  auto r = ix->search("park clsoe", bristol);
+  CHECK(!r.empty() && r[0].context == "Redfield, Bristol");
+  // As typed there is one, 35 miles off: it stays first, and the one round the corner comes next.
+  r = ix->search("seaton road", bristol);
+  CHECK(r.size() >= 2 && r[0].name == "Seaton Road" && r[1].name == "Smeaton Road");
+  unlink(path);
+}
+
 // People type the town on their letters; a street's own line has only the nearest suburb and town.
 TEST(search_thing_and_town) {
   const std::string dot = " \xC2\xB7 ";

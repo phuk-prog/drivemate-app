@@ -35,6 +35,11 @@ std::string Navigator::spoken(int k, bool withChain, double speed) const {
     if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive && n.text == s.text) {
       // Said once; nothing to add. But two mini-roundabouts in a row are two.
       if (n.type == Maneuver::MiniRoundabout) text += ", then the same at the next mini-roundabout";
+      // And so are two real turns a good few car's lengths apart (off the A120 at Dunmow, then right again over the bridge): there is no
+      // moment for a call between them, and a driver who heard of one goes straight on at the other.
+      else if (n.type == s.type && n.atM - s.atM >= 35.0 && std::fabs(n.turnDeg) >= 40.0 && std::fabs(s.turnDeg) >= 40.0)
+        for (const char* move : {"Bear left", "Bear right", "Turn left", "Turn right"})
+          if (n.text.rfind(move, 0) == 0) text += ", then " + lowerFirst(move) + " again";
     } else if (gap < std::max(120.0, speed * 10.0) && n.type != Maneuver::Arrive) {
       // Two in a row: "then at the next roundabout".
       std::string next = lowerFirst(withoutNumber(withCount(n, n.text, end, 15.0)));

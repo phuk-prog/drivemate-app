@@ -717,7 +717,50 @@ struct RoutingCore::Impl {
       route.metres += metres;
       route.seconds += secondsPerMetre * metres;
     }
+    alsoSeen(route);
     return route;
+  }
+
+  // Route::seen. The core has neither as a move, and a road that is shut at times it does not have at all.
+  void alsoSeen(Route& route) const {
+    for (size_t i = 1; i + 1 < route.points.size(); ++i) {
+      const int at = static_cast<int>(i);
+      const int64_t node = route.nodeIds[i];
+      if (node == 0) continue;
+      const LatLon here = route.points[i];
+      const double on = bearingDeg(here, route.points[i + 1]), back = bearingDeg(here, route.points[i - 1]);
+      std::vector<RouteExit> more;
+      auto add = [&](int64_t w, LatLon next) {
+        const double way = bearingDeg(here, next);
+        if (bearingDiffDeg(way, on) < 1.0 || bearingDiffDeg(way, back) < 1.0) return;  // the route itself
+        for (const auto* known : {&route.exits, &route.barred})
+          if (const auto it = known->find(at); it != known->end())
+            for (const RouteExit& e : it->second)
+              if (e.way == w) return;
+        more.push_back({w, way, false});
+      };
+      if (route.choices.count(at)) {
+        const Door door = doorAt(node, here);
+        for (const Snap& s : door.out) {
+          const int64_t w = way(segmentOf(s.state));
+          // Where another road comes in as well, this is that road going on across ours: through the middle of a roundabout, no exit of it.
+          const bool across = std::any_of(door.in.begin(), door.in.end(), [&](const Snap& x) {
+            return way(segmentOf(x.state)) != w && bearingDiffDeg(bearingDeg(here, point(pointOf(x.state, x.k - 1))), back) > 1.0;
+          });
+          if (!across) add(w, point(pointOf(s.state, s.k + 1)));
+          else if (std::remainder(bearingDeg(here, point(pointOf(s.state, s.k + 1))) - on, 360.0) > 1.0) route.crossed.insert(at);  // to the right of ours: into the island
+        }
+      }
+      if (timed)
+        for (const int32_t t : timed->at(node)) {
+          const auto& p = timed->pieces()[static_cast<size_t>(t)];
+          const size_t n = p.points.size();
+          if (n < 2 || (p.avoid & kPrivate) != 0) continue;
+          if (p.nodes.front() == node && (p.dirs & 1)) add(p.way, p.points[1]);
+          if (p.nodes.back() == node && (p.dirs & 2)) add(p.way, p.points[n - 2]);
+        }
+      if (!more.empty()) route.seen[at] = std::move(more);
+    }
   }
 
   // ---------------------------------------------------------------- when the nearest road is cut off
@@ -2291,6 +2334,8 @@ Route joinRoutes(const Route& a, const Route& b) {
     auto& dst = r.barred[index + offset];
     dst.insert(dst.end(), list.begin(), list.end());
   }
+  for (const auto& [index, list] : b.seen) r.seen[index + offset] = list;
+  for (const int index : b.crossed) r.crossed.insert(index + offset);
   for (const auto& [index, move] : b.choices) {
     if (!r.choices.count(index + offset)) r.choices[index + offset] = move;
   }

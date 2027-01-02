@@ -135,6 +135,10 @@ void Navigator::howFarOff(Now& now) {
   RouteMatch& m = now.m;
   if (m.coasting) jumpedT_ = -1e9;
   else if (offsetWas_ >= 0.0 && m.offsetM - offsetWas_ > est.speedMps * std::clamp(est.t - drivenT_, 0.0, 3.0) + 25.0) jumpedT_ = est.t;
+  const double grew = offsetWas_ >= 0.0 && !m.coasting ? m.offsetM - offsetWas_ : 0.0;
+  // (No faster than it drives: that is the GPS.)
+  if (grew >= 2.0 && grew <= 1.4 * est.speedMps + 2.0) ++parting_, partingM_ += grew;
+  else parting_ = 0, partingM_ = 0.0;
   offsetWas_ = m.coasting ? -1.0 : m.offsetM;
   offsetSlow_ += (m.offsetM < offsetSlow_ ? 1.0 : 0.2) * (m.offsetM - offsetSlow_);
   // Far out a GPS slides there and stays there; a car on another road gets further and further away.
@@ -190,6 +194,21 @@ void Navigator::besideTheRoute(Now& now) {
   RouteMatch& m = now.m;
   const bool leaving = now.leaving;
   const bool slid = std::hypot(biasE_, biasN_) >= 12.0;
+  // The route turned and the car did not: nothing in its own direction shows that. But it is squarely on another road, a good receiver says
+  // so, and each fix is further from the route by what it drove. A GPS that slides does not keep to a road while it does that.
+  if (m.onRoute || (m.leftRoute && m.sameWay)) {
+    RoutingCore::NearRoad q;
+    if (parting_ >= 3 && partingM_ >= 15.0 && !m.coasting && joined_ && est.speedMps >= 4.0 && !std::isnan(raw.courseDeg) && raw.accuracyM <= 10.0 &&
+        std::hypot(biasE_, biasN_) < 6.0 && m.offsetM >= std::max(18.0, 3.0 * raw.accuracyM) &&
+        core_.nearestRoad(raw.pos, raw.headingDeg, 25.0, &q) && q.distanceM <= raw.accuracyM && q.distanceM + 14.0 <= m.offsetM && !routeUsesWayNear(q.way, m.alongM)) {
+      parting_ = 0, partingM_ = 0.0;
+      m.onRoute = false;
+      m.leftRoute = true;
+      m.sameWay = false;
+      why_ = "further and further off, on another road";
+      return;
+    }
+  }
   // Nor is it one where the receiver gives no direction of its own: what is worked out from its places turns whenever they wander.
   // To the side that it is on: to the right is more than 0.
   const double aside = m.offsetM * std::sin((bearingDeg(m.snapped, est.pos) - line_->bearingAt(m.alongM)) * kRad);

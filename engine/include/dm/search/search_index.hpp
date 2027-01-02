@@ -89,9 +89,11 @@ class SearchIndex {
   void placesCalled(std::string_view key, std::optional<LatLon> near, double cost, std::vector<Result>& out) const;
   // The best three places whose whole name is one slip away from what was typed.
   void placesMeantBySlip(const std::vector<std::string>& typed, std::optional<LatLon> near, std::vector<Result>& out) const;
-  // For a query that found nothing: the same with one slip put right in a word nobody knows
-  // (two letters swapped, one wrong, one missing or one too many), likeliest first.
-  std::vector<std::string> corrected(std::string_view query) const;
+  // What may have been meant: the same with one slip put right (two letters swapped, one wrong, one missing or one too many), those soonest
+  // read first. `begun`: the last word is the start of one.
+  std::vector<std::string> corrected(std::string_view query, bool begun = false) const;
+  // What is called all of these words (and maybe more), for a corrected search: quick, as many are tried. Reads no more than `budget`.
+  void calledAll(std::string_view query, std::optional<LatLon> near, double cost, std::vector<Result>& out, uint32_t* budget) const;
   // The first word in the index that is `s` or comes after it.
   std::string_view firstWordFrom(std::string_view s) const;
   void searchPostcodes(std::string_view compact, std::optional<LatLon> near, std::vector<Result>& out) const;

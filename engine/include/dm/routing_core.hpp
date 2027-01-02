@@ -112,6 +112,11 @@ struct Route {
   // Ways out that are there but banned for a car coming the way this route does (it had a slip road for them).
   // Not a choice, but at a roundabout a driver sees them and counts them.
   std::unordered_map<int, std::vector<RouteExit>> barred;
+  // The same for a turn that is banned at that very place, and for a road that is shut at times. Only for counting the exits of a
+  // roundabout: nothing else is said or shown about them.
+  std::unordered_map<int, std::vector<RouteExit>> seen;
+  // Points where another road goes straight across this one (through the middle of a roundabout).
+  std::unordered_set<int> crossed;
   // Legal moves at each junction point, the one taken included.
   std::unordered_map<int, int> choices;
   double metres = 0.0;

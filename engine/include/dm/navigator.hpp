@@ -341,6 +341,8 @@ class Navigator {
   double offsetSlow_ = 0.0;  // how far off it was some seconds ago
   int farS_ = 0;
   double offsetWas_ = -1.0, jumpedT_ = -1e9;  // how far off it was one place ago, and when that last rose by more than a car can go
+  int parting_ = 0;            // fixes in a row that it got further from the route, and by how much in all
+  double partingM_ = 0.0;
   double lastBlindT_ = -1e9;  // when it last went by guessing, after a while of that
   bool departSaid_ = false;
   int reroutes_ = 0;

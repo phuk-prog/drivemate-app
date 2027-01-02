@@ -145,6 +145,21 @@ bool parseFlatJson(std::string_view t, std::vector<std::pair<std::string, std::s
   return false;
 }
 
+namespace {
+// Whether a limit in mph can be right. None between 60 and 70 exists, nor any that is no multiple of 5. And 70 is for motorways and dual
+// carriageways (Road Traffic Regulation Act 1984 s.86 and Sch. 6, Highway Code 124), whose two sides the map has as two one-way roads. One
+// two-way piece tagged 70 is hardly ever such a road, whatever else it is tagged: it is a side road that crosses one, or one side of it taking
+// both directions past roadworks (the A5 at Hints, cut to 40). No limit shown is better than one that is too high.
+bool possible(int mph, const Tags& way) {
+  if (mph % 5 != 0 || mph == 65) return false;
+  if (mph <= 60) return true;
+  const std::string& highway = way.get("highway");
+  const std::string& oneway = way.get("oneway");
+  return highway == "motorway" || highway == "motorway_link" || oneway == "yes" || oneway == "1" || oneway == "true" || oneway == "-1" ||
+         !way.get("junction").empty();
+}
+}  // namespace
+
 int speedLimitMph(const Tags& way) {
   // A single static number cannot represent a conditional or variable limit.
   if (!way.get("maxspeed:conditional").empty() || way.get("maxspeed:variable") == "yes" ||
@@ -165,7 +180,7 @@ int speedLimitMph(const Tags& way) {
   std::string unit(end);
   unit.erase(0, unit.find_first_not_of(' '));
   unit.erase(unit.find_last_not_of(' ') + 1);
-  if (unit == "mph" && v <= 70) return static_cast<int>(std::lround(v));
+  if (unit == "mph" && v <= 70) return possible(static_cast<int>(std::lround(v)), way) ? static_cast<int>(std::lround(v)) : 0;
   if ((unit.empty() || unit == "km/h") && v <= 113) return static_cast<int>(std::lround(v / 1.609344));
   return 0;
 }
