@@ -283,3 +283,31 @@ TEST(search_nearby_by_kind) {
   CHECK(r[0].distanceM < r[1].distanceM);
   unlink(path);
 }
+
+TEST(search_kind_of_road_with_a_slip_and_villages_far_away) {
+  const dm::LatLon here{51.28, 1.08};
+  std::vector<EntryIn> e = {
+      {"King's Road", "Canterbury", Kind::Street, 41, {51.285, 1.09}},
+      {"St Radigunds", "Car park \xC2\xB7 The King's Mile, Canterbury", Kind::Poi, 110, {51.283, 1.08}},
+      {"The Oval", "Canterbury", Kind::Street, 41, {51.27, 1.07}},
+      {"The Oval", "Leeds", Kind::Suburb, 10, {53.8, -1.5}},
+      {"The Oval", "Clarkston", Kind::Suburb, 10, {55.8, -4.3}},
+      {"The Oval", "Hull", Kind::Suburb, 10, {53.7, -0.3}},
+  };
+  char path[] = "/tmp/dm_road_XXXXXX";
+  close(mkstemp(path));
+  writeIndex(path, e, {});
+  auto ix = SearchIndex::open(path);
+  // All of it is in the car park's line as well, but the road is what was meant.
+  const auto has = [](const std::vector<dm::search::Result>& r, const char* name, dm::LatLon at) {
+    for (size_t i = 0; i < r.size() && i < 3; ++i)
+      if (r[i].name == name && dm::distanceM(r[i].pos, at) < 100) return true;
+    return false;
+  };
+  CHECK(has(ix->search("King's Rad", here), "King's Road", {51.285, 1.09}));
+  CHECK(has(ix->search("The Obal", here), "The Oval", {51.27, 1.07}));
+  // The same again is the same answer; from somewhere else it is not.
+  const auto a = ix->search("the oval", here), b = ix->search("the oval", here), c = ix->search("the oval", dm::LatLon{53.8, -1.5});
+  CHECK(a.size() == b.size() && a[0].distanceM == b[0].distanceM && a[0].distanceM != c[0].distanceM);
+  unlink(path);
+}

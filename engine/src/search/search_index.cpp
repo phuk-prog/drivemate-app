@@ -387,14 +387,16 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
     }
     // "road" is in half a million names, and the other words have been tried.
     if (telling && (isRoadWord(qw[order[oi]]) || isSmallWord(qw[order[oi]])) && (order[oi] + 1 < q.size() || !found.empty())) continue;
+    // "salter c": the names with "salter" have been read, and half a million start with "c". The next letter is being typed.
+    if (telling && !found.empty() && order[oi] + 1 == q.size() && qw.back().size() < 3 && allLetters(qw.back())) continue;
     uint32_t read = 0;
     // One word that is in tens of thousands of names ("par"): most are too far off to be among the best, and need no reading.
-    const bool many = near && !budget && q.size() == 1 && w.size > 3'000;
+    const bool single = q.size() == 1, many = near && !budget && w.size > 3'000;
     std::priority_queue<double> best;  // the scores of the best so far, the worst of them on top
     for (size_t range = 0; range < w.ranges.size(); ++range) {
       const auto& r = w.ranges[range];
-      const uint32_t wholeTo = many ? wholeWordRange(q[0][range]).second : 0;
-      for (uint32_t k = r.first; k < r.second && read < (many ? 3 * kScanCap : kScanCap); ++k, ++read) {
+      const uint32_t wholeTo = many && single ? wholeWordRange(q[0][range]).second : 0;
+      for (uint32_t k = r.first; k < r.second && read < (many && single ? 3 * kScanCap : kScanCap); ++k, ++read) {
         if (budget && (*budget)-- <= 1) {
           *budget = 0;
           return keep();
@@ -406,9 +408,9 @@ void SearchIndex::searchNames(std::string_view query, std::optional<LatLon> near
         if (many && best.size() >= 100) {
           // The very best that this one could score, by the rules below: its name whole only if it is a single word.
           const auto kind = static_cast<Kind>(rw.kind);
-          const double least = otherCost(kind, {rw.lat / 1e6, rw.lon / 1e6}, near, rw.importance) - 3.0;
+          const double least = otherCost(kind, {rw.lat / 1e6, rw.lon / 1e6}, near, rw.importance) - 3.0 * static_cast<double>(q.size());
           if (least - (kind == Kind::City ? 47.0 : kind == Kind::Town ? 17.0 : 7.0) > best.top()) continue;
-          const bool whole = k < wholeTo && std::string_view(str(rw.name)).find(' ') == std::string_view::npos;
+          const bool whole = !single || (k < wholeTo && std::string_view(str(rw.name)).find(' ') == std::string_view::npos);
           if (!whole && least + (k < wholeTo ? 0.0 : 12.0) > best.top()) continue;
         }
         // Most names with "park" in them have no word like "lane": seen without taking them apart.
@@ -616,6 +618,8 @@ void SearchIndex::searchIn(std::vector<std::string> thing, bool typing, const st
   if (!small) thing.resize(dropSmallWords(thing, thing.size()));
   std::vector<std::vector<std::string>> q;
   for (size_t i = 0; i < thing.size(); ++i) q.push_back(typing && i + 1 == thing.size() ? typingAlternatives(thing[i]) : std::vector<std::string>{thing[i]});
+  // "sussex c": a single letter is in half a million names, and the next one is being typed.
+  if (typing && q.size() == 1 && thing[0].size() < 3 && allLetters(thing[0])) return;
   std::vector<Found> found;
   std::unordered_set<uint32_t> seen;
   std::vector<std::string> have, more;
@@ -679,7 +683,8 @@ void SearchIndex::searchIn(std::vector<std::string> thing, bool typing, const st
 
 // What may have been meant, each with one word put right, those soonest read first. A word being in the file does not make it right: among
 // millions of names of shops there is a "Clsoe" and a "Raod". Only one that is there often is taken as it is.
-std::vector<std::string> SearchIndex::corrected(std::string_view query, bool begun) const {
+std::vector<std::string> SearchIndex::corrected(std::string_view query, Slips how) const {
+  const bool begun = how.begun;
   constexpr size_t kMost = 120;
   constexpr uint32_t kOften = 60;
   const std::vector<std::string> qw = words(query);
@@ -693,9 +698,12 @@ std::vector<std::string> SearchIndex::corrected(std::string_view query, bool beg
     const auto r = wholeWordRange(qw[i]);
     often[i] = r.second - r.first;
   }
-  for (size_t i = begun && !qw.empty() ? qw.size() - 1 : 0; i < qw.size(); ++i) {
+  if (how.road && qw.size() < 2) return {};
+  for (size_t i = (begun || how.road) && !qw.empty() ? qw.size() - 1 : 0; i < qw.size(); ++i) {
     const std::string& w = qw[i];
-    if (w.size() < 3 || !allLetters(w) || often[i] >= kOften || isRoadWord(w)) continue;
+    if (w.size() < 3 || !allLetters(w) || (often[i] >= kOften && !how.none && !how.road) || isRoadWord(w)) continue;
+    // "stre" is on its way to "street": nothing to put right.
+    if (how.road && typingAlternatives(w).size() > 1) continue;
     // The other words narrow it down too.
     uint64_t others = ~uint64_t(0);
     for (size_t j = 0; j < qw.size(); ++j)
@@ -705,12 +713,13 @@ std::vector<std::string> SearchIndex::corrected(std::string_view query, bool beg
     eachSlip(w, [&](const std::string& slip, int unlikely) {
       // As the index has it: "south" is kept as "s".
       const std::string t(shortForm(slip));
+      if (how.road && !isRoadWord(t)) return;
       const std::string_view there = firstWordFrom(t);
       if ((begun ? there.substr(0, t.size()) != t : there != t) || std::find(tried.begin(), tried.end(), t) != tried.end()) return;
       tried.push_back(t);
       const auto r = begun ? wordRange(t) : wholeWordRange(t);
       const uint64_t size = r.second - r.first;
-      if (size == 0 || size * 4 < often[i]) return;  // much rarer than what was typed
+      if (size == 0 || (!how.none && size * 4 < often[i])) return;  // much rarer than what was typed
       std::string q;
       for (size_t j = 0; j < qw.size(); ++j) q += (j ? " " : "") + (j == i ? t : qw[j]);
       all.push_back({std::move(q), std::min(others, isRoadWord(t) ? others : size) + static_cast<uint64_t>(unlikely) * 300});
@@ -932,8 +941,26 @@ void searchWithPlace(const std::vector<const SearchIndex*>& indexes, std::string
   for (size_t n = std::min(kMostWords, w.size() - 1); n >= 1 && out.size() == before; --n) look(n, w.size(), true, places(0, n, false), 4);
 }
 
-std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, std::string_view query,
-                              std::optional<LatLon> near, size_t limit) {
+std::vector<Result> searchFresh(const std::vector<const SearchIndex*>& indexes, std::string_view query, std::optional<LatLon> near, size_t limit);
+
+std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, std::string_view query, std::optional<LatLon> near, size_t limit) {
+  if (indexes.empty()) return {};
+  constexpr size_t kMost = 24;
+  constexpr double kSameM = 50;  // the distances in an answer are good for so far
+  const SearchIndex& first = *indexes.front();
+  {
+    std::lock_guard lock(first.keptLock_);
+    for (const auto& k : first.kept_)
+      if (k.query == query && k.files == indexes && k.limit == limit && k.near.has_value() == near.has_value() && (!near || distanceM(*near, *k.near) < kSameM)) return k.out;
+  }
+  auto out = searchFresh(indexes, query, near, limit);
+  std::lock_guard lock(first.keptLock_);
+  first.kept_.push_front({std::string(query), indexes, near, limit, out});
+  if (first.kept_.size() > kMost) first.kept_.pop_back();
+  return out;
+}
+
+std::vector<Result> searchFresh(const std::vector<const SearchIndex*>& indexes, std::string_view query, std::optional<LatLon> near, size_t limit) {
   std::vector<Result> out;
   std::string trimmed(query);
   while (!trimmed.empty() && trimmed.back() == ' ') trimmed.pop_back();
@@ -957,28 +984,39 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
   if (pc.empty() && houses.empty()) searchWithPlace(indexes, trimmed, near, out, nullptr);
   const bool inPlace = out.size() > plain, asIs = !out.empty();
   // Likeliest first, and only so much reading: this runs as each letter is typed.
-  const auto putRight = [&](std::vector<Result>& into) {
+  const auto putRight = [&](std::vector<Result>& into, SearchIndex::Slips how) {
     uint32_t budget = 40'000;
     for (const SearchIndex* ix : indexes) {
-      const auto meant = ix->corrected(trimmed);
+      const auto meant = ix->corrected(trimmed, how);
       for (const std::string& q : meant) ix->calledAll(q, near, 0.0, into, &budget);
+      if (how.road) continue;
       uint32_t left = 15'000;
       if (into.empty())  // with a place behind it
         for (const std::string& q : meant)
           if (left > 0) searchWithPlace({ix}, q, near, into, &left);
       if (into.empty())
-        for (const std::string& q : ix->corrected(trimmed, true))
+        for (const std::string& q : ix->corrected(trimmed, {.begun = true}))
           if (left > 0) ix->searchNames(q, near, into, &left);
     }
   };
-  if (!asIs && houses.empty()) putRight(out);
+  if (!asIs && houses.empty()) {
+    putRight(out, {});
+    if (out.empty()) putRight(out, {.none = true});
+  }
   const auto better = [](const Result& a, const Result& b) { return a.score < b.score; };
   std::sort(out.begin(), out.end(), better);
   // Found, but nowhere near here ("Seaton Road", 100 miles off): a street close by that is one slip away is shown as well, after the first.
   const auto close = [](const Result& r) { return r.distanceM >= 0.0 && r.distanceM < 15'000.0; };
-  if (asIs && near && pc.empty() && houses.empty() && !inPlace && trimmed.size() >= 5 && std::none_of(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(3, out.size())), close)) {
+  const auto asked = words(trimmed);
+  const auto wholeAndClose = [&](const Result& r) { return close(r) && words(r.name) == asked; };
+  const bool found = asIs && near && pc.empty() && houses.empty() && trimmed.size() >= 5;
+  const auto firstThree = [&] { return out.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(3, out.size())); };
+  const bool farOnly = found && !inPlace && std::none_of(out.begin(), firstThree(), close);
+  // "Kings Rad" is in "The King's Mile, St Radigund's" and "Kings Radio": but nothing here is called just that, and a road is one slip away.
+  const bool roadSlip = found && !farOnly && std::none_of(out.begin(), out.end(), wholeAndClose);
+  if (farOnly || roadSlip) {
     std::vector<Result> meant;
-    putRight(meant);
+    putRight(meant, {.road = roadSlip});
     std::erase_if(meant, [&](const Result& r) { return !close(r); });
     std::sort(meant.begin(), meant.end(), better);
     if (meant.size() > 2) meant.resize(2);
@@ -986,7 +1024,6 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
   }
   // Something was found, but nothing called just that ("Fores": every Forest Road there is). A place one slip away whose
   // whole name fits may be what was meant.
-  const auto asked = words(trimmed);
   if (pc.empty() && houses.empty() && trimmed.size() >= 4 && !asked.empty() && asked.size() <= 4 && !inPlace) {
     std::vector<Result> exact, meant;
     // The biggest town or city that starts like this: it is likely being typed ("lond").
@@ -1011,7 +1048,13 @@ std::vector<Result> searchAll(const std::vector<const SearchIndex*>& indexes, st
       std::erase_if(meant, [&](const Result& r) { return r.kind > Kind::Town || r.score > best - 8; });
       at = most = 1;
     } else if (!asIs) {
-      most = 3;  // nothing has these letters, so a place comes before a shop or street
+      // Nothing has these letters, so a place comes before a shop or street. But where there is a street close by, only one: the other
+      // villages called "The Oval" are far away.
+      most = 3;
+      if (near && std::any_of(out.begin(), firstThree(), close)) {
+        const auto there = std::stable_partition(meant.begin(), meant.end(), [&](const Result& r) { return r.kind <= Kind::Town || close(r); });
+        meant.erase(std::max(there, meant.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(1, meant.size()))), meant.end());
+      }
     } else {
       std::vector<std::vector<std::string>> q;
       for (const auto& w : asked) q.push_back({w});
