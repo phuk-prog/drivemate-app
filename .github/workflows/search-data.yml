@@ -54,12 +54,15 @@ jobs:
               for n in names:
                   f.write(z.read(n))
           EOF
+          # OS Open Names (Open Government Licence): the roads and places the map does not have
+          curl -fsSL --retry 3 -o input/names.zip "https://api.os.uk/downloads/v1/products/OpenNames/downloads?area=GB&format=CSV&redirect"
+          python3 tools/search/open_names.py input/names.zip input/names.tsv
       - name: Build
         run: |
           cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDM_BUILD_MAP_GL=OFF
           cmake --build build --target dm_search_build dm_search_eval
           build/dm_search_build --places maps/uk-base.pmtiles --core core/uk.dmcore --ways core/uk.dmcore.ways \
-            --postcodes input/codepo.csv --pois input/places.tsv --addresses input/addresses.tsv \
+            --postcodes input/codepo.csv --pois input/places.tsv --addresses input/addresses.tsv --names input/names.tsv \
             --out uk.dmsearch
           # A file that cannot find these is not published.
           build/dm_search_eval uk.dmsearch tools/search/checks.tsv core/uk.dmcore
@@ -93,7 +96,7 @@ jobs:
         run: |
           tag="search-uk-$(date -u +%Y%m%dT%H%M%SZ)"
           gh release create "$tag" uk.dmsearch.gz search.json --title "UK search data $tag" \
-            --notes "Offline search: places, streets and house numbers (OpenStreetMap), postcodes (OS Code-Point Open). Contains OS data (c) Crown copyright and database right."
+            --notes "Offline search: places, streets and house numbers (OpenStreetMap), postcodes (OS Code-Point Open), further roads and places (OS Open Names). Contains OS data (c) Crown copyright and database right."
           # The list last: until then phones see nothing of this.
           jq --arg release "$tag" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/uk.dmsearch.gz" '. + {release: $release, url: $url}' search.json > listed.json
           mkdir -p list && mv listed.json list/search.json

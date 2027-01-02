@@ -67,6 +67,33 @@ bool isShortForm(std::string_view w) {
   return false;
 }
 
+bool mayStart(std::string_view text, const std::vector<std::string>& folded) {
+  // (Each short form has the first letter of its long one.)
+  bool inWord = false;
+  for (size_t i = 0; i < text.size(); ++i) {
+    const auto u = static_cast<unsigned char>(text[i]);
+    if (u >= 0x80 && !(u == 0xC2 && i + 1 < text.size() && static_cast<unsigned char>(text[i + 1]) == 0xB7)) return true;  // an accent
+    if (u >= 0x80) {
+      ++i, inWord = false;
+      continue;
+    }
+    if (u == '\'') return true;
+    const char c = fold(u);
+    if (c && !inWord) {
+      const char next = i + 1 < text.size() ? fold(static_cast<unsigned char>(text[i + 1])) : static_cast<char>(0);
+      for (const auto& w : folded) {
+        if (w.empty() || w[0] == c) {
+          if (w.size() < 2 || w[1] == next) return true;
+          for (const auto& a : kAbbrevs)
+            if (w == a.shortWord && a.longWord[1] == next) return true;
+        }
+      }
+    }
+    inWord = c != 0;
+  }
+  return false;
+}
+
 size_t words(std::string_view text, std::vector<std::string>& out) {
   size_t n = 0;
   if (out.empty()) out.emplace_back();

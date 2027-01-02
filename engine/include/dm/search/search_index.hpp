@@ -16,6 +16,7 @@
 // Sections start on 8-byte boundaries.
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <span>
@@ -74,6 +75,7 @@ class SearchIndex {
  private:
   friend std::vector<Result> searchAll(const std::vector<const SearchIndex*>&, std::string_view, std::optional<LatLon>,
                                        size_t);
+  friend std::vector<Result> searchFresh(const std::vector<const SearchIndex*>&, std::string_view, std::optional<LatLon>, size_t);
   friend std::vector<Result> searchHouses(const std::vector<const SearchIndex*>&, const HouseQuery&, std::optional<LatLon>,
                                           bool*);
   SearchIndex();
@@ -89,9 +91,15 @@ class SearchIndex {
   void placesCalled(std::string_view key, std::optional<LatLon> near, double cost, std::vector<Result>& out) const;
   // The best three places whose whole name is one slip away from what was typed.
   void placesMeantBySlip(const std::vector<std::string>& typed, std::optional<LatLon> near, std::vector<Result>& out) const;
-  // For a query that found nothing: the same with one slip put right in a word nobody knows
-  // (two letters swapped, one wrong, one missing or one too many), likeliest first.
-  std::vector<std::string> corrected(std::string_view query) const;
+  // What may have been meant: the same with one slip put right (two letters swapped, one wrong, one missing or one too many), those soonest
+  // read first. `begun`: the last word is the start of one. `none`: nothing at all has these words, so a word that is often there may be wrong too.
+  // `road`: only the last word, where it is a slip for a kind of road ("kings rad", "the clse").
+  struct Slips {
+    bool begun = false, none = false, road = false;
+  };
+  std::vector<std::string> corrected(std::string_view query, Slips how) const;
+  // What is called all of these words (and maybe more), for a corrected search: quick, as many are tried. Reads no more than `budget`.
+  void calledAll(std::string_view query, std::optional<LatLon> near, double cost, std::vector<Result>& out, uint32_t* budget) const;
   // The first word in the index that is `s` or comes after it.
   std::string_view firstWordFrom(std::string_view s) const;
   void searchPostcodes(std::string_view compact, std::optional<LatLon> near, std::vector<Result>& out) const;
@@ -126,6 +134,16 @@ class SearchIndex {
   };
   void gatherPlaces() const;
   std::span<const PlaceName> placesStarting(std::string_view key) const;
+  // The last answers: what was typed a moment ago is asked for again when a letter is taken back or a screen comes back.
+  struct Kept {
+    std::string query;
+    std::vector<const SearchIndex*> files;
+    std::optional<LatLon> near;
+    size_t limit = 0;
+    std::vector<Result> out;
+  };
+  mutable std::mutex keptLock_;
+  mutable std::deque<Kept> kept_;
   mutable std::once_flag placesOnce_;
   mutable std::vector<uint32_t> places_;
   mutable std::vector<PlaceName> placeNames_;

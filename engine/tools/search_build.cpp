@@ -5,8 +5,11 @@
 //   - named places to go (shops, stations, attractions ...), house numbers, and the postcodes Code-Point Open does
 //     not cover (Northern Ireland, the islands), from the raw OpenStreetMap by tools/search/extract.py
 //
+//   - the roads and places that are in none of these, from OS Open Names (Contains OS data (c) Crown copyright and
+//     database right) by tools/search/open_names.py
+//
 //   dm_search_build --places uk-base.pmtiles --core uk.dmcore --ways uk.dmcore.ways \
-//                   --postcodes codepo.csv --pois places.tsv --addresses addresses.tsv --out uk.dmsearch
+//                   --postcodes codepo.csv --pois places.tsv --addresses addresses.tsv --names names.tsv --out uk.dmsearch
 
 #include <algorithm>
 #include <cctype>
@@ -245,6 +248,29 @@ void readAddresses(const std::string& path, dm::search::HouseGatherer& to) {
   }
 }
 
+// ---------------------------------------------------------------- Ordnance Survey's own list
+struct Official {
+  bool road;
+  Kind kind;
+  std::string name;
+  LatLon pos;
+  double farM;  // from there to its far corner
+};
+
+std::vector<Official> readOfficial(const std::string& path) {
+  std::ifstream f(path);
+  if (!f) throw std::runtime_error("Cannot open " + path);
+  std::vector<Official> out;
+  for (std::string line; std::getline(f, line);) {
+    const auto c = columns(line);
+    if (c.size() != 5 || c[1].empty()) throw std::runtime_error("Not a line of names: " + line);
+    bool keep = true;
+    const bool road = c[0] == "road";
+    out.push_back({road, road ? Kind::Street : placeKind(c[0], &keep), c[1], osgbToWgs84(std::stod(c[2]), std::stod(c[3])), std::stod(c[4])});
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- streets
 struct StreetPoint {
   LatLon pos;
@@ -261,7 +287,7 @@ int roadRank(const std::string& hw) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string places, core, ways, postcodes, poiFile, addresses, out = "uk.dmsearch";
+  std::string places, core, ways, postcodes, poiFile, addresses, names, out = "uk.dmsearch";
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string a = argv[i];
     if (a == "--places") places = argv[i + 1];
@@ -271,6 +297,7 @@ int main(int argc, char** argv) {
     else if (a == "--out") out = argv[i + 1];
     else if (a == "--pois") poiFile = argv[i + 1];
     else if (a == "--addresses") addresses = argv[i + 1];
+    else if (a == "--names") names = argv[i + 1];
     else return std::fprintf(stderr, "dm_search_build: what is %s?\n", a.c_str()), 2;
   }
   try {
@@ -278,8 +305,28 @@ int main(int argc, char** argv) {
     std::vector<EntryIn> entries;
     std::vector<dm::search::PostcodeIn> pcs;
 
+    const auto wordsOf = [](const std::string& name) {
+      std::string k;
+      for (const auto& w : dm::search::words(name)) k += w + ' ';
+      return k;
+    };
     std::vector<Place> placeList;
     if (!places.empty()) placeList = readPlaces(places);
+    std::vector<Official> official;
+    if (!names.empty()) official = readOfficial(names);
+    {
+      std::unordered_map<std::string, std::vector<LatLon>> known;
+      for (const Place& p : placeList) known[wordsOf(p.name)].push_back(p.pos);
+      const size_t before = placeList.size();
+      for (const Official& o : official) {
+        if (o.road) continue;
+        auto& at = known[wordsOf(o.name)];
+        if (std::any_of(at.begin(), at.end(), [&](LatLon p) { return dm::distanceM(p, o.pos) < 2500 + o.farM; })) continue;
+        at.push_back(o.pos);
+        placeList.push_back({o.name, o.kind, o.pos, 0});
+      }
+      if (!names.empty()) std::fprintf(stderr, "places only on the official list: %zu\n", placeList.size() - before);
+    }
     const PlaceGrid grid(placeList);
     for (const Place& p : placeList) {
       // Cities and towns need no area; smaller places get their town.
@@ -289,11 +336,6 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "places: %zu\n", placeList.size());
     // Where each street is that is in already, by its words.
     std::unordered_map<std::string, std::vector<LatLon>> have;
-    const auto wordsOf = [](const std::string& name) {
-      std::string k;
-      for (const auto& w : dm::search::words(name)) k += w + ' ';
-      return k;
-    };
 
     if (!core.empty() && !ways.empty()) {
       auto rc = dm::RoutingCore::open(core);
@@ -402,10 +444,22 @@ int main(int argc, char** argv) {
         const auto known = have.find(wordsOf(h.name));
         if (known != have.end() && std::any_of(known->second.begin(), known->second.end(), [&](LatLon p) { return dm::distanceM(p, at) < 1000; })) continue;
         entries.push_back({h.name, h.context, Kind::Street, 1, at});
+        have[wordsOf(h.name)].push_back(at);
         ++walked;
       }
       std::fprintf(stderr, "streets known only by their addresses: %zu\n", walked);
     }
+    // New roads, and those that the map has as a track or a path: found all the same, and the route goes to the nearest road.
+    size_t listed = 0;
+    for (const Official& o : official) {
+      if (!o.road) continue;
+      auto& at = have[wordsOf(o.name)];
+      if (std::any_of(at.begin(), at.end(), [&](LatLon p) { return dm::distanceM(p, o.pos) < 500 + o.farM; })) continue;
+      at.push_back(o.pos);
+      entries.push_back({o.name, areaOf(grid, o.pos), Kind::Street, 1, o.pos});
+      ++listed;
+    }
+    if (!names.empty()) std::fprintf(stderr, "streets only on the official list: %zu\n", listed);
     dm::search::writeIndex(out, std::move(entries), std::move(pcs), std::move(houses));
     std::fprintf(stderr, "wrote %s in %.0f s\n", out.c_str(),
                  std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

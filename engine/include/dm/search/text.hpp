@@ -21,6 +21,8 @@ size_t words(std::string_view text, std::vector<std::string>& into);
 // The short form of a word, or the word itself ("street" -> "st").
 std::string_view shortForm(std::string_view folded);
 bool isShortForm(std::string_view folded);
+// A quick look, without splitting the text up: may one of its words start like one of these (as words() gives them)? Never a wrong no.
+bool mayStart(std::string_view text, const std::vector<std::string>& folded);
 
 // For the last word of a query, still being typed: the short forms of the
 // long words it could be the start of ("stre" -> "st"), besides itself.
