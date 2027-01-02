@@ -28,6 +28,7 @@ RULES = [
     ("tourism", "zoo", "Zoo", 190), ("amenity", "hospital", "Hospital", 200),
     ("amenity", "university", "University", 170), ("amenity", "college", "College", 130),
     ("amenity", "school", "School", 120), ("amenity", "fuel", "Petrol station", 150),
+    ("amenity", "toilets", "Toilets", 90), ("amenity", "atm", "Cash machine", 70),
     ("amenity", "charging_station", "EV charging", 130), ("amenity", "parking", "Car park", 110),
     ("amenity", "pub", "Pub", 110), ("amenity", "restaurant", "Restaurant", 100),
     ("amenity", "cafe", "Café", 90), ("amenity", "fast_food", "Fast food", 90),
@@ -47,7 +48,7 @@ RULES = [
 ]
 # Street furniture, and things within a place rather than a place to drive to. The first two lines were always left
 # out; the rest never reached the map tiles.
-NOT_PLACES = set("""yes vending_machine bench waste_basket bicycle_parking post_box telephone recycling toilets artwork
+NOT_PLACES = set("""yes vending_machine bench waste_basket bicycle_parking post_box telephone recycling artwork
 information memorial pitch playground picnic_site
 no vacant disused closed abandoned parking_space parking_entrance motorcycle_parking grit_bin clock public_bookcase
 water_point watering_place bbq waste_disposal letter_box smoking_area trolley_bay loading_dock lounger hunting_stand
@@ -56,11 +57,11 @@ picnic_table bleachers outdoor_seating track fitness_station firepit schoolyard 
 boundary_stone milestone mine_shaft roman_road canal canal_lock railway railway_station road wreck blue_plaque plaque
 tank_trap anti-tank_block charcoal_pile hut_circle cannon""".split())
 # No use to a stranger when the map says it is private.
-PUBLIC_ONLY = {"Petrol station", "EV charging", "Car park", "Garden", "Swimming pool", "Fishing", "Slipway"}
+PUBLIC_ONLY = {"Toilets", "Petrol station", "EV charging", "Car park", "Garden", "Swimming pool", "Fishing", "Slipway"}
 # Called by the firm when it has no name of its own.
 FIRMS = {"Petrol station", "EV charging", "Supermarket"}
 # Wanted by drivers whatever they are called: one in fifteen petrol stations and two in five chargers have no name on the map.
-NEEDED = {"Petrol station", "EV charging"}
+NEEDED = {"Petrol station", "EV charging", "Toilets", "Cash machine", "Recycling centre", "Car park"}
 # Large grounds: mapped once as a point and again as an area, or in parts, some way apart.
 GROUNDS = {"Hospital", "University", "College", "School", "Park", "Golf course", "Castle", "Attraction", "Theme park",
            "Zoo", "Stadium", "Campsite", "Caravan site", "Nature reserve", "Shopping centre", "Services", "Airport",
@@ -81,6 +82,8 @@ def what_is(t):
         return None if small else ("Station", 180)
     if t.get("aeroway") == "aerodrome" and t.get("iata"):
         return "Airport", 200
+    if t.get("amenity") == "recycling" and t.get("recycling_type") == "centre":
+        return None if t.get("access") in ("private", "no") else ("Recycling centre", 110)
     for key, value, label, importance in RULES:
         v = t.get(key)
         if not v or (value and v != value) or (not value and v in NOT_PLACES):
@@ -103,7 +106,11 @@ def names(t, label):
     if not out[0]:
         # For boats, or a tank in a yard: not for a car.
         boats = t.get("boat") == "yes" or t.get("motorcar") == "no" or any(k.startswith("seamark") for k, _ in items(t))
-        return [label] if label in NEEDED and not boats else []
+        # Most car parks with no name belong to a shop or an office: only those that the map says are for everybody, and not at the kerb.
+        open_to_all = t.get("access") in ("yes", "public", "permissive") or t.get("fee") == "yes" or t.get("park_ride") not in (None, "no")
+        other = boats or (label == "Car park" and (not open_to_all or t.get("parking") in ("street_side", "lane", "on_kerb", "half_on_kerb", "layby")))
+        other = other or (label == "Toilets" and t.get("access") == "customers")
+        return [label] if label in NEEDED and not other else []
     if own and fold(own) != fold(out[0]) and label not in PUBLIC_ONLY:
         out.append(own)
     return [re.sub(r"\s+", " ", n).strip() for n in out]

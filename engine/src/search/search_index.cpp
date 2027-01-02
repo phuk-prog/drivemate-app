@@ -204,15 +204,57 @@ bool isJoiningWord(std::string_view w) { return w == "in" || w == "near" || w ==
 
 // "petrol station", "ev charger": a kind of place and no name, so the nearest are meant. Its name in the file, or "".
 std::string_view kindMeant(Words w) {
-  static constexpr std::pair<std::string_view, std::string_view> kKinds[] = {
-      {"petrol station", "Petrol station"}, {"petrol stations", "Petrol station"}, {"petrol", "Petrol station"}, {"fuel", "Petrol station"},
-      {"fuel station", "Petrol station"},   {"filling station", "Petrol station"}, {"ev charging", "EV charging"}, {"ev charger", "EV charging"},
-      {"ev chargers", "EV charging"},       {"charging point", "EV charging"},     {"charging points", "EV charging"}, {"charging station", "EV charging"},
-      {"car charger", "EV charging"},       {"car park", "Car park"},              {"car parks", "Car park"},      {"parking", "Car park"},
-      {"supermarket", "Supermarket"},       {"supermarkets", "Supermarket"}};
-  const std::string typed = joined(w);
-  for (const auto& [words, kind] : kKinds)
-    if (typed == words) return kind;
+  struct Meant {
+    std::string_view kind, words;  // the words with a bar before and after each
+  };
+  static constexpr Meant kKinds[] = {
+      {"Petrol station", "|petrol station|petrol stations|petrol|fuel|fuel station|filling station|garage forecourt|diesel|"},
+      {"EV charging", "|ev charging|ev charger|ev chargers|charging point|charging points|charging station|car charger|electric charger|electric car charger|electric car charging|chargers|"},
+      {"Car park", "|car park|car parks|carpark|parking|"},
+      {"Supermarket", "|supermarket|supermarkets|"},
+      {"Pharmacy", "|pharmacy|pharmacies|chemist|chemists|"},
+      {"Hospital", "|hospital|hospitals|a and e|accident and emergency|"},
+      {"Toilets", "|toilets|toilet|public toilets|public toilet|loo|wc|"},
+      {"Cash machine", "|atm|cash machine|cash machines|cashpoint|cash point|"},
+      {"Bank", "|bank|banks|"},
+      {"Post office", "|post office|post offices|"},
+      {"Hotel", "|hotel|hotels|"},
+      {"Garage", "|garage|garages|car repair|mechanic|"},
+      {"Car wash", "|car wash|"},
+      {"Pub", "|pub|pubs|"},
+      {"Restaurant", "|restaurant|restaurants|"},
+      {"Café", "|cafe|cafes|coffee|coffee shop|"},
+      {"Fast food", "|fast food|takeaway|takeaways|take away|"},
+      {"Dentist", "|dentist|dentists|"},
+      {"Doctors", "|doctors|doctor|gp|doctors surgery|"},
+      {"Veterinary", "|vet|vets|veterinary|"},
+      {"Library", "|library|libraries|"},
+      {"Police", "|police|police station|"},
+      {"Station", "|train station|train stations|railway station|station|"},
+      {"Bus station", "|bus station|"},
+      {"Airport", "|airport|airports|"},
+      {"Services", "|services|motorway services|service station|service stations|"},
+      {"Campsite", "|campsite|campsites|camping|"},
+      {"Caravan site", "|caravan site|caravan park|"},
+      {"Fitness centre", "|gym|gyms|"},
+      {"Cinema", "|cinema|cinemas|"},
+      {"Hardware", "|hardware store|hardware shop|"},
+      {"Doityourself", "|diy|diy store|"},
+      {"Bakery", "|bakery|bakers|"},
+      {"Butcher", "|butcher|butchers|"},
+      {"Hairdresser", "|hairdresser|hairdressers|barber|barbers|"},
+      {"Recycling centre", "|recycling centre|tip|rubbish tip|household waste|"},
+      {"Museum", "|museum|museums|"},
+      {"Convenience", "|convenience store|corner shop|"},
+      {"Charity", "|charity shop|charity shops|"},
+  };
+  // As typed: "station" and the like have no short form, "a and e" has.
+  std::string typed = joined(w);
+  if (typed.empty()) return {};
+  if (typed == "a e") typed = "a and e";
+  typed = "|" + typed + "|";
+  for (const auto& m : kKinds)
+    if (m.words.find(typed) != std::string_view::npos) return m.kind;
   return {};
 }
 

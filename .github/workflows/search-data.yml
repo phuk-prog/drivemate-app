@@ -42,7 +42,9 @@ jobs:
           osmium tags-filter input/uk.osm.pbf nwr/amenity nwr/shop nwr/tourism nwr/historic nwr/leisure \
             nwr/railway=station,halt nwr/aeroway=aerodrome nwr/highway=services,rest_area nwr/addr:housenumber nwr/addr:postcode \
             -o input/places.osm.pbf
+          osmium tags-filter input/uk.osm.pbf w/name:cy w/name:gd w/name:ga w/name:en w/alt_name w/loc_name w/official_name -o input/roads.osm.pbf
           rm input/uk.osm.pbf
+          python3 tools/search/other_names.py input/roads.osm.pbf input/others.tsv
           python3 tools/search/extract.py input/places.osm.pbf input/places.tsv input/addresses.tsv
           # OS Code-Point Open (Open Government Licence)
           curl -sSL -o input/codepo.zip "https://api.os.uk/downloads/v1/products/CodePointOpen/downloads?area=GB&format=CSV&redirect"
@@ -62,7 +64,7 @@ jobs:
           cmake -S engine -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDM_BUILD_MAP_GL=OFF
           cmake --build build --target dm_search_build dm_search_eval
           build/dm_search_build --places maps/uk-base.pmtiles --core core/uk.dmcore --ways core/uk.dmcore.ways \
-            --postcodes input/codepo.csv --pois input/places.tsv --addresses input/addresses.tsv --names input/names.tsv \
+            --postcodes input/codepo.csv --pois input/places.tsv --addresses input/addresses.tsv --names input/names.tsv --other-names input/others.tsv \
             --out uk.dmsearch
           # A file that cannot find these is not published.
           build/dm_search_eval uk.dmsearch tools/search/checks.tsv core/uk.dmcore

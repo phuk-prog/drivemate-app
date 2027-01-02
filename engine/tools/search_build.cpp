@@ -7,9 +7,10 @@
 //
 //   - the roads and places that are in none of these, from OS Open Names (Contains OS data (c) Crown copyright and
 //     database right) by tools/search/open_names.py
+//   - what roads are called besides, in Welsh, Gaelic or Irish and by people there, by tools/search/other_names.py
 //
 //   dm_search_build --places uk-base.pmtiles --core uk.dmcore --ways uk.dmcore.ways \
-//                   --postcodes codepo.csv --pois places.tsv --addresses addresses.tsv --names names.tsv --out uk.dmsearch
+//                   --postcodes codepo.csv --pois places.tsv --addresses addresses.tsv --names names.tsv --other-names others.tsv --out uk.dmsearch
 
 #include <algorithm>
 #include <cctype>
@@ -287,7 +288,7 @@ int roadRank(const std::string& hw) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string places, core, ways, postcodes, poiFile, addresses, names, out = "uk.dmsearch";
+  std::string places, core, ways, postcodes, poiFile, addresses, names, others, out = "uk.dmsearch";
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string a = argv[i];
     if (a == "--places") places = argv[i + 1];
@@ -298,6 +299,7 @@ int main(int argc, char** argv) {
     else if (a == "--pois") poiFile = argv[i + 1];
     else if (a == "--addresses") addresses = argv[i + 1];
     else if (a == "--names") names = argv[i + 1];
+    else if (a == "--other-names") others = argv[i + 1];
     else return std::fprintf(stderr, "dm_search_build: what is %s?\n", a.c_str()), 2;
   }
   try {
@@ -448,6 +450,23 @@ int main(int argc, char** argv) {
         ++walked;
       }
       std::fprintf(stderr, "streets known only by their addresses: %zu\n", walked);
+    }
+    if (!others.empty()) {
+      std::ifstream f(others);
+      if (!f) throw std::runtime_error("Cannot open " + others);
+      size_t more = 0;
+      for (std::string line; std::getline(f, line);) {
+        const auto c = columns(line);
+        if (c.size() != 3 || c[0].empty()) throw std::runtime_error("Not a line of names: " + line);
+        const LatLon pos{std::stod(c[1]), std::stod(c[2])};
+        auto& at = have[wordsOf(c[0])];
+        const bool known = std::any_of(at.begin(), at.end(), [&](LatLon p) { return dm::distanceM(p, pos) < 1000; });
+        at.push_back(pos);  // a long road goes on from piece to piece
+        if (known) continue;
+        entries.push_back({c[0], areaOf(grid, pos), Kind::Street, 1, pos});
+        ++more;
+      }
+      std::fprintf(stderr, "other names of streets: %zu\n", more);
     }
     // New roads, and those that the map has as a track or a path: found all the same, and the route goes to the nearest road.
     size_t listed = 0;
