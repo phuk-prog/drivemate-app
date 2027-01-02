@@ -9,7 +9,9 @@ real journeys, a running service or a list of known faults.
 2. Run it. The result of each target is pass, fail or "no fault seen". Of two limits, the stricter of ours and the official one counts.
 3. Fix what fails, on a branch of its own. `main` stays as it is until the owner says so.
 4. Run again only what the fix can have changed. If a fix changes what an earlier category measured, that one is run again too.
-5. Write down before and after for each target, and go on to the next.
+5. Look for what `extra.tsv` names for it. Whatever is wrong or could be better, target or not, goes into `findings.tsv`: how much it matters, how it
+   is known and what to do. A finding that is only read in the code says so until it has been seen.
+6. Write down before and after for each target, and go on to the next.
 
 Category 10, the one short drive with everything together, comes last.
 

@@ -32,6 +32,8 @@ jobs:
       - if: steps.a.outputs.cache-hit != 'true'
         name: The app
         run: ./gradlew -q -PdmSplit=true -PdmTestBuild=lab assembleLab assembleLabAndroidTest && find app/build/outputs -name '*.apk'
+      - name: Android's own look at the app
+        run: if [ "$(cat lab/go.txt)" = 7 ]; then ./gradlew -q -PdmSplit=true lintLab || true; mkdir -p results; cp app/build/reports/lint-results-lab.* results/ || true; fi
       - id: v
         run: echo "k=lab-maps-$(sha256sum data-versions.json | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - id: c
