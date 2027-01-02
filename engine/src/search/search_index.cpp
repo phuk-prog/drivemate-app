@@ -202,6 +202,20 @@ bool isSmallWord(std::string_view w) { return w == "the" || w == "and" || w == "
 // Between what is looked for and where: "tesco near bristol".
 bool isJoiningWord(std::string_view w) { return w == "in" || w == "near" || w == "nr" || w == "at" || w == "by" || w == "around"; }
 
+// "petrol station", "ev charger": a kind of place and no name, so the nearest are meant. Its name in the file, or "".
+std::string_view kindMeant(Words w) {
+  static constexpr std::pair<std::string_view, std::string_view> kKinds[] = {
+      {"petrol station", "Petrol station"}, {"petrol stations", "Petrol station"}, {"petrol", "Petrol station"}, {"fuel", "Petrol station"},
+      {"fuel station", "Petrol station"},   {"filling station", "Petrol station"}, {"ev charging", "EV charging"}, {"ev charger", "EV charging"},
+      {"ev chargers", "EV charging"},       {"charging point", "EV charging"},     {"charging points", "EV charging"}, {"charging station", "EV charging"},
+      {"car charger", "EV charging"},       {"car park", "Car park"},              {"car parks", "Car park"},      {"parking", "Car park"},
+      {"supermarket", "Supermarket"},       {"supermarkets", "Supermarket"}};
+  const std::string typed = joined(w);
+  for (const auto& [words, kind] : kKinds)
+    if (typed == words) return kind;
+  return {};
+}
+
 // Moves the small words out of the first n and returns how many are left.
 size_t dropSmallWords(std::vector<std::string>& w, size_t n) {
   size_t k = 0;
@@ -1076,6 +1090,18 @@ std::vector<Result> searchFresh(const std::vector<const SearchIndex*>& indexes, 
   // A place called just what was typed ("5 Guys") may still be better.
   const auto after = std::stable_partition(out.begin(), out.end(), [&](const Result& r) { return !houses.empty() && r.score < houses.front().score && words(r.name) == asked; });
   out.insert(after, houses.begin(), houses.end());
+  if (const auto kind = kindMeant(asked); near && !kind.empty()) {
+    std::vector<Result> round;
+    for (const double km : {15.0, 60.0}) {
+      for (const SearchIndex* ix : indexes)
+        for (auto& r : ix->nearby({std::string(kind)}, *near, km * 1000, 10)) round.push_back(std::move(r));
+      if (round.size() >= 3) break;
+      if (km < 60.0) round.clear();
+    }
+    std::sort(round.begin(), round.end(), [](const Result& a, const Result& b) { return a.distanceM < b.distanceM; });
+    if (round.size() > 10) round.resize(10);
+    out.insert(out.begin(), round.begin(), round.end());
+  }
   // The same thing from two files (a street in the UK file and its region's).
   std::vector<Result> uniq;
   for (auto& r : out) {
