@@ -1,0 +1,9 @@
+# Each law the drive is checked against, and the targets that rest on it. Read on gov.uk and legislation.gov.uk, 2 January 2027. Great Britain. Not legal advice.
+# key	rule	law	targets
+oneway	One-way roads only the way the signs say	Highway Code 143; Road Traffic Act 1988 s.36; Road Traffic Regulation Act 1984 ss.5, 8	2.12 2.13 6.10 6.11
+turns	Banned and compulsory turns obeyed	Highway Code 109; Road Traffic Act 1988 s.36; TSRGD 2016 Sch. 3	2.12 2.13 6.01 6.10
+closed	No road that is closed to cars, and no bus gate	Road Traffic Act 1988 s.36; TSRGD 2016 Sch. 3 (signs 617, 619, 953)	2.12 2.13 6.10
+paths	No pavement, footpath, bridleway or blocked road	Highway Code 145; Highways Act 1835 s.72; Road Traffic Act 1988 s.34	2.12 2.13 6.10
+access	"Except for access" and private roads: not a way through	TSRGD 2016 Sch. 3	2.13 6.10
+turnround	No turning round on the spot; never against the traffic on a motorway	Highway Code 263; Motorways Traffic Regulations	6.10 6.11
+limit	The limit shown is the road's, and never above 70, or 60 on a two-way road	Highway Code 124; Road Traffic Regulation Act 1984 ss.81, 86, 89	-

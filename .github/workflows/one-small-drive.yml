@@ -1,0 +1,46 @@
+name: One small drive
+
+# One simulated drive, checked against the law and the targets (target-lab/README.md). Nothing else.
+on:
+  workflow_dispatch:
+    inputs:
+      from: { description: 'Start: lat,lon', type: string, default: '51.2090,-2.6470' }
+      to: { description: 'End: lat,lon', type: string, default: '51.1475,-2.7140' }
+  push:
+    branches: [target-lab]
+
+permissions:
+  contents: read
+
+jobs:
+  drive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FROM: ${{ inputs.from || '51.2090,-2.6470' }}
+      TO: ${{ inputs.to || '51.1475,-2.7140' }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: day
+        run: echo "key=lab-data-$(curl -fsSL https://github.com/phuk-prog/Drivemate-map/releases/download/routing-latest/routing.json | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - id: c
+        uses: actions/cache@v4
+        with: { path: lab-data, key: "${{ steps.day.outputs.key }}" }
+      - name: Tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build zlib1g-dev osmium-tool > /dev/null
+          pip install -q --break-system-packages "osmium>=4"
+          target-lab/build.sh
+      - if: steps.c.outputs.cache-hit != 'true'
+        name: The map, only when there is a new one
+        run: |
+          mkdir -p lab-data && python3 tools/routing/fetch_core.py lab-data --latest
+          bash tools/check/roads.sh lab-data/roads.osm.pbf
+      - name: The drive
+        run: |
+          [[ "$FROM $TO" =~ ^-?[0-9.]+,-?[0-9.]+\ -?[0-9.]+,-?[0-9.]+$ ]]
+          cat lab-data/uk.dmcore > /dev/null   # so that the times are not the disk's
+          build/lab/one_drive lab-data/uk.dmcore lab-data/uk.dmcore.ways "$(target-lab/side.sh)" "$FROM" "$TO" drive.json
+          python3 target-lab/check.py lab-data/roads.osm.pbf drive.json report.md || failed=1
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          exit ${failed:-0}

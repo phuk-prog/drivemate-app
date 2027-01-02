@@ -1,9 +1,7 @@
-// batch_drive CORE WAYS ROADSIDE SEED OUT.jsonl [DRIVES 1-4]
+// one_drive CORE WAYS ROADSIDE FROM_LAT,LON TO_LAT,LON OUT.json
 //
-// One small batch of new, random UK drives with the app's own engine: one local, one regional, one national, one long.
-// Never more than four, so many batches can run side by side as separate processes that share nothing.
-// Each drive has one of four conditions, which change with the seed: clean, a missed turn, 20 s without GPS, a poor GPS.
-// It judges nothing: it writes down what the engine planned, said and did, and how long that took. judge.py and score.py judge.
+// One small simulated drive with the app's own engine, with one missed turn on the way. It judges nothing: it writes down what was
+// planned, said and done, and how long that took. check.py judges.
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -48,6 +46,7 @@ static std::string routeJson(const char* kind, const dm::Route& r, const dm::Gui
                   ",\"nodes\":" + ids(r.nodeIds) + ",\"ways\":" + ids(r.ways) + ",\"at\":" + list(g.pointAtM) + ",\"points\":[";
   char b[64];
   for (size_t i = 0; i < r.points.size(); ++i) std::snprintf(b, sizeof b, "%s[%.6f,%.6f]", i ? "," : "", r.points[i].lat, r.points[i].lon), o += b;
+  o += "],\"mph\":["; for (size_t i = 0; i < g.pieces.size(); ++i) o += (i ? "," : "") + std::to_string(g.pieces[i].speedLimitMph);
   o += "],\"steps\":[";
   for (size_t k = 0; k < g.steps.size(); ++k) {
     const dm::Step& s = g.steps[k];
@@ -85,30 +84,18 @@ static double offLine(dm::LatLon c, const std::vector<dm::LatLon>& line, size_t*
 }
 
 int main(int argc, char** argv) {
-  if (argc < 6) return std::fprintf(stderr, "batch_drive CORE WAYS ROADSIDE SEED OUT.jsonl [DRIVES 1-4]\n"), 2;
-  const unsigned seed = std::strtoul(argv[4], nullptr, 10);
-  const int drives = argc > 6 ? std::atoi(argv[6]) : 4;
-  if (drives < 1 || drives > 4) return std::fprintf(stderr, "a batch has 1 to 4 drives: start more batches instead\n"), 2;
+  if (argc < 7) return std::fprintf(stderr, "one_drive CORE WAYS ROADSIDE FROM TO OUT.json\n"), 2;
+  dm::LatLon a, b;
+  if (std::sscanf(argv[4], "%lf,%lf", &a.lat, &a.lon) != 2 || std::sscanf(argv[5], "%lf,%lf", &b.lat, &b.lon) != 2) return 2;
   auto core = dm::RoutingCore::open(argv[1]);
   auto ways = dm::WayTagsFile::open(argv[2]);
   const dm::Roadside side = dm::Roadside::read(argv[3]);
-  std::ofstream out(argv[5]);
-  std::mt19937 rng(seed * 2654435761u + 1);
+  std::ofstream out(argv[6]);
+  std::mt19937 rng(1);
   std::normal_distribution<double> n01(0, 1);
-  const char* bands[] = {"local", "regional", "national", "long"};
-  const double least[] = {1e3, 1e4, 6e4, 2.5e5}, most[] = {1e4, 6e4, 2.5e5, 6e5};
-  const char* conditions[] = {"clean", "missed-turn", "gps-gap", "poor-gps"};
-
-  for (int n = 0; n < drives; ++n) {
-    const int cond = int((seed + n + seed / 4) % 4);
-    dm::LatLon a, b;
-    for (int k = 0; k < 2000000; ++k) {
-      if (!core->roadPoint(rng() % core->segmentCount(), &a) || !core->roadPoint(rng() % core->segmentCount(), &b)) continue;
-      const double d = dm::distanceM(a, b);
-      if (d >= least[n] && d < most[n]) break;
-    }
-    const std::string id = std::to_string(seed) + "-" + bands[n] + "-" + conditions[cond];
-    const std::string head = "{\"id\":" + q(id) + ",\"seed\":" + std::to_string(seed) + ",\"band\":\"" + bands[n] + "\",\"condition\":\"" + conditions[cond] + "\"";
+  {
+    const int cond = 1;  // one missed turn
+    const std::string head = "{\"id\":\"drive\"";
     char from[120];
     std::snprintf(from, sizeof from, ",\"from\":[%.6f,%.6f],\"to\":[%.6f,%.6f]", a.lat, a.lon, b.lat, b.lon);
     try {
