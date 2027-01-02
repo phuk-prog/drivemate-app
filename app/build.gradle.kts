@@ -106,6 +106,7 @@ android {
         // GitHub passes its run number; local builds keep 1.
         versionCode = (findProperty("dmVersionCode") as String?)?.toInt() ?: 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Phones and emulators. With -PdmSplit=true each gets an APK of its own instead.
         if (!split) ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -139,7 +140,16 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
         }
+        // The one that is measured on an emulator (lab/): optimised as the release is, but with its names kept, and with src/lab in it.
+        create("lab") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
+    testBuildType = (findProperty("dmTestBuild") as String?) ?: "debug"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -186,6 +196,10 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
+
+    // On a device: lab/ only.
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
 
 android.testOptions.unitTests.isIncludeAndroidResources = true

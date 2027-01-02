@@ -9,6 +9,7 @@ lifecycle = "2.11.1"
 # Tests only
 robolectric = "4.16"
 testCore = "1.6.1"
+testRunner = "1.6.2"
 junit = "4.13.2"
 
 [libraries]
@@ -28,6 +29,7 @@ compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "testCore" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "testRunner" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]

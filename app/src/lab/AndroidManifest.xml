@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in the build that is measured (build type "lab"): never in one that people get. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.ACCESS_MOCK_LOCATION" tools:ignore="MockLocation,ProtectedPermissions" />
+    <application android:usesCleartextTraffic="true">
+        <provider android:name=".lab.Probe" android:authorities="com.drivemate.app.lab" android:exported="false" android:initOrder="1000" />
+    </application>
+</manifest>
