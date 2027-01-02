@@ -122,6 +122,30 @@ TEST(search_index_round_trip_and_ranking) {
   unlink(path);
 }
 
+// A misspelling that some shop has for a name is a misspelling all the same; and of many that could be meant, the one close by.
+TEST(search_puts_a_slip_right_though_it_is_in_the_file) {
+  std::vector<EntryIn> e = {
+      {"Park Close", "Redfield, Bristol", Kind::Street, 40, {51.4600, -2.5600}},
+      {"Park Close", "Leith, Edinburgh", Kind::Street, 40, {55.9700, -3.1700}},
+      {"Clsoe Shave", "Barber \xC2\xB7 Hull", Kind::Poi, 10, {53.7400, -0.3300}},
+      {"Seaton Road", "Yeovil", Kind::Street, 40, {50.9400, -2.6300}},
+      {"Smeaton Road", "Hotwells, Bristol", Kind::Street, 40, {51.4500, -2.6250}},
+  };
+  char path[] = "/tmp/dm_search_XXXXXX";
+  const int fd = mkstemp(path);
+  CHECK(fd >= 0);
+  close(fd);
+  writeIndex(path, e, {});
+  auto ix = SearchIndex::open(path);
+  const dm::LatLon bristol{51.4545, -2.5879};
+  auto r = ix->search("park clsoe", bristol);
+  CHECK(!r.empty() && r[0].context == "Redfield, Bristol");
+  // As typed there is one, 35 miles off: it stays first, and the one round the corner comes next.
+  r = ix->search("seaton road", bristol);
+  CHECK(r.size() >= 2 && r[0].name == "Seaton Road" && r[1].name == "Smeaton Road");
+  unlink(path);
+}
+
 // People type the town on their letters; a street's own line has only the nearest suburb and town.
 TEST(search_thing_and_town) {
   const std::string dot = " \xC2\xB7 ";
@@ -257,5 +281,33 @@ TEST(search_nearby_by_kind) {
   CHECK_EQ(r.size(), 2u);  // not Cardiff (too far), not the street
   CHECK_EQ(r[0].name, std::string("Shell"));
   CHECK(r[0].distanceM < r[1].distanceM);
+  unlink(path);
+}
+
+TEST(search_kind_of_road_with_a_slip_and_villages_far_away) {
+  const dm::LatLon here{51.28, 1.08};
+  std::vector<EntryIn> e = {
+      {"King's Road", "Canterbury", Kind::Street, 41, {51.285, 1.09}},
+      {"St Radigunds", "Car park \xC2\xB7 The King's Mile, Canterbury", Kind::Poi, 110, {51.283, 1.08}},
+      {"The Oval", "Canterbury", Kind::Street, 41, {51.27, 1.07}},
+      {"The Oval", "Leeds", Kind::Suburb, 10, {53.8, -1.5}},
+      {"The Oval", "Clarkston", Kind::Suburb, 10, {55.8, -4.3}},
+      {"The Oval", "Hull", Kind::Suburb, 10, {53.7, -0.3}},
+  };
+  char path[] = "/tmp/dm_road_XXXXXX";
+  close(mkstemp(path));
+  writeIndex(path, e, {});
+  auto ix = SearchIndex::open(path);
+  // All of it is in the car park's line as well, but the road is what was meant.
+  const auto has = [](const std::vector<dm::search::Result>& r, const char* name, dm::LatLon at) {
+    for (size_t i = 0; i < r.size() && i < 3; ++i)
+      if (r[i].name == name && dm::distanceM(r[i].pos, at) < 100) return true;
+    return false;
+  };
+  CHECK(has(ix->search("King's Rad", here), "King's Road", {51.285, 1.09}));
+  CHECK(has(ix->search("The Obal", here), "The Oval", {51.27, 1.07}));
+  // The same again is the same answer; from somewhere else it is not.
+  const auto a = ix->search("the oval", here), b = ix->search("the oval", here), c = ix->search("the oval", dm::LatLon{53.8, -1.5});
+  CHECK(a.size() == b.size() && a[0].distanceM == b[0].distanceM && a[0].distanceM != c[0].distanceM);
   unlink(path);
 }
